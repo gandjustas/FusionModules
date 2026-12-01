@@ -42,6 +42,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="FusionModules.Analyzers.Tests" />
     <InternalsVisibleTo Include="FusionModules.CodeFixes" />
+    <InternalsVisibleTo Include="dotnet-modules" />
   </ItemGroup>
 
   <ItemGroup>

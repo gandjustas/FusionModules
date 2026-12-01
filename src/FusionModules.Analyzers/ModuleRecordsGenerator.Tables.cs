@@ -72,6 +72,20 @@ public sealed partial class ModuleRecordsGenerator
     /// The table a call to EF Core's relational <c>ToTable</c> or <c>SplitToTable</c> names, with the
     /// entity when the builder is an entity's own and the call is <c>ToTable</c>.
     /// </summary>
+    private static bool IsMigrationRecord(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            var name = current.ToDisplayString();
+            if (name is "Microsoft.EntityFrameworkCore.Infrastructure.ModelSnapshot" or "Microsoft.EntityFrameworkCore.Migrations.Migration")
+            {
+                return true;
+            }
+        }
+
+        return type.ContainingType is { } outer && IsMigrationRecord(outer);
+    }
+
     private static OwnedTable? ReadToTable(GeneratorSyntaxContext context, CancellationToken token)
     {
         if (context.SemanticModel.GetOperation(context.Node, token) is not IInvocationOperation invocation)
@@ -86,6 +100,13 @@ public sealed partial class ModuleRecordsGenerator
             method.ContainingNamespace?.ToDisplayString() != "Microsoft.EntityFrameworkCore" ||
             method.Parameters[0].Type is not INamedTypeSymbol builder ||
             builder.ContainingNamespace?.ToDisplayString() != "Microsoft.EntityFrameworkCore.Metadata.Builders")
+        {
+            return null;
+        }
+
+        // A migration or a model snapshot records what the model was; it maps nothing at run time, and
+        // a stale one (the context gone, its snapshot left) owns no table.
+        if (context.SemanticModel.GetEnclosingSymbol(context.Node.SpanStart, token)?.ContainingType is { } enclosing && IsMigrationRecord(enclosing))
         {
             return null;
         }

@@ -54,7 +54,7 @@ namespace FusionModules.Analyzers;
 /// program. A local moves when only moving statements use it.
 /// </para>
 /// </remarks>
-internal static class ProgramConversion
+internal static partial class ProgramConversion
 {
     private const string WebApplicationBuilderMetadataName = "Microsoft.AspNetCore.Builder.WebApplicationBuilder";
     private const string EndpointRouteBuilderMetadataName = "Microsoft.AspNetCore.Routing.IEndpointRouteBuilder";
@@ -116,6 +116,45 @@ internal static class ProgramConversion
         (name.StartsWith("AddDefault", StringComparison.Ordinal) && name.Length > "AddDefault".Length && char.IsUpper(name["AddDefault".Length]));
 
     /// <summary>
+    /// The names of <see cref="ApplicationWide"/> and <see cref="ApplicationWideMappings"/> that a
+    /// fact about the statement does not decide, each with why. Elsewhere, where the inventory says
+    /// what a program statement added, the list gives way to it: a statement that added nothing of
+    /// the service's own — no registration naming its types, no endpoint running its code — is the
+    /// whole application's, and one that did is read as any other. These add the service's own and
+    /// are still one per application.
+    /// </summary>
+    internal static readonly ImmutableDictionary<string, string> NotDecidedByFacts = new Dictionary<string, string>
+    {
+        ["AddMassTransit"] = "one bus per process: it registers the service's consumers, and a second call throws",
+        ["AddQuartz"] = "one scheduler per process: it registers the service's jobs",
+        ["AddHangfire"] = "one job storage per process",
+        ["AddHangfireServer"] = "one job server per process",
+        ["AddIdentity"] = "one identity system per application: it registers the service's user and role types, and the cookie schemes are the application's",
+        ["AddIdentityCore"] = "one identity system per application: it registers the service's user type",
+        ["AddIdentityApiEndpoints"] = "one identity system per application: it registers the service's user type and the bearer and cookie schemes",
+        ["AddAuthentication"] = "the schemes and the default scheme are the application's, even where a handler is the service's",
+        ["AddControllers"] = "MVC is one per application: with AddControllersAsServices it registers the service's controllers",
+        ["AddControllersWithViews"] = "MVC is one per application: with AddControllersAsServices it registers the service's controllers",
+        ["AddMvc"] = "MVC is one per application: with AddControllersAsServices it registers the service's controllers",
+        ["AddMvcCore"] = "MVC is one per application",
+        ["AddRazorPages"] = "MVC is one per application",
+        ["AddSignalR"] = "SignalR is one per application: AddHubOptions<T> registers the service's hub's options",
+        ["AddFeatureManagement"] = "a second call registers the feature manager again: it is not TryAdd, and its filters are the service's",
+        ["MapControllers"] = "maps every controller at once: its endpoints run the service's code, and a second module mapping them maps them twice",
+        ["MapControllerRoute"] = "maps every controller at once by convention",
+        ["MapDefaultControllerRoute"] = "maps every controller at once by convention",
+        ["MapAreaControllerRoute"] = "maps every controller of an area at once by convention",
+        ["MapRazorPages"] = "maps every page at once",
+        ["MapRazorComponents"] = "the Blazor shell, its /_blazor endpoints and every routable component at once",
+        ["MapFallback"] = "a catch-all fallback: one per application",
+        ["MapFallbackToFile"] = "a catch-all fallback: one per application",
+        ["MapFallbackToPage"] = "a catch-all fallback: one per application",
+        ["MapFallbackToController"] = "a catch-all fallback: one per application",
+        ["MapFallbackToAreaPage"] = "a catch-all fallback: one per application",
+        ["MapFallbackToAreaController"] = "a catch-all fallback: one per application",
+    }.ToImmutableDictionary(StringComparer.Ordinal);
+
+    /// <summary>
     /// Prefixes of calls whose meaning depends on what was registered before them. The module's
     /// registrations run before the program's, so these would no longer see what they act on.
     /// <c>PostConfigure</c> and <c>Decorate</c> are read apart: on the project's own options or
@@ -158,15 +197,48 @@ internal static class ProgramConversion
     /// Where an own method's source is, when its symbol does not say: the code fix sees the
     /// solution, where a referenced project's method may come from its own compilation.
     /// </param>
+    /// <param name="isSolution">
+    /// Whether an assembly is the solution's own source, shared or not: a chain whose head is such
+    /// a method and whose links name the project's types registers the project's. Defaults to
+    /// <paramref name="isOwn"/>, which is all the analyzer can tell.
+    /// </param>
+    /// <param name="isEditable">
+    /// Whether an own method of this assembly may be edited — split, retyped — because no other
+    /// program of the solution calls it. Defaults to <paramref name="isOwn"/>.
+    /// </param>
+    /// <param name="facts">
+    /// What the inventory says a program statement added, by a node in it: true when something of
+    /// the service's own — a registration naming its types, an endpoint running its code — false
+    /// when only others', null when it does not know. Where it knows, it decides whether a call of
+    /// the application-wide lists is the whole application's (<see cref="NotDecidedByFacts"/> aside).
+    /// </param>
+    /// <param name="solutionWide">
+    /// dotnet modules convert's reading, which sees the whole solution and checks what it did with
+    /// an inventory: own methods split and edited, chains on the solution's heads, a builder from a
+    /// factory of the solution's. Without it — the analyzer, the IDE's fix, dotnet format — MOD0015
+    /// is conservative: it moves whole statements of the program only, by what its own project shows,
+    /// and leaves whatever depends on the rest of the solution where it is.
+    /// </param>
+    /// <param name="callers">
+    /// Every reference to a method in the solution, with the semantic model it is read with; null
+    /// when not known. Given, a method of a shared project may be retyped for the startup work when
+    /// every caller can take it — dotnet modules convert's, which sees the whole solution.
+    /// </param>
     public static ConversionPlan? Analyze(
         SemanticModel model,
         CompilationUnitSyntax root,
         Types types,
         Func<IAssemblySymbol, bool> isOwn,
         CancellationToken cancellationToken,
-        Func<IMethodSymbol, IEnumerable<(SyntaxNode Declaration, Compilation Compilation)>>? sources = null)
+        Func<IMethodSymbol, IEnumerable<(SyntaxNode Declaration, Compilation Compilation)>>? sources = null,
+        Func<IAssemblySymbol, bool>? isSolution = null,
+        Func<IAssemblySymbol, bool>? isEditable = null,
+        Func<SyntaxNode, bool?>? facts = null,
+        Func<IMethodSymbol, IReadOnlyList<(SyntaxNode Node, SemanticModel Model)>?>? callers = null,
+        bool solutionWide = false)
     {
-        var analysis = new Analysis(model, root, types, isOwn, cancellationToken) { Sources = sources };
+        // The fix gives the solution's sources; the analyzer only counts what would move.
+        var analysis = new Analysis(model, root, types, isOwn, cancellationToken) { Sources = sources, IsSolution = isSolution ?? isOwn, IsEditable = isEditable ?? isOwn, WritesCode = sources is not null, Facts = facts, Callers = callers, SolutionWide = solutionWide };
 
         var globals = root.Members.OfType<GlobalStatementSyntax>().ToList();
         if (globals.Count > 0)
@@ -203,7 +275,7 @@ internal static class ProgramConversion
             }
         }
 
-        return analysis.Plan.Registrations.Count + analysis.Plan.Mappings.Count == 0 ? null : analysis.Plan;
+        return analysis.Plan.Count == 0 ? null : analysis.Plan;
     }
 
     /// <summary>
@@ -326,6 +398,12 @@ internal static class ProgramConversion
         public ITypeSymbol? Registers { get; init; }
 
         /// <summary>
+        /// Someone else's contracts it registers, by name, when known: what a statement that stays
+        /// before it must not register for it to move (R1.09). Empty when not known.
+        /// </summary>
+        public HashSet<string> Contracts { get; init; } = new(StringComparer.Ordinal);
+
+        /// <summary>
         /// For a chain cut in two: the calls that move, each as a statement of its own, while the
         /// program keeps <see cref="Kept"/> in place of the chain.
         /// </summary>
@@ -366,16 +444,47 @@ internal static class ProgramConversion
         public HashSet<ILocalSymbol> RouteBuilders { get; } = new(SymbolEqualityComparer.Default);
     }
 
-    private sealed class Analysis(
+    private sealed partial class Analysis(
         SemanticModel model, CompilationUnitSyntax root, Types types, Func<IAssemblySymbol, bool> isOwn, CancellationToken cancellationToken)
     {
         private readonly Dictionary<IMethodSymbol, Ownership> _bodies = new(SymbolEqualityComparer.Default);
+
+        /// <summary>Someone else's contracts an own method registers, by name.</summary>
+        private readonly Dictionary<IMethodSymbol, HashSet<string>> _contracts = new(SymbolEqualityComparer.Default);
+
+        /// <summary>For the methods the program calls: whose code each statement of the body registers.</summary>
+        private readonly Dictionary<IMethodSymbol, Dictionary<SyntaxNode, Ownership>> _statements = new(SymbolEqualityComparer.Default);
 
         private readonly Dictionary<IMethodSymbol, HashSet<string>> _places = new(SymbolEqualityComparer.Default);
 
         private readonly Dictionary<SyntaxTree, SemanticModel> _models = [];
 
         public Func<IMethodSymbol, IEnumerable<(SyntaxNode Declaration, Compilation Compilation)>>? Sources { get; init; }
+
+        /// <summary>See the <c>solutionWide</c> of <see cref="Analyze"/>.</summary>
+        public bool SolutionWide { get; init; }
+
+        /// <summary>See the <c>facts</c> of <see cref="Analyze"/>.</summary>
+        public Func<SyntaxNode, bool?>? Facts { get; init; }
+
+        /// <summary>See the <c>callers</c> of <see cref="Analyze"/>.</summary>
+        public Func<IMethodSymbol, IReadOnlyList<(SyntaxNode Node, SemanticModel Model)>?>? Callers { get; init; }
+
+        /// <summary>
+        /// Whether a call is the whole application's: by the inventory's fact about its statement
+        /// where there is one and the name is not of <see cref="NotDecidedByFacts"/>, else by the lists.
+        /// </summary>
+        private bool ApplicationWide(IMethodSymbol called, SyntaxNode at, bool mapping = false)
+        {
+            var listed = mapping ? ApplicationWideMappings.Contains(called.Name) : IsApplicationWide(called.Name);
+            if (!listed || Facts is null || NotDecidedByFacts.ContainsKey(called.Name) || Facts(at) is not { } own)
+            {
+                return listed;
+            }
+
+            Plan.Facts.Add((at, called.Name, own));
+            return !own;
+        }
 
         private List<int>? _conditionalDirectives;
 
@@ -408,7 +517,8 @@ internal static class ProgramConversion
                     // Whatever made it: WebApplication.CreateBuilder, or a service template's
                     // factory around it. Every WebApplicationBuilder comes from WebApplication, and
                     // runs the entry assembly's hosting startup.
-                    if (SymbolEqualityComparer.Default.Equals(local.Type, types.WebApplicationBuilder) && value is InvocationExpressionSyntax)
+                    if (SymbolEqualityComparer.Default.Equals(local.Type, types.WebApplicationBuilder) && value is InvocationExpressionSyntax made &&
+                        (SolutionWide || MadeHere(made)))
                     {
                         scope.Builder = local;
                         builderIndex = i;
@@ -520,6 +630,23 @@ internal static class ProgramConversion
 
             // An alias only moved code used now has nothing left to do in the program.
             var movedNodes = MovedNodes(moved);
+            if (appDeclaration is not null)
+            {
+                var appIndex = body.IndexOf(appDeclaration);
+                SplitPipelines(body, scope, appIndex + 1, end, movedNodes);
+
+                // The diagnostic counts registrations and mappings; startup work decides only
+                // whether it is reported at all, when nothing else moves. The fix takes it always.
+                if (WritesCode || Plan.Count == 0)
+                {
+                    TakeStartupWork(body, scope, appIndex + 1, end, movedNodes);
+                }
+            }
+
+            // The module's endpoints in the program's order, wherever each was taken from.
+            var ordered = Plan.Mappings.OrderBy(mapping => mapping.Order >= 0 ? mapping.Order : mapping.Node.SpanStart).ToList();
+            Plan.Mappings.Clear();
+            Plan.Mappings.AddRange(ordered);
             foreach (var alias in scope.Aliases)
             {
                 if (Users(alias.Key, body) is { Count: > 0 } users && users.All(user => movedNodes.Contains(user.Statement)))
@@ -530,7 +657,7 @@ internal static class ProgramConversion
 
             if (scope.App is not null &&
                 !placed.Contains("UseRouting") &&
-                moved.Any(candidate => candidate.IsMapping) &&
+                (moved.Any(candidate => candidate.IsMapping) || Plan.Mappings.Any(mapping => mapping.Model is not null)) &&
                 !KeepsEndpoints(body.GetRange(builderIndex + 1, end - builderIndex - 1), movedNodes, scope))
             {
                 Plan.RoutingAfter = appDeclaration!.Statement;
@@ -561,6 +688,16 @@ internal static class ProgramConversion
                     : "UseModuleRouting(" + string.Join(", ", skipped) + ")";
             }
         }
+
+        /// <summary>
+        /// A builder MOD0015 alone may read the program from: ASP.NET Core's own, or a factory of the
+        /// project's. What a factory of another project registers first is the rest of the
+        /// solution's to say — convert's.
+        /// </summary>
+        private bool MadeHere(InvocationExpressionSyntax made) =>
+            model.GetSymbolInfo(made, cancellationToken).Symbol is IMethodSymbol factory &&
+            (SymbolEqualityComparer.Default.Equals(factory.ContainingAssembly, model.Compilation.Assembly) ||
+             SymbolEqualityComparer.Default.Equals(factory.ContainingType, types.WebApplication));
 
         /// <summary>A startup class's <c>ConfigureServices(IServiceCollection services)</c>.</summary>
         public void Services(BlockSyntax body, IMethodSymbol method)
@@ -693,7 +830,7 @@ internal static class ProgramConversion
                 {
                     OrderRule.NothingBeforeStays => body.Skip(builderIndex + 1)
                         .TakeWhile(entry => entry.Statement.SpanStart < candidate.Node.SpanStart)
-                        .Any(entry => !movedNodes.Contains(entry.Statement) && Registers(entry, scope)),
+                        .Any(entry => !movedNodes.Contains(entry.Statement) && Registers(entry, scope) && MayRegister(entry, candidate.Contracts)),
                     OrderRule.AfterItsRegistration => !moved.Any(other =>
                         other.Node.SpanStart < candidate.Node.SpanStart && SymbolEqualityComparer.Default.Equals(other.Registers, candidate.Decorates)),
                     _ => false,
@@ -790,6 +927,7 @@ internal static class ProgramConversion
         {
             foreach (var candidate in moved)
             {
+                Give(candidate);
                 if (!candidate.Pieces.IsEmpty)
                 {
                     Plan.Registrations.AddRange(candidate.Pieces);
@@ -821,6 +959,7 @@ internal static class ProgramConversion
             var order = OrderRule.None;
             ITypeSymbol? decorates = null;
             var foreign = false;
+            var contracts = new HashSet<string>(StringComparer.Ordinal);
             for (var i = first; i < calls.Count; i++)
             {
                 if (calls[i].Invocation is not { } call)
@@ -839,13 +978,28 @@ internal static class ProgramConversion
                 // the first does; one on what an earlier call returned configures that.
                 var ownership = i == first || OnContainer(called) || isOwn(called.ContainingAssembly)
                     ? Owns(called, call, model, scope, depth: 0)
-                    : IsApplicationWide(called.Name) ? Ownership.NotOwn : Ownership.Own;
+                    : ApplicationWide(called, call) ? Ownership.NotOwn : Ownership.Own;
+                if (ownership == Ownership.NotOwn && i == first && OwnLinksOnSolutionHead(called, calls, first))
+                {
+                    ownership = Ownership.Own;
+                }
+
                 if (ownership == Ownership.NotOwn)
                 {
                     return null;
                 }
 
                 foreign |= ownership == Ownership.ForeignContract;
+                if (ownership == Ownership.ForeignContract)
+                {
+                    contracts.UnionWith(ContractsOf(called, call, model));
+                }
+
+                if (AddsHostedService(called))
+                {
+                    contracts.Add(HostedServices);
+                    foreign = true;
+                }
             }
 
             // A contract of someone else's — IProfileService, IClaimsTransformation — is one the
@@ -864,6 +1018,7 @@ internal static class ProgramConversion
                     Order = order,
                     Decorates = decorates,
                     Registers = RegisteredService(method, invocation, model),
+                    Contracts = contracts,
                 }
                 : null;
         }
@@ -959,6 +1114,8 @@ internal static class ProgramConversion
             }
 
             var moving = new List<int>();
+            var foreign = false;
+            var contracts = new HashSet<string>(StringComparer.Ordinal);
             for (var i = first; i < calls.Count; i++)
             {
                 if (calls[i].Invocation is not { } call ||
@@ -969,14 +1126,29 @@ internal static class ProgramConversion
                     return null;
                 }
 
-                // A piece runs first in the module whatever stays before it, so not someone else's contract.
+                // A piece runs first in the module whatever stays before it: someone else's contract
+                // only when no call before it in the chain stays, and then nothing before the chain may.
                 var order = OrderRule.None;
                 ITypeSymbol? decorates = null;
-                if (Allowed(called, call, ref order, ref decorates) &&
-                    order == OrderRule.None &&
-                    Owns(called, call, model, scope, depth: 0) == Ownership.Own)
+                if (Allowed(called, call, ref order, ref decorates) && order == OrderRule.None)
                 {
-                    moving.Add(i);
+                    var ownership = Owns(called, call, model, scope, depth: 0);
+                    if (ownership == Ownership.Own && AddsHostedService(called))
+                    {
+                        ownership = Ownership.ForeignContract;
+                        contracts.Add(HostedServices);
+                    }
+
+                    if (ownership == Ownership.Own ||
+                        (ownership == Ownership.ForeignContract && moving.Count == i - first))
+                    {
+                        moving.Add(i);
+                        foreign |= ownership == Ownership.ForeignContract;
+                        if (ownership == Ownership.ForeignContract)
+                        {
+                            contracts.UnionWith(ContractsOf(called, call, model));
+                        }
+                    }
                 }
             }
 
@@ -1014,6 +1186,8 @@ internal static class ProgramConversion
 
             return new Candidate(entry, entry.Statement, isMapping: false, declares: null, [], new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default))
             {
+                Order = foreign ? OrderRule.NothingBeforeStays : OrderRule.None,
+                Contracts = contracts,
                 Pieces = [.. pieces],
                 Kept = kept,
                 Chain = ((ExpressionStatementSyntax)entry.Statement).Expression,
@@ -1075,14 +1249,25 @@ internal static class ProgramConversion
         private Ownership Owns(IMethodSymbol called, InvocationExpressionSyntax call, SemanticModel callModel, Scope? scope, int depth)
         {
             // AddServiceDefaults is the whole application's even where the solution wrote it.
-            if (IsApplicationWide(called.Name))
+            if (ApplicationWide(called, call))
             {
                 return Ownership.NotOwn;
             }
 
             if (isOwn(called.ContainingAssembly))
             {
-                return depth <= 4 ? Body(called, depth) : Ownership.Own;
+                if (depth > 4)
+                {
+                    return Ownership.Own;
+                }
+
+                var body = Body(called, depth);
+
+                // A method of the program's own that mixes in the whole application's calls gives
+                // those back to the program, at the call, and moves with the rest.
+                return body == Ownership.NotOwn && depth == 0 && scope is not null && callModel == model && SplitAt(called, call, scope) is { } split
+                    ? split.Ownership
+                    : body;
             }
 
             if (OrderSensitivePrefixes.Any(prefix => called.Name.StartsWith(prefix, StringComparison.Ordinal)) ||
@@ -1110,11 +1295,40 @@ internal static class ProgramConversion
 
             _bodies[method] = Ownership.Own;
             var ownership = Ownership.Own;
+
+            // Without convert's view, a method whose body MOD0015 cannot read is not taken at its word.
+            if (!SolutionWide && Declarations(method).Count == 0)
+            {
+                _bodies[method] = Ownership.NotOwn;
+                return Ownership.NotOwn;
+            }
+
+            // A method the program calls is read whole, statement by statement: if it is not the
+            // project's alone, whether it splits is asked of each of its statements next.
+            var statements = depth == 0 ? new Dictionary<SyntaxNode, Ownership>() : null;
+            var contracts = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (declaration, bodyModel) in Declarations(method))
             {
+                var block = (declaration as MethodDeclarationSyntax)?.Body;
+                SyntaxNode? previous = null;
+                var keepsOwn = false;
                 foreach (var invocation in declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    if (ownership == Ownership.NotOwn)
+                    var statement = statements is not null && block is not null
+                        ? invocation.AncestorsAndSelf().FirstOrDefault(node => node.Parent == block)
+                        : null;
+
+                    // A statement read to its end that is the project's: the method keeps something
+                    // of its own. With that and a call that is not, the analyzer knows enough.
+                    if (statement != previous && previous is not null &&
+                        statements!.TryGetValue(previous, out var finished) && finished != Ownership.NotOwn &&
+                        previous is not (LocalDeclarationStatementSyntax or ReturnStatementSyntax))
+                    {
+                        keepsOwn = true;
+                    }
+
+                    previous = statement;
+                    if (ownership == Ownership.NotOwn && (statements is null || (!WritesCode && keepsOwn)))
                     {
                         break;
                     }
@@ -1133,10 +1347,31 @@ internal static class ProgramConversion
                     {
                         ownership = registered;
                     }
+
+                    if (registered == Ownership.ForeignContract)
+                    {
+                        contracts.UnionWith(ContractsOf(called, invocation, bodyModel));
+                    }
+
+                    if (AddsHostedService(called))
+                    {
+                        contracts.Add(HostedServices);
+                    }
+
+                    if (statement is not null && statements is not null)
+                    {
+                        statements[statement] = statements.TryGetValue(statement, out var before) && before > registered ? before : registered;
+                    }
                 }
             }
 
             _bodies[method] = ownership;
+            _contracts[method] = contracts;
+            if (statements is not null)
+            {
+                _statements[method] = statements;
+            }
+
             return ownership;
         }
 
@@ -1225,8 +1460,27 @@ internal static class ProgramConversion
         {
             var declarations = SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, model.Compilation.Assembly)
                 ? method.DeclaringSyntaxReferences.Select(reference => (reference.GetSyntax(cancellationToken), model.Compilation))
-                : Sources?.Invoke(method) ?? [];
+                : SolutionWide
+                    ? Sources?.Invoke(method) ?? []
+                    : Referenced(method);
             return [.. declarations.Select(pair => (pair.Item1, ModelOf(pair.Item1.SyntaxTree, pair.Item2)))];
+        }
+
+        /// <summary>
+        /// A method of a project reference, as the program's compilation shows it: its source where
+        /// the reference is a compilation — an IDE's, dotnet format's — and nothing in a build, which
+        /// references the assembly.
+        /// </summary>
+        private IEnumerable<(SyntaxNode, Compilation)> Referenced(IMethodSymbol method)
+        {
+            foreach (var reference in method.DeclaringSyntaxReferences)
+            {
+                if (model.Compilation.References.OfType<CompilationReference>().Select(compilation => compilation.Compilation)
+                        .FirstOrDefault(compilation => compilation.ContainsSyntaxTree(reference.SyntaxTree)) is { } referenced)
+                {
+                    yield return (reference.GetSyntax(cancellationToken), referenced);
+                }
+            }
         }
 
         /// <summary>One semantic model per tree, however many methods are read from it.</summary>
@@ -1268,7 +1522,7 @@ internal static class ProgramConversion
                 }
 
                 if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol called ||
-                    ApplicationWideMappings.Contains(called.Name))
+                    ApplicationWide(called, invocation, mapping: true))
                 {
                     return null;
                 }
@@ -1442,6 +1696,15 @@ internal static class ProgramConversion
                     return false;
                 }
 
+                // A call that leaves its caller's information to the compiler would be told the
+                // module's: read on the call, whose binding the registration made already.
+                if (node is InvocationExpressionSyntax invocation &&
+                    model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol invoked &&
+                    TakesCallerInfo(invoked, invocation))
+                {
+                    return false;
+                }
+
                 if (node is not IdentifierNameSyntax identifier || identifier == start || handled.Contains(identifier) || identifier.Parent is NameColonSyntax)
                 {
                     continue;
@@ -1458,6 +1721,17 @@ internal static class ProgramConversion
                     }
 
                     return false;
+                }
+
+                // What depends on where the code runs: the executing assembly is named by the
+                // module's type, what knows its caller does not move.
+                switch (LocationDependenceOf(symbol, identifier))
+                {
+                    case LocationDependence.CallerInfo:
+                        return false;
+                    case LocationDependence.ExecutingAssembly when identifier.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax executing } access && access.Name == identifier:
+                        rewrites[executing] = ModuleRewrite.ModuleAssembly;
+                        continue;
                 }
 
                 switch (symbol)
@@ -1829,6 +2103,12 @@ internal static class ProgramConversion
 
         public INamedTypeSymbol? ModuleRouting { get; private set; }
 
+        /// <summary><c>IHost</c>, which the module's startup work is given.</summary>
+        public INamedTypeSymbol? Host { get; private set; }
+
+        /// <summary><c>IHostedLifecycleService</c>, which the module's startup work is; null before .NET 8.</summary>
+        public INamedTypeSymbol? HostedLifecycleService { get; private set; }
+
         /// <summary>The types of <see cref="ProgramConversion.ApplicationWideReceivers"/> the compilation has.</summary>
         public HashSet<ITypeSymbol> ApplicationWideReceivers { get; private set; } = null!;
 
@@ -1851,6 +2131,8 @@ internal static class ProgramConversion
                     HostingStartup = compilation.GetTypeByMetadataName(ModuleFacts.HostingStartupMetadataName),
                     StartupFilter = compilation.GetTypeByMetadataName(ModuleFacts.StartupFilterMetadataName),
                     ModuleRouting = compilation.GetTypeByMetadataName("FusionModules.ModuleRouting"),
+                    Host = compilation.GetTypeByMetadataName(HostMetadataName),
+                    HostedLifecycleService = compilation.GetTypeByMetadataName(HostedLifecycleServiceMetadataName),
                     ApplicationWideReceivers = new HashSet<ITypeSymbol>(
                         ProgramConversion.ApplicationWideReceivers.Select(compilation.GetTypeByMetadataName).OfType<INamedTypeSymbol>(),
                         SymbolEqualityComparer.Default),
@@ -1879,6 +2161,21 @@ internal enum ModuleRewrite
 
     /// <summary>The application, as a route builder: the parameter of the module's <c>UseEndpoints</c> lambda.</summary>
     Endpoints,
+
+    /// <summary><c>Assembly.GetExecutingAssembly()</c>: the module type's assembly, <c>typeof(Module).Assembly</c>.</summary>
+    ModuleAssembly,
+
+    /// <summary>The application's environment in the module's startup work: its <c>IHostEnvironment</c>.</summary>
+    StartupEnvironment,
+
+    /// <summary>The application's configuration in the module's startup work: its <c>IConfiguration</c>.</summary>
+    StartupConfiguration,
+
+    /// <summary>The application's services in the module's startup work: the host's <c>Services</c>.</summary>
+    StartupServices,
+
+    /// <summary>The application itself in the module's startup work: the <c>IHost</c>.</summary>
+    StartupHost,
 }
 
 /// <summary>A statement (or a lambda's expression) that moves, and how its references are rewritten.</summary>
@@ -1892,6 +2189,36 @@ internal sealed class MovedStatement(SyntaxNode node, ImmutableArray<KeyValuePai
 
     /// <summary>One call cut out of a chain the program keeps: written in the module as a statement of its own.</summary>
     public bool IsLink { get; init; }
+
+    /// <summary>The semantic model of the node's tree, when it is not the program's: a mapping taken out of an own method.</summary>
+    public SemanticModel? Model { get; init; }
+
+    /// <summary>
+    /// Where it stood in the program: its own position, or that of the program's statement whose
+    /// method it was taken out of.
+    /// </summary>
+    public int Order { get; init; } = -1;
+
+    /// <summary>
+    /// Arguments to add to calls of the statement: <c>name: cancellationToken</c> for a call that
+    /// takes a token it is not given, in the module's startup work.
+    /// </summary>
+    public ImmutableArray<KeyValuePair<InvocationExpressionSyntax, string>> TokenArguments { get; init; } = [];
+}
+
+/// <summary>A change to a document other than the program's, or to the program's own methods: an own method split or retyped.</summary>
+internal sealed class MethodEdit(SyntaxTree tree)
+{
+    public SyntaxTree Tree { get; } = tree;
+
+    /// <summary>Statements that leave the method.</summary>
+    public List<SyntaxNode> Removed { get; } = [];
+
+    /// <summary>Nodes written anew: a parameter's type, a return type, a member's name.</summary>
+    public List<KeyValuePair<SyntaxNode, string>> Replaced { get; } = [];
+
+    /// <summary>Namespaces the document needs after the edit.</summary>
+    public HashSet<string> Namespaces { get; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>What <see cref="ProgramConversion.Analyze"/> found in a document.</summary>
@@ -1925,9 +2252,61 @@ internal sealed class ConversionPlan
     /// </summary>
     public string RoutingCall { get; set; } = "UseRouting()";
 
+    /// <summary>
+    /// Statements written into the program before one of its statements: what an own method gives
+    /// back to the program where it was called, already in the program's terms.
+    /// </summary>
+    public Dictionary<SyntaxNode, List<string>> Inserted { get; } = [];
+
+    /// <summary>Statements of the program whose own methods give something up while the statements stay: where MOD0015 can be reported.</summary>
+    public List<SyntaxNode> Anchors { get; } = [];
+
+    /// <summary>Namespaces the program needs for <see cref="Inserted"/>.</summary>
+    public HashSet<string> ProgramNamespaces { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Changes to own methods: statements leaving them, parameters retyped.</summary>
+    public Dictionary<SyntaxTree, MethodEdit> Edits { get; } = [];
+
+    /// <summary>
+    /// The program's startup work, for the module's <c>StartupWork</c>: what ran between
+    /// <c>Build()</c> and <c>Run()</c> using the application only as a host.
+    /// </summary>
+    public List<MovedStatement> StartupWork { get; } = [];
+
+    /// <summary>What the startup work uses of the host besides itself: its environment, its configuration.</summary>
+    public bool StartupUsesEnvironment { get; set; }
+
+    /// <inheritdoc cref="StartupUsesEnvironment"/>
+    public bool StartupUsesConfiguration { get; set; }
+
+    /// <summary>The application local's name, which the startup work's host keeps.</summary>
+    public string? StartupHostName { get; set; }
+
+    /// <summary>
+    /// The calls of the application-wide lists that the inventory's facts decided, where they were
+    /// read: the node, the name, and whether its statement added something of the service's own.
+    /// </summary>
+    public List<(SyntaxNode Node, string Name, bool Own)> Facts { get; } = [];
+
     /// <summary>The first statement that moves, where MOD0015 is reported.</summary>
-    public SyntaxNode First => Registrations.Concat(Mappings).Select(statement => statement.Node).OrderBy(node => node.SpanStart).First();
+    public SyntaxNode First => Registrations.Concat(Mappings).Concat(StartupWork)
+        .Where(statement => statement.Model is null)
+        .Select(statement => statement.Node)
+        .Concat(Anchors)
+        .OrderBy(node => node.SpanStart)
+        .First();
 
     /// <summary>How many statements move.</summary>
-    public int Count => Registrations.Count + Mappings.Count;
+    public int Count => Registrations.Count + Mappings.Count + StartupWork.Count;
+
+    /// <summary>The edit of a tree, made on first use.</summary>
+    internal MethodEdit EditOf(SyntaxTree tree)
+    {
+        if (!Edits.TryGetValue(tree, out var edit))
+        {
+            Edits[tree] = edit = new MethodEdit(tree);
+        }
+
+        return edit;
+    }
 }

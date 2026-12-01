@@ -184,6 +184,33 @@ public class TableOwnershipTests
     }
 
     [Test]
+    public async Task DoesNotRecordWhatAMigrationOrASnapshotSays()
+    {
+        // ms-sample's Order: its context gone to MongoDB, its EF snapshot left, ToTable("Products") in it.
+        var generated = await GenerateAsync(new Module("Orders", """
+            namespace Microsoft.EntityFrameworkCore.Infrastructure
+            {
+                public abstract class ModelSnapshot { protected abstract void BuildModel(Microsoft.EntityFrameworkCore.ModelBuilder modelBuilder); }
+            }
+
+            namespace Shop
+            {
+                using Microsoft.EntityFrameworkCore;
+
+                class OrderContextModelSnapshot : Microsoft.EntityFrameworkCore.Infrastructure.ModelSnapshot
+                {
+                    protected override void BuildModel(ModelBuilder modelBuilder)
+                    {
+                        modelBuilder.Entity<Order>(b => b.ToTable("Products"));
+                    }
+                }
+            }
+            """));
+
+        await Assert.That(generated).IsNull();
+    }
+
+    [Test]
     public async Task DoesNotGuessANameThatIsNotAConstant()
     {
         var generated = await GenerateAsync(Mapping(

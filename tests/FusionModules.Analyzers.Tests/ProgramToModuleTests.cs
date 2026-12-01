@@ -170,12 +170,14 @@ public class ProgramToModuleTests
             using Microsoft.Extensions.DependencyInjection;
             using Microsoft.Extensions.Hosting;
             using Ordering.API;
+            using Ordering.Infrastructure;
 
             var builder = WebApplication.CreateBuilder(args);
             builder.AddServiceDefaults();
             builder.AddEventBus("eventbus").AddSubscription<OrderRepository>();
             builder.Services.AddControllers();
             builder.Services.AddAuthentication();
+            builder.Services.AddDbContext<OrderingContext>();
             var app = builder.Build();
             app.UseModuleRouting(authorization: false);
             app.UseAuthorization();
@@ -183,8 +185,10 @@ public class ProgramToModuleTests
             app.Run();
             """);
         test.FixedState.Sources.Add(OwnCode);
-        // AddDbContext<OrderingContext> moves too: Ordering.Infrastructure is referenced by no
-        // other program of the solution, unlike ServiceDefaults.
+        // MOD0015 alone moves what its project shows is the service's. Whether
+        // Ordering.Infrastructure — whose OrderingContext AddDbContext names — is the service's
+        // alone, and whether a chain on ServiceDefaults' head with the service's subscription is
+        // (R1.07), only the rest of the solution says: dotnet modules convert moves both.
         test.FixedState.Sources.Add(("Module.cs", """
             using FusionModules;
             using Microsoft.AspNetCore.Builder;
@@ -192,7 +196,6 @@ public class ProgramToModuleTests
             using Microsoft.Extensions.DependencyInjection;
             using Microsoft.Extensions.Hosting;
             using Ordering.API;
-            using Ordering.Infrastructure;
 
             [assembly: HostingStartup(typeof(TestProject.Module))]
 
@@ -205,7 +208,6 @@ public class ProgramToModuleTests
                     // The service's own registrations.
                     builder.AddApplicationServices();
                     builder.Services.AddScoped<IOrderRepository, OrderRepository>();
-                    builder.Services.AddDbContext<OrderingContext>();
                 }
 
                 protected override void Configure(IApplicationBuilder app)
@@ -1509,8 +1511,10 @@ public class ProgramToModuleTests
     [Test]
     public async Task AReferencedProjectsOwnMethod_ThatShapesTheApplication_Stays_AndAWorkerSharingTheProjectIsNoOtherProgram()
     {
-        // The analyzer reads only this project's source, in an IDE as in a build, and takes the
-        // referenced AddInfrastructure at its word; the fix reads it, and leaves it in the program.
+        // The analyzer and the fix read the referenced project's source where the compilation
+        // shows it — an IDE, dotnet format — and agree: AddInfrastructure shapes the application
+        // and stays, AddPersistence moves. In a build, which references the assembly, neither is
+        // read, and MOD0015 takes neither at its word.
         var test = await FixTestAsync();
         test.TestState.Sources.Add("""
             using Microsoft.AspNetCore.Builder;
@@ -1518,8 +1522,8 @@ public class ProgramToModuleTests
             using Ordering.Infrastructure;
 
             var builder = WebApplication.CreateBuilder(args);
-            {|MOD0015:builder.Services.AddInfrastructure();|}
-            builder.Services.AddPersistence();
+            builder.Services.AddInfrastructure();
+            {|MOD0015:builder.Services.AddPersistence();|}
             var app = builder.Build();
             app.Run();
             """);

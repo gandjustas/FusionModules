@@ -23,5 +23,11 @@
     <ProjectReference Include="..\FusionModules.Analyzers\FusionModules.Analyzers.csproj" />
   </ItemGroup>
 
+  <!-- The conversion, called directly: by the tests, and by `dotnet modules convert`. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="FusionModules.Analyzers.Tests" />
+    <InternalsVisibleTo Include="dotnet-modules" />
+  </ItemGroup>
+
 
 </Project>

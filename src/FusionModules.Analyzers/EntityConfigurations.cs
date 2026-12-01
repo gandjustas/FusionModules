@@ -820,7 +820,7 @@ internal static class EntityConfigurations
                 named.UnionWith(Names(type));
             }
 
-            if (TableCalls.Any(named.Contains))
+            if (TableCalls.Any(named.Contains) || NamedByGenericHelper(entity))
             {
                 return true;
             }
@@ -841,6 +841,41 @@ internal static class EntityConfigurations
         }
 
         private static readonly string[] TableCalls = ["ToTable", "ToView", "ToSqlQuery", "ToFunction", "ToContainer", "ToCollection"];
+
+        /// <summary>
+        /// Whether a statement of the model's building hands the entity to a generic helper of the
+        /// solution — <c>modelBuilder.ConfigureFairRoundLog&lt;DiceRoundLog&gt;("dice")</c> — whose
+        /// body names a table: the helper names the entity's, and a table from its DbSet is not it.
+        /// </summary>
+        private bool NamedByGenericHelper(INamedTypeSymbol entity)
+        {
+            foreach (var item in items)
+            {
+                if (item.Node.SyntaxTree != model.SyntaxTree)
+                {
+                    continue;
+                }
+
+                foreach (var call in item.Node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+                {
+                    if (model.GetSymbolInfo(call, cancellationToken).Symbol is not IMethodSymbol { IsGenericMethod: true } method ||
+                        !method.TypeArguments.Any(argument => SymbolEqualityComparer.Default.Equals(argument, entity)))
+                    {
+                        continue;
+                    }
+
+                    foreach (var reference in method.OriginalDefinition.DeclaringSyntaxReferences)
+                    {
+                        if (reference.GetSyntax(cancellationToken).DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && TableCalls.Contains(token.ValueText)))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// Which of an entity's statements move, and where to. With a scan in the method the class is

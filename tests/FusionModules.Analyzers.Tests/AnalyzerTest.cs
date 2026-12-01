@@ -85,7 +85,10 @@ internal static class AnalyzerTest
 
         namespace Microsoft.AspNetCore.Builder
         {
-            public interface IApplicationBuilder { }
+            public interface IApplicationBuilder
+            {
+                System.IServiceProvider ApplicationServices { get; }
+            }
 
             public sealed class WebApplicationBuilder : Microsoft.Extensions.Hosting.IHostApplicationBuilder
             {
@@ -100,8 +103,13 @@ internal static class AnalyzerTest
                 public string[] Args { get; set; }
             }
 
-            public sealed class WebApplication : IApplicationBuilder, Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
+            public sealed class WebApplication : IApplicationBuilder, Microsoft.AspNetCore.Routing.IEndpointRouteBuilder, Microsoft.Extensions.Hosting.IHost
             {
+                public System.IServiceProvider ApplicationServices => null;
+                public System.IServiceProvider Services => null;
+                public Microsoft.AspNetCore.Hosting.IWebHostEnvironment Environment => null;
+                public Microsoft.Extensions.Configuration.IConfiguration Configuration => null;
+                public Microsoft.Extensions.Logging.ILogger Logger => null;
                 public void Run() { }
                 public System.Threading.Tasks.Task RunAsync() => System.Threading.Tasks.Task.CompletedTask;
 
@@ -264,8 +272,38 @@ internal static class AnalyzerTest
             public interface IHostEnvironment
             {
                 string EnvironmentName { get; }
+                string ApplicationName { get; }
+                string ContentRootPath { get; }
             }
 
+            public interface IHost
+            {
+                System.IServiceProvider Services { get; }
+            }
+
+            public interface IHostedLifecycleService : IHostedService
+            {
+                System.Threading.Tasks.Task StartingAsync(System.Threading.CancellationToken cancellationToken);
+                System.Threading.Tasks.Task StartedAsync(System.Threading.CancellationToken cancellationToken);
+                System.Threading.Tasks.Task StoppingAsync(System.Threading.CancellationToken cancellationToken);
+                System.Threading.Tasks.Task StoppedAsync(System.Threading.CancellationToken cancellationToken);
+            }
+        }
+
+        namespace Microsoft.Extensions.Logging
+        {
+            public interface ILogger { }
+
+            public interface ILogger<out TCategoryName> : ILogger { }
+
+            public interface ILoggerFactory
+            {
+                ILogger CreateLogger(string categoryName);
+            }
+        }
+
+        namespace Microsoft.Extensions.Hosting
+        {
             public static class HostApplicationBuilderStubExtensions
             {
                 public static IHostApplicationBuilder AddRedisClient(this IHostApplicationBuilder builder, string connectionName) => builder;

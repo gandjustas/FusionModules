@@ -2178,6 +2178,101 @@ public class EntityConfigurationTests
     }
 
     [Test]
+    public async Task AGenericHelperThatNamesTheTable_IsTheTablesName_NotTheDbSets()
+    {
+        // mgms: modelBuilder.ConfigureFairRoundLog<DiceRoundLog>("dice") names dice.fair_round_logs;
+        // a ToTable("RoundLogs") from the DbSet would be written, overridden, and read by MOD0017.
+        const string Logs = """
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Shop.Data;
+
+            internal class RoundLog
+            {
+                public int Id { get; set; }
+            }
+
+            internal static class RoundLogMapping
+            {
+                public static void ConfigureRoundLog<T>(this ModelBuilder modelBuilder, string schema) where T : RoundLog =>
+                    modelBuilder.Entity<T>(log => log.ToTable("round_logs", schema));
+            }
+            """;
+
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add("""
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Shop.Data;
+
+            internal sealed class ShopContext : DbContext
+            {
+                public DbSet<RoundLog> RoundLogs { get; set; }
+
+                public DbSet<Order> Orders { get; set; }
+
+                protected override void {|MOD0016:OnModelCreating|}(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.Entity<Order>().ToTable("orders");
+                    modelBuilder.ConfigureRoundLog<RoundLog>("dice");
+                }
+            }
+            """);
+        test.TestState.Sources.Add(Logs);
+        test.TestState.Sources.Add(Entities);
+
+        test.FixedState.Sources.Add("""
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Shop.Data;
+
+            internal sealed class ShopContext : DbContext
+            {
+                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.ApplyConfiguration(new RoundLogConfiguration());
+                    modelBuilder.ApplyConfiguration(new OrderConfiguration());
+                    modelBuilder.ConfigureRoundLog<RoundLog>("dice");
+                }
+            }
+            """);
+        test.FixedState.Sources.Add(Logs);
+        test.FixedState.Sources.Add(Entities);
+        test.FixedState.Sources.Add(("/0/OrderConfiguration.cs", Class("Order", "builder", "builder.ToTable(\"orders\");")));
+        test.FixedState.Sources.Add(("/0/RoundLogConfiguration.cs", """
+            using Microsoft.EntityFrameworkCore;
+            using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+            namespace Shop.Data;
+
+            internal sealed class RoundLogConfiguration : IEntityTypeConfiguration<RoundLog>
+            {
+                public void Configure(EntityTypeBuilder<RoundLog> builder)
+                {
+                }
+            }
+
+            """));
+        test.FixedState.Sources.Add(("/0/ShopContextExtensions.cs", """
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Shop.Data;
+
+            internal static class ShopContextExtensions
+            {
+                extension(DbContext context)
+                {
+                    public DbSet<RoundLog> RoundLogs => context.Set<RoundLog>();
+                    public DbSet<Order> Orders => context.Set<Order>();
+                }
+            }
+
+            """));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [Test]
     public async Task AClassTheContextApplies_SaysTheTableName_AndADerivedEntitySharesItsBasesTable()
     {
         const string Accounts = """
