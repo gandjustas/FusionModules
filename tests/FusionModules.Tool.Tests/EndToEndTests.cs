@@ -39,6 +39,9 @@ public class EndToEndTests
             [("/", "Host"), ("/greeting", "GreetingModule"), ("/weather/", "WeatherModule")]);
         await Assert.That(runtime.Services!).Contains(s => s.ServiceType == "WeatherModule.Forecaster" && s.Assembly == "WeatherModule");
 
+        // Each endpoint asked, eight at a time, its answer on its own line in the paths' order.
+        await Assert.That(runtime.Responses!.Select(r => string.Join(' ', r.Split(' ').Take(3)))).IsEquivalentTo(["GET / 200", "GET /greeting 200", "GET /weather/ 200"]);
+
         // Who registered what, as FusionModules recorded it: the module's own, and nobody's for the host's.
         await Assert.That(runtime.Services!.Single(s => s.ServiceType == "WeatherModule.Forecaster").Module).IsEqualTo("WeatherModule");
         await Assert.That(runtime.Services!.Where(s => s.Module is not null).All(s => s.Module is "WeatherModule" or "GreetingModule")).IsTrue();

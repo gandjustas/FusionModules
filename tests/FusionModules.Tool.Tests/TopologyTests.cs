@@ -173,4 +173,20 @@ public class TopologyTests
         Lifetime = "Singleton",
         Module = module,
     };
+
+    [Test]
+    public async Task AConventionalRoute_AnswersItsActionsShorterPaths()
+    {
+        // simple-store: Web's {controller=Catalog}/{action=Index}/{id?} answers / and /orders, which
+        // Admin's @page "/" and "/orders" answer too — one host matched them as one.
+        const string pattern = "{controller=Catalog}/{action=Index}/{id?}";
+
+        await Assert.That(Collisions.Matched(pattern, "SimpleStore.Web.Controllers.CatalogController.Index")).IsEquivalentTo([Names.Route(pattern), "/catalog/index/{?}", "/catalog/index", "/catalog", "/"]);
+        await Assert.That(Collisions.Matched(pattern, "SimpleStore.Web.Controllers.OrdersController.Index")).IsEquivalentTo([Names.Route(pattern), "/orders/index/{?}", "/orders/index", "/orders"]);
+        await Assert.That(Collisions.Matched(pattern, "SimpleStore.Web.Controllers.OrdersController.Details")).IsEquivalentTo([Names.Route(pattern), "/orders/details/{?}", "/orders/details"]);
+        await Assert.That(Collisions.Matched("/orders", "SimpleStore.Admin.Components.Pages.Orders")).IsEquivalentTo(["/orders"]);
+        // As the probe hands them over: the route per action, the template beside it.
+        await Assert.That(Collisions.Matched("/Orders/Index/{id?}", "SimpleStore.Web.Controllers.OrdersController.Index", pattern)).Contains("/orders");
+        await Assert.That(Collisions.Matched("/Catalog/Index/{id?}", "SimpleStore.Web.Controllers.CatalogController.Index", pattern)).Contains("/");
+    }
 }

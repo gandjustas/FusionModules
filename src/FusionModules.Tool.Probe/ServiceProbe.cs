@@ -99,6 +99,25 @@ internal static class ServiceProbe
             DescribeServices(snapshot, byModule ?? [], application, allServices, result);
         }
 
+        try
+        {
+            RunToStart(host, stopwatch, timeout, entryPointCompleted, snapshot, isWeb, result);
+        }
+        finally
+        {
+            StatementMarks.Resolve(result, serviceIndex, hostedIndex, frameworkIndex);
+        }
+    }
+
+    // Each registration by where the probe reported it, for the statements' shares.
+    private static readonly Dictionary<ServiceDescriptor, int> serviceIndex = new(ReferenceEqualityComparer.Instance);
+    private static readonly Dictionary<ServiceDescriptor, int> hostedIndex = new(ReferenceEqualityComparer.Instance);
+    private static readonly Dictionary<ServiceDescriptor, string> frameworkIndex = new(ReferenceEqualityComparer.Instance);
+
+    private static void RunToStart(
+        object? host, Stopwatch stopwatch, TimeSpan timeout,
+        TaskCompletionSource<Exception?> entryPointCompleted, List<ServiceDescriptor>? snapshot, bool isWeb, ProbeOutput result)
+    {
         if (host is null)
         {
             result.Status = "failed";
@@ -138,6 +157,17 @@ internal static class ServiceProbe
         if (snapshot is not null)
         {
             DbContexts.Describe(snapshot, services, result);
+            if (snapshot.Any(descriptor => descriptor.ServiceType.FullName == HealthCheckService))
+            {
+                try
+                {
+                    result.HealthChecks = HealthCheckNames(services);
+                }
+                catch (Exception exception)
+                {
+                    result.Errors.Add(ProbeError.From("health checks", exception));
+                }
+            }
         }
 
         if (isWeb)
@@ -145,6 +175,10 @@ internal static class ServiceProbe
             try
             {
                 ReadEndpoints(services, result.Status == "started", result);
+                if (result.Status == "started")
+                {
+                    Request(services, result);
+                }
             }
             catch (Exception exception)
             {
@@ -168,10 +202,19 @@ internal static class ServiceProbe
     private static void ReadEndpoints(IServiceProvider services, bool started, ProbeOutput result) => WebProbe.ReadEndpoints(services, started, result);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Request(IServiceProvider services, ProbeOutput result) => WebProbe.Request(services, result);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Attach(object host) => WebProbe.Attach(host);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void OnHostDisposing() => WebProbe.Snapshot("the host being disposed");
+
+    /// <summary>
+    /// --run-startup-work: a module's StartupWork stays on the host and runs when it starts, as it
+    /// would in production — against whatever the configuration points at. For showing that it does.
+    /// </summary>
+    public static bool RunStartupWork { get; set; }
 
     private const string HealthCheckService = "Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService";
 
@@ -189,7 +232,8 @@ internal static class ServiceProbe
         {
             var descriptor = services[i];
             if (descriptor.ServiceType == typeof(IHostedService)
-                && !(descriptor is { IsKeyedService: false, ImplementationType.FullName: GenericWebHostService }))
+                && !(descriptor is { IsKeyedService: false, ImplementationType.FullName: GenericWebHostService })
+                && !(RunStartupWork && descriptor.ImplementationType?.Name == "StartupWork" && descriptor.ImplementationType.DeclaringType is not null))
             {
                 services.RemoveAt(i);
             }
@@ -219,6 +263,9 @@ internal static class ServiceProbe
             ReplaceServer(services);
         }
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static List<string>? HealthCheckNames(IServiceProvider services) => HealthChecksProbe.Names(services);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void AddNoopHealthCheckService(IServiceCollection services) => HealthChecksProbe.AddNoop(services);
@@ -272,6 +319,7 @@ internal static class ServiceProbe
 
             if (descriptor.ServiceType == typeof(IHostedService))
             {
+                hostedIndex[descriptor] = result.HostedServices.Count;
                 result.HostedServices.Add(new ProbeHostedService
                 {
                     Type = service.ImplementationType,
@@ -283,11 +331,13 @@ internal static class ServiceProbe
 
             if (allServices || touchesApplication || contested.Contains((service.ServiceType, service.Key)))
             {
+                serviceIndex[descriptor] = result.Services.Count;
                 result.Services.Add(service);
             }
             else
             {
                 var key = descriptor.ServiceType.Assembly.GetName().Name ?? "?";
+                frameworkIndex[descriptor] = key;
                 result.FrameworkServices[key] = result.FrameworkServices.TryGetValue(key, out var count) ? count + 1 : 1;
             }
         }

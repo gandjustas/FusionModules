@@ -20,6 +20,12 @@ internal sealed class InventoryDocument
 
     public InputInfo Input { get; set; } = new();
 
+    /// <summary>
+    /// The C# sources under the root when the inventory was taken, by relative path and SHA-256: an
+    /// inventory older than the sources is not the solution's any more (R2.14).
+    /// </summary>
+    public SortedDictionary<string, string>? Sources { get; set; }
+
     public DeploymentInfo Deployment { get; set; } = new();
 
     public List<ProjectInfo> Projects { get; set; } = [];
@@ -175,6 +181,9 @@ internal sealed class ProjectInfo
 
     internal string? ProjectAssetsFile { get; set; }
 
+    /// <summary>Where the build writes what source generators made (EmitCompilerGeneratedFiles), as evaluated.</summary>
+    internal string? GeneratedFilesPath { get; set; }
+
     internal List<string> ProjectReferencePaths { get; set; } = [];
 }
 
@@ -229,6 +238,12 @@ internal sealed class CollisionsInfo
     public List<ConfigurationCollision> ConfigurationKeys { get; set; } = [];
 
     public List<DbContextCollision> DbContexts { get; set; } = [];
+
+    /// <summary>One health check name in two services: the composed host refuses duplicate names.</summary>
+    public List<NameCollision> HealthChecks { get; set; } = [];
+
+    /// <summary>One authentication scheme in two services: the composed host throws when the second adds it.</summary>
+    public List<NameCollision> AuthenticationSchemes { get; set; } = [];
 }
 
 internal sealed class RouteCollision
@@ -250,6 +265,10 @@ internal sealed class RouteSite
     public string Service { get; set; } = "";
 
     public string? Route { get; set; }
+
+    /// <summary>A conventional route's template, where the route is one action's of it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Template { get; set; }
 
     public List<string>? Methods { get; set; }
 

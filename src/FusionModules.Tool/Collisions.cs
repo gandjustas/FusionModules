@@ -20,6 +20,9 @@ internal static class Collisions
         TypeNames = TypeNames(hosts),
         ConfigurationKeys = ConfigurationKeys(hosts),
         DbContexts = DbContexts(hosts),
+        HealthChecks = Named(hosts.SelectMany(host => (host.Runtime?.HealthChecks ?? []).Distinct().Select(name => (name, host.Service, "health check"))), StringComparer.OrdinalIgnoreCase),
+        AuthenticationSchemes = Named(hosts.SelectMany(host => (host.Runtime?.AuthenticationSchemes ?? []).Distinct()
+            .Select(scheme => (scheme.Split(" (")[0], host.Service, scheme))), StringComparer.Ordinal),
     };
 
     /// <summary>
@@ -81,8 +84,9 @@ internal static class Collisions
     {
         var collisions = new List<RouteCollision>();
         var sites = hosts
-            .SelectMany(host => (host.Runtime?.Endpoints ?? []).Where(endpoint => endpoint.Route is not null).Select(endpoint => (Host: host, Endpoint: endpoint)))
-            .GroupBy(site => Names.Route(site.Endpoint.Route!), StringComparer.Ordinal);
+            .SelectMany(host => (host.Runtime?.Endpoints ?? []).Where(endpoint => endpoint.Route is not null)
+                .SelectMany(endpoint => Matched(endpoint.Route!, endpoint.Handler, endpoint.Template).Select(route => (Host: host, Endpoint: endpoint, Route: route))))
+            .GroupBy(site => site.Route, StringComparer.Ordinal);
         foreach (var group in sites)
         {
             var entries = group.ToList();
@@ -102,6 +106,7 @@ internal static class Collisions
                 {
                     Service = site.Host.Service,
                     Route = site.Endpoint.Route,
+                    Template = site.Endpoint.Template,
                     Methods = site.Endpoint.Methods,
                     Handler = site.Endpoint.Handler,
                     Assembly = site.Endpoint.Assembly,
@@ -111,6 +116,44 @@ internal static class Collisions
         }
 
         return [.. collisions.OrderBy(collision => collision.Route, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The paths an endpoint answers, normalized: its route, and for a conventional MVC route
+    /// ({controller=Catalog}/{action=Index}/{id?}) the paths of its action — the controller and the
+    /// action in place, and shorter where what is left out defaults to them: CatalogController.Index
+    /// answers /catalog/index/{?}, /catalog/index, /catalog and /. (simple-store: Web's / and /orders
+    /// against Admin's @page "/" and "/orders" — one host matched them as one.)
+    /// </summary>
+    internal static IEnumerable<string> Matched(string route, string? handler, string? template = null)
+    {
+        // The probe writes a conventional route per action (/Orders/Index/{id?}) and keeps the
+        // template it came from ({controller=Catalog}/{action=Index}/{id?}): the template says
+        // which segments default away.
+        var routes = new List<string> { Names.Route(route) };
+        var segments = (template ?? route).Trim().Trim('/').Split('/');
+        var parts = handler?.Split('.') ?? [];
+        if (parts.Length < 2 || !parts[^2].EndsWith("Controller", StringComparison.Ordinal) ||
+            !segments.Any(segment => segment.StartsWith("{controller", StringComparison.OrdinalIgnoreCase)) || !segments.Any(segment => segment.StartsWith("{action", StringComparison.OrdinalIgnoreCase)))
+        {
+            return routes;
+        }
+
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["controller"] = parts[^2][..^"Controller".Length], ["action"] = parts[^1] };
+        var written = segments.Select(segment => System.Text.RegularExpressions.Regex.Match(segment, @"^\{(\w+)(=(\w+))?(\?)?\}$") is { Success: true } parameter
+            ? (Text: values.TryGetValue(parameter.Groups[1].Value, out var value) ? value : segment,
+               Droppable: parameter.Groups[4].Success || (parameter.Groups[3].Success && (!values.TryGetValue(parameter.Groups[1].Value, out var given) || string.Equals(given, parameter.Groups[3].Value, StringComparison.OrdinalIgnoreCase))))
+            : (Text: segment, Droppable: false)).ToList();
+        for (var count = written.Count; count >= 0; count--)
+        {
+            routes.Add(Names.Route(string.Join('/', written.Take(count).Select(item => item.Text))));
+            if (count > 0 && !written[count - 1].Droppable)
+            {
+                break;
+            }
+        }
+
+        return routes.Distinct(StringComparer.Ordinal);
     }
 
     private static bool Overlap(List<string>? a, List<string>? b) =>

@@ -27,6 +27,10 @@ internal sealed class Workspace
             // output: the one common build step that would change the solution's own files.
             "OpenApiGenerateDocuments=false",
             "OpenApiGenerateDocumentsOnBuild=false",
+            // What source generators made, written beside the build: an instrumented build of a
+            // program takes it from there, where the tool's own Roslyn could not load a generator
+            // of a newer SDK's — Razor's, for one.
+            "EmitCompilerGeneratedFiles=true",
         ];
     }
 
@@ -196,7 +200,8 @@ internal static class HostProber
     /// service, or the AppHost — in a process of its own, in the application's runtime.
     /// </summary>
     public static async Task<ProbeOutput> ProbeAsync(
-        ProjectInfo project, string name, string mode, IReadOnlyDictionary<string, string> environment, Workspace workspace, InventoryOptions options, CancellationToken cancellationToken)
+        ProjectInfo project, string name, string mode, IReadOnlyDictionary<string, string> environment, Workspace workspace, InventoryOptions options, CancellationToken cancellationToken,
+        string? instrumented = null)
     {
         var targetPath = project.TargetPath!;
         var check = Check(targetPath, Frameworks.Choose(project.TargetFrameworks, options.Framework));
@@ -217,20 +222,26 @@ internal static class HostProber
 
         arguments.AddRange(
         [
-            "--depsfile", Path.ChangeExtension(targetPath, ".deps.json"),
-            "--runtimeconfig", Path.ChangeExtension(targetPath, ".runtimeconfig.json"),
+            "--depsfile", Path.ChangeExtension(instrumented ?? targetPath, ".deps.json"),
+            "--runtimeconfig", Path.ChangeExtension(instrumented ?? targetPath, ".runtimeconfig.json"),
         ]);
         foreach (var folder in AssetsReader.PackageFolders(project.ProjectAssetsFile))
         {
             arguments.AddRange(["--additionalprobingpath", folder.TrimEnd('\\', '/')]);
         }
 
-        arguments.AddRange([ProbeAssembly, "--assembly", targetPath, "--output", output, "--mode", mode,
+        // An instrumented build of the program alone, its marks read; the rest of the build beside the original.
+        arguments.AddRange([ProbeAssembly, "--assembly", instrumented ?? targetPath, "--output", output, "--mode", mode,
             "--timeout", options.ProbeTimeout.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "--fake-address", FakeConfiguration.Address]);
         if (options.AllServices)
         {
             arguments.Add("--all-services");
+        }
+
+        if (instrumented is not null)
+        {
+            arguments.AddRange(["--marks", "--fallback", Path.GetDirectoryName(targetPath)!]);
         }
 
         // The content root is the project directory, as under `dotnet run`, so appsettings.json and

@@ -43,6 +43,12 @@ internal sealed class InventoryOptions
 
     /// <summary>--compare: an inventory taken before, to compare this one with.</summary>
     public string? Compare { get; set; }
+
+    /// <summary>
+    /// --statements: probe each host a second time, an instrumented build of its program, for what
+    /// each statement adds — registrations, hosted services, middleware, endpoints.
+    /// </summary>
+    public bool Statements { get; set; }
 }
 
 /// <summary><c>dotnet modules compare</c>: two inventories, or with --merged, one host against the services it took in.</summary>
@@ -85,6 +91,8 @@ internal static class Program
           --no-docker              Parse compose files directly, without `docker compose config`.
           --all-services           List every DI registration, not only those touching the solution's
                                    own assemblies.
+          --statements             Probe each host a second time, an instrumented build of its program,
+                                   for what each statement of Program.cs (or Startup) adds.
           --work-dir <dir>         Where restore and build output go (default: a directory under the
                                    system temp directory, kept between runs for incremental builds).
           --parallel <n>           Probes to run at once (default: half the processors, at most 4).
@@ -106,6 +114,14 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        ProcessRunner.Inherited = new HashSet<string>(System.Environment.GetEnvironmentVariables().Keys.Cast<string>(), StringComparer.OrdinalIgnoreCase);
+
+        // MSBuildWorkspace's build host inherits these too: see ProcessRunner.OwnBuild.
+        foreach (var (name, value) in ProcessRunner.OwnBuild)
+        {
+            System.Environment.SetEnvironmentVariable(name, value);
+        }
+
         if (args.Length == 0 || args[0] is "-h" or "--help" or "-?")
         {
             Console.WriteLine(Usage);
@@ -154,6 +170,11 @@ internal static class Program
     {
         // Read first: a wrong path should not cost a build of the solution.
         var baseline = options.Compare is null ? null : await ReadAsync(options.Compare);
+
+        if (options.Statements && !Microsoft.Build.Locator.MSBuildLocator.IsRegistered)
+        {
+            Microsoft.Build.Locator.MSBuildLocator.RegisterDefaults();
+        }
 
         Action<string> log = options.Quiet ? _ => { } : message => Console.Error.WriteLine(message);
         var document = await new Inventory(options, log).RunAsync();
@@ -315,6 +336,7 @@ internal static class Program
                 case "--compose-file": options.ComposeFiles.Add(Value()); break;
                 case "--no-docker": options.UseDockerCli = false; break;
                 case "--all-services": options.AllServices = true; break;
+                case "--statements": options.Statements = true; break;
                 case "--work-dir": options.WorkDirectory = Value(); break;
                 case "--parallel":
                     var count = Value();

@@ -28,6 +28,8 @@ internal static class Comparison
         // By what a request sees, its authorization included. The handler is left out: a lambda
         // mapped in Program.cs is Program.<Main>$… before and Module.<Configure>… after.
         new("endpoint", runtime => (runtime.Endpoints ?? []).Select(Endpoint)),
+        // What a GET without parameters gets: the same mapping may answer 500 after a move.
+        new("response", runtime => runtime.Responses ?? [], Merged: false),
         new("static asset endpoints", runtime => [$"{runtime.StaticAssetEndpoints ?? 0}"], Merged: false),
         new("registration", runtime => Registrations(runtime).Select(service => $"{service.Lifetime} {Names.Service(service)} -> {Names.Implementation(service)}"), Counted: false),
         // The registration a single resolution returns: what a moved registration can change
@@ -35,12 +37,30 @@ internal static class Comparison
         new("winner", runtime => Registrations(runtime).Where(service => service.Wins == true).Select(service => $"{Names.Service(service)} -> {Names.Implementation(service)}"), Merged: false),
         new("framework registrations", runtime => (runtime.FrameworkServices ?? []).Where(pair => pair.Key != FusionModulesAssembly).Select(pair => $"{pair.Key}: {pair.Value}"), Merged: false),
         new("hosted service", runtime => HostedServices(runtime).Select(HostedService)),
+        new("health check", runtime => runtime.HealthChecks ?? []),
+        new("authentication scheme", runtime => runtime.AuthenticationSchemes ?? []),
         new("DbContext", runtime => (runtime.DbContexts ?? []).Select(context =>
             $"{context.Type} ({context.Provider ?? "?"}: {context.ConnectionString ?? "no connection string"}; {context.Lifetime}{(context.Pooled ? ", pooled" : "")}" +
             $"; migrations {context.MigrationsAssembly ?? "-"} {context.MigrationsHistoryTable ?? "-"})"), Counted: false),
         // By stage and type: messages describe the moment, which a module changes. One gone is good news.
         new("error", runtime => runtime.Errors.Select(error => $"{error.Stage}: {error.Type ?? "error"}"), GoneIsNote: true),
     ];
+
+    /// <summary>
+    /// The message of the error a line names — its first line, compared by stage and type alone —
+    /// so that the line says what failed (mgms, round 6, D8: "- error build: System.InvalidOperationException").
+    /// </summary>
+    private static string ErrorMessage(string line, IEnumerable<ProbeOutput> runtimes)
+    {
+        var message = runtimes.SelectMany(runtime => runtime.Errors).FirstOrDefault(error => $"{error.Stage}: {error.Type ?? "error"}" == line)?.Message;
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return "";
+        }
+
+        var first = string.Join("; ", message.Split('\n').Select(part => part.Trim()).Where(part => part.Length > 0).Take(2));
+        return $" — {(first.Length > 300 ? first[..300] + "…" : first)}";
+    }
 
     /// <summary>Every host of one inventory against the host of the same service in the other.</summary>
     public static ComparisonResult Compare(InventoryDocument before, InventoryDocument after)
@@ -115,6 +135,27 @@ internal static class Comparison
             }
 
             var actual = section.Lines(after.Runtime).GroupBy(line => line, StringComparer.Ordinal).ToDictionary(group => group.Key, group => setOnly ? 1 : group.Count(), StringComparer.Ordinal);
+
+            // A path that timed out on either side was not answered there: nothing to compare, said.
+            if (section.Name == "response")
+            {
+                static string PathOf(string line) => line.LastIndexOf(' ') is var space and > 0 ? line[..space] : line;
+                var timedOut = expected.Keys.Concat(actual.Keys).Where(line => line.EndsWith(" timeout", StringComparison.Ordinal)).Select(PathOf).ToHashSet(StringComparer.Ordinal);
+                foreach (var path in timedOut.Order(StringComparer.Ordinal))
+                {
+                    host.Notes.Add($"response {path}: timed out {(expected.Keys.Any(line => line == path + " timeout") ? "before" : "after")}, not compared");
+                    foreach (var line in expected.Keys.Where(line => PathOf(line) == path).ToList())
+                    {
+                        expected.Remove(line);
+                    }
+
+                    foreach (var line in actual.Keys.Where(line => PathOf(line) == path).ToList())
+                    {
+                        actual.Remove(line);
+                    }
+                }
+            }
+
             foreach (var line in expected.Keys.Union(actual.Keys).Order(StringComparer.Ordinal))
             {
                 var was = expected.GetValueOrDefault(line);
@@ -123,12 +164,12 @@ internal static class Comparison
                 var added = now - was;
                 for (var i = 0; i < gone; i++)
                 {
-                    (section.GoneIsNote ? host.Notes : host.Differences).Add($"- {section.Name} {line}");
+                    (section.GoneIsNote ? host.Notes : host.Differences).Add($"- {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, before.Select(source => source.Runtime!)) : "")}");
                 }
 
                 for (var i = 0; i < added; i++)
                 {
-                    (section.AddedIsNote ? host.Notes : host.Differences).Add($"+ {section.Name} {line}");
+                    (section.AddedIsNote ? host.Notes : host.Differences).Add($"+ {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, [after.Runtime]) : "")}");
                 }
             }
         }
@@ -145,9 +186,60 @@ internal static class Comparison
             {
                 host.Differences.Add($"start order of the application's hosted services: {string.Join(", ", was)} -> {string.Join(", ", now)}");
             }
+
+            Pipeline(host, before[0].Runtime!, after.Runtime);
+            RegistrationOrder(host, before[0].Runtime!, after.Runtime);
         }
 
         return host;
+    }
+
+    /// <summary>
+    /// The application's own pipeline, middleware by middleware in order: a request goes through it
+    /// in that order, so another order is another application even with the same middleware. Not
+    /// read on one side — an inventory of an earlier version, a Startup's pipeline — is a note.
+    /// </summary>
+    private static void Pipeline(HostComparison host, ProbeOutput before, ProbeOutput after)
+    {
+        if (before.Pipeline is null || after.Pipeline is null)
+        {
+            if (before.Pipeline is not null || after.Pipeline is not null)
+            {
+                host.Notes.Add($"pipeline not compared: not read {(after.Pipeline is null ? "after" : "before")}");
+            }
+
+            return;
+        }
+
+        if (!before.Pipeline.SequenceEqual(after.Pipeline, StringComparer.Ordinal))
+        {
+            host.Differences.Add($"pipeline: {string.Join(" > ", before.Pipeline)} -> {string.Join(" > ", after.Pipeline)}");
+        }
+    }
+
+    /// <summary>
+    /// The order of the registrations of one service type that are all there on both sides: what a
+    /// collection resolves in, and which one wins. A registration that came or went is the
+    /// registration section's; here, only the same ones in another order.
+    /// </summary>
+    private static void RegistrationOrder(HostComparison host, ProbeOutput before, ProbeOutput after)
+    {
+        static Dictionary<string, List<string>> ByService(ProbeOutput runtime) => Registrations(runtime)
+            .GroupBy(service => $"{Names.Service(service)}{(service.Key is null ? "" : $" [{service.Key}]")}", StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .ToDictionary(group => group.Key, group => group.Select(service => $"{service.Lifetime} {Names.Implementation(service)}").ToList(), StringComparer.Ordinal);
+
+        var was = ByService(before);
+        var now = ByService(after);
+        foreach (var (service, order) in was.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (now.TryGetValue(service, out var current) &&
+                !order.SequenceEqual(current, StringComparer.Ordinal) &&
+                order.Order(StringComparer.Ordinal).SequenceEqual(current.Order(StringComparer.Ordinal), StringComparer.Ordinal))
+            {
+                host.Differences.Add($"registration order of {service}: {string.Join(", ", order)} -> {string.Join(", ", current)}");
+            }
+        }
     }
 
     /// <summary>

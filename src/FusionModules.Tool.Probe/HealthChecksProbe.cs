@@ -11,6 +11,10 @@ internal static class HealthChecksProbe
 {
     public static void AddNoop(IServiceCollection services) => services.AddSingleton<HealthCheckService, NoopHealthCheckService>();
 
+    /// <summary>The checks' names, as the options the real service would have run them from hold them.</summary>
+    public static List<string>? Names(IServiceProvider services) =>
+        services.GetService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>()?.Value.Registrations.Select(registration => registration.Name).ToList();
+
     /// <summary>Healthy, checking nothing: the real one would build every check's dependencies on first use.</summary>
     private sealed class NoopHealthCheckService : HealthCheckService
     {

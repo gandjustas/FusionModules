@@ -77,6 +77,12 @@ internal sealed class ProbeOutput
     public List<ProbeEndpoint>? Endpoints { get; set; }
 
     /// <summary>
+    /// What the host answered to a GET of each endpoint without route parameters, sent in memory to
+    /// the started pipeline: "GET /path 200". How a request is served, beside what is mapped.
+    /// </summary>
+    public List<string>? Responses { get; set; }
+
+    /// <summary>
     /// Where the endpoints were read: pipeline (the built request pipeline: complete); application
     /// (the WebApplication's own route builder before its pipeline was built: what Program.cs mapped
     /// before it stopped); action-descriptors (MVC's controllers and pages, never mapped).
@@ -85,6 +91,30 @@ internal sealed class ProbeOutput
 
     /// <summary>How many endpoints MapStaticAssets added: one entry of kind static-assets stands for them all.</summary>
     public int? StaticAssetEndpoints { get; set; }
+
+    /// <summary>
+    /// The application's own request pipeline, in order: the middleware Program.cs (or a Startup's
+    /// Configure) added to its application builder, by middleware type or, for a delegate, by the
+    /// method it runs — a lambda by the type it is written in. Not what the host adds around it
+    /// (routing and endpoints implicitly, startup filters). Null when not read.
+    /// </summary>
+    public List<string>? Pipeline { get; set; }
+
+    /// <summary>The health checks registered, by name: two services with one name fail the composed host's health endpoint.</summary>
+    public List<string>? HealthChecks { get; set; }
+
+    /// <summary>The authentication schemes, "name (handler type)": a scheme added twice fails the composed host at startup.</summary>
+    public List<string>? AuthenticationSchemes { get; set; }
+
+    /// <summary>
+    /// What each statement of the program contributed, when the probe ran an instrumented build of
+    /// it (<c>--marks</c>): its registrations, hosted services, middleware and endpoints, as indexes
+    /// into the lists above. Null when the probe did not.
+    /// </summary>
+    public List<ProbeStatement>? Statements { get; set; }
+
+    /// <summary>Why <see cref="Statements"/> is missing or not to be relied on, when it is.</summary>
+    public string? StatementsNote { get; set; }
 
     public ProbeAspireModel? Aspire { get; set; }
 
@@ -124,6 +154,41 @@ internal sealed class ProbeService
     /// false on the ones it overrides. A refactoring that flips registration order flips these.
     /// </summary>
     public bool? Wins { get; set; }
+}
+
+/// <summary>What one statement of the program added to the host, read between the marks before and after it.</summary>
+internal sealed class ProbeStatement
+{
+    /// <summary>The statement, as the instrumentation named it.</summary>
+    public string Id { get; set; } = "";
+
+    /// <summary>Indexes into <see cref="ProbeOutput.Services"/>.</summary>
+    public List<int>? Services { get; set; }
+
+    /// <summary>Registrations that touch no application type, by the assembly of the service type.</summary>
+    public SortedDictionary<string, int>? FrameworkServices { get; set; }
+
+    /// <summary>
+    /// Its registrations by the application assemblies they name — service, implementation, a
+    /// generic argument, the method a factory runs: whose code it registers, for the tool to weigh
+    /// against what is the service's own.
+    /// </summary>
+    public SortedDictionary<string, int>? Application { get; set; }
+
+    /// <summary>Indexes into <see cref="ProbeOutput.HostedServices"/>.</summary>
+    public List<int>? HostedServices { get; set; }
+
+    /// <summary>How many registrations made before it were gone after it: a Remove or a Replace.</summary>
+    public int? Removed { get; set; }
+
+    /// <summary>Indexes into <see cref="ProbeOutput.Pipeline"/>.</summary>
+    public List<int>? Middleware { get; set; }
+
+    /// <summary>Indexes into <see cref="ProbeOutput.Endpoints"/>.</summary>
+    public List<int>? Endpoints { get; set; }
+
+    /// <summary>Endpoint sources it added whose endpoints could not be told apart from another statement's.</summary>
+    public List<string>? Sources { get; set; }
 }
 
 internal sealed class ProbeModule
@@ -212,6 +277,10 @@ internal sealed class ProbeEndpoint
     public List<string>? Authorization { get; set; }
 
     public bool AllowAnonymous { get; set; }
+
+    /// <summary>The endpoint it describes, while the probe attributes it to a statement; never written.</summary>
+    [JsonIgnore]
+    public object? Origin { get; set; }
 }
 
 internal sealed class ProbeError
@@ -512,6 +581,7 @@ internal static class StaticAssets
     /// </summary>
     public static int Collapse(List<ProbeEndpoint> endpoints)
     {
+        var origin = endpoints.FirstOrDefault(e => e.Kind == "static-assets" || (e.Kind == "other" && e.Assembly == Assembly))?.Origin;
         var count = endpoints.RemoveAll(e => e.Kind == "static-assets" || (e.Kind == "other" && e.Assembly == Assembly));
         if (count > 0)
         {
@@ -520,6 +590,7 @@ internal static class StaticAssets
                 Kind = "static-assets",
                 DisplayName = $"{count} static asset endpoints (MapStaticAssets)",
                 Assembly = Assembly,
+                Origin = origin,
             });
         }
 

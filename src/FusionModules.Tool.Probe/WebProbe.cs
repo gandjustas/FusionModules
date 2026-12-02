@@ -46,6 +46,9 @@ internal static class WebProbe
     // Why the WebApplication could not be found, when it could not: said if the endpoints are then missing.
     private static string? attachNote = "the host was never seen being built";
 
+    // How much of the WebApplication's middleware the program added: counted as the pipeline is built.
+    private static int? programPipeline;
+
     public static void ReplaceServer(IServiceCollection services)
     {
         services.AddSingleton<IServer, NoopServer>();
@@ -352,6 +355,104 @@ internal static class WebProbe
         }
     }
 
+    /// <summary>
+    /// A GET of each endpoint without route parameters, and of each Swagger document the application
+    /// generates, sent in memory to the started pipeline — fifty at most, eight at a time, three
+    /// seconds each, twenty in all: what a request gets, before and after. Eight at a time, so that
+    /// pages waiting on an address nobody listens at do not use up the twenty seconds of the paths
+    /// after them (MultiShop's 27 API paths after WebUI's pages).
+    /// </summary>
+    public static void Request(IServiceProvider services, ProbeOutput result)
+    {
+        if (services.GetService<IServer>() is not NoopServer { Send: { } send } || result.Endpoints is null)
+        {
+            return;
+        }
+
+        var budget = System.Diagnostics.Stopwatch.StartNew();
+        var paths = result.Endpoints
+            .Where(endpoint => (endpoint.Methods is null || endpoint.Methods.Contains("GET")) && endpoint.Route is { } route && !route.Contains('{') && !route.Contains('*'))
+            .Select(endpoint => "/" + endpoint.Route!.TrimStart('/'))
+            .Concat(SwaggerDocuments(services))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.Ordinal)
+            .Take(50)
+            .ToList();
+        using var gate = new SemaphoreSlim(8);
+        var answers = paths.Select(path => Task.Run(async () =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                return Answer(path);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        })).ToList();
+        Task.WaitAll([.. answers], TimeSpan.FromSeconds(30));
+        result.Responses = [.. paths.Select((path, index) => answers[index].IsCompletedSuccessfully ? answers[index].Result : $"GET {path} timeout")];
+
+        string Answer(string path)
+        {
+            if (budget.Elapsed > TimeSpan.FromSeconds(20))
+            {
+                return $"GET {path} not sent";
+            }
+
+            var sent = Task.Run(() => send(path, "http"));
+            if (!sent.Wait(TimeSpan.FromSeconds(3)))
+            {
+                return $"GET {path} timeout";
+            }
+
+            // Redirected to HTTPS, the same path: what it answers there too, as a browser would follow.
+            var answer = sent.Result;
+            if (System.Text.RegularExpressions.Regex.IsMatch(answer, @"^30[78] → https://[^/]+" + System.Text.RegularExpressions.Regex.Escape(path) + "$"))
+            {
+                var secure = Task.Run(() => send(path, "https"));
+                answer = $"{answer[..3]} https {(secure.Wait(TimeSpan.FromSeconds(3)) ? secure.Result.Split(" → ")[0] : "timeout")}";
+            }
+            else if (answer.Contains(" → ", StringComparison.Ordinal))
+            {
+                // Elsewhere: the code, without the address (its port is the run's own).
+                answer = answer[..3];
+            }
+
+            return $"GET {path} {answer}";
+        }
+    }
+
+    /// <summary>
+    /// The paths of the Swagger documents Swashbuckle generates — middleware, not an endpoint, so not
+    /// among the endpoints: progcoder's joined host answered /swagger/v1/swagger.json with 500 (one
+    /// schemaId for two modules' ProductDto) and the probe never asked.
+    /// </summary>
+    private static IEnumerable<string> SwaggerDocuments(IServiceProvider services)
+    {
+        var options = AppDomain.CurrentDomain.GetAssemblies().Where(assembly => assembly.GetName().Name == "Swashbuckle.AspNetCore.SwaggerGen")
+            .Select(assembly => assembly.GetType("Swashbuckle.AspNetCore.SwaggerGen.SwaggerGeneratorOptions")).FirstOrDefault(type => type is not null);
+        if (options is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            var holder = services.GetService(typeof(Microsoft.Extensions.Options.IOptions<>).MakeGenericType(options));
+            var value = holder?.GetType().GetProperty("Value")?.GetValue(holder);
+            return value?.GetType().GetProperty("SwaggerDocs")?.GetValue(value) is System.Collections.IDictionary documents
+                ? [.. documents.Keys.Cast<object>().Select(name => $"/swagger/{name}/swagger.json")]
+                : [];
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Options that fail to build fail the document too: its request says so.
+            return ["/swagger/v1/swagger.json"];
+        }
+    }
+
     public static void ReadEndpoints(IServiceProvider services, bool started, ProbeOutput result)
     {
         List<Endpoint>? endpoints = null;
@@ -382,6 +483,31 @@ internal static class WebProbe
             result.Errors.Add(ProbeError.Of("endpoints", $"The WebApplication's own route builder could not be read: {attachNote}."));
         }
 
+        try
+        {
+            if (WebMarks.Pipeline(Application()) is { } pipeline)
+            {
+                result.Pipeline = programPipeline is { } count && count <= pipeline.Names.Count ? pipeline.Names[..count] : pipeline.Names;
+                WebMarks.PipelineComponents = pipeline.Components;
+            }
+        }
+        catch (Exception exception)
+        {
+            result.Errors.Add(ProbeError.From("pipeline", exception));
+        }
+
+        try
+        {
+            if (services.GetService<Microsoft.AspNetCore.Authentication.IAuthenticationSchemeProvider>() is { } schemes)
+            {
+                result.AuthenticationSchemes = [.. schemes.GetAllSchemesAsync().GetAwaiter().GetResult().Select(scheme => $"{scheme.Name} ({TypeNames.Of(scheme.HandlerType)})")];
+            }
+        }
+        catch (Exception exception)
+        {
+            result.Errors.Add(ProbeError.From("authentication", exception));
+        }
+
         result.Endpoints = endpoints is null ? null : [];
         result.EndpointsReadFrom = source;
         foreach (var endpoint in endpoints ?? [])
@@ -394,7 +520,9 @@ internal static class WebProbe
 
             try
             {
-                result.Endpoints!.Add(Describe(endpoint, pageLoader));
+                var described = Describe(endpoint, pageLoader);
+                described.Origin = StatementMarks.Enabled ? endpoint : null;
+                result.Endpoints!.Add(described);
             }
             catch (Exception exception)
             {
@@ -659,6 +787,8 @@ internal static class WebProbe
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            // The program's own middleware, before the host adds what it adds while building.
+            programPipeline = WebMarks.Pipeline(Application())?.Components.Count;
             try
             {
                 next(app);
@@ -674,20 +804,123 @@ internal static class WebProbe
     /// <summary>The server GetDocument.Insider swaps in: the pipeline is built, nothing listens.</summary>
     private sealed class NoopServer : IServer
     {
-        public NoopServer()
+        public NoopServer(Microsoft.Extensions.Configuration.IConfiguration configuration)
         {
-            Features.Set<IServerAddressesFeature>(new ServerAddressesFeature());
+            // The addresses Kestrel would listen on, as it reads them: what HTTPS redirection asks
+            // the server for when no HTTPS port is configured. Kestrel:Endpoints first, then urls.
+            var addresses = new ServerAddressesFeature();
+            var endpoints = configuration.GetSection("Kestrel:Endpoints").GetChildren().Select(endpoint => endpoint["Url"]).OfType<string>().ToList();
+            var urls = endpoints.Count > 0 ? endpoints : (configuration["urls"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            foreach (var url in urls)
+            {
+                addresses.Addresses.Add(url);
+            }
+
+            Features.Set<IServerAddressesFeature>(addresses);
         }
 
         public IFeatureCollection Features { get; } = new FeatureCollection();
 
+        /// <summary>A GET sent to the started application in memory: its status code, and for a server error the exception behind it.</summary>
+        public Func<string, string, Task<string>>? Send { get; private set; }
+
         public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken)
-            where TContext : notnull => Task.CompletedTask;
+            where TContext : notnull
+        {
+            RequestFailures.Listen();
+            Send = async (path, scheme) =>
+            {
+                var failed = new System.Runtime.CompilerServices.StrongBox<Exception?>();
+                RequestFailures.Current.Value = failed;
+                var features = new FeatureCollection();
+                var response = new HttpResponseFeature();
+                features.Set<IHttpRequestFeature>(new HttpRequestFeature
+                {
+                    Method = "GET",
+                    Scheme = scheme,
+                    Protocol = "HTTP/1.1",
+                    Path = path,
+                    Headers = new HeaderDictionary { ["Host"] = "localhost" },
+                });
+                features.Set<IHttpResponseFeature>(response);
+                features.Set<IHttpResponseBodyFeature>(new StreamResponseBodyFeature(new MemoryStream()));
+                features.Set<IHttpRequestLifetimeFeature>(new HttpRequestLifetimeFeature());
+                var context = application.CreateContext(features);
+                Exception? failure = null;
+                try
+                {
+                    await application.ProcessRequestAsync(context);
+                }
+                catch (Exception exception)
+                {
+                    failure = exception;
+                    response.StatusCode = 500;
+                }
+
+                application.DisposeContext(context, failure);
+                return response.StatusCode >= 500 && (failure ?? failed.Value) is { } thrown
+                    ? $"{response.StatusCode} ({thrown.GetType().FullName}: {RequestFailures.FirstLine(thrown.Message)})"
+                    : response.StatusCode is 307 or 308 && response.Headers.Location is { Count: > 0 } location
+                        ? $"{response.StatusCode} → {location}"
+                        : response.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            };
+
+            return Task.CompletedTask;
+        }
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         public void Dispose()
         {
         }
+    }
+}
+
+/// <summary>
+/// The exception behind a request's server error, where middleware (an exception handler, the
+/// developer page) caught it and answered 500: ASP.NET Core's diagnostics events carry it.
+/// </summary>
+internal sealed class RequestFailures : IObserver<System.Diagnostics.DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
+{
+    private static readonly RequestFailures Instance = new();
+    private static IDisposable? all;
+
+    /// <summary>The request's own box, flowing with it: requests are sent eight at a time.</summary>
+    public static readonly AsyncLocal<System.Runtime.CompilerServices.StrongBox<Exception?>?> Current = new();
+
+    public static void Listen() => all ??= System.Diagnostics.DiagnosticListener.AllListeners.Subscribe(Instance);
+
+    public static string FirstLine(string message)
+    {
+        // The message's lines in one: an ambiguous match lists the endpoints on the lines after its first.
+        var line = string.Join("; ", message.Split('\n').Select(part => part.Trim()).Where(part => part.Length > 0));
+        return line.Length > 400 ? line[..400] + "…" : line;
+    }
+
+    public void OnNext(System.Diagnostics.DiagnosticListener value)
+    {
+        if (value.Name == "Microsoft.AspNetCore")
+        {
+            value.Subscribe(this);
+        }
+    }
+
+    public void OnNext(KeyValuePair<string, object?> value)
+    {
+        if (value.Key.EndsWith("UnhandledException", StringComparison.Ordinal) || value.Key.EndsWith("HandledException", StringComparison.Ordinal))
+        {
+            if (Current.Value is { Value: null } box)
+            {
+                box.Value = value.Value?.GetType().GetProperty("exception")?.GetValue(value.Value) as Exception;
+            }
+        }
+    }
+
+    public void OnCompleted()
+    {
+    }
+
+    public void OnError(Exception error)
+    {
     }
 }

@@ -225,7 +225,7 @@ internal static class ProjectEvaluator
         "OutputType", "TargetFramework", "TargetFrameworks", "AssemblyName", "IsTestProject", "IsAspireHost",
         "UsingMicrosoftNETSdkWeb", "UsingMicrosoftNETSdkWorker", "UsingMicrosoftNETSdkRazor", "UsingMicrosoftNETSdkBlazorWebAssembly",
         "UseMaui", "UseWPF", "UseWindowsForms", "UserSecretsId", "ContainerRepository", "EnableSdkContainerSupport",
-        "TargetPath", "ProjectDepsFilePath", "ProjectRuntimeConfigFilePath", "ProjectAssetsFile",
+        "TargetPath", "ProjectDepsFilePath", "ProjectRuntimeConfigFilePath", "ProjectAssetsFile", "CompilerGeneratedFilesOutputPath",
     ];
 
     private static readonly string[] Items = ["ProjectReference", "PackageReference", "PackageVersion", "FrameworkReference"];
@@ -361,6 +361,7 @@ internal static class ProjectEvaluator
         project.OutputType = Property("OutputType");
         project.TargetPath = Property("TargetPath");
         project.ProjectAssetsFile = Property("ProjectAssetsFile");
+        project.GeneratedFilesPath = Property("CompilerGeneratedFilesOutputPath");
 
         var centralVersions = Group("PackageVersion")
             .GroupBy(i => i["Identity"], StringComparer.OrdinalIgnoreCase)

@@ -49,6 +49,8 @@ internal sealed record TopologyReport(List<string> Hosts, List<string> WithoutRu
         Add(collisions.TypeNames.Count, "type name", " from two assemblies", " from two assemblies");
         Add(collisions.ConfigurationKeys.Count, "configuration key", " with two values", " with two values");
         Add(collisions.DbContexts.Count, "DbContext", " with two databases", " with two databases");
+        Add(collisions.HealthChecks.Count, "health check name", " in two services", " in two services");
+        Add(collisions.AuthenticationSchemes.Count, "authentication scheme", " in two services", " in two services");
         return counts;
 
         void Add(int count, string what, string one, string many)
@@ -103,6 +105,13 @@ internal sealed record TopologyReport(List<string> Hosts, List<string> WithoutRu
             "In one host one of them writes to the other's database: give each its own connection string name, or move them into one model (FusionModules.EntityFrameworkCore).",
             Collisions.DbContexts, collision => collision.Type,
             collision => collision.Sites.Select(site => $"{site.Service}: {site.Provider ?? "?"}: {site.ConnectionString ?? "(no connection string)"}"));
+
+        Section(writer, "One health check name, two checks",
+            "The health check service refuses duplicate names: name each (name: \"<check>-<service>\"); dotnet modules convert names those it finds in a service's own code.",
+            Collisions.HealthChecks, collision => collision.Name, collision => collision.Sites.Select(site => site.Service));
+        Section(writer, "One authentication scheme, two services",
+            "A scheme is added once per host: the second AddJwtBearer of one name throws at startup. Add it once, in the host, or give each module's its own name.",
+            Collisions.AuthenticationSchemes, collision => collision.Name, collision => collision.Sites.Select(site => $"{site.Service}: {site.Where}"));
 
         var counts = Counts(Collisions);
         writer.WriteLine(counts.Count == 0 ? "Nothing collides." : string.Join(", ", counts) + ".");

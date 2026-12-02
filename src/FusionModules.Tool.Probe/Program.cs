@@ -10,7 +10,11 @@ namespace FusionModules.Tool.Probe;
 //   dotnet exec --depsfile App.deps.json --runtimeconfig App.runtimeconfig.json
 //               [--additionalprobingpath <nuget packages>] FusionModules.Tool.Probe.dll
 //               --assembly <App.dll> --output <result.json> [--mode service|apphost]
-//               [--timeout <seconds>] [--all-services] [-- <application arguments>]
+//               [--timeout <seconds>] [--all-services] [--marks] [--fallback <directory>]
+//               [-- <application arguments>]
+//
+// --marks: the assembly is an instrumented build of the program, calling back after each statement
+// (StatementMarks); --fallback: where the rest of its build output is.
 //
 // Always exits 0 once it has written its result; what went wrong is in the result's errors.
 internal static class Program
@@ -26,6 +30,7 @@ internal static class Program
         var mode = "service";
         var timeout = TimeSpan.FromSeconds(60);
         var allServices = false;
+        string? fallback = null;
         var applicationArguments = new List<string>();
 
         for (var i = 0; i < args.Length; i++)
@@ -37,6 +42,9 @@ internal static class Program
                 case "--mode": mode = args[++i]; break;
                 case "--timeout": timeout = TimeSpan.FromSeconds(double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture)); break;
                 case "--all-services": allServices = true; break;
+                case "--marks": StatementMarks.Install(); break;
+                case "--run-startup-work": ServiceProbe.RunStartupWork = true; break;
+                case "--fallback": fallback = args[++i]; break;
                 case "--fake-address": ErrorHints.FakeAddress = args[++i]; break;
                 case "--":
                     applicationArguments.AddRange(args.Skip(i + 1));
@@ -68,6 +76,12 @@ internal static class Program
             AssemblyLoadContext.Default.Resolving += (context, name) =>
             {
                 var candidate = Path.Combine(targetDirectory, name.Name + ".dll");
+                if (!File.Exists(candidate) && fallback is not null)
+                {
+                    // An instrumented build of the program alone, beside the build it was made from.
+                    candidate = Path.Combine(fallback, name.Name + ".dll");
+                }
+
                 return File.Exists(candidate) ? context.LoadFromAssemblyPath(candidate) : null;
             };
 
@@ -94,6 +108,11 @@ internal static class Program
             {
                 // What HostFactoryResolver itself falls back to, and enough for WebApplicationBuilder.
                 applicationArguments.AddRange(["--applicationName", target.GetName().Name!]);
+            }
+
+            if (fallback is not null && !string.Equals(target.Location, assemblyPath, StringComparison.OrdinalIgnoreCase))
+            {
+                result.StatementsNote = $"the instrumented build was not the one loaded: {target.Location}";
             }
 
             if (mode == "apphost")

@@ -66,6 +66,7 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
         document.Collisions = Collisions.Find(document.Hosts);
         Redact(document);
         document.DurationMs = stopwatch.ElapsedMilliseconds;
+        document.Sources = SourceFingerprint.Of(document.Root);
         return document;
     }
 
@@ -615,8 +616,9 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
         log($"Building {distinctProjects.Count} host project(s)");
         var build = await HostBuilder.BuildAsync(distinctProjects, projects, input.Root, workspace, options.Framework, cancellationToken);
 
-        log($"Probing {hosts.Count} host(s), {options.Parallelism} at a time");
+        log($"Probing {hosts.Count} host(s), {options.Parallelism} at a time{(options.Statements ? ", each a second time instrumented" : "")}");
         using var gate = new SemaphoreSlim(options.Parallelism);
+        using var facts = options.Statements ? new StatementFacts(workspace, options) : null;
         await Task.WhenAll(hosts.Select(async h =>
         {
             if (build[h.Project.FullPath] is { Count: > 0 } errors)
@@ -631,6 +633,24 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
             try
             {
                 h.Host.Runtime = await ProbeWithFakesAsync(h.Project, h.Host, cancellationToken);
+                if (facts is not null)
+                {
+                    string? why;
+                    try
+                    {
+                        why = await facts.AttachAsync(h.Project, h.Host, cancellationToken);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        why = $"{exception.GetType().Name}: {exception.Message}";
+                    }
+
+                    if (why is not null && h.Host.Runtime is { } runtime)
+                    {
+                        runtime.StatementsNote = why;
+                    }
+                }
+
                 log(ProgressLine(h.Host.Service, h.Host.Runtime));
                 if (h.Host.Runtime.Status is not "started")
                 {

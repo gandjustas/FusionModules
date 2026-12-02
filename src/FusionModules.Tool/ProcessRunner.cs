@@ -37,6 +37,25 @@ internal static class ProcessRunner
     private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// A build of the tool's own, in processes of its own: no MSBuild node, compiler server or Razor
+    /// server lives on after it, and none started earlier — by the user, by another run, with
+    /// another environment — is used by it. A Razor server left over from another environment once
+    /// built the inventory's Razor hosts with RZ1021, which read as a host that changed. Nobody
+    /// else's process is stopped; the tool simply does not talk to them. As environment variables,
+    /// which MSBuild reads as properties, so every build the tool starts gets them.
+    /// </summary>
+    /// <summary>The variables the tool's process started with: see <see cref="RunAsync"/>. Set once, in Main.</summary>
+    internal static HashSet<string>? Inherited { get; set; }
+
+    internal static readonly IReadOnlyList<(string Name, string Value)> OwnBuild =
+    [
+        ("MSBUILDDISABLENODEREUSE", "1"),
+        ("DOTNET_CLI_USE_MSBUILD_SERVER", "0"),
+        ("UseSharedCompilation", "false"),
+        ("UseRazorBuildServer", "false"),
+    ];
+
+    /// <summary>
     /// Runs a process to its end or its timeout, whichever comes first, killing its tree on timeout.
     /// <paramref name="application"/> marks a process that runs the application's own code (the
     /// probe, the AppHost's manifest publisher): it does not inherit the shell's application
@@ -73,6 +92,17 @@ internal static class ProcessRunner
             start.Environment.Remove(name);
         }
 
+        // What the tool's own process acquired after it started — MSBuildLocator's and the
+        // workspace's variables — is not a child's: a dotnet format started with them loads the
+        // project otherwise, and fixes nothing.
+        if (Inherited is { } inherited)
+        {
+            foreach (var name in start.Environment.Keys.Where(name => !inherited.Contains(name)).ToList())
+            {
+                start.Environment.Remove(name);
+            }
+        }
+
         if (application)
         {
             foreach (var name in start.Environment.Keys.Where(IsApplicationSetting).ToList())
@@ -87,6 +117,10 @@ internal static class ProcessRunner
         start.Environment["DOTNET_NOLOGO"] = "1";
         start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         start.Environment["DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE"] = "1";
+        foreach (var (name, value) in OwnBuild)
+        {
+            start.Environment[name] = value;
+        }
 
         if (environment is not null)
         {

@@ -63,8 +63,8 @@ public class ComparisonTests
 
         var host = Comparison.Compare(before, after).Hosts.Single();
 
-        await Assert.That(host.Differences).IsEquivalentTo(["+ error services: error"]);
-        await Assert.That(host.Notes).IsEquivalentTo(["- error endpoints: error"]);
+        await Assert.That(host.Differences).IsEquivalentTo(["+ error services: error — broken"]);
+        await Assert.That(host.Notes).IsEquivalentTo(["- error endpoints: error — could not read"]);
     }
 
     [Test]
@@ -183,6 +183,27 @@ public class ComparisonTests
             "- model Shop.ShopContext: Shop.Order: EntityType / Keys / Id PK",
             "+ model Shop.ShopContext: Shop.Order: EntityType / Keys / Number PK",
         ]);
+    }
+
+    [Test]
+    public async Task APathThatTimedOutOnOneSide_IsANote_NotADifference()
+    {
+        // mgms dice: /state timed out before convert and answered 402 after a comment was deleted.
+        static HostInfo Answering(params string[] responses)
+        {
+            var host = Host("dice", []);
+            host.Runtime!.Responses = [.. responses];
+            return host;
+        }
+
+        var before = Document(Answering("GET /api/v1/dice/state timeout", "GET /health 200"));
+        var after = Document(Answering("GET /api/v1/dice/state 402", "GET /health 200"));
+        var changed = Document(Answering("GET /api/v1/dice/state 402", "GET /health 500"));
+
+        var host = Comparison.Compare(before, after).Hosts.Single();
+        await Assert.That(host.Differences).IsEmpty();
+        await Assert.That(host.Notes).Contains("response GET /api/v1/dice/state: timed out before, not compared");
+        await Assert.That(Comparison.Compare(before, changed).Hosts.Single().Differences).IsEquivalentTo(["- response GET /health 200", "+ response GET /health 500"]);
     }
 
     private static HostInfo WithContext(string service, ProbeDbModel? model)
