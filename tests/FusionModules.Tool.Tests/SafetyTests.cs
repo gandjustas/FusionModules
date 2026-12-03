@@ -66,7 +66,7 @@ public class SafetyTests
                 new()
                 {
                     Name = "api", Type = "ProjectResource",
-                    Environment = new()
+                    Environment = new(StringComparer.Ordinal)
                     {
                         ["ConnectionStrings__kurrentdb"] = "{kurrentdb.connectionString}",
                         ["ConnectionStrings__catalogdb"] = "{catalogdb.connectionString}",
@@ -100,7 +100,7 @@ public class SafetyTests
                     Endpoints = [new() { Name = "tcp", Scheme = "redis", TargetPort = 6379 }],
                     ConnectionString = "{redis.bindings.tcp.host}:{redis.bindings.tcp.port},password={redis-password.value}{cond-redis-bindings-tcp-tlsenabled-d148d83a.connectionString}",
                 },
-                new() { Name = "api", Type = "ProjectResource", Environment = new() { ["ConnectionStrings__redis"] = "{redis.connectionString}" } },
+                new() { Name = "api", Type = "ProjectResource", Environment = new(StringComparer.Ordinal) { ["ConnectionStrings__redis"] = "{redis.connectionString}" } },
             ],
         };
 
@@ -125,7 +125,7 @@ public class SafetyTests
                 new()
                 {
                     Name = "api", Type = "ProjectResource",
-                    Environment = new() { ["DB_PASSWORD"] = "{postgres-password.value}", ["Jwt__Key"] = "{jwt-key.value}", ["ConnectionStrings__db"] = "{postgres.connectionString}" },
+                    Environment = new(StringComparer.Ordinal) { ["DB_PASSWORD"] = "{postgres-password.value}", ["Jwt__Key"] = "{jwt-key.value}", ["ConnectionStrings__db"] = "{postgres.connectionString}" },
                 },
             ],
         };
@@ -149,7 +149,7 @@ public class SafetyTests
                     Name = "api", Type = "ProjectResource",
                     // Publish mode: endpoints without ports.
                     Endpoints = [new() { Name = "http", Scheme = "http" }, new() { Name = "https", Scheme = "https" }],
-                    Environment = new() { ["ASPNETCORE_URLS"] = "{api.bindings.http.url};{api.bindings.https.url};{api.bindings.http.url}" },
+                    Environment = new(StringComparer.Ordinal) { ["ASPNETCORE_URLS"] = "{api.bindings.http.url};{api.bindings.https.url};{api.bindings.http.url}" },
                 },
             ],
         };
@@ -204,7 +204,7 @@ public class SafetyTests
     [Test]
     public async Task FreeText_LosesEveryKnownSecretValue_SpacesAndAll()
     {
-        var known = new HashSet<string>();
+        var known = new HashSet<string>(StringComparer.Ordinal);
         Secrets.CollectSecrets("Redis__Password", "two words!", known);
         Secrets.CollectSecrets("ConnectionStrings:db", "Host=db;Password=Sup3rSecret", known);
         Secrets.CollectSecrets("Short__Password", "abc", known);

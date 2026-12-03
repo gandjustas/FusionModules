@@ -59,7 +59,7 @@ internal static class TypeNames
         return forms
             .SelectMany(form => form.Contains('+') ? new[] { form, form.Replace('+', '.') } : [form])
             .Select(TopologyConventions.WithoutWhitespace)
-            .Distinct();
+            .Distinct(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -109,6 +109,6 @@ internal static class TypeNames
     private static int Arity(string segment)
     {
         var tick = segment.IndexOf('`');
-        return tick >= 0 && int.TryParse(segment.AsSpan(tick + 1), out var arity) ? arity : 0;
+        return tick >= 0 && int.TryParse(segment.AsSpan(tick + 1), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var arity) ? arity : 0;
     }
 }

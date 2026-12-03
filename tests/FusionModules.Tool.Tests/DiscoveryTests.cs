@@ -125,7 +125,7 @@ public class DiscoveryTests
         var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"], "--no-docker");
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("compose");
-        var services = document.Deployment.Services.ToDictionary(s => s.Name);
+        var services = document.Deployment.Services.ToDictionary(s => s.Name, StringComparer.Ordinal);
         await Assert.That((services["catalog-api"].Kind, services["catalog-api"].Project, services["catalog-api"].MappedBy))
             .IsEqualTo(("project", "src/Catalog.Api/Catalog.Api.csproj", "service-name"));
         await Assert.That(services["catalog_worker_outbox"].Project).IsEqualTo("src/Catalog.Worker.Outbox/Catalog.Worker.Outbox.csproj");

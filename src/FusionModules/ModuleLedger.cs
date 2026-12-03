@@ -29,7 +29,11 @@ internal sealed class ModuleLedger
 {
     private static readonly ConditionalWeakTable<IServiceCollection, ModuleLedger> PerHost = new();
 
+#if NET9_0_OR_GREATER
+    private readonly Lock _gate = new();
+#else
     private readonly object _gate = new();
+#endif
 
     /// <summary>
     /// The host's service collection, the table's key: final by the time <see cref="Validate"/> runs,

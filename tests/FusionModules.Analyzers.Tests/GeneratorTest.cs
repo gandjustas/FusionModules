@@ -118,7 +118,7 @@ internal static class GeneratorTest
             options["build_property.FusionModulesKnownModules"] = enabled;
         }
 
-        foreach (var (key, value) in globalOptions ?? [])
+        foreach (var (key, value) in globalOptions ?? [with(global::System.StringComparer.Ordinal)])
         {
             options[key] = value;
         }
@@ -144,13 +144,13 @@ internal static class GeneratorTest
 
     internal sealed class Options(Dictionary<string, string> globals, Dictionary<string, string>? trees = null) : AnalyzerConfigOptionsProvider
     {
-        private readonly Config _trees = new(trees ?? []);
+        private readonly Config _trees = new(trees ?? [with(global::System.StringComparer.Ordinal)]);
 
         public override AnalyzerConfigOptions GlobalOptions { get; } = new Config(globals);
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => _trees;
 
-        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => new Config([]);
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => new Config([with(global::System.StringComparer.Ordinal)]);
 
         private sealed class Config(Dictionary<string, string> values) : AnalyzerConfigOptions
         {

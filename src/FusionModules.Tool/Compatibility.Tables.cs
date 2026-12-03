@@ -20,7 +20,7 @@ internal static partial class Compatibility
         {
             var pairs = connection.Split(';', StringSplitOptions.RemoveEmptyEntries)
                 .Select(pair => pair.Split('=', 2)).Where(pair => pair.Length == 2)
-                .GroupBy(pair => pair[0].Trim().ToLowerInvariant()).ToDictionary(group => group.Key, group => group.Last()[1].Trim(), StringComparer.Ordinal);
+                .GroupBy(pair => pair[0].Trim().ToLowerInvariant(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Last()[1].Trim(), StringComparer.Ordinal);
             string? Get(params string[] names) => names.Select(name => pairs.GetValueOrDefault(name)).FirstOrDefault(value => value is { Length: > 0 });
             if (Get("database", "initial catalog") is { } database)
             {
@@ -104,12 +104,12 @@ internal static partial class Compatibility
             .ToList();
 
         // One marker for the contexts that clash together.
-        foreach (var group in clashes.GroupBy(item => string.Join("|", item.Sites.Select(site => site.Context).Distinct().Order())))
+        foreach (var group in clashes.GroupBy(item => string.Join("|", item.Sites.Select(site => site.Context).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)), StringComparer.Ordinal))
         {
             var tables = group.Select(item => item.Table).ToList();
             var contexts = group.First().Sites;
             var places = new List<CardPlace>();
-            foreach (var (service, context, _, _) in contexts.DistinctBy(item => item.Context))
+            foreach (var (service, context, _, _) in contexts.DistinctBy(item => item.Context, StringComparer.Ordinal))
             {
                 var name = Qualifier.Replace(context, "");
                 foreach (var file in files.Own(service))
@@ -135,10 +135,10 @@ internal static partial class Compatibility
                 Kind = "shared-table",
                 StopsStart = true,
                 Key = $"shared-table|{string.Join(",", tables)}",
-                Title = $"The table{(tables.Count > 1 ? "s" : "")} {string.Join(", ", tables.Take(4))}{(tables.Count > 4 ? $" and {tables.Count - 4} more" : "")} mapped by the contexts of {string.Join(", ", contexts.Select(item => item.Service).Distinct())}",
-                Why = $"Each module's own code maps {string.Join(", ", tables)} ({string.Join(", ", contexts.Select(item => Qualifier.Replace(item.Entity, "")).Distinct())}). In one host a table and an entity have one owning module (MOD0017): the host's build stops.",
+                Title = $"The table{(tables.Count > 1 ? "s" : "")} {string.Join(", ", tables.Take(4))}{(tables.Count > 4 ? $" and {tables.Count - 4} more" : "")} mapped by the contexts of {string.Join(", ", contexts.Select(item => item.Service).Distinct(StringComparer.Ordinal))}",
+                Why = $"Each module's own code maps {string.Join(", ", tables)} ({string.Join(", ", contexts.Select(item => Qualifier.Replace(item.Entity, "")).Distinct(StringComparer.Ordinal))}). In one host a table and an entity have one owning module (MOD0017): the host's build stops.",
                 Choice = "One module owns them and the others use its context, or each module's copy gets a table of its own (a schema or a name per module). No edit is chosen here.",
-                Services = [.. contexts.Select(item => item.Service).Distinct()],
+                Services = [with(global::System.StringComparer.Ordinal), .. contexts.Select(item => item.Service).Distinct(StringComparer.Ordinal)],
                 Places = places,
             };
         }

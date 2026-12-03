@@ -13,7 +13,7 @@ namespace FusionModules.Analyzers.Tests;
 /// </summary>
 public class ProgramConversionCountTests
 {
-    private static readonly Dictionary<string, (FixtureProject[] Projects, string Program)> Solutions = new()
+    private static readonly Dictionary<string, (FixtureProject[] Projects, string Program)> Solutions = new(StringComparer.Ordinal)
     {
         ["eShop Ordering"] = (EShop.Ordering, "Ordering.API"),
         ["eShop Catalog"] = (EShop.Catalog, "Catalog.API"),

@@ -27,7 +27,7 @@ internal static class SourceTree
 
         // As Directory.EnumerateFiles with AllDirectories walks — hidden files and links included — but
         // not into a skipped folder at all, and past a folder it may not read.
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, MatchType = MatchType.Win32 };
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.None, MatchType = MatchType.Win32 };
         IEnumerable<string> onDisk = new FileSystemEnumerable<string>(directory, (ref FileSystemEntry entry) => entry.ToFullPath(), options)
         {
             ShouldRecursePredicate = (ref FileSystemEntry entry) => !Skipped.Contains(entry.FileName.ToString()),

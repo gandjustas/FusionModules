@@ -130,7 +130,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
             // output, linked rather than copied, but for the program itself and its symbols.
             Link(Path.GetDirectoryName(targetPath)!, directory, [name, Path.ChangeExtension(name, ".pdb")]);
 
-            var marked = await HostProber.ProbeAsync(project, host.Service, "service", host.Environment ?? new SortedDictionary<string, string>(), workspace, options, cancellationToken, instrumented: output);
+            var marked = await HostProber.ProbeAsync(project, host.Service, "service", host.Environment ?? new SortedDictionary<string, string>(StringComparer.Ordinal), workspace, options, cancellationToken, instrumented: output);
             if (marked.StatementsNote is { } note)
             {
                 return note;
@@ -420,7 +420,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
                 var start = (int)resource.Offset;
                 var bytes = content.AsSpan(start + 4, BitConverter.ToInt32(content.AsSpan(start, 4))).ToArray();
                 var name = metadata.GetString(resource.Name);
-                resources.Add(new ResourceDescription(name, () => new MemoryStream(bytes), (resource.Attributes & System.Reflection.ManifestResourceAttributes.Public) != 0));
+                resources.Add(new ResourceDescription(name, () => new MemoryStream(bytes), (resource.Attributes & System.Reflection.ManifestResourceAttributes.VisibilityMask) == System.Reflection.ManifestResourceAttributes.Public));
             }
         }
 
@@ -453,7 +453,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
         {
             if (was != now)
             {
-                unmatched.Add($"{now?.ToString() ?? "no"} {what} instead of {was?.ToString() ?? "none"}");
+                unmatched.Add($"{now?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "no"} {what} instead of {was?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
             }
         }
 
@@ -477,7 +477,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
         ordinary.Statements = statements;
         if (unmatched.Count > 0)
         {
-            ordinary.StatementsNote = $"the instrumented run composed what the ordinary one did not: {string.Join("; ", unmatched.Distinct().Take(5))}";
+            ordinary.StatementsNote = $"the instrumented run composed what the ordinary one did not: {string.Join("; ", unmatched.Distinct(StringComparer.Ordinal).Take(5))}";
             return ordinary.StatementsNote;
         }
 

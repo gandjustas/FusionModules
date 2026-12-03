@@ -588,7 +588,7 @@ internal static class WebProbe
             {
                 DisplayName = descriptor.DisplayName,
                 Route = descriptor.AttributeRouteInfo?.Template is { } template ? "/" + template.TrimStart('/') : null,
-                Methods = descriptor.ActionConstraints?.OfType<HttpMethodActionConstraint>().SelectMany(c => c.HttpMethods).Distinct().ToList() is { Count: > 0 } methods ? methods : null,
+                Methods = descriptor.ActionConstraints?.OfType<HttpMethodActionConstraint>().SelectMany(c => c.HttpMethods).Distinct(StringComparer.Ordinal).ToList() is { Count: > 0 } methods ? methods : null,
                 Name = descriptor.AttributeRouteInfo?.Name,
                 AllowAnonymous = descriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any(),
             };
@@ -608,7 +608,7 @@ internal static class WebProbe
                     continue;
             }
 
-            var authorization = descriptor.EndpointMetadata.OfType<IAuthorizeData>().Select(Authorization).Distinct().ToList();
+            var authorization = descriptor.EndpointMetadata.OfType<IAuthorizeData>().Select(Authorization).Distinct(StringComparer.Ordinal).ToList();
             description.Authorization = authorization.Count > 0 ? authorization : null;
             (result.Endpoints ??= []).Add(description);
             added++;
@@ -687,7 +687,7 @@ internal static class WebProbe
             authorization.Add("policy-object");
         }
 
-        description.Authorization = authorization.Count > 0 ? authorization.Distinct().ToList() : null;
+        description.Authorization = authorization.Count > 0 ? authorization.Distinct(StringComparer.Ordinal).ToList() : null;
         return description;
     }
 

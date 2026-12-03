@@ -13,6 +13,7 @@
 
 using System.Text;
 using System.Text.RegularExpressions;
+using Skillgen;
 
 var root = FindRepositoryRoot(AppContext.BaseDirectory);
 var source = Path.Combine(root, "skill", "skills", "fusion-modules");
@@ -96,7 +97,7 @@ List<Reference> ReadReferences()
         .Select(file =>
         {
             var content = File.ReadAllText(file).ReplaceLineEndings("\n");
-            var title = Regex.Match(content, @"^#\s+(.+)$", RegexOptions.Multiline).Groups[1].Value.Trim();
+            var title = Regex.Match(content, @"^#\s+(.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture).Groups[1].Value.Trim();
 
             return new Reference(Path.GetFileName(file), title, Slug(title), content);
         })];
@@ -128,7 +129,7 @@ string Linkify(string text, List<Reference> references)
 // Every heading down one level, so each reference's H1 sits under the skill's H1 rather than
 // competing with it.
 string Demote(string text) =>
-    Regex.Replace(text, @"^(#{1,5})\s", "#$1 ", RegexOptions.Multiline);
+    Regex.Replace(text, @"^(#{1,5})\s", "#$1 ", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 string Slug(string title) =>
     Regex.Replace(title.ToLowerInvariant(), @"[^a-z0-9]+", "-").Trim('-');
@@ -154,4 +155,7 @@ static string FindRepositoryRoot(string start)
     throw new InvalidOperationException($"No repository root above '{start}'.");
 }
 
-internal sealed record Reference(string FileName, string Title, string Anchor, string Content);
+namespace Skillgen
+{
+    internal sealed record Reference(string FileName, string Title, string Anchor, string Content);
+}

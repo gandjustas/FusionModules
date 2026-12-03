@@ -124,8 +124,8 @@ internal sealed partial class ProgramFacts(Dictionary<string, ProbeStatement> st
         }
 
         var parts = new List<string>();
-        var registrations = (statement.Application ?? []).Select(pair => $"{pair.Value} of {pair.Key}{(own.Contains(pair.Key) ? " (own)" : "")}")
-            .Concat((statement.FrameworkServices ?? []).Sum(pair => pair.Value) is > 0 and var framework ? [$"{framework} of packages"] : [])
+        var registrations = (statement.Application ?? [with(global::System.StringComparer.Ordinal)]).Select(pair => $"{pair.Value} of {pair.Key}{(own.Contains(pair.Key) ? " (own)" : "")}")
+            .Concat((statement.FrameworkServices ?? [with(global::System.StringComparer.Ordinal)]).Sum(pair => pair.Value) is > 0 and var framework ? [$"{framework} of packages"] : [])
             .ToList();
         if (registrations.Count > 0)
         {
@@ -149,7 +149,7 @@ internal sealed partial class ProgramFacts(Dictionary<string, ProbeStatement> st
 
         if (statement.Endpoints is { Count: > 0 } endpoints)
         {
-            var assemblies = endpoints.Select(index => runtime.Endpoints![index].Assembly ?? "framework").Distinct();
+            var assemblies = endpoints.Select(index => runtime.Endpoints![index].Assembly ?? "framework").Distinct(StringComparer.Ordinal);
             parts.Add($"{endpoints.Count} endpoints of {string.Join(", ", assemblies)}");
         }
 

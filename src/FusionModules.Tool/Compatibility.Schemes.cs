@@ -74,7 +74,7 @@ internal static partial class Compatibility
                         Why = $"{string.Join(", ", sites.Select(site => $"{site.Service}: {site.Handler}"))}. In one host the second module's call stops the start: \"Scheme already exists: {name}\". " +
                               "The shared code is every module's, so convert gives it no module's name.",
                         Choice = $"Either register '{name}' once for the process — out of the modules, in the host — with options every module can take (an audience each module checks in its own policy, say); or let the shared code take a scheme name from its caller, and have each module pass its own and authorize by it ([Authorize(AuthenticationSchemes = ...)], RequireAuthorization).",
-                        Services = [.. services],
+                        Services = [with(global::System.StringComparer.Ordinal), .. services],
                         Places = [.. common, .. found.Select(item => Waiting(view, item.File, item.Line, files.Lines(item.File)[item.Line]))],
                     };
                 }
@@ -84,7 +84,7 @@ internal static partial class Compatibility
 
             // Alike: one handler, one statement once lambda names are set aside, and the settings it
             // reads valued alike in every module's settings.
-            var handlers = sites.Where(site => registering.Contains(site.Service, StringComparer.OrdinalIgnoreCase)).Select(site => site.Handler).Distinct().ToList();
+            var handlers = sites.Where(site => registering.Contains(site.Service, StringComparer.OrdinalIgnoreCase)).Select(site => site.Handler).Distinct(StringComparer.Ordinal).ToList();
             var signatures = registering.Select(service =>
             {
                 var module = modules.First(candidate => string.Equals(candidate.Service, service, StringComparison.OrdinalIgnoreCase));
@@ -103,7 +103,7 @@ internal static partial class Compatibility
                     Title = $"The authentication scheme '{name}' is registered alike by {string.Join(", ", registering)}, and one process has one scheme of a name",
                     Why = $"{string.Join(", ", sites.Select(site => $"{site.Service}: {site.Handler}"))}; one statement, the same settings behind it. In one host the second registration stops the start: \"Scheme already exists: {name}\".",
                     Choice = $"One registration for the process: keep it in one module or move it to the host, and delete it from the others — each module authenticates by it as before.",
-                    Services = [.. registering],
+                    Services = [with(global::System.StringComparer.Ordinal), .. registering],
                     Places = [.. found.Select(item => Waiting(view, item.File, item.Line, files.Lines(item.File)[item.Line]))],
                 };
                 continue;
@@ -169,7 +169,7 @@ internal static partial class Compatibility
                       $". In one host the second registration stops the start: \"Scheme already exists: {name}\", and one registration would authenticate every module with one module's options." +
                       (fallback.Count > 0 ? $" A FallbackPolicy ({string.Join(", ", fallback)}) applies to every module's endpoints in one host: it is said here, not changed." : ""),
                 Choice = $"Each module's scheme is its own, named after its project — {string.Join(", ", renamed)} — in its registration, in its default scheme, and wherever its code authorizes ([Authorize], RequireAuthorization, a policy builder): each module authenticates with its own options, as it did. Where code names the scheme otherwise (a challenge, SignInAsync), it names the module's.",
-                Services = [.. registering],
+                Services = [with(global::System.StringComparer.Ordinal), .. registering],
                 Places = places,
             };
         }
@@ -220,8 +220,8 @@ internal static partial class Compatibility
     /// <summary>The settings a statement reads — keys and sections named in it — as the module values them.</summary>
     private static string SettingsRead(string statement, HostInfo module)
     {
-        var keys = ConfigurationKeyLiteral.Matches(statement).Select(match => match.Groups[1].Value).Distinct().ToList();
-        var values = (module.Configuration ?? []).Where(file => file.Key.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase))
+        var keys = ConfigurationKeyLiteral.Matches(statement).Select(match => match.Groups[1].Value).Distinct(StringComparer.Ordinal).ToList();
+        var values = (module.Configuration ?? [with(global::System.StringComparer.Ordinal)]).Where(file => file.Key.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase))
             .SelectMany(file => file.Value)
             .Where(entry => keys.Any(key => entry.Key.Equals(key, StringComparison.OrdinalIgnoreCase) || entry.Key.StartsWith(key + ":", StringComparison.OrdinalIgnoreCase)))
             .Select(entry => $"{entry.Key}={entry.Value}").Order(StringComparer.Ordinal);

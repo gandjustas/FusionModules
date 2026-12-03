@@ -121,7 +121,7 @@ public class KnownModulesGeneratorTests
         // compiles the result, so this also proves both overloads compile with it.
         var generated = await RunAsync(
             [new Module("Orders.Entities")],
-            globalOptions: new() { ["build_property.fusion_modules_allowed_service_collisions"] = "Shop.IPaymentGateway, IHandler<A, B>" });
+            globalOptions: new(StringComparer.Ordinal) { ["build_property.fusion_modules_allowed_service_collisions"] = "Shop.IPaymentGateway, IHandler<A, B>" });
 
         await Assert.That(generated).Contains("private const string AlternativeServicesKey = \"FusionModules:AlternativeServices\";");
         await Assert.That(generated).Contains("private const string AlternativeServices = \"IHandler<A,B>;Shop.IPaymentGateway\";");
@@ -136,7 +136,7 @@ public class KnownModulesGeneratorTests
         // the host's files rather than to the project.
         var generated = await RunAsync(
             [new Module("Orders.Entities")],
-            treeOptions: new() { ["fusion_modules_allowed_service_collisions"] = "IPaymentGateway" });
+            treeOptions: new(StringComparer.Ordinal) { ["fusion_modules_allowed_service_collisions"] = "IPaymentGateway" });
 
         await Assert.That(generated).Contains("private const string AlternativeServices = \"IPaymentGateway\";");
     }
@@ -147,7 +147,7 @@ public class KnownModulesGeneratorTests
         // The package declares the property as compiler-visible, so it is always there, empty.
         var generated = await RunAsync(
             [new Module("Orders.Entities")],
-            globalOptions: new() { ["build_property.fusion_modules_allowed_service_collisions"] = "" });
+            globalOptions: new(StringComparer.Ordinal) { ["build_property.fusion_modules_allowed_service_collisions"] = "" });
 
         await Assert.That(generated).Contains("public static TBuilder ValidateModules<TBuilder>");
         await Assert.That(generated).DoesNotContain("AlternativeServices");
@@ -172,7 +172,7 @@ public class KnownModulesGeneratorTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var driver = CSharpGeneratorDriver
-            .Create([new KnownModulesGenerator().AsSourceGenerator()], optionsProvider: new Options(new Dictionary<string, string>
+            .Create([new KnownModulesGenerator().AsSourceGenerator()], optionsProvider: new Options(new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["build_property.FusionModulesProjectKind"] = "Test",
             }))

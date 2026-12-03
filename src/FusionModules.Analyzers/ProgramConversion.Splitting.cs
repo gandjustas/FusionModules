@@ -80,7 +80,7 @@ internal static partial class ProgramConversion
             var parameter = parameters[i];
             if (!parameter.IsOptional ||
                 parameter.Type.SpecialType is not (SpecialType.System_String or SpecialType.System_Int32) ||
-                !parameter.GetAttributes().Any(attribute => CallerInfoAttributes.Contains(attribute.AttributeClass?.ToDisplayString())))
+                !parameter.GetAttributes().Any(attribute => CallerInfoAttributes.Contains(attribute.AttributeClass?.ToDisplayString(), StringComparer.Ordinal)))
             {
                 continue;
             }

@@ -44,7 +44,7 @@ internal sealed class ProbeCache(string directory)
             .Append(Path.GetFullPath(root)).Append('\n')
             .Append($"{host.Service}|{project.Path}|{host.TargetFramework}").Append('\n')
             .Append(evaluationInputs).Append('\n');
-        foreach (var (name, value) in host.Environment ?? [])
+        foreach (var (name, value) in host.Environment ?? [with(global::System.StringComparer.Ordinal)])
         {
             text.Append(name).Append('=').Append(value.Replace(FakeConfiguration.Address, "{fake}", StringComparison.Ordinal)).Append('\n');
         }

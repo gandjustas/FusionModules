@@ -209,15 +209,15 @@ public class CompatibilityTests
     {
         using var solution = new Solution();
         solution.Write("Shared/Site.cs", "public static class Site\n{\n    public static string Title(IConfiguration configuration) => configuration[\"Site:Title\"] ?? \"\";\n}\n");
-        var configuration = new Dictionary<string, SortedDictionary<string, SortedDictionary<string, string?>>>();
+        var configuration = new Dictionary<string, SortedDictionary<string, SortedDictionary<string, string?>>>(StringComparer.Ordinal);
         foreach (var module in new[] { "Alpha", "Beta" })
         {
             solution.Write($"{module}/appsettings.json", $"{{\n  \"Site\": {{\n    \"Title\": \"{module}\"\n  }}\n}}\n");
             solution.Write($"{module}/appsettings.Development.json", $"{{\n  \"Site\": {{\n    \"Title\": \"{module} dev\"\n  }}\n}}\n");
-            configuration[module] = new()
+            configuration[module] = new(StringComparer.Ordinal)
             {
-                ["appsettings.json"] = new() { ["Site:Title"] = module },
-                ["appsettings.Development.json"] = new() { ["Site:Title"] = $"{module} dev" },
+                ["appsettings.json"] = new(StringComparer.Ordinal) { ["Site:Title"] = module },
+                ["appsettings.Development.json"] = new(StringComparer.Ordinal) { ["Site:Title"] = $"{module} dev" },
             };
         }
 

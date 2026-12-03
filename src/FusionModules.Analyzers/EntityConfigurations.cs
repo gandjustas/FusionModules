@@ -866,7 +866,7 @@ internal static class EntityConfigurations
 
                     foreach (var reference in method.OriginalDefinition.DeclaringSyntaxReferences)
                     {
-                        if (reference.GetSyntax(cancellationToken).DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && TableCalls.Contains(token.ValueText)))
+                        if (reference.GetSyntax(cancellationToken).DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && TableCalls.Contains(token.ValueText, StringComparer.Ordinal)))
                         {
                             return true;
                         }
@@ -894,7 +894,7 @@ internal static class EntityConfigurations
             var mentions = new HashSet<ISymbol>(pieces.SelectMany(piece => piece.Mentions), SymbolEqualityComparer.Default);
             var moved = new List<Piece>();
             INamedTypeSymbol? target = null;
-            HashSet<string> named = [];
+            HashSet<string> named = [with(global::System.StringComparer.Ordinal)];
 
             if (existing.Count == 0 && applied.Count == 0)
             {

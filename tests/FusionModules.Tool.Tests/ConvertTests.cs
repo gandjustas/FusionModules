@@ -266,8 +266,8 @@ public class ConvertTests
                 Root = root,
                 Projects =
                 [
-                    new ProjectInfo { Path = "A/A.csproj", Name = "A", Properties = new() { ["UserSecretsId"] = "id-a" } },
-                    new ProjectInfo { Path = "B/B.csproj", Name = "B", Properties = new() { ["UserSecretsId"] = "id-b" } },
+                    new ProjectInfo { Path = "A/A.csproj", Name = "A", Properties = new(StringComparer.Ordinal) { ["UserSecretsId"] = "id-a" } },
+                    new ProjectInfo { Path = "B/B.csproj", Name = "B", Properties = new(StringComparer.Ordinal) { ["UserSecretsId"] = "id-b" } },
                 ],
             };
             List<HostInfo> modules = [new() { Service = "a", Project = "A/A.csproj" }, new() { Service = "b", Project = "B/B.csproj" }];

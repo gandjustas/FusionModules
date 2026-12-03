@@ -64,7 +64,7 @@ public class ProjectEvaluationTests
         await Assert.That(api.TargetFrameworks).IsEquivalentTo(["net8.0", "net10.0", "net11.0"]);
         await Assert.That(api.Properties!["UserSecretsId"]).IsEqualTo("shop-api");
 
-        var packages = api.PackageReferences.Where(p => p.Implicit is null).ToDictionary(p => p.Id, p => p.Requested);
+        var packages = api.PackageReferences.Where(p => p.Implicit is null).ToDictionary(p => p.Id, p => p.Requested, StringComparer.Ordinal);
         await Assert.That(packages["Polly"]).IsEqualTo("8.5.0");
         await Assert.That(packages["Dapper"]).IsEqualTo("2.1.66");
         // Conditioned on net11.0: there because the highest framework is the one evaluated.

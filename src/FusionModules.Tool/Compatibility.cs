@@ -146,7 +146,7 @@ internal static partial class Compatibility
     [GeneratedRegex(@"""[^""]+""\s*:\s*(""(?:[^""\\]|\\.)*""|[^,\s}]+)")]
     private static partial Regex JsonValue { get; }
 
-    [GeneratedRegex(@"[.\-](Tests?|Testing|IntegrationTests|UnitTests|FunctionalTests)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[.\-](Tests?|Testing|IntegrationTests|UnitTests|FunctionalTests)$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
     private static partial Regex TestProjectSuffix { get; }
 
     [GeneratedRegex(@"\(([^)]*)\)")]

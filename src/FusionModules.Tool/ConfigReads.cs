@@ -55,7 +55,7 @@ internal sealed partial class ConfigReads
                             qualified[$"{type}.{name}"] = value;
                         }
 
-                        (bare.TryGetValue(name, out var values) ? values : bare[name] = []).Add(value);
+                        (bare.TryGetValue(name, out var values) ? values : bare[name] = [with(global::System.StringComparer.Ordinal)]).Add(value);
                         break;
 
                     // A constant made of another: const string COMMON_DB = CommonDbContext.ConnectionName.
@@ -76,7 +76,7 @@ internal sealed partial class ConfigReads
                 if (!qualified.ContainsKey(qualifiedName) && qualified.TryGetValue(key, out var value))
                 {
                     qualified[qualifiedName] = value;
-                    (bare.TryGetValue(name, out var values) ? values : bare[name] = []).Add(value);
+                    (bare.TryGetValue(name, out var values) ? values : bare[name] = [with(global::System.StringComparer.Ordinal)]).Add(value);
                 }
             }
         }

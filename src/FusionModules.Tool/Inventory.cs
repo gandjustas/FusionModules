@@ -150,8 +150,8 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
             if (!restore.Succeeded)
             {
                 // Each project's own: a host's build counts only those of the projects it is made of.
-                restoreErrors = [.. HostBuilder.ErrorLines(restore.Output).Distinct()];
-                foreach (var group in restoreErrors.GroupBy(line => HostBuilder.ErrorProject(line) is { } project ? Relative(project) : Path.GetFileName(target)))
+                restoreErrors = [.. HostBuilder.ErrorLines(restore.Output).Distinct(StringComparer.Ordinal)];
+                foreach (var group in restoreErrors.GroupBy(line => HostBuilder.ErrorProject(line) is { } project ? Relative(project) : Path.GetFileName(target), StringComparer.Ordinal))
                 {
                     Error("restore", group.Key, string.Join("\n", group.Take(10)));
                 }
@@ -209,18 +209,18 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         // Every secret first, then every mask: an error of one host may quote another's password.
         foreach (var service in document.Deployment.Services)
         {
-            Collect((service.Environment ?? []).Select(e => (e.Key, e.Value)).Append(("", service.ConnectionString)));
+            Collect((service.Environment ?? [with(global::System.StringComparer.Ordinal)]).Select(e => (e.Key, e.Value)).Append(("", service.ConnectionString)));
         }
 
         foreach (var host in document.Hosts)
         {
-            Collect((host.Environment ?? []).Select(e => (e.Key, (string?)e.Value)));
+            Collect((host.Environment ?? [with(global::System.StringComparer.Ordinal)]).Select(e => (e.Key, (string?)e.Value)));
             Collect((host.Configuration?.Values ?? Enumerable.Empty<SortedDictionary<string, string?>>()).SelectMany(f => f.Select(e => (e.Key, e.Value))));
         }
 
         foreach (var resource in document.Aspire?.Resources ?? [])
         {
-            Collect((resource.Environment ?? []).Select(e => (e.Key, e.Value)).Append(("", resource.ConnectionString)));
+            Collect((resource.Environment ?? [with(global::System.StringComparer.Ordinal)]).Select(e => (e.Key, e.Value)).Append(("", resource.ConnectionString)));
         }
 
         string? Text(string? text) => Secrets.MaskText(text, known);
@@ -483,7 +483,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
             Type = project.Kind,
             Project = project.Path,
             LaunchProfile = profile?.Name,
-            Environment = profile is null || profile.Environment.Count == 0 ? null : new SortedDictionary<string, string?>(profile.Environment.ToDictionary(e => e.Key, e => (string?)e.Value), StringComparer.Ordinal),
+            Environment = profile is null || profile.Environment.Count == 0 ? null : new SortedDictionary<string, string?>(profile.Environment.ToDictionary(e => e.Key, e => (string?)e.Value, StringComparer.Ordinal), StringComparer.Ordinal),
             Ports = ListenUrls.Split(profile?.ApplicationUrl)
                 .Select(ListenUrls.Parse)
                 .OfType<Uri>()
@@ -979,7 +979,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         }
         else
         {
-            environment = (service.Environment ?? []).Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value!, StringComparer.OrdinalIgnoreCase);
+            environment = (service.Environment ?? [with(global::System.StringComparer.Ordinal)]).Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value!, StringComparer.OrdinalIgnoreCase);
             faked = [];
         }
 
@@ -1001,7 +1001,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
     private void ResolveScopes(IEnumerable<(DeploymentService Service, ProjectInfo Project)> hosts)
     {
         var names = hosts.SelectMany(h => new[] { h.Service.Name, h.Project.Name, h.Project.AssemblyName }).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        unscoped = [.. options.ScopedEnvironment.Where(e => !names.Contains(e.Scope)).Select(e => e.Scope)];
+        unscoped = [with(global::System.StringComparer.Ordinal), .. options.ScopedEnvironment.Where(e => !names.Contains(e.Scope)).Select(e => e.Scope)];
         foreach (var scope in unscoped)
         {
             log($"--env {scope}:…: no host is called {scope}; passed to every host as a variable named {scope}:….");

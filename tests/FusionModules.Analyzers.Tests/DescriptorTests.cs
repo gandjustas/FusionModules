@@ -29,7 +29,7 @@ public class DescriptorTests
     public static IEnumerable<Func<DiagnosticDescriptor>> AllDescriptors() =>
         Analyzers
             .SelectMany(analyzer => analyzer.SupportedDiagnostics)
-            .DistinctBy(descriptor => descriptor.Id)
+            .DistinctBy(descriptor => descriptor.Id, StringComparer.Ordinal)
             .Select(descriptor => new Func<DiagnosticDescriptor>(() => descriptor));
 
     [Test]
@@ -96,9 +96,9 @@ public class DescriptorTests
         var documented = Directory
             .EnumerateFiles(Path.Combine(RepositoryRoot, "docs", "rules"), "MOD*.md")
             .Select(page => Path.GetFileNameWithoutExtension(page))
-            .Order();
+            .Order(StringComparer.Ordinal);
 
-        var implemented = AllDescriptors().Select(descriptor => descriptor().Id).Order();
+        var implemented = AllDescriptors().Select(descriptor => descriptor().Id).Order(StringComparer.Ordinal);
 
         await Assert.That(documented).IsEquivalentTo(implemented);
     }
@@ -119,7 +119,7 @@ public class DescriptorTests
             .Where(page => File.ReadAllText(page).Contains("**Code fix:** yes", StringComparison.Ordinal) !=
                            fixable.Contains(Path.GetFileNameWithoutExtension(page)))
             .Select(Path.GetFileNameWithoutExtension)
-            .Order()
+            .Order(StringComparer.Ordinal)
             .ToList();
 
         await Assert.That(wrong).IsEmpty();
@@ -130,12 +130,12 @@ public class DescriptorTests
     {
         // The same descriptor may be supported by more than one analyzer, but two different
         // descriptors must never share an id.
-        var byId = Analyzers.SelectMany(analyzer => analyzer.SupportedDiagnostics).GroupBy(descriptor => descriptor.Id);
+        var byId = Analyzers.SelectMany(analyzer => analyzer.SupportedDiagnostics).GroupBy(descriptor => descriptor.Id, StringComparer.Ordinal);
 
         await Assert.That(byId).IsNotEmpty();
         foreach (var group in byId)
         {
-            await Assert.That(group.DistinctBy(d => d.Title.ToString(CultureInfo.InvariantCulture))).HasSingleItem();
+            await Assert.That(group.DistinctBy(d => d.Title.ToString(CultureInfo.InvariantCulture), StringComparer.Ordinal)).HasSingleItem();
         }
     }
 }

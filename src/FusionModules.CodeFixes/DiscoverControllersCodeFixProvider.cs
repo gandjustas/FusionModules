@@ -223,7 +223,7 @@ public sealed class DiscoverControllersCodeFixProvider : CodeFixProvider
     /// <summary>The calls that make or configure an <c>IMvcBuilder</c>, by name.</summary>
     private static readonly System.Collections.Generic.HashSet<string> MvcBuilderCalls =
     [
-        "AddControllers", "AddControllersWithViews", "AddRazorPages", "AddMvc", "AddMvcCore", "ConfigureApplicationPartManager",
+with(global::System.StringComparer.Ordinal), "AddControllers", "AddControllersWithViews", "AddRazorPages", "AddMvc", "AddMvcCore", "ConfigureApplicationPartManager",
     ];
 
     private static bool MakesAnMvcBuilder(ExpressionSyntax expression) =>

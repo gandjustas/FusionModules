@@ -32,7 +32,7 @@ internal static class TypeNames
         return forms
             .SelectMany(form => form.IndexOf('+') >= 0 ? new[] { form, form.Replace('+', '.') } : new[] { form })
             .Select(TopologyConventions.WithoutWhitespace)
-            .Distinct();
+            .Distinct(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -63,7 +63,7 @@ internal static class TypeNames
     /// </summary>
     public static bool IsSharedByDesign(ITypeSymbol type) =>
         TopologyConventions.IsFrameworkAssembly(type.ContainingAssembly?.Name) ||
-        TopologyConventions.SharedByDesign.Contains(MetadataFullName(type.OriginalDefinition)) ||
+        TopologyConventions.SharedByDesign.Contains(MetadataFullName(type.OriginalDefinition), StringComparer.Ordinal) ||
         type.OriginalDefinition.GetAttributes().Any(attribute => attribute.AttributeClass?.Name == TopologyConventions.MultipleImplementationsAttributeName);
 
     /// <summary>The name .NET reflection reports as <c>FullName</c> for a type that is not constructed: <c>Shop.Outer+Worker`1</c>.</summary>
@@ -106,7 +106,7 @@ internal static class TypeNames
         return string.Join("+", segments.Select(segment =>
         {
             var tick = segment.IndexOf('`');
-            if (tick < 0 || !int.TryParse(segment.Substring(tick + 1), out var arity) || arity == 0)
+            if (tick < 0 || !int.TryParse(segment.Substring(tick + 1), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var arity) || arity == 0)
             {
                 return segment;
             }

@@ -73,7 +73,7 @@ public class ProbeLogicTests
     public async Task ErrorDetail_ShowsTheThrowSite_AndWhereTheApplicationCalledIn()
     {
         // Passed in, not set on the static the probe sets once: the tests run in parallel.
-        var application = new HashSet<string> { typeof(ProbeLogicTests).Assembly.GetName().Name! };
+        var application = new HashSet<string>(StringComparer.Ordinal) { typeof(ProbeLogicTests).Assembly.GetName().Name! };
 
         var error = ProbeError.From("startup", Catch(ApplicationCode.Migrate), application);
 
@@ -210,8 +210,8 @@ public class ProbeLogicTests
             [
                 new Entity("Shop.Order", "EntityType: Order\n  Properties:\n    Id (int) Required PK\n  Annotations:\n    RelationshipDiscoveryConvention:NavigationCandidates: System.Collections.Immutable.ImmutableSortedDictionary`2[A,B]\n    Relational:Schema:\n",
                     (System.Linq.Expressions.Expression<Func<string, bool>>)(o => o.Length > minimum),
-                    new Dictionary<string, object?> { ["Name"] = null, ["Id"] = 2, ["Price"] = 10m },
-                    new Dictionary<string, object?> { ["Price"] = 9.5m, ["Name"] = "first", ["Id"] = 1 }),
+                    new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = null, ["Id"] = 2, ["Price"] = 10m },
+                    new Dictionary<string, object?>(StringComparer.Ordinal) { ["Price"] = 9.5m, ["Name"] = "first", ["Id"] = 1 }),
                 new Entity("Shop.Customer", "EntityType: Customer\n", null),
             ];
         }

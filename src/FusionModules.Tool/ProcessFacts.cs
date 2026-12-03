@@ -101,7 +101,7 @@ internal static partial class ProcessFacts
     private static (string File, int Position)? Parse(string id)
     {
         var bar = id.LastIndexOf('|');
-        return bar < 0 || !int.TryParse(id[(bar + 1)..], out var position) || !File.Exists(id[..bar]) ? null : (id[..bar], position);
+        return bar < 0 || !int.TryParse(id[(bar + 1)..], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var position) || !File.Exists(id[..bar]) ? null : (id[..bar], position);
     }
 
     /// <summary>A statement's text, from the id its mark carried, while its file is there.</summary>

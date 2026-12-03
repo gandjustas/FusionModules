@@ -212,7 +212,7 @@ internal static class ModuleEditing
                 .Select(ns => ns.ToDisplayString()),
             System.StringComparer.Ordinal);
 
-        var missing = namespaces.Distinct().Where(ns => ns.Length > 0 && !imported.Contains(ns)).OrderBy(ns => ns, System.StringComparer.Ordinal).ToList();
+        var missing = namespaces.Distinct(StringComparer.Ordinal).Where(ns => ns.Length > 0 && !imported.Contains(ns)).OrderBy(ns => ns, System.StringComparer.Ordinal).ToList();
         if (missing.Count == 0)
         {
             return unit;

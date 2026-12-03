@@ -227,7 +227,7 @@ public sealed class HostAnalyzer : DiagnosticAnalyzer
                 ? attribute.ConstructorArguments[0].Value as string
                 : null)
             .Where(name => !string.IsNullOrEmpty(name))
-            .ToImmutableHashSet();
+            .ToImmutableHashSet(StringComparer.Ordinal);
 
         if (declaredParts.IsEmpty)
         {
@@ -266,17 +266,17 @@ public sealed class HostAnalyzer : DiagnosticAnalyzer
 
         ImmutableHashSet<string>? allowed = null;
 
-        foreach (var service in registrations.GroupBy(entry => entry.Registration.ServiceIdentity).OrderBy(group => group.Key, StringComparer.Ordinal))
+        foreach (var service in registrations.GroupBy(entry => entry.Registration.ServiceIdentity, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             // The same implementation registered by two modules is redundant rather than wrong:
             // whichever wins, every module gets what it asked for.
             var byModule = service
-                .GroupBy(entry => entry.Module)
+                .GroupBy(entry => entry.Module, StringComparer.Ordinal)
                 .OrderBy(group => group.Key, StringComparer.Ordinal)
-                .Select(group => (Module: group.Key, Implementations: group.Select(entry => entry.Registration.ImplementationIdentity).Distinct().OrderBy(i => i, StringComparer.Ordinal).ToList()))
+                .Select(group => (Module: group.Key, Implementations: group.Select(entry => entry.Registration.ImplementationIdentity).Distinct(StringComparer.Ordinal).OrderBy(i => i, StringComparer.Ordinal).ToList()))
                 .ToList();
 
-            if (byModule.Count < 2 || byModule.All(module => module.Implementations.SequenceEqual(byModule[0].Implementations)))
+            if (byModule.Count < 2 || byModule.All(module => module.Implementations.SequenceEqual(byModule[0].Implementations, StringComparer.Ordinal)))
             {
                 continue;
             }
@@ -290,9 +290,9 @@ public sealed class HostAnalyzer : DiagnosticAnalyzer
 
             // Implementations by their readable names, unless two different ones would read the same.
             var display = service
-                .GroupBy(entry => entry.Registration.ImplementationIdentity)
-                .ToDictionary(group => group.Key, group => group.First().Registration.Implementation);
-            var ambiguous = display.Values.Distinct().Count() < display.Count;
+                .GroupBy(entry => entry.Registration.ImplementationIdentity, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First().Registration.Implementation, StringComparer.Ordinal);
+            var ambiguous = display.Values.Distinct(StringComparer.Ordinal).Count() < display.Count;
 
             context.ReportDiagnostic(Diagnostic.Create(
                 Diagnostics.ModulesRegisterOneServiceDifferently,
@@ -335,7 +335,7 @@ public sealed class HostAnalyzer : DiagnosticAnalyzer
 
         foreach (var entity in tables
                      .Where(entry => entry.Table.EntityIdentity.Length > 0)
-                     .GroupBy(entry => entry.Table.EntityIdentity)
+                     .GroupBy(entry => entry.Table.EntityIdentity, StringComparer.Ordinal)
                      .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             var owners = Owners(entity);
@@ -348,7 +348,7 @@ public sealed class HostAnalyzer : DiagnosticAnalyzer
             Report(context, entity.First().Table.Entity, owners);
         }
 
-        foreach (var table in tables.GroupBy(entry => entry.Table.TableKey).OrderBy(group => group.Key, StringComparer.Ordinal))
+        foreach (var table in tables.GroupBy(entry => entry.Table.TableKey, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             var owners = Owners(table);
             if (owners.Count < 2)
@@ -357,7 +357,7 @@ public sealed class HostAnalyzer : DiagnosticAnalyzer
             }
 
             // One entity, which every owner maps here: the entity's collision, reported (or allowed) above.
-            var entities = table.Select(entry => entry.Table.EntityIdentity).Distinct().ToList();
+            var entities = table.Select(entry => entry.Table.EntityIdentity).Distinct(StringComparer.Ordinal).ToList();
             if (entities.Count == 1 && entities[0].Length > 0)
             {
                 continue;

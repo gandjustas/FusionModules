@@ -311,7 +311,7 @@ public sealed class UseModuleBaseCodeFixProvider : CodeFixProvider
         }
 
         var names = lambdas.Select(entry => BuilderRewriting.DeclaredNames(entry.Lambda.Body)).ToArray();
-        var collide = names.SelectMany(set => set).GroupBy(name => name).Any(group => group.Count() > 1);
+        var collide = names.SelectMany(set => set).GroupBy(name => name, StringComparer.Ordinal).Any(group => group.Count() > 1);
 
         var parts = new List<string>();
         foreach (var (lambda, context, services) in lambdas)

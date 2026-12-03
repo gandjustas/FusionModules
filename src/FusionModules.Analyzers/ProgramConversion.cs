@@ -68,7 +68,7 @@ internal static partial class ProgramConversion
     /// </summary>
     internal static readonly ImmutableHashSet<string> ApplicationWide =
     [
-        "AddAntiforgery", "AddApiVersioning", "AddAuthentication", "AddAuthorization", "AddAuthorizationBuilder",
+with(global::System.StringComparer.Ordinal), "AddAntiforgery", "AddApiVersioning", "AddAuthentication", "AddAuthorization", "AddAuthorizationBuilder",
         "AddControllers", "AddControllersWithViews", "AddCors", "AddDataProtection",
         "AddEndpointsApiExplorer", "AddExceptionHandler", "AddGrpc", "AddGrpcReflection", "AddHealthChecks",
         "AddHsts", "AddHttpContextAccessor", "AddHttpLogging", "AddHttpsRedirection", "AddLocalization",
@@ -89,7 +89,7 @@ internal static partial class ProgramConversion
     /// </summary>
     internal static readonly ImmutableHashSet<string> ApplicationWideMappings =
     [
-        "MapRazorComponents", "MapBlazorHub", "MapFallback", "MapFallbackToFile", "MapFallbackToPage",
+with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub", "MapFallback", "MapFallbackToFile", "MapFallbackToPage",
         "MapFallbackToController", "MapFallbackToAreaPage", "MapFallbackToAreaController", "MapStaticAssets",
         "MapOpenApi", "MapSwagger", "MapHealthChecks", "MapRazorPages", "MapControllers", "MapControllerRoute",
         "MapDefaultControllerRoute", "MapAreaControllerRoute", "MapGrpcReflectionService", "MapIdentityApi",
@@ -123,7 +123,7 @@ internal static partial class ProgramConversion
     /// whole application's, and one that did is read as any other. These add the service's own and
     /// are still one per application.
     /// </summary>
-    internal static readonly ImmutableDictionary<string, string> NotDecidedByFacts = new Dictionary<string, string>
+    internal static readonly ImmutableDictionary<string, string> NotDecidedByFacts = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["AddMassTransit"] = "one bus per process: it registers the service's consumers, and a second call throws",
         ["AddQuartz"] = "one scheduler per process: it registers the service's jobs",
@@ -1399,7 +1399,7 @@ internal static partial class ProgramConversion
                     mapping.DeclaringSyntaxReferences.IsEmpty));
 
         /// <summary>The middleware a program places that decides where <c>WebApplication</c>'s implicit middleware goes.</summary>
-        private static readonly ImmutableHashSet<string> PlacedMiddleware = ["UseRouting", "UseAuthentication", "UseAuthorization", "UseAntiforgery"];
+        private static readonly ImmutableHashSet<string> PlacedMiddleware = [with(global::System.StringComparer.Ordinal), "UseRouting", "UseAuthentication", "UseAuthorization", "UseAntiforgery"];
 
         /// <summary>
         /// What an own method of the application's surely places of <see cref="PlacedMiddleware"/>,

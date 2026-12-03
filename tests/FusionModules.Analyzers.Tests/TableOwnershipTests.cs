@@ -517,7 +517,7 @@ public class TableOwnershipTests
                 Configuring("Payments", "Payment", """entity.ToTable("Orders", "Sales");""", "sealed class Payment { public int Id { get; set; } }"),
                 Configuring("FakePayments", "Payment", """entity.ToTable("Orders", "Sales");""", "sealed class Payment { public int Id { get; set; } }"),
             ],
-            new() { [key] = value });
+            new(StringComparer.Ordinal) { [key] = value });
 
         await Assert.That(diagnostics).IsEmpty();
     }
@@ -532,7 +532,7 @@ public class TableOwnershipTests
                 Configuring("Payments", "Order", """entity.ToTable("Orders", "Sales");"""),
                 Configuring("FakePayments", "Order", """entity.ToTable("FakeOrders");"""),
             ],
-            new() { ["fusion_modules_allowed_table_collisions"] = value });
+            new(StringComparer.Ordinal) { ["fusion_modules_allowed_table_collisions"] = value });
 
         await Assert.That(diagnostics).IsEmpty();
     }
@@ -545,7 +545,7 @@ public class TableOwnershipTests
                 Configuring("Orders.Entities", "Order", """entity.ToTable("Orders", "Sales");"""),
                 Configuring("Billing", "BillingOrder", """entity.ToTable("Orders", "Sales");""", "sealed class BillingOrder { public int Id { get; set; } }"),
             ],
-            new() { ["fusion_modules_allowed_table_collisions"] = "Orders; Sales.Order" });
+            new(StringComparer.Ordinal) { ["fusion_modules_allowed_table_collisions"] = "Orders; Sales.Order" });
 
         await Assert.That(diagnostics).HasSingleItem();
     }

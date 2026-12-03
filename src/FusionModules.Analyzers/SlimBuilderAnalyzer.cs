@@ -25,7 +25,7 @@ namespace FusionModules.Analyzers;
 public sealed class SlimBuilderAnalyzer : DiagnosticAnalyzer
 {
     /// <summary>The builders that skip hosting startups.</summary>
-    internal static readonly ImmutableHashSet<string> SlimBuilderMethodNames = ["CreateSlimBuilder", "CreateEmptyBuilder"];
+    internal static readonly ImmutableHashSet<string> SlimBuilderMethodNames = [with(global::System.StringComparer.Ordinal), "CreateSlimBuilder", "CreateEmptyBuilder"];
 
     /// <summary>The builder that runs them, and the one the code fix switches to.</summary>
 

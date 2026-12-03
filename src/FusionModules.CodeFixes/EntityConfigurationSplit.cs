@@ -489,7 +489,7 @@ internal static class EntityConfigurationSplit
         bool Taken(string name) => project.Documents.Any(document =>
             pathPrefix is not null && document.FilePath is { } path
                 ? string.Equals(path, pathPrefix + name, System.StringComparison.OrdinalIgnoreCase)
-                : document.Name.Equals(name, System.StringComparison.OrdinalIgnoreCase) && document.Folders.SequenceEqual(folders));
+                : document.Name.Equals(name, System.StringComparison.OrdinalIgnoreCase) && document.Folders.SequenceEqual(folders, StringComparer.Ordinal));
 
         var fileName = $"{className}.cs";
         for (var i = 2; Taken(fileName); i++)
@@ -759,7 +759,7 @@ internal static class EntityConfigurationSplit
         }
 
         return [.. directives
-            .Distinct()
+            .Distinct(StringComparer.Ordinal)
             .OrderBy(directive => directive.Contains("=") ? 2 : directive.StartsWith("using static ", System.StringComparison.Ordinal) ? 1 : 0)
             .ThenBy(directive => directive.StartsWith("using System", System.StringComparison.Ordinal) ? 0 : 1)
             .ThenBy(directive => directive.TrimEnd(';'), System.StringComparer.Ordinal)];

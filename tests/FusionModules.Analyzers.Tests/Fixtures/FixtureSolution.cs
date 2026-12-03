@@ -45,7 +45,7 @@ internal sealed class FixtureSolution
         };
 
         var solution = new AdhocWorkspace().CurrentSolution;
-        var ids = projects.ToDictionary(project => project.Name, project => ProjectId.CreateNewId(project.Name));
+        var ids = projects.ToDictionary(project => project.Name, project => ProjectId.CreateNewId(project.Name), StringComparer.Ordinal);
         foreach (var project in projects)
         {
             var id = ids[project.Name];

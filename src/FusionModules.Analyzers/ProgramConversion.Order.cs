@@ -18,7 +18,7 @@ internal static partial class ProgramConversion
         {
             if (isOwn(called.ContainingAssembly))
             {
-                return _contracts.TryGetValue((called.ReducedFrom ?? called).OriginalDefinition, out var known) ? known : [];
+                return _contracts.TryGetValue((called.ReducedFrom ?? called).OriginalDefinition, out var known) ? known : [with(global::System.StringComparer.Ordinal)];
             }
 
             return RegisteredService(called, call, callModel) is { } service && !NamesOwnType(service)

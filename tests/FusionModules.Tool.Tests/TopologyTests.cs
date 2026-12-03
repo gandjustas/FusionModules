@@ -119,8 +119,8 @@ public class TopologyTests
         var inventory = Document(
             Host("catalog-api", ["Catalog.API"], Service("eShop.ILog", "eShop.Log<A>", module: "Catalog.API")),
             Host("ordering-api", ["Ordering.API"], Service("eShop.ILog", "eShop.Log<B>", module: "Ordering.API")));
-        inventory.Hosts[0].Configuration = new() { ["appsettings.json"] = new() { ["EventBus:SubscriptionClientName"] = "Catalog" } };
-        inventory.Hosts[1].Configuration = new() { ["appsettings.json"] = new() { ["EventBus:SubscriptionClientName"] = "Ordering" } };
+        inventory.Hosts[0].Configuration = new(StringComparer.Ordinal) { ["appsettings.json"] = new(StringComparer.Ordinal) { ["EventBus:SubscriptionClientName"] = "Catalog" } };
+        inventory.Hosts[1].Configuration = new(StringComparer.Ordinal) { ["appsettings.json"] = new(StringComparer.Ordinal) { ["EventBus:SubscriptionClientName"] = "Ordering" } };
 
         var writer = new StringWriter();
         Topology.Preview(inventory, ["catalog-api", "ORDERING-API"]).Write(writer);

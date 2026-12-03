@@ -540,7 +540,7 @@ internal sealed partial class Converter
         }
 
         // The statements of the program as it was that it keeps whole.
-        var seen = facts is null ? [] : statements.Select(facts.Of).OfType<ProbeStatement>().Select(found => found.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seen = facts is null ? [with(global::System.StringComparer.Ordinal)] : statements.Select(facts.Of).OfType<ProbeStatement>().Select(found => found.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var built = false;
         foreach (var statement in statements)
         {

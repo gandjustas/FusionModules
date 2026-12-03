@@ -109,10 +109,10 @@ internal static partial class AspireModel
     /// </summary>
     public static (Dictionary<string, string> Environment, List<string> Faked) ProbeEnvironment(ProbeAspireResource resource, ProbeAspireModel model)
     {
-        var byName = model.Resources.GroupBy(r => r.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var byName = model.Resources.GroupBy(r => r.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var faked = new List<string>();
-        foreach (var (name, value) in resource.Environment ?? [])
+        foreach (var (name, value) in resource.Environment ?? [with(global::System.StringComparer.Ordinal)])
         {
             if (value is null)
             {

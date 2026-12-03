@@ -250,7 +250,7 @@ public class EndToEndTests
                 """));
 
         var document = await RunAsync(fixture["Shop.slnx"], $"stop-{framework}-{Path.GetFileName(fixture.Root)}", "--framework", framework, "--timeout", "15");
-        var hosts = document.Hosts.ToDictionary(h => h.Service, h => h.Runtime!);
+        var hosts = document.Hosts.ToDictionary(h => h.Service, h => h.Runtime!, StringComparer.Ordinal);
 
         await Assert.That(hosts["Disposing"].Status).IsEqualTo("built");
         await Assert.That(hosts["Disposing"].Endpoints!.Select(e => e.Route!)).IsEquivalentTo(["/disposing"]);

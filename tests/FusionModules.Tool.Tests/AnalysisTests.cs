@@ -9,7 +9,7 @@ public class AnalysisTests
     public async Task ARedisResourcesOwnConnectionString_GetsTheShortConnectTimeout()
     {
         // mgms: the model's own expression for Redis, faked, had no connectTimeout — each client waited 5 s.
-        var resources = new Dictionary<string, ProbeAspireResource>
+        var resources = new Dictionary<string, ProbeAspireResource>(StringComparer.Ordinal)
         {
             ["redis"] = new() { Name = "redis", Type = "RedisResource", ConnectionString = "{redis.bindings.tcp.host}:{redis.bindings.tcp.port},password={redis-password.value}" },
             ["db"] = new() { Name = "db", Type = "PostgresDatabaseResource" },
@@ -74,10 +74,10 @@ public class AnalysisTests
     [Test]
     public async Task AConfigurationKey_WithTwoValues_Collides_PerFileAndInTheEnvironment()
     {
-        var catalog = Host("catalog", configuration: new() { ["appsettings.json"] = new() { ["EventBus:Name"] = "Catalog", ["Same"] = "1" } },
-            environment: new() { ["Identity__Url"] = "http://a", ["ConnectionStrings__db"] = "Host=localhost" }, faked: ["ConnectionStrings__db"]);
-        var ordering = Host("ordering", configuration: new() { ["appsettings.json"] = new() { ["EventBus:Name"] = "Ordering", ["Same"] = "1" } },
-            environment: new() { ["Identity__Url"] = "http://b", ["ConnectionStrings__db"] = "Host=elsewhere" }, faked: ["ConnectionStrings__db"]);
+        var catalog = Host("catalog", configuration: new(StringComparer.Ordinal) { ["appsettings.json"] = new(StringComparer.Ordinal) { ["EventBus:Name"] = "Catalog", ["Same"] = "1" } },
+            environment: new(StringComparer.Ordinal) { ["Identity__Url"] = "http://a", ["ConnectionStrings__db"] = "Host=localhost" }, faked: ["ConnectionStrings__db"]);
+        var ordering = Host("ordering", configuration: new(StringComparer.Ordinal) { ["appsettings.json"] = new(StringComparer.Ordinal) { ["EventBus:Name"] = "Ordering", ["Same"] = "1" } },
+            environment: new(StringComparer.Ordinal) { ["Identity__Url"] = "http://b", ["ConnectionStrings__db"] = "Host=elsewhere" }, faked: ["ConnectionStrings__db"]);
 
         var collisions = Collisions.Find([catalog, ordering]).ConfigurationKeys;
 
@@ -109,7 +109,7 @@ public class AnalysisTests
                 new()
                 {
                     Name = "webapp", Type = "ProjectResource", ProjectPath = "webapp.csproj",
-                    Environment = new()
+                    Environment = new(StringComparer.Ordinal)
                     {
                         ["ConnectionStrings__catalogdb"] = "{catalogdb.connectionString}",
                         ["ConnectionStrings__redis"] = "{redis.connectionString}",
@@ -242,7 +242,7 @@ public class AnalysisTests
     {
         Route = route,
         Methods = method is null ? null : [method],
-        Handler = handler ?? $"Handler{route.GetHashCode()}",
+        Handler = handler ?? $"Handler{StringComparer.Ordinal.GetHashCode(route)}",
         Assembly = assembly,
     };
 

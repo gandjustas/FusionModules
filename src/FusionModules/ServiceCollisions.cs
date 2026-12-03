@@ -73,7 +73,7 @@ internal static class ServiceCollisions
             // the same name: two modules' own Calculator classes are two implementations, and
             // comparing names let dotnext-2026's Local and RemoteGrpc transports start together.
             var byModule = group
-                .GroupBy(entry => entry.Module)
+                .GroupBy(entry => entry.Module, StringComparer.Ordinal)
                 .Select(perModule => (Module: perModule.Key, Implementations: perModule.Select(e => Implementation(e.Descriptor)).ToList()))
                 .ToList();
 
@@ -93,13 +93,13 @@ internal static class ServiceCollisions
 
             // Names for the message: short, unless two different implementations would read the same.
             var all = byModule.SelectMany(m => m.Implementations).DistinctBy(i => i.Key).ToList();
-            var ambiguous = all.GroupBy(i => i.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            var ambiguous = all.GroupBy(i => i.Name, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
             collisions.Add(new Collision(serviceType, group.Key.Key, byModule
                 .Select(m => (m.Module, string.Join(", ", m.Implementations.DistinctBy(i => i.Key).Select(i => ambiguous.Contains(i.Name) ? i.FullName : i.Name))))
                 .ToList()));
         }
 
-        return (collisions, shared.Distinct().ToList());
+        return (collisions, shared.Distinct(StringComparer.Ordinal).ToList());
     }
 
     private static object? GetKey(ServiceDescriptor descriptor) =>

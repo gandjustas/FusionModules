@@ -46,7 +46,7 @@ public class RunnerTests
         try
         {
             var (file, arguments) = Shell("set", "env");
-            var given = new Dictionary<string, string> { [$"ConnectionStrings__Given{id}"] = "Host=127.0.0.1" };
+            var given = new Dictionary<string, string>(StringComparer.Ordinal) { [$"ConnectionStrings__Given{id}"] = "Host=127.0.0.1" };
 
             var application = await ProcessRunner.RunAsync(file, arguments, Path.GetTempPath(), TimeSpan.FromSeconds(30), given, application: true);
             var build = await ProcessRunner.RunAsync(file, arguments, Path.GetTempPath(), TimeSpan.FromSeconds(30));
@@ -100,14 +100,14 @@ public class RunnerTests
     {
         await Assert.That(Program.ParseMarkers(["src/App.sln", "--json"])).IsEqualTo(((string?)"src/App.sln", true));
         await Assert.That(Program.ParseMarkers([])).IsEqualTo(((string?)null, false));
-        await Assert.That(() => Program.ParseMarkers(["--jsno"])).Throws<Program.UsageException>().WithMessageContaining("--jsno");
+        await Assert.That(() => Program.ParseMarkers(["--jsno"])).Throws<Program.UsageException>().WithMessageContaining("--jsno", StringComparison.Ordinal);
         await Assert.That(() => Program.ParseMarkers(["a.sln", "b.sln"])).Throws<Program.UsageException>();
         await Assert.That(() => Program.ParseMarkers(["--help"])).Throws<Exception>();
     }
 
     [Test]
     public async Task AnOptionWithoutItsValue_IsAUsageError() =>
-        await Assert.That(() => Program.Parse([".", "--timeout"])).Throws<Program.UsageException>().WithMessageContaining("needs a value");
+        await Assert.That(() => Program.Parse([".", "--timeout"])).Throws<Program.UsageException>().WithMessageContaining("needs a value", StringComparison.Ordinal);
 
     [Test]
     public async Task CompareAndTopology_TakeTheirArguments()
@@ -136,9 +136,9 @@ public class RunnerTests
     {
         using var fixture = new Fixture(("other.json", """{ "name": "not an inventory" }"""), ("broken.json", "{"));
 
-        await Assert.That(async () => await Program.ReadAsync(fixture["other.json"])).Throws<InventoryInputException>().WithMessageContaining("is not an inventory");
-        await Assert.That(async () => await Program.ReadAsync(fixture["broken.json"])).Throws<InventoryInputException>().WithMessageContaining("is not an inventory");
-        await Assert.That(async () => await Program.ReadAsync(fixture["missing.json"])).Throws<InventoryInputException>().WithMessageContaining("No inventory");
+        await Assert.That(async () => await Program.ReadAsync(fixture["other.json"])).Throws<InventoryInputException>().WithMessageContaining("is not an inventory", StringComparison.Ordinal);
+        await Assert.That(async () => await Program.ReadAsync(fixture["broken.json"])).Throws<InventoryInputException>().WithMessageContaining("is not an inventory", StringComparison.Ordinal);
+        await Assert.That(async () => await Program.ReadAsync(fixture["missing.json"])).Throws<InventoryInputException>().WithMessageContaining("No inventory", StringComparison.Ordinal);
     }
 
     [Test]

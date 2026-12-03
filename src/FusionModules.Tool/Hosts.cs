@@ -118,7 +118,7 @@ internal static partial class HostBuilder
             errors[project.FullPath].AddRange(failed
                 .Where(f => f.Project is not null && scope.Contains(f.Project))
                 .Select(f => f.Line)
-                .Distinct()
+                .Distinct(StringComparer.Ordinal)
                 .Take(10));
 
             if (errors[project.FullPath].Count == 0 && (project.TargetPath is null || !File.Exists(project.TargetPath)))

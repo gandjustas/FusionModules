@@ -29,7 +29,7 @@ public class ProbeCacheTests
 
         public string Key(Dictionary<string, string>? environment = null) =>
             new ProbeCache(Path.Combine(Root, "cache")).Key(
-                new HostInfo { Service = "alpha", TargetFramework = "net10.0", Environment = new(environment ?? new() { ["ASPNETCORE_ENVIRONMENT"] = "Development" }, StringComparer.OrdinalIgnoreCase) },
+                new HostInfo { Service = "alpha", TargetFramework = "net10.0", Environment = new(environment ?? new(StringComparer.Ordinal) { ["ASPNETCORE_ENVIRONMENT"] = "Development" }, StringComparer.OrdinalIgnoreCase) },
                 new ProjectInfo { Path = "Alpha/Alpha.csproj", TransitiveProjectReferences = ["Shared/Shared.csproj"] },
                 Root, "inputs", new InventoryOptions());
 
@@ -69,10 +69,10 @@ public class ProbeCacheTests
     {
         using var solution = new Solution();
 
-        var faked = solution.Key(new() { ["ConnectionStrings__db"] = $"Host={FakeConfiguration.Address}" });
+        var faked = solution.Key(new(StringComparer.Ordinal) { ["ConnectionStrings__db"] = $"Host={FakeConfiguration.Address}" });
 
-        await Assert.That(solution.Key(new() { ["ConnectionStrings__db"] = "Host={fake}" })).IsEqualTo(faked);
-        await Assert.That(solution.Key(new() { ["ConnectionStrings__db"] = "Host=elsewhere" })).IsNotEqualTo(faked);
+        await Assert.That(solution.Key(new(StringComparer.Ordinal) { ["ConnectionStrings__db"] = "Host={fake}" })).IsEqualTo(faked);
+        await Assert.That(solution.Key(new(StringComparer.Ordinal) { ["ConnectionStrings__db"] = "Host=elsewhere" })).IsNotEqualTo(faked);
     }
 
     [Test]

@@ -156,7 +156,7 @@ internal static class StatementMarks
     {
         var application = ProbeError.ApplicationAssemblies;
         return application is null
-            ? []
+            ? [with(global::System.StringComparer.Ordinal)]
             : new SortedSet<string>(TypeNames.Named(descriptor).SelectMany(TypeNames.AssembliesOf).Where(application.Contains), StringComparer.OrdinalIgnoreCase);
     }
 

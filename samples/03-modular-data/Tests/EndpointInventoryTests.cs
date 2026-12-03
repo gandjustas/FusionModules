@@ -26,7 +26,7 @@ public class EndpointInventoryTests
     }
 
     private static string[] PatternsFor(params string[] modules) =>
-        [.. RoutesFor(modules).Select(route => route.Pattern).Distinct()];
+        [.. RoutesFor(modules).Select(route => route.Pattern).Distinct(StringComparer.Ordinal)];
 
     [Test]
     public async Task TheHostAloneServesOnlyItsOwnRoute() =>

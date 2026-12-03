@@ -21,8 +21,8 @@ internal static partial class Collisions
         TypeNames = TypeNames(hosts),
         ConfigurationKeys = ConfigurationKeys(hosts),
         DbContexts = DbContexts(hosts),
-        HealthChecks = Named(hosts.SelectMany(host => (host.Runtime?.HealthChecks ?? []).Distinct().Select(name => (name, host.Service, "health check"))), StringComparer.OrdinalIgnoreCase),
-        AuthenticationSchemes = Named(hosts.SelectMany(host => (host.Runtime?.AuthenticationSchemes ?? []).Distinct()
+        HealthChecks = Named(hosts.SelectMany(host => (host.Runtime?.HealthChecks ?? []).Distinct(StringComparer.Ordinal).Select(name => (name, host.Service, "health check"))), StringComparer.OrdinalIgnoreCase),
+        AuthenticationSchemes = Named(hosts.SelectMany(host => (host.Runtime?.AuthenticationSchemes ?? []).Distinct(StringComparer.Ordinal)
             .Select(scheme => (scheme.Split(" (")[0], host.Service, scheme))), StringComparer.Ordinal),
     };
 
@@ -69,7 +69,7 @@ internal static partial class Collisions
                         Implementations = [.. owner.Select(entry => Names.Implementation(entry.Service)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
                     })
                     .ToList();
-                if (owners.Count > 1 && owners.Any(owner => !owner.Implementations.SequenceEqual(owners[0].Implementations)))
+                if (owners.Count > 1 && owners.Any(owner => !owner.Implementations.SequenceEqual(owners[0].Implementations, StringComparer.Ordinal)))
                 {
                     collisions.Add(new ServiceCollision { ServiceType = group.Key, ByModules = byModules, Sites = owners });
                 }
@@ -197,7 +197,7 @@ internal static partial class Collisions
             .GroupBy(entry => entry.Name, comparer)
             .Select(group => new NameCollision { Name = group.Key, Sites = [.. group.Select(entry => new NameSite { Service = entry.Service, Where = entry.Where })] })
             .Where(collision => collision.Sites.Count > 1 &&
-                                (twoPlaces is null || (twoPlaces(collision.Sites) && collision.Sites.Select(site => site.Service).Distinct().Count() > 1)))
+                                (twoPlaces is null || (twoPlaces(collision.Sites) && collision.Sites.Select(site => site.Service).Distinct(StringComparer.Ordinal).Count() > 1)))
             .OrderBy(collision => collision.Name, StringComparer.Ordinal)];
 
     /// <summary>
@@ -210,13 +210,13 @@ internal static partial class Collisions
         var entries = new List<(string Source, string Key, string Service, string? Value)>();
         foreach (var host in hosts)
         {
-            foreach (var (file, keys) in host.Configuration ?? [])
+            foreach (var (file, keys) in host.Configuration ?? [with(global::System.StringComparer.Ordinal)])
             {
                 entries.AddRange(keys.Select(key => (file.ToLowerInvariant(), key.Key, host.Service, key.Value)));
             }
 
-            var faked = host.FakedEnvironment?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
-            foreach (var (name, value) in host.Environment ?? [])
+            var faked = host.FakedEnvironment?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [with(global::System.StringComparer.Ordinal)];
+            foreach (var (name, value) in host.Environment ?? [with(global::System.StringComparer.Ordinal)])
             {
                 if (!faked.Contains(name) && !RuntimeSwitch(name))
                 {
@@ -227,7 +227,7 @@ internal static partial class Collisions
 
         return [.. entries
             .GroupBy(entry => (entry.Source, Key: entry.Key.ToLowerInvariant()))
-            .Where(group => group.Select(entry => entry.Service).Distinct().Count() > 1 && group.Select(entry => entry.Value).Distinct().Count() > 1)
+            .Where(group => group.Select(entry => entry.Service).Distinct(StringComparer.Ordinal).Count() > 1 && group.Select(entry => entry.Value).Distinct(StringComparer.Ordinal).Count() > 1)
             .Select(group => new ConfigurationCollision
             {
                 Key = group.First().Key,
@@ -248,7 +248,7 @@ internal static partial class Collisions
         [.. hosts
             .SelectMany(host => (host.Runtime?.DbContexts ?? []).Select(context => (host.Service, Context: context)))
             .GroupBy(entry => entry.Context.Type, StringComparer.Ordinal)
-            .Where(group => group.Select(entry => entry.Service).Distinct().Count() > 1 &&
+            .Where(group => group.Select(entry => entry.Service).Distinct(StringComparer.Ordinal).Count() > 1 &&
                             group.Select(entry => (entry.Context.Provider, entry.Context.ConnectionString)).Distinct().Count() > 1)
             .Select(group => new DbContextCollision
             {

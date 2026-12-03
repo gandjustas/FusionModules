@@ -88,8 +88,8 @@ internal static class ModuleHost
                 {
                     messages.Add(formatter(state, exception));
                     fields.Add(state is IEnumerable<KeyValuePair<string, object?>> pairs
-                        ? pairs.ToDictionary(pair => pair.Key, pair => pair.Value)
-                        : []);
+                        ? pairs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+                        : [with(global::System.StringComparer.Ordinal)]);
                 }
             }
         }

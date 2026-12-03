@@ -45,7 +45,7 @@ public class ComposeTests
     {
         using var fixture = new Fixture(("docker-compose.yml", BaseFile), ("docker-compose.override.yml", OverrideFile));
 
-        var services = ComposeReader.FromYaml([fixture["docker-compose.yml"], fixture["docker-compose.override.yml"]]).ToDictionary(s => s.Name);
+        var services = ComposeReader.FromYaml([fixture["docker-compose.yml"], fixture["docker-compose.override.yml"]]).ToDictionary(s => s.Name, StringComparer.Ordinal);
 
         var api = services["catalog.api"];
         await Assert.That(api.Image).IsEqualTo("catalogapi");
@@ -81,7 +81,7 @@ public class ComposeTests
                   - "9090:8080"
             """));
 
-        var services = ComposeReader.FromYaml([fixture["docker-compose.yml"]]).ToDictionary(s => s.Name);
+        var services = ComposeReader.FromYaml([fixture["docker-compose.yml"]]).ToDictionary(s => s.Name, StringComparer.Ordinal);
 
         await Assert.That(services.Keys).IsEquivalentTo(["orders", "billing"]);
         await Assert.That(services["orders"].Environment["ASPNETCORE_ENVIRONMENT"]).IsEqualTo("Development");

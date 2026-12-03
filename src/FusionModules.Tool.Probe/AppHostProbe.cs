@@ -212,7 +212,7 @@ internal static class AppHostProbe
     {
         var contextType = aspire.GetType("Aspire.Hosting.ApplicationModel.EnvironmentCallbackContext")
                           ?? throw new InvalidOperationException("No EnvironmentCallbackContext in Aspire.Hosting.");
-        var variables = new Dictionary<string, object>();
+        var variables = new Dictionary<string, object>(StringComparer.Ordinal);
         var context = Construct(contextType, executionContext, variables, resource);
         var collected = Get(context, "EnvironmentVariables") as IDictionary ?? variables;
         var errors = new List<string>();
@@ -241,7 +241,7 @@ internal static class AppHostProbe
 
         if (errors.Count > 0)
         {
-            throw new InvalidOperationException($"{errors.Count} environment callback(s) failed: {string.Join(" | ", errors.Distinct())}");
+            throw new InvalidOperationException($"{errors.Count} environment callback(s) failed: {string.Join(" | ", errors.Distinct(StringComparer.Ordinal))}");
         }
 
         return environment;

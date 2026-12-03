@@ -185,7 +185,7 @@ internal static partial class Cards
             Title = $"{type}: each module registers its own, and one host resolves one",
             Why = $"{string.Join(" and ", sites.Select(site => $"{site.Service} ({string.Join(", ", site.Implementations)})"))} each register it. Together, the last registered wins for everyone, and FusionModules' startup check stops the host to say so.",
             Choice = "Each module registers its implementation keyed by its service's name, and its own consumers take it with [FromKeyedServices(\"<service>\")].",
-            Services = [.. sites.Select(site => site.Service)],
+            Services = [with(global::System.StringComparer.Ordinal), .. sites.Select(site => site.Service)],
             Places = places,
         };
     }
@@ -213,7 +213,7 @@ internal static partial class Cards
             Choice = several
                 ? "Where each module's registrations are meant to be read together, as a sequence, the type goes under FusionModules:AllowedServiceCollisions in the host's settings (or is marked [MultipleImplementations] where it is the solution's). Otherwise the call that registers it registers it keyed by the module's service, and each module takes its own with [FromKeyedServices(\"<service>\")]."
                 : "The call that registers it registers it keyed by the module's service — in the shared method, with the key each module passes — and each module's code takes its own with [FromKeyedServices(\"<service>\")].",
-            Services = [.. sites.Select(site => site.Service)],
+            Services = [with(global::System.StringComparer.Ordinal), .. sites.Select(site => site.Service)],
             Places = [.. sites.Select(site => Compatibility.ModuleClass(view, site.Service)).OfType<CardPlace>()],
         };
     }
@@ -294,7 +294,7 @@ internal static partial class Cards
         var texts = sources.ToDictionary(file => file, Files.ReadAllText, StringComparer.OrdinalIgnoreCase);
         // The registering call is on the statement's own chain (builder.Services.AddMassTransit(…),
         // .AddMessageBroker(…)) — not a call inside its arguments: TimeSpan.FromSeconds is everywhere.
-        var names = sites.SelectMany(site => ChainNames(site.Statement)).Distinct().ToList();
+        var names = sites.SelectMany(site => ChainNames(site.Statement)).Distinct(StringComparer.Ordinal).ToList();
         var name = names
             .Select(candidate => (Name: candidate, Calls: texts.Values.Sum(text => Regex.Matches(text, $@"\.\s*{candidate}\s*\(").Count)))
             .Where(candidate => candidate.Calls >= 2)
@@ -309,7 +309,7 @@ internal static partial class Cards
             OwnersEdit = true,
             Title = $"{shortName}: {string.Join(" and ", sites.Select(site => site.Service))} each start one, and one process has one",
             Why = $"Each service registered it for itself. In one host the second registration fails the start ({shortName} is configured once per process) or runs it twice.",
-            Services = [.. sites.Select(site => site.Service)],
+            Services = [with(global::System.StringComparer.Ordinal), .. sites.Select(site => site.Service)],
         };
         if (name is null)
         {
@@ -370,7 +370,7 @@ internal static partial class Cards
 
         var hostFirst = calls.OrderBy(call => call.File.Contains("Program.cs", StringComparison.Ordinal) && !texts[call.File].Contains("ModuleBase", StringComparison.Ordinal) ? 0 : 1).ToList();
         var kept = hostFirst[0];
-        var assemblies = calls.SelectMany(call => call.Assemblies).Distinct().ToList();
+        var assemblies = calls.SelectMany(call => call.Assemblies).Distinct(StringComparer.Ordinal).ToList();
         var keptText = assemblies.Count == 0 ? kept.Quote : Regex.Replace(kept.Quote, $@"{name}\s*\(([^()]*(\([^()]*\))*[^()]*)\)", match =>
         {
             var existing = TrailingAssemblyArgument.Replace(match.Groups[1].Value, "");
@@ -465,7 +465,7 @@ internal static partial class Cards
                     ? $"{method} ({assembly}, shared code) registers the hosted service {resolved} and what it needs. Each of {string.Join(", ", services)} calls it once in its own process; in one host every module calls it. AddHostedService adds {resolved} once however often it is called, but the method's other registrations run again for each caller — a second authentication scheme of one name fails the start."
                     : $"{method} ({assembly}, shared code) registers a hosted service that runs {resolved}. Each of {string.Join(", ", services)} calls it once in its own process; in one host every module calls it, so the host starts it {services.Count} times — {services.Count} consumers of one queue, say.",
                 Choice = $"The method returns at its start when {resolved} is registered already — the first caller's registration serves every module — with what it returns at its end. Every module's own subscriptions chained on the result still go to the one registration.",
-                Services = [.. services],
+                Services = [with(global::System.StringComparer.Ordinal), .. services],
                 Places = [new CardPlace { File = view.Relative(file), Line = line, Quote = quote, Was = quote, Became = guard + quote }],
             };
         }
@@ -529,7 +529,7 @@ internal static partial class Cards
                     Title = $"{service.Service ?? service.Project}'s program keeps a registration of its own",
                     Why = $"The inventory says '{remaining.Statement}' adds {service.Service ?? service.Project}'s own services, but convert left it in Program.cs: {remaining.Reason}. A host runs the module, not the service's program: in one host it is not made. Which of the two statements it is tied to comes first, convert cannot tell, so it does not move it.",
                     Choice = "Move it into the module: remove it from Program.cs and add it at the end of the module's ConfigureServices, just before the line quoted there (its closing brace). If what it is tied to has to run before it, move that too, in the program's order.",
-                    Services = [service.Service ?? service.Project],
+                    Services = [with(global::System.StringComparer.Ordinal), service.Service ?? service.Project],
                     Places =
                     [
                         new CardPlace { File = relativeProgram, Line = line, Quote = quote, Was = remaining.Statement },

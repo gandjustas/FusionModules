@@ -9,6 +9,22 @@ root = true
 
 [*.cs]
 
+# Meziantou.Analyzer (MA)
+# ConfigureAwait(false) matters in a library, where a caller's synchronization context may wait;
+# the tool, the probe, the tests and the samples run without one. On for the libraries below.
+dotnet_diagnostic.MA0004.severity = none
+# Noise: == on strings is ordinal in C# already; string.Equals says nothing more.
+dotnet_diagnostic.MA0006.severity = none
+# Noise: small types are kept beside the code that uses them.
+dotnet_diagnostic.MA0048.severity = none
+# Noise: a long method is a refactoring to weigh, not a defect.
+dotnet_diagnostic.MA0051.severity = none
+# Noise: the tool's patterns run over the user's own sources and settings, not untrusted input.
+dotnet_diagnostic.MA0009.severity = none
+
+[src/{FusionModules,FusionModules.EntityFrameworkCore,FusionModules.Testing}/**.cs]
+dotnet_diagnostic.MA0004.severity = warning
+
 [src/FusionModules.Tool.Probe/**.cs]
 # The probe runs inside the probed application, on threads of its own with no synchronization
 # context, and waits for that application's host with timeouts by design; HostFactoryResolver is

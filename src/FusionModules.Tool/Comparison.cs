@@ -34,7 +34,7 @@ internal static class Comparison
         // The registration a single resolution returns: what a moved registration can change
         // without adding or removing anything.
         new("winner", runtime => Registrations(runtime).Where(service => service.Wins == true).Select(service => $"{Names.Service(service)} -> {Names.Implementation(service)}"), Merged: false),
-        new("framework registrations", runtime => (runtime.FrameworkServices ?? []).Where(pair => pair.Key != Collisions.FusionModulesAssembly).Select(pair => $"{pair.Key}: {pair.Value}"), Merged: false),
+        new("framework registrations", runtime => (runtime.FrameworkServices ?? [with(global::System.StringComparer.Ordinal)]).Where(pair => pair.Key != Collisions.FusionModulesAssembly).Select(pair => $"{pair.Key}: {pair.Value}"), Merged: false),
         new("hosted service", runtime => HostedServices(runtime).Select(HostedService)),
         new("health check", runtime => runtime.HealthChecks ?? []),
         new("authentication scheme", runtime => runtime.AuthenticationSchemes ?? []),
@@ -155,7 +155,7 @@ internal static class Comparison
                 }
             }
 
-            foreach (var line in expected.Keys.Union(actual.Keys).Order(StringComparer.Ordinal))
+            foreach (var line in expected.Keys.Union(actual.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 var was = expected.GetValueOrDefault(line);
                 var now = actual.GetValueOrDefault(line);
@@ -181,7 +181,7 @@ internal static class Comparison
         {
             var was = StartOrder(before[0].Runtime!);
             var now = StartOrder(after.Runtime);
-            if (!was.SequenceEqual(now) && was.Order(StringComparer.Ordinal).SequenceEqual(now.Order(StringComparer.Ordinal)))
+            if (!was.SequenceEqual(now, StringComparer.Ordinal) && was.Order(StringComparer.Ordinal).SequenceEqual(now.Order(StringComparer.Ordinal), StringComparer.Ordinal))
             {
                 host.Differences.Add($"start order of the application's hosted services: {string.Join(", ", was)} -> {string.Join(", ", now)}");
             }
@@ -283,7 +283,7 @@ internal static class Comparison
             }
 
             var now = ModelLines(context.Model).ToDictionary(pair => pair.Entity, pair => pair.Lines, StringComparer.Ordinal);
-            foreach (var entity in was.Keys.Union(now.Keys).Order(StringComparer.Ordinal))
+            foreach (var entity in was.Keys.Union(now.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 var what = entity.Length == 0 ? $"model {context.Type}" : $"model {context.Type}: {entity}";
                 if (!now.TryGetValue(entity, out var current))
@@ -297,8 +297,8 @@ internal static class Comparison
                 }
                 else
                 {
-                    host.Differences.AddRange(earlier.Except(current).Order(StringComparer.Ordinal).Select(line => $"- {what}: {line}"));
-                    host.Differences.AddRange(current.Except(earlier).Order(StringComparer.Ordinal).Select(line => $"+ {what}: {line}"));
+                    host.Differences.AddRange(earlier.Except(current, StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(line => $"- {what}: {line}"));
+                    host.Differences.AddRange(current.Except(earlier, StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(line => $"+ {what}: {line}"));
                 }
             }
         }

@@ -1051,7 +1051,7 @@ internal static class ProgramToModule
                 System.StringComparer.Ordinal);
         var missing = namespaces
             .Where(name => name.Length > 0 && !imported.Contains(name) && !Encloses(name, ns))
-            .Distinct()
+            .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name == "System" || name.StartsWith("System.", System.StringComparison.Ordinal) ? 0 : 1)
             .ThenBy(name => name, System.StringComparer.Ordinal);
 

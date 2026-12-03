@@ -81,9 +81,9 @@ internal static class EntityConfigurationProperties
                 return false;
             }
 
-            for (ISymbol? symbol = Symbol; symbol is not null and not INamespaceSymbol; symbol = symbol.ContainingSymbol)
+            for (ISymbol? container = Symbol; container is not null and not INamespaceSymbol; container = container.ContainingSymbol)
             {
-                if (!own && symbol.DeclaredAccessibility is not (Accessibility.Public or Accessibility.NotApplicable))
+                if (!own && container.DeclaredAccessibility is not (Accessibility.Public or Accessibility.NotApplicable))
                 {
                     return false;
                 }
@@ -310,7 +310,7 @@ internal static class EntityConfigurationProperties
                     continue;
                 }
 
-                foreach (var name in type.MemberNames.Concat(type.GetTypeMembers().SelectMany(nested => nested.MemberNames)).Where(names.Contains).Distinct().ToList())
+                foreach (var name in type.MemberNames.Concat(type.GetTypeMembers().SelectMany(nested => nested.MemberNames)).Where(names.Contains).Distinct(StringComparer.Ordinal).ToList())
                 {
                     rivals.AddRange(Named(type, name).Where(member => SetOf(member, cancellationToken) is not null).Select(member => new Rival(member, home)));
                 }
@@ -558,7 +558,7 @@ internal static class EntityConfigurationProperties
         var existing = project.Documents.FirstOrDefault(candidate =>
             prefix is not null && candidate.FilePath is { } path
                 ? string.Equals(path, prefix + fileName, System.StringComparison.OrdinalIgnoreCase)
-                : candidate.Name.Equals(fileName, System.StringComparison.OrdinalIgnoreCase) && candidate.Folders.SequenceEqual(document.Folders));
+                : candidate.Name.Equals(fileName, System.StringComparison.OrdinalIgnoreCase) && candidate.Folders.SequenceEqual(document.Folders, StringComparer.Ordinal));
 
         if (existing is not null &&
             await existing.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is { } root &&

@@ -54,7 +54,7 @@ internal static partial class Compatibility
                 Why = string.Join("; ", described) +
                       ". In one host a request that matches more than one fails: \"The request matched multiple endpoints\".",
                 Choice = "Give each module's endpoint a path of its own (a prefix: MapGroup, [Route], an area or a path base), or keep one module's and delete the others'.",
-                Services = [.. services],
+                Services = [with(global::System.StringComparer.Ordinal), .. services],
                 Places = places,
             };
         }
@@ -204,7 +204,7 @@ internal static partial class Compatibility
                     Title = $"The endpoint name '{collision.Name}' is given by {string.Join(", ", services)}, and names are unique in one host",
                     Why = $"{where}. In one host generating a link by the name throws: \"The following endpoints with a duplicate endpoint name were found\".",
                     Choice = $"Each module's name is its own, after its project — {string.Join(", ", renamed)} — where it names the endpoint and wherever its code links by it.",
-                    Services = [.. services],
+                    Services = [with(global::System.StringComparer.Ordinal), .. services],
                     Places = edits,
                 };
                 continue;
@@ -219,7 +219,7 @@ internal static partial class Compatibility
                 Title = $"The endpoint name '{collision.Name}' is given by {string.Join(", ", services)}, and names are unique in one host",
                 Why = $"{where}. In one host generating a link by the name throws: \"The following endpoints with a duplicate endpoint name were found\". Convert does not rename it: {string.Join("; ", reasons)}.",
                 Choice = "Give each module's endpoint a name of its own (its module's name before it, say), where it is named and wherever code links by it.",
-                Services = [.. services],
+                Services = [with(global::System.StringComparer.Ordinal), .. services],
                 Places = named.Count > 0 ? named : [.. services.Select(service => ModuleClass(view, service)).OfType<CardPlace>()],
             };
         }

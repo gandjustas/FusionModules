@@ -295,11 +295,11 @@ internal static partial class ComposeReader
                     break;
             }
 
-            if (definition.GetValueOrDefault("deploy") is Dictionary<object, object?> deploy && int.TryParse(deploy.GetValueOrDefault("replicas")?.ToString(), out var replicas))
+            if (definition.GetValueOrDefault("deploy") is Dictionary<object, object?> deploy && int.TryParse(deploy.GetValueOrDefault("replicas")?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var replicas))
             {
                 service.Replicas = replicas;
             }
-            else if (int.TryParse(definition.GetValueOrDefault("scale")?.ToString(), out var scale))
+            else if (int.TryParse(definition.GetValueOrDefault("scale")?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var scale))
             {
                 service.Replicas = scale;
             }
@@ -356,8 +356,8 @@ internal static partial class ComposeReader
         {
             return new PortInfo
             {
-                TargetPort = int.TryParse(map.GetValueOrDefault("target")?.ToString(), out var t) ? t : null,
-                Port = int.TryParse(map.GetValueOrDefault("published")?.ToString(), out var p) ? p : null,
+                TargetPort = int.TryParse(map.GetValueOrDefault("target")?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : null,
+                Port = int.TryParse(map.GetValueOrDefault("published")?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var p) ? p : null,
                 Protocol = map.GetValueOrDefault("protocol")?.ToString(),
             };
         }
@@ -378,7 +378,7 @@ internal static partial class ComposeReader
 
         // [ip:]published:target, or target alone. Ranges keep their first port.
         var parts = text.Split(':');
-        static int? First(string part) => int.TryParse(part.Split('-')[0], out var value) ? value : null;
+        static int? First(string part) => int.TryParse(part.Split('-')[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : null;
         return parts.Length == 1
             ? new PortInfo { TargetPort = First(parts[0]), Protocol = protocol }
             : new PortInfo { Port = First(parts[^2]), TargetPort = First(parts[^1]), Protocol = protocol };
@@ -440,7 +440,7 @@ internal static partial class ComposeReader
         element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.ToString() : null;
 
     private static int? Int(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && int.TryParse(value.ToString(), out var number) ? number : null;
+        element.TryGetProperty(name, out var value) && int.TryParse(value.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
 }
 
 internal sealed record DockerfileFacts(string? EntrypointAssembly, List<string> BuiltProjects);

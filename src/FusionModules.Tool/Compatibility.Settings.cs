@@ -89,7 +89,7 @@ internal static partial class Compatibility
                 }
 
                 var connection = key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase);
-                var counts = valued.GroupBy(item => item.Value).OrderByDescending(group => group.Count()).ToList();
+                var counts = valued.GroupBy(item => item.Value, StringComparer.Ordinal).OrderByDescending(group => group.Count()).ToList();
                 var majority = counts[0].Count() * 2 > valued.Count ? counts[0].Key : null;
 
                 // The modules' settings lines: the value each has, and the one it gets.
@@ -151,7 +151,7 @@ internal static partial class Compatibility
                         : sharedRead
                             ? (majority is not null ? $"Most modules have {Json(majority)}, but the settings line of {string.Join(", ", changing.Where(item => !settingsPlaces.Any(place => place.Service == item.Service)).Select(item => item.Service).DefaultIfEmpty("a module"))} to set it in is not one this marker can follow. Options — {options}." : $"No value is most of the modules', and shared code reads one for the process. Options — {options}. A key per module needs the shared code above to take the name from each module.")
                             : $"No edit of a value keeps each module's: one value is {(connection ? "one database" : "one setting")} for every module. Options — {options}; or a key per module: each module's registration names its own (its connection name, say) and its settings carry it.",
-                    Services = [.. valued.Select(item => item.Service)],
+                    Services = [with(global::System.StringComparer.Ordinal), .. valued.Select(item => item.Service)],
                     Places = places,
                 };
             }
@@ -172,7 +172,7 @@ internal static partial class Compatibility
         var valuedBy = new Dictionary<string, Dictionary<string, string?>>(StringComparer.OrdinalIgnoreCase);
         foreach (var host in before.Hosts)
         {
-            foreach (var (file, settings) in host.Configuration ?? [])
+            foreach (var (file, settings) in host.Configuration ?? [with(global::System.StringComparer.Ordinal)])
             {
                 if (settings.TryGetValue(key, out var value))
                 {
@@ -295,7 +295,7 @@ internal static partial class Compatibility
             Title = $"'{key}' is valued otherwise by the services, and one process reads one value",
             Why = $"{string.Join("; ", values)}. Each value has readers of its own — the services that share a project reading it share its value — so each can read its own under a key of its own.",
             Choice = $"A key per value, the read and the settings both: {string.Join("; ", named)}; {string.Join(", ", keep)} keep '{key}'. Each service reads what it read — in its own process, and in one host.",
-            Services = [.. valuedBy.Keys],
+            Services = [with(global::System.StringComparer.Ordinal), .. valuedBy.Keys],
             Places = places,
         };
     }
@@ -319,12 +319,12 @@ internal static partial class Compatibility
             }
         }
 
-        if (ids.Select(item => item.Id).Distinct().Count() < 2 || ModuleClass(view, ids[0].Service) is not { } anchor)
+        if (ids.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() < 2 || ModuleClass(view, ids[0].Service) is not { } anchor)
         {
             return null;
         }
 
-        var counts = ids.GroupBy(item => item.Id).OrderByDescending(group => group.Count()).ToList();
+        var counts = ids.GroupBy(item => item.Id, StringComparer.Ordinal).OrderByDescending(group => group.Count()).ToList();
         var majority = counts[0].Count() * 2 > ids.Count ? counts[0].Key : null;
 
         // No store of any of them exists here: one id keeps what each module reads (nothing), whichever.
@@ -363,7 +363,7 @@ internal static partial class Compatibility
                 : majority is not null
                 ? $"One store, the one most modules read: {majority} — in each module's project; copy what another store holds into it (`dotnet user-secrets list --project <module>`, then `set` with the new id)."
                 : "One store — no id is the most modules'. Set the same id in each module's project below, and copy what each other store holds into it.",
-            Services = [.. ids.Select(item => item.Service)],
+            Services = [with(global::System.StringComparer.Ordinal), .. ids.Select(item => item.Service)],
             Places = places,
         };
     }

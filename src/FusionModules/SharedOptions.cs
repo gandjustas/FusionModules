@@ -59,8 +59,8 @@ internal static class SharedOptions
             .Where(entry => entry.Action is not null && entry.Action.Method.DeclaringType?.Assembly == entry.Assembly)
             .GroupBy(entry => entry.Options!)
             .Where(group => group.Select(entry => entry.Action!.Method).Distinct().Count() > 1 &&
-                            group.Select(entry => entry.Module).Distinct().Count() > 1)
-            .Select(group => (group.Key, group.Select(entry => entry.Module).Distinct().ToList()))
+                            group.Select(entry => entry.Module).Distinct(StringComparer.Ordinal).Count() > 1)
+            .Select(group => (group.Key, group.Select(entry => entry.Module).Distinct(StringComparer.Ordinal).ToList()))
             .ToList();
 
     /// <summary>The <c>T</c> of an <c>IConfigureOptions&lt;T&gt;</c> or <c>IPostConfigureOptions&lt;T&gt;</c> registration.</summary>

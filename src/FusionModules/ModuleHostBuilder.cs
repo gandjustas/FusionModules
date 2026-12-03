@@ -83,7 +83,7 @@ internal sealed class ModuleHostBuilder(WebHostBuilderContext context, IServiceC
             set => configuration[key] = value;
         }
 
-        public IDictionary<string, object> Properties { get; } = new Dictionary<string, object>();
+        public IDictionary<string, object> Properties { get; } = new Dictionary<string, object>(StringComparer.Ordinal);
 
         /// <summary>
         /// Always empty, and refuses to be added to: the host owns the sources, and this is not

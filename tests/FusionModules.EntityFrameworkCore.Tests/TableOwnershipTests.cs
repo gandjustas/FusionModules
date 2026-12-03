@@ -95,7 +95,7 @@ public class TableOwnershipTests
     [Test]
     public async Task ANameReadFromConfiguration_IsSeen()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Billing:Table"] = "Orders" }).Build();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { ["Billing:Table"] = "Orders" }).Build();
 
         var exception = await FailsAsync(
             Of("Orders.Entities", model => model.Entity<Ownership.Orders.Order>().ToTable("Orders", "Sales"), typeof(Ownership.Orders.Order)),
@@ -259,7 +259,7 @@ public class TableOwnershipTests
         // entity types on one table in its own words, and says nothing of modules.
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(ModuleBase.CreateModuleRegistry(Module, LegacyModule))
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["FusionModules:RuntimeTopologyChecks"] = "false" })
+            .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { ["FusionModules:RuntimeTopologyChecks"] = "false" })
             .Build();
         using var context = Create<UncheckedContext>(options => options.UseModules(configuration).CheckModuleTableOwners());
 

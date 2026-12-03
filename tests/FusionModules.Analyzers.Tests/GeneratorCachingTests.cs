@@ -192,8 +192,8 @@ public class GeneratorCachingTests
             null,
             "class Program { static void Main() { } }",
             OutputKind.ConsoleApplication,
-            globalOptions: new() { ["build_property.fusion_modules_allowed_service_collisions"] = "Shop.IPaymentGateway" },
-            treeOptions: new() { ["fusion_modules_allowed_service_collisions"] = "IClock" });
+            globalOptions: new(StringComparer.Ordinal) { ["build_property.fusion_modules_allowed_service_collisions"] = "Shop.IPaymentGateway" },
+            treeOptions: new(StringComparer.Ordinal) { ["fusion_modules_allowed_service_collisions"] = "IClock" });
 
         await AssertCachedAsync(new KnownModulesGenerator(), host, options, expectOutput: true, KnownModulesSteps);
     }
@@ -215,7 +215,7 @@ public class GeneratorCachingTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
     private static AnalyzerConfigOptionsProvider Options(string projectKind) =>
-        new GeneratorTest.Options(new() { [ModuleFacts.ProjectKindOption] = projectKind });
+        new GeneratorTest.Options(new(StringComparer.Ordinal) { [ModuleFacts.ProjectKindOption] = projectKind });
 
     /// <summary>
     /// Runs the generator, then again over a clone of the compilation, over one where an unrelated
@@ -279,7 +279,7 @@ public class GeneratorCachingTests
     private static Dictionary<string, ImmutableArray<IncrementalGeneratorRunStep>> Steps(GeneratorDriverRunResult result, string[] trackingNames) =>
         result.Results[0].TrackedSteps
             .Where(step => trackingNames.Contains(step.Key))
-            .ToDictionary(step => step.Key, step => step.Value);
+            .ToDictionary(step => step.Key, step => step.Value, StringComparer.Ordinal);
 
     private static List<string> Generated(GeneratorDriverRunResult result) =>
         [.. result.Results[0].GeneratedSources.Select(source => source.HintName + "\n" + source.SourceText)];

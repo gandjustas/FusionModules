@@ -19,7 +19,7 @@ internal static class Secrets
     public const int KnownValueMinimumLength = 6;
 
     // scheme://user:password@host — amqp, mongodb, redis and http URIs carry credentials so.
-    private static readonly Regex UserInfo = new(@"(?i)\b([a-z][a-z0-9+.\-]*://[^:/@\s;]*):(?<password>[^@/\s;]+)@", RegexOptions.Compiled);
+    private static readonly Regex UserInfo = new(@"(?i)\b([a-z][a-z0-9+.\-]*://[^:/@\s;]*):(?<password>[^@/\s;]+)@", RegexOptions.Compiled | RegexOptions.ExplicitCapture);
 
     // A URI's query parameter: ?sv=…&sig=… is a SAS token.
     private static readonly Regex QueryParameter = new(@"(?<=[?&])(?<name>[A-Za-z0-9_.\-]+)=(?<value>[^&#\s;,'""]*)", RegexOptions.Compiled);

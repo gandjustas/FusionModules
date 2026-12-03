@@ -44,7 +44,7 @@ internal static partial class Compatibility
                 Title = $"{module.Service} finds files by its content root, and one host's content root is the host's folder",
                 Why = $"In one host ContentRootPath and WebRootPath are the host project's: the files {module.Service} keeps in its own folder are not found there.",
                 Choice = "Find the module's files by its own assembly's folder (Path.GetDirectoryName(typeof(Module).Assembly.Location)), copied to the output, or as embedded resources; or copy them to the host.",
-                Services = [module.Service],
+                Services = [with(global::System.StringComparer.Ordinal), module.Service],
                 Places = places,
             };
         }

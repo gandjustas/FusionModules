@@ -102,4 +102,16 @@
     <GlobalPackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.12.1" />
   </ItemGroup>
 
+  <!--
+    By the SDK that builds, not by the target framework: an analyzer runs in the SDK's compiler.
+    Meziantou.Analyzer 3.x carries builds for Roslyn 5.0 and later only (SDK 10 and later); the SDK 8
+    and 9 compilers get the last 2.x.
+  -->
+  <ItemGroup Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '10.0'))">
+    <GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.344" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '10.0'))">
+    <GlobalPackageReference Include="Meziantou.Analyzer" Version="2.0.302" />
+  </ItemGroup>
+
 </Project>

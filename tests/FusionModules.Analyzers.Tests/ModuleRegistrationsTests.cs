@@ -312,7 +312,7 @@ public class ModuleRegistrationsTests
                 Registering("Billing", "services.AddSingleton<IChecker, BillingChecker>();", "sealed class BillingChecker : IChecker { }"),
             ],
             Contracts,
-            new() { [key] = "Other.Thing; IChecker" });
+            new(StringComparer.Ordinal) { [key] = "Other.Thing; IChecker" });
 
         await Assert.That(diagnostics).IsEmpty();
     }
@@ -326,7 +326,7 @@ public class ModuleRegistrationsTests
     private static Task<System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Diagnostic>> TwoModulesRegisterAsync(string service, string? allowed, string? property = null)
     {
         var registration = $"services.AddSingleton<{service}>(sp => new {service}());";
-        var options = new Dictionary<string, string>();
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
         if (allowed is not null)
         {
             options[AllowedCollisions] = allowed;

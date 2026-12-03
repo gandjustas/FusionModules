@@ -147,7 +147,7 @@ internal static class RegistrationTest
             references.AddRange(compiled.Values),
             new CSharpCompilationOptions(OutputKind.ConsoleApplication));
 
-        var globals = new Dictionary<string, string>(options ?? [], StringComparer.Ordinal)
+        var globals = new Dictionary<string, string>(options ?? [with(global::System.StringComparer.Ordinal)], StringComparer.Ordinal)
         {
             [ModuleFacts.ProjectKindOption] = hostKind,
         };
@@ -192,7 +192,7 @@ internal static class RegistrationTest
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var driver = CSharpGeneratorDriver
-            .Create([new ModuleRecordsGenerator().AsSourceGenerator()], optionsProvider: new GeneratorTest.Options(new() { [ModuleFacts.ProjectKindOption] = projectKind }))
+            .Create([new ModuleRecordsGenerator().AsSourceGenerator()], optionsProvider: new GeneratorTest.Options(new(StringComparer.Ordinal) { [ModuleFacts.ProjectKindOption] = projectKind }))
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
 
         if (!generatorDiagnostics.IsEmpty)

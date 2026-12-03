@@ -195,7 +195,7 @@ internal sealed class EntryProvider(List<(string Message, Dictionary<string, obj
             {
                 entries.Add((
                     formatter(state, exception),
-                    state is IEnumerable<KeyValuePair<string, object?>> pairs ? pairs.ToDictionary(pair => pair.Key, pair => pair.Value) : []));
+                    state is IEnumerable<KeyValuePair<string, object?>> pairs ? pairs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) : [with(global::System.StringComparer.Ordinal)]));
             }
         }
     }

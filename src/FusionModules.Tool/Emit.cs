@@ -69,7 +69,7 @@ internal sealed partial class ProjectEmitter(
         var info = projects.FirstOrDefault(candidate => string.Equals(candidate.FullPath, project.FilePath, StringComparison.OrdinalIgnoreCase));
         if (info is null || await CompileAsync(project, info, cancellationToken) is not { } compiled)
         {
-            return emitted[id] = new EmittedProject(null, [], [], $"{project.Name} could not be compiled: no compilation of it", false);
+            return emitted[id] = new EmittedProject(null, [], [with(global::System.StringComparer.Ordinal)], $"{project.Name} could not be compiled: no compilation of it", false);
         }
 
         // A file a generator of the build's reads, changed: what it makes of it only a build shows.
@@ -80,7 +80,7 @@ internal sealed partial class ProjectEmitter(
             // Not built — a program the deployment does not run: its conversion adds no error to those it had.
             var before = original.GetProject(id) is { } unconverted && await CompileAsync(unconverted, info, cancellationToken) is { } was
                 ? was.Compilation.GetDiagnostics(cancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Select(Key).ToHashSet(StringComparer.Ordinal)
-                : [];
+                : [with(global::System.StringComparer.Ordinal)];
             var added = compilation.GetDiagnostics(cancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && !before.Contains(Key(diagnostic))).ToList();
             return emitted[id] = new EmittedProject(null, [.. added.Select(error => error.ToString())], Files(added), null, needsBuild);
         }
@@ -157,7 +157,7 @@ internal sealed partial class ProjectEmitter(
         {
             if (project.FilePath is not { } file || Relative(root, file) is not { } relative)
             {
-                failures.Add(new EmitFailure(project.Name, [], [], $"{project.Name} is outside {root}: its build from a copy of the sources cannot be checked"));
+                failures.Add(new EmitFailure(project.Name, [], [with(global::System.StringComparer.Ordinal)], $"{project.Name} is outside {root}: its build from a copy of the sources cannot be checked"));
                 continue;
             }
 

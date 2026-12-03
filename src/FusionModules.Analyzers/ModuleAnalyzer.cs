@@ -231,7 +231,7 @@ public sealed class ModuleAnalyzer : DiagnosticAnalyzer
             if (!options.TryGetValue($"build_property.{AllowedPublicTypesOption}", out var configured) &&
                 !options.TryGetValue(AllowedPublicTypesOption, out configured))
             {
-                return [];
+                return [with(global::System.StringComparer.Ordinal)];
             }
 
             return new HashSet<string>(
