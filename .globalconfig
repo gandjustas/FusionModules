@@ -72,3 +72,5 @@ dotnet_diagnostic.Proj1703.severity = none
 dotnet_diagnostic.Proj2002.severity = none
 dotnet_diagnostic.Proj3000.severity = none
 dotnet_diagnostic.Proj3002.severity = none
+# Trim whitespace: its analyzer throws (AD0001, an inverted span) on the test modules that import build/FusionModules.targets.
+dotnet_diagnostic.Proj3003.severity = none

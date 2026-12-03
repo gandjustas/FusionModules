@@ -97,7 +97,7 @@ List<Reference> ReadReferences()
         .Select(file =>
         {
             var content = File.ReadAllText(file).ReplaceLineEndings("\n");
-            var title = Regex.Match(content, @"^#\s+(.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture).Groups[1].Value.Trim();
+            var title = Regex.Match(content, @"^#\s+(?<title>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture).Groups["title"].Value.Trim();
 
             return new Reference(Path.GetFileName(file), title, Slug(title), content);
         })];
@@ -129,7 +129,7 @@ static string Linkify(string text, List<Reference> references)
 // Every heading down one level, so each reference's H1 sits under the skill's H1 rather than
 // competing with it.
 static string Demote(string text) =>
-    Regex.Replace(text, @"^(#{1,5})\s", "#$1 ", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+    Regex.Replace(text, @"^(?<hashes>#{1,5})\s", "#${hashes} ", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 static string Slug(string title) =>
     Regex.Replace(title.ToLowerInvariant(), @"[^a-z0-9]+", "-").Trim('-');
