@@ -181,7 +181,7 @@ internal static partial class AspireModel
         foreach (var element in resources.EnumerateObject())
         {
             var value = element.Value;
-            string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+            static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
             var resource = new ProbeAspireResource
             {
                 Name = element.Name,

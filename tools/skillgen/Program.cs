@@ -21,7 +21,7 @@ var dist = Path.Combine(root, "skill", "dist");
 
 if (!Directory.Exists(source))
 {
-    Console.Error.WriteLine($"No skill source at {source}");
+    await Console.Error.WriteLineAsync($"No skill source at {source}");
     return 1;
 }
 
@@ -104,7 +104,7 @@ List<Reference> ReadReferences()
 }
 
 // references/data.md -> #phase-3-data, so cross-references survive being flattened into one file.
-string Linkify(string text, List<Reference> references)
+static string Linkify(string text, List<Reference> references)
 {
     foreach (var reference in references)
     {
@@ -128,13 +128,13 @@ string Linkify(string text, List<Reference> references)
 
 // Every heading down one level, so each reference's H1 sits under the skill's H1 rather than
 // competing with it.
-string Demote(string text) =>
+static string Demote(string text) =>
     Regex.Replace(text, @"^(#{1,5})\s", "#$1 ", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
-string Slug(string title) =>
+static string Slug(string title) =>
     Regex.Replace(title.ToLowerInvariant(), @"[^a-z0-9]+", "-").Trim('-');
 
-void Write(string path, string content)
+static void Write(string path, string content)
 {
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 

@@ -370,7 +370,7 @@ internal static class ProgramToModule
         // UseModuleRouting is an extension of FusionModules: the program needs the namespace unless
         // a global using brings it already.
         var importsFusionModules = !plan.RoutingCall.StartsWith("UseModuleRouting", System.StringComparison.Ordinal) ||
-            model.GetImportScopes(root.SpanStart).SelectMany(scope => scope.Imports)
+            model.GetImportScopes(root.SpanStart, cancellationToken).SelectMany(scope => scope.Imports)
                 .Any(import => import.NamespaceOrType is INamespaceSymbol { Name: "FusionModules", ContainingNamespace.IsGlobalNamespace: true });
         var program = (CompilationUnitSyntax)RemoveFromProgram(root, plan, lineBreak, importsFusionModules);
         program = ModuleEditing.EnsureUsings(program, model, root.Members.FirstOrDefault()?.SpanStart ?? root.FullSpan.End, plan.ProgramNamespaces);
@@ -825,7 +825,7 @@ internal static class ProgramToModule
             spacers.Select(node => tracked.GetCurrentNode(node)).OfType<SyntaxNode>(),
             (_, node) => node.WithLeadingTrivia(node.GetLeadingTrivia().Insert(0, SyntaxFactory.EndOfLine(lineBreak))));
 
-        var result = (CompilationUnitSyntax)tracked.RemoveNodes(plan.Removed.Select(node => tracked.GetCurrentNode(node)).OfType<SyntaxNode>(), SyntaxRemoveOptions.KeepNoTrivia)!;
+        var result = tracked.RemoveNodes(plan.Removed.Select(node => tracked.GetCurrentNode(node)).OfType<SyntaxNode>(), SyntaxRemoveOptions.KeepNoTrivia)!;
         if (!importsFusionModules)
         {
             var directive = SyntaxFactory.ParseCompilationUnit("using FusionModules;" + lineBreak).Usings[0];
@@ -1046,7 +1046,7 @@ internal static class ProgramToModule
         var imported = model is null
             ? new HashSet<string>(System.StringComparer.Ordinal)
             : new HashSet<string>(
-                model.GetImportScopes(position).SelectMany(scope => scope.Imports).Select(import => import.NamespaceOrType)
+                model.GetImportScopes(position, cancellationToken).SelectMany(scope => scope.Imports).Select(import => import.NamespaceOrType)
                     .OfType<INamespaceSymbol>().Select(symbol => symbol.ToDisplayString()),
                 System.StringComparer.Ordinal);
         var missing = namespaces

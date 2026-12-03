@@ -522,6 +522,7 @@ internal static class AssetsReader
         }
         catch (JsonException)
         {
+            // An assets file that does not parse names no packages: the project's own say what it has.
         }
 
         return versions;
@@ -547,6 +548,7 @@ internal static class AssetsReader
         }
         catch (JsonException)
         {
+            // An assets file that does not parse names no packages: the project's own say what it has.
         }
 
         return folders;

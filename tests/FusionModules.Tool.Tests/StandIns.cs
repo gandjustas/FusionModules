@@ -8,7 +8,7 @@ namespace Microsoft.EntityFrameworkCore
 
 namespace Microsoft.EntityFrameworkCore.Infrastructure
 {
-    public interface IInfrastructure<T>
+    public interface IInfrastructure<out T>
     {
         T Instance { get; }
     }

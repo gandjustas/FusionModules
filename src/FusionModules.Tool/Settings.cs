@@ -77,7 +77,7 @@ internal static class AppSettingsReader
     /// </summary>
     public static int KeyLine(ReadOnlySpan<byte> json, string key)
     {
-        if (json.StartsWith("﻿"u8))
+        if (json.StartsWith("\uFEFF"u8))
         {
             json = json[3..];
         }
@@ -118,6 +118,7 @@ internal static class AppSettingsReader
         }
         catch (JsonException)
         {
+            // Settings that are not JSON have no keys to read: nothing found.
         }
 
         return -1;
@@ -184,6 +185,7 @@ internal static class LaunchSettingsReader
         }
         catch (JsonException)
         {
+            // Settings that are not JSON have no keys to read: nothing found.
         }
 
         return profiles;

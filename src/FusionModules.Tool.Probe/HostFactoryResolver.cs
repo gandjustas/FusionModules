@@ -365,7 +365,9 @@ namespace Microsoft.Extensions.Hosting
             // HostFactoryResolver is used by tools that explicitly don't want to reference Microsoft.Extensions.Hosting assemblies.
             // So don't depend on the public HostAbortedException directly. Instead, load the exception type dynamically if it can
             // be found. If it can't (possibly because the app is using an older version), throw a private exception with the same name.
+#pragma warning disable S2325 // ASP.NET Core's own code, kept as it is.
             private void ThrowHostAborted()
+#pragma warning restore S2325
             {
                 Type? publicHostAbortedExceptionType = Type.GetType("Microsoft.Extensions.Hosting.HostAbortedException, Microsoft.Extensions.Hosting.Abstractions", throwOnError: false);
                 if (publicHostAbortedExceptionType != null)

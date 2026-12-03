@@ -290,6 +290,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
             var type => SymbolEqualityComparer.Default.Equals(type, target),
         };
 
+    /// <summary>The type a method extends: its first parameter's, or its extension block's.</summary>
     /// <remarks>
     /// A C# 14 extension block's member — Asp.Versioning's <c>NewVersionedApi</c> is one — is
     /// declared in the block's marker type; what it extends is the block's parameter.
@@ -1265,7 +1266,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
 
                 // A method of the program's own that mixes in the whole application's calls gives
                 // those back to the program, at the call, and moves with the rest.
-                return body == Ownership.NotOwn && depth == 0 && scope is not null && callModel == model && SplitAt(called, call, scope) is { } split
+                return body == Ownership.NotOwn && depth == 0 && scope is not null && callModel == model && SplitAt(called, call) is { } split
                     ? split.Ownership
                     : body;
             }
@@ -1365,7 +1366,9 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
                 }
             }
 
+#pragma warning disable S4143 // The values set above guard a recursion that reaches this method again; this is its ownership.
             _bodies[method] = ownership;
+#pragma warning restore S4143
             _contracts[method] = contracts;
             if (statements is not null)
             {
@@ -1725,7 +1728,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
 
                 // What depends on where the code runs: the executing assembly is named by the
                 // module's type, what knows its caller does not move.
-                switch (LocationDependenceOf(symbol, identifier))
+                switch (LocationDependenceOf(symbol))
                 {
                     case LocationDependence.CallerInfo:
                         return false;

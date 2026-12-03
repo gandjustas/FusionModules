@@ -255,11 +255,13 @@ internal static class ServiceProbe
             {
                 AddNoopHealthCheckService(services);
             }
+#pragma warning disable RCS1075 // Whatever the application's own health checks assembly throws here, the probe goes on.
             catch (Exception)
             {
                 // A health checks assembly older than the probe's: the application's own service stays out,
                 // and MapHealthChecks says so if it is called.
             }
+#pragma warning restore RCS1075
         }
 
         services.AddSingleton<IHostLifetime, NoopHostLifetime>();

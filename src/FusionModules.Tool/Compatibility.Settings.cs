@@ -125,7 +125,7 @@ internal static partial class Compatibility
                 var decided = connection && sharedRead && majority is not null &&
                               changing.All(item => settingsPlaces.Any(place => place.Service == item.Service)) && majorityRaw is not null;
                 var places = new List<CardPlace> { anchor };
-                foreach (var (service, value, place) in settingsPlaces)
+                foreach (var (_, value, place) in settingsPlaces)
                 {
                     place.Became = !decided || value == majority ? null
                         : RawValue(place.Quote) is { } written && majorityRaw is not null ? place.Quote.Replace(written, majorityRaw, StringComparison.Ordinal) : null;
@@ -336,7 +336,7 @@ internal static partial class Compatibility
         }
 
         var places = new List<CardPlace> { anchor };
-        foreach (var (service, project, id) in ids)
+        foreach (var (_, project, id) in ids)
         {
             // The line that sets it: the project's own, else the nearest Directory.Build.props's.
             foreach (var file in DeclaringFiles(project, root))

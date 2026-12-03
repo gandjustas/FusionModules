@@ -155,16 +155,14 @@ public sealed class UseBuilderOverloadCodeFixProvider : CodeFixProvider
             return null;
         }
 
-        if (existingBody is not null)
+        // Appended after the override's statements: a return there would skip what used to run
+        // regardless, and a local of the same name would not compile — not even in a block of its
+        // own, since C# keeps a name for the whole of the enclosing scope.
+        if (existingBody is not null &&
+            (BuilderRewriting.Returns(existingBody) ||
+             BuilderRewriting.DeclaredNames(existingBody).Overlaps(BuilderRewriting.DeclaredNames(body))))
         {
-            // Appended after the override's statements: a return there would skip what used to run
-            // regardless, and a local of the same name would not compile — not even in a block of
-            // its own, since C# keeps a name for the whole of the enclosing scope.
-            if (BuilderRewriting.Returns(existingBody) ||
-                BuilderRewriting.DeclaredNames(existingBody).Overlaps(BuilderRewriting.DeclaredNames(body)))
-            {
-                return null;
-            }
+            return null;
         }
 
         return new Rewritten(builder, text);

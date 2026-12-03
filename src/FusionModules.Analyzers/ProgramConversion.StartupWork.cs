@@ -547,7 +547,7 @@ internal static partial class ProgramConversion
                     return false;
                 }
 
-                switch (LocationDependenceOf(symbol, name))
+                switch (LocationDependenceOf(symbol))
                 {
                     case LocationDependence.CallerInfo:
                         return false;

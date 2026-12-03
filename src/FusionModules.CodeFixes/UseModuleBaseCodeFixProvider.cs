@@ -120,7 +120,7 @@ public sealed class UseModuleBaseCodeFixProvider : CodeFixProvider
         var updated = declaration.ReplaceNodes(
             members.Keys.Concat([declaration.BaseList!]),
             (original, current) => original == declaration.BaseList
-                ? NewBaseList(declaration.BaseList!, plan.Dropped)
+                ? NewBaseList(declaration.BaseList, plan.Dropped)
                 : members[original] ?? current.WithAdditionalAnnotations(Remove));
         updated = updated.RemoveNodes(updated.GetAnnotatedNodes(Remove), SyntaxRemoveOptions.KeepNoTrivia)!;
 
@@ -369,7 +369,7 @@ public sealed class UseModuleBaseCodeFixProvider : CodeFixProvider
             var rest = block.Statements.Skip(1).ToArray();
             body = rest.Length == 0
                 ? string.Empty
-                : BuilderRewriting.Outdent(block.SyntaxTree.GetText().ToString(
+                : BuilderRewriting.Outdent(block.SyntaxTree.GetText(cancellationToken).ToString(
                     Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(rest[0].FullSpan.Start, rest[rest.Length - 1].FullSpan.End)));
 
             if (rest.Any(statement => statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()

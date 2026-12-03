@@ -44,8 +44,9 @@ internal static class SharedOptions
             "Options configured differently by more than one module apply to all of them: {SharedOptions}. " +
             "Each module's settings reach the others' endpoints, and a value they both set is whichever ran last. " +
             "Configure per hub, per endpoint or per named instance where the framework allows it (AddHubOptions<THub>, a named scheme), " +
-            "or list the options type under " + TopologyConventions.AllowedServiceCollisionsKey + " if sharing is intended.",
-            list);
+            "or list the options type under {AllowedKey} if sharing is intended.",
+            list,
+            TopologyConventions.AllowedServiceCollisionsKey);
     }
 
     /// <summary>The options types more than one module configures, each with a delegate of its own.</summary>

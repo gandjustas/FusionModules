@@ -25,12 +25,12 @@ public class RetypedLoggerTests
         await using var app = builder.Build();
 
         _ = app.Logger;
-        var own = categories.Last();
+        var own = categories[^1];
 
         // As convert writes it, on the application read as a host.
         IHost host = app;
         _ = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(host.Services.GetRequiredService<IHostEnvironment>().ApplicationName ?? "WebApplication");
-        var retyped = categories.Last();
+        var retyped = categories[^1];
 
         await Assert.That(retyped).IsEqualTo(own);
         await Assert.That(own).IsEqualTo(app.Environment.ApplicationName);

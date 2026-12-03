@@ -47,7 +47,7 @@ internal static partial class ProgramConversion
     ];
 
     /// <summary>What a name, as bound, depends on of where the code runs.</summary>
-    private static LocationDependence LocationDependenceOf(ISymbol symbol, SimpleNameSyntax name)
+    private static LocationDependence LocationDependenceOf(ISymbol symbol)
     {
         switch (symbol)
         {
@@ -143,7 +143,7 @@ internal static partial class ProgramConversion
                 linked.TypeArguments.Any(NamesOwnType));
 
         /// <summary>The split of an own method at a call of the program's, or null when it does not split.</summary>
-        private MethodSplit? SplitAt(IMethodSymbol called, InvocationExpressionSyntax call, Scope scope)
+        private MethodSplit? SplitAt(IMethodSymbol called, InvocationExpressionSyntax call)
         {
             if (_splits.TryGetValue(call, out var known))
             {
@@ -151,12 +151,14 @@ internal static partial class ProgramConversion
             }
 
             _splits[call] = null;
-            var split = Split(called, call, scope);
+            var split = Split(called, call);
+#pragma warning disable S4143 // The null set above guards a recursion that reaches this call again; this is the split itself.
             _splits[call] = split;
+#pragma warning restore S4143
             return split;
         }
 
-        private MethodSplit? Split(IMethodSymbol called, InvocationExpressionSyntax call, Scope scope)
+        private MethodSplit? Split(IMethodSymbol called, InvocationExpressionSyntax call)
         {
             var method = (called.ReducedFrom ?? called).OriginalDefinition;
 
@@ -168,7 +170,7 @@ internal static partial class ProgramConversion
                 method.Parameters.Length == 0 ||
                 OnlyDeclaration(method) is not (MethodDeclarationSyntax { Body: { } body } declaration, { } methodModel) ||
                 call.Expression is not MemberAccessExpressionSyntax access ||
-                CallReceiver(call, access, method.Parameters[0].Type) is not { } receiver)
+                CallReceiver(access, method.Parameters[0].Type) is not { } receiver)
             {
                 return null;
             }
@@ -185,8 +187,7 @@ internal static partial class ProgramConversion
                     : OwnershipOf(statement, methodModel);
                 // The analyzer counts; whether a call that is not the service's alone names its code
                 // — and stays in the method — is the fix's to read.
-                bool namesOwn;
-                namesOwn = ownership == Ownership.NotOwn && WritesCode && NamesOwnTypes(statement, methodModel);
+                var namesOwn = ownership == Ownership.NotOwn && WritesCode && NamesOwnTypes(statement, methodModel);
 
                 var condition = EarlyReturn(statement);
                 if (condition is not null && ownership == Ownership.NotOwn && !namesOwn)
@@ -312,7 +313,7 @@ internal static partial class ProgramConversion
         /// What a call is made on, in the program's terms: <c>builder</c>, <c>builder.Services</c>,
         /// or — for a link of a chain whose every call returns the collection — the chain's start.
         /// </summary>
-        private string? CallReceiver(InvocationExpressionSyntax call, MemberAccessExpressionSyntax access, ITypeSymbol expected)
+        private string? CallReceiver(MemberAccessExpressionSyntax access, ITypeSymbol expected)
         {
             var receiver = access.Expression;
             while (receiver is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax inner } &&
@@ -330,7 +331,7 @@ internal static partial class ProgramConversion
         }
 
         /// <summary>The call's arguments by parameter, as written: only names and member accesses, which mean the same wherever they are written again.</summary>
-        private Dictionary<IParameterSymbol, string>? Arguments(IMethodSymbol method, InvocationExpressionSyntax call)
+        private static Dictionary<IParameterSymbol, string>? Arguments(IMethodSymbol method, InvocationExpressionSyntax call)
         {
             var result = new Dictionary<IParameterSymbol, string>(SymbolEqualityComparer.Default);
             var parameters = method.Parameters.Skip(1).ToList();
@@ -397,14 +398,12 @@ internal static partial class ProgramConversion
 
                 foreach (var invocation in searched.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } && name == method.Name ||
-                        invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: var simple } && simple == method.Name)
+                    if ((invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } && name == method.Name ||
+                         invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: var simple } && simple == method.Name) &&
+                        searchedModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol bound &&
+                        SymbolEqualityComparer.Default.Equals((bound.ReducedFrom ?? bound).OriginalDefinition, method))
                     {
-                        if (searchedModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol bound &&
-                            SymbolEqualityComparer.Default.Equals((bound.ReducedFrom ?? bound).OriginalDefinition, method))
-                        {
-                            count++;
-                        }
+                        count++;
                     }
                 }
             }
@@ -513,7 +512,7 @@ internal static partial class ProgramConversion
                     return null;
                 }
 
-                switch (LocationDependenceOf(symbol, name))
+                switch (LocationDependenceOf(symbol))
                 {
                     case LocationDependence.CallerInfo:
                         return null;
@@ -643,7 +642,7 @@ internal static partial class ProgramConversion
             {
                 var entry = body[i];
                 if (movedNodes.Contains(entry.Statement) ||
-                    entry.Chain is not (var start, { Count: 1 } calls) ||
+                    entry.Chain is not (_, { Count: 1 } calls) ||
                     !SymbolEqualityComparer.Default.Equals(entry.StartSymbol, scope.App) ||
                     calls[0].Invocation is not { } call ||
                     model.GetSymbolInfo(call, cancellationToken).Symbol is not IMethodSymbol { ReducedFrom: not null } called ||
@@ -652,7 +651,7 @@ internal static partial class ProgramConversion
                     continue;
                 }
 
-                var method = called.ReducedFrom!.OriginalDefinition;
+                var method = called.ReducedFrom.OriginalDefinition;
                 if (OnlyDeclaration(method) is not (MethodDeclarationSyntax { Body: { } methodBody } declaration, { } methodModel) ||
                     method.Parameters.Length != 1 ||
                     !methodBody.Statements.Any(statement =>
@@ -675,7 +674,7 @@ internal static partial class ProgramConversion
                     if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax invocation } &&
                         Chain(invocation) is (var mappingStart, var mappingCalls) &&
                         SymbolEqualityComparer.Default.Equals(methodModel.GetSymbolInfo(mappingStart, cancellationToken).Symbol, self) &&
-                        MappingOf(statement, mappingStart, mappingCalls, self, methodModel, declared.ContainingType) is { } mapping)
+                        MappingOf(statement, mappingStart, mappingCalls, methodModel, declared.ContainingType) is { } mapping)
                     {
                         taken.Add(new MovedStatement(statement, mapping) { Model = methodModel, Order = entry.Statement.SpanStart });
                     }
@@ -694,7 +693,7 @@ internal static partial class ProgramConversion
 
         /// <summary>A statement of an own pipeline method that maps the service's endpoint, with its rewrites for the module; null for anything else.</summary>
         private System.Collections.Immutable.ImmutableArray<KeyValuePair<SyntaxNode, ModuleRewrite>>? MappingOf(
-            StatementSyntax statement, IdentifierNameSyntax start, List<Call> calls, IParameterSymbol self, SemanticModel methodModel, INamedTypeSymbol declaringType)
+            StatementSyntax statement, IdentifierNameSyntax start, List<Call> calls, SemanticModel methodModel, INamedTypeSymbol declaringType)
         {
             if (calls.Count == 0 ||
                 calls[0].Invocation is not { } first ||
@@ -747,7 +746,7 @@ internal static partial class ProgramConversion
                     return null;
                 }
 
-                switch (LocationDependenceOf(symbol, name))
+                switch (LocationDependenceOf(symbol))
                 {
                     case LocationDependence.CallerInfo:
                         return null;

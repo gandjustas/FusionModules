@@ -130,7 +130,7 @@ internal class DeclinedController : ControllerBase;
 
 internal class NotAControllerAtAll;
 
-internal class Outer
+internal static class Outer
 {
     internal class NestedController : ControllerBase;
 }

@@ -14,5 +14,6 @@ internal class StatusModel : PageModel
 
     public void OnGet()
     {
+        // The page renders as it is: nothing to load.
     }
 }

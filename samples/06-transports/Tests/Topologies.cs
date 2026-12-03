@@ -15,7 +15,7 @@ public sealed class MergedTopology : PricingContractTests
     protected override Task<HttpClient> CheckoutAsync() => Task.FromResult(_factory.CreateClient());
 
     [After(Test)]
-    public void Dispose() => _factory.Dispose();
+    public void Release() => _factory.Dispose();
 }
 
 /// <summary>
@@ -61,7 +61,7 @@ public sealed class RemoteTopology : PricingContractTests
     }
 
     [After(Test)]
-    public void Dispose()
+    public void Release()
     {
         _checkout?.Dispose();
         _pricing.Dispose();

@@ -108,7 +108,7 @@ internal class DeclinedViewComponent : ViewComponent;
 
 internal class NotAViewComponentAtAll;
 
-internal class OuterComponents
+internal static class OuterComponents
 {
     internal class NestedViewComponent : ViewComponent;
 }

@@ -965,7 +965,7 @@ internal static class EntityConfigurations
                     {
                         stopped |= item.Piece!.Mentions.Contains(entity) || mentions.Contains(item.Piece.Entity!) ||
                             named.Contains(item.Piece.Entity!.Name) ||
-                            Inherits(entity, item.Piece.Entity!) || Inherits(item.Piece.Entity!, entity);
+                            Inherits(entity, item.Piece.Entity) || Inherits(item.Piece.Entity, entity);
                     }
                     else if (item.Kind == ItemKind.Apply)
                     {

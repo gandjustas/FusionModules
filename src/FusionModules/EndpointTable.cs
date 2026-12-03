@@ -34,6 +34,7 @@ internal static partial class EndpointTable
         catch (Exception e)
         {
             logger.LogWarning(
+                e,
                 "Endpoints could not be read at startup: building them failed, and the first request will fail the same way. " +
                 "Routes were not checked for collisions between modules, and the startup report counts no endpoints. {Reason}",
                 e.Message);

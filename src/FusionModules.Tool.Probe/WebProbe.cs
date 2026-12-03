@@ -183,7 +183,7 @@ internal static class WebProbe
             return (pipeline is null ? null : [], pipeline is null ? null : "pipeline");
         }
 
-        var endpoints = application is null ? [] : application.DataSources.ToList().SelectMany(d => d.Endpoints).ToList();
+        var endpoints = application is null ? [] : application.DataSources.SelectMany(d => d.Endpoints).ToList();
         endpoints.AddRange(filtered);
         var source = (application is null ? "" : "application") + (filtered.Count == 0 ? "" : application is null ? "startup-filters" : "+startup-filters");
         return (endpoints, source);
@@ -258,7 +258,7 @@ internal static class WebProbe
         {
             try
             {
-                endpoints.AddRange(routes.DataSources.ToList().SelectMany(d => d.Endpoints));
+                endpoints.AddRange(routes.DataSources.SelectMany(d => d.Endpoints));
             }
             catch (Exception exception)
             {
@@ -788,7 +788,9 @@ internal static class WebProbe
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             // The program's own middleware, before the host adds what it adds while building.
+#pragma warning disable S2696 // One application per probe process: the filter reports to the probe's own static state.
             programPipeline = WebMarks.Pipeline(Application())?.Components.Count;
+#pragma warning restore S2696
             try
             {
                 next(app);
@@ -907,12 +909,10 @@ internal sealed class RequestFailures : IObserver<System.Diagnostics.DiagnosticL
 
     public void OnNext(KeyValuePair<string, object?> value)
     {
-        if (value.Key.EndsWith("UnhandledException", StringComparison.Ordinal) || value.Key.EndsWith("HandledException", StringComparison.Ordinal))
+        if ((value.Key.EndsWith("UnhandledException", StringComparison.Ordinal) || value.Key.EndsWith("HandledException", StringComparison.Ordinal)) &&
+            Current.Value is { Value: null } box)
         {
-            if (Current.Value is { Value: null } box)
-            {
-                box.Value = value.Value?.GetType().GetProperty("exception")?.GetValue(value.Value) as Exception;
-            }
+            box.Value = value.Value?.GetType().GetProperty("exception")?.GetValue(value.Value) as Exception;
         }
     }
 

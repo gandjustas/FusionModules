@@ -497,7 +497,7 @@ public class ConvertEndToEndTests
     private static string Sources(string root) => string.Concat(
         Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Where(file => Path.GetExtension(file) is ".cs" or ".csproj" or ".slnx" or ".json" && !Path.GetFileName(file).StartsWith("report", StringComparison.Ordinal))
-            .Where(file => !Path.GetRelativePath(root, file).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+            .Where(file => !Path.GetRelativePath(root, file).Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]).Any(part => part is "bin" or "obj"))
             .Order(StringComparer.Ordinal)
             .Select(file => $"--- {Path.GetRelativePath(root, file)}\n{File.ReadAllText(file)}\n"));
 }

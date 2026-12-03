@@ -156,6 +156,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
             }
             catch (UnauthorizedAccessException)
             {
+                // As above: a file the probe still holds; the workspace is temporary.
             }
         }
     }
@@ -284,7 +285,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
             }
 
             var model = compilation.GetSemanticModel(tree);
-            var rewritten = root;
+            SyntaxNode rewritten;
             var globals = root.Members.OfType<GlobalStatementSyntax>().ToList();
             var replacements = new Dictionary<SyntaxNode, SyntaxNode>();
             if (globals.Count > 0)

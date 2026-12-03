@@ -75,7 +75,7 @@ public sealed class DiscoverControllersCodeFixProvider : CodeFixProvider
 
         if (missing == ControllerDiscoveryAnalyzer.MissingInternalControllers)
         {
-            return await AllowInternalAsync(project, compilation, cancellationToken).ConfigureAwait(false);
+            return await AllowInternalAsync(project, cancellationToken).ConfigureAwait(false);
         }
 
         if (await ModuleEditing.FindAsync(project, cancellationToken).ConfigureAwait(false) is not { } module)
@@ -143,7 +143,7 @@ public sealed class DiscoverControllersCodeFixProvider : CodeFixProvider
     };
 
     /// <summary>Appends <c>.AllowInternalControllers()</c> where <see cref="FindAllowTargetAsync"/> says.</summary>
-    private static async Task<Solution> AllowInternalAsync(Project project, Compilation compilation, CancellationToken cancellationToken)
+    private static async Task<Solution> AllowInternalAsync(Project project, CancellationToken cancellationToken)
     {
         if (await FindAllowTargetAsync(project, cancellationToken).ConfigureAwait(false) is not { } target ||
             project.GetDocument(target.Id) is not { } document ||

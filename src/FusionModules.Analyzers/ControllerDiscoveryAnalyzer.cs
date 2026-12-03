@@ -63,8 +63,6 @@ public sealed class ControllerDiscoveryAnalyzer : DiagnosticAnalyzer
 
     private const string RazorPageKind = "mvc.1.0.razor-page";
 
-    private const string ModuleDiscoveryMetadataName = "FusionModules.ModuleDiscovery";
-
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Diagnostics.ControllersNotDiscovered];
 

@@ -72,26 +72,6 @@ internal sealed class CardPlace
 /// <summary>The kinds of card, each made from what the inventory found and what the disk holds now.</summary>
 internal static partial class Cards
 {
-    /// <summary>A place in a file: its first line holding <paramref name="needle"/>, quoted.</summary>
-    private static CardPlace? Find(ISolutionView view, string file, string needle, string became, string? was = null)
-    {
-        if (!Files.Exists(file))
-        {
-            return null;
-        }
-
-        var lines = Files.ReadAllLines(file);
-        for (var i = 0; i < lines.Length; i++)
-        {
-            if (lines[i].Contains(needle, StringComparison.Ordinal))
-            {
-                return new CardPlace { File = view.Relative(file), Line = i + 1, Quote = lines[i].Trim(), Was = was ?? lines[i].Trim(), Became = became };
-            }
-        }
-
-        return null;
-    }
-
     private static IEnumerable<CardPlace> FindAll(ISolutionView view, string file, Regex pattern, Func<string, string> became)
     {
         if (!Files.Exists(file))
@@ -314,7 +294,7 @@ internal static partial class Cards
         if (name is null)
         {
             card.Choice = "Keep one registration, in the host's program, and give it what each module's registered; remove the modules' own.";
-            foreach (var (service, statement) in sites)
+            foreach (var (_, statement) in sites)
             {
                 card.Places.Add(new CardPlace { File = "(the statement is in no file now)", Quote = Whitespace.Replace(statement, " "), Was = Whitespace.Replace(statement, " ") });
             }

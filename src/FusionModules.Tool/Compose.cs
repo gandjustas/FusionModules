@@ -308,7 +308,7 @@ internal static partial class ComposeReader
             {
                 List<object?> parts => string.Join(" ", parts),
                 { } command => command.ToString(),
-                null => null,
+                _ => null,
             };
 
             result.Add(service);
@@ -529,6 +529,7 @@ internal static class DockerfileReader
             }
             catch (JsonException)
             {
+                // Not a JSON array: the other forms below read it.
             }
 
             if (array is not null)
