@@ -23,6 +23,11 @@
     <ProjectReference Include="..\..\src\FusionModules.Tool\FusionModules.Tool.csproj" />
   </ItemGroup>
 
+  <!-- Built before the tests: ConvertEndToEndTests' fixture references its assembly, not its project. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FusionModules\FusionModules.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
   <!--
     The probe's own logic, for unit tests: under an alias, because the tool compiles the probe's
     model too and the two would otherwise clash. Not the probe the tool runs — that is probe/.

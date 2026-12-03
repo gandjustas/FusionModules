@@ -27,7 +27,7 @@ internal static partial class AspireModel
                 Name = resource.Name,
                 Type = resource.Type,
                 Kind = resource.ProjectPath is not null ? "project"
-                    : resource.Type.StartsWith("Parameter", StringComparison.Ordinal) || resource.Type.StartsWith("parameter", StringComparison.Ordinal) ? "parameter"
+                    : resource.Type.StartsWith("parameter", StringComparison.OrdinalIgnoreCase) ? "parameter"
                     : resource.Image is not null || resource.Dockerfile is not null ? "container"
                     : resource.Command is not null ? "executable"
                     : resource.ConnectionString is not null ? "infrastructure"
@@ -59,7 +59,7 @@ internal static partial class AspireModel
 
             foreach (var value in resource.Environment?.Values ?? Enumerable.Empty<string?>())
             {
-                foreach (Match match in ExpressionName().Matches(value ?? ""))
+                foreach (Match match in ExpressionName.Matches(value ?? ""))
                 {
                     var name = match.Groups[1].Value;
                     if (name != resource.Name && names.Contains(name))
@@ -237,5 +237,5 @@ internal static partial class AspireModel
     }
 
     [GeneratedRegex(@"\{([A-Za-z0-9_\-]+)[\.\}]")]
-    private static partial Regex ExpressionName();
+    private static partial Regex ExpressionName { get; }
 }

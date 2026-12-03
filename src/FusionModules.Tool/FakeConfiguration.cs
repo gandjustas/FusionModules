@@ -132,6 +132,16 @@ internal static partial class FakeConfiguration
         };
     }
 
+    /// <summary>
+    /// A resource's own connection string, faked, with the short connect timeout its guess has
+    /// (<see cref="ConnectionString"/>): StackExchange.Redis waits out its 5 s connectTimeout even on
+    /// a port that refuses, and retries — mgms' converted games, each with its Redis from the model.
+    /// </summary>
+    internal static string WithShortTimeout(string kind, string connectionString) =>
+        kind == "redis" && !connectionString.Contains("connectTimeout", StringComparison.OrdinalIgnoreCase)
+            ? connectionString.TrimEnd(',') + ",connectTimeout=2000,connectRetry=0"
+            : connectionString;
+
     /// <summary>What kind of thing an Aspire resource type is, for its fake connection string.</summary>
     public static string KindOfResourceType(string? type) => ResourceKinds.OfIdentifier(type) ?? "other";
 
@@ -151,7 +161,7 @@ internal static partial class FakeConfiguration
     private static string Resolve(string value, IReadOnlyDictionary<string, ProbeAspireResource> resources, string? self, int depth, out bool unknown)
     {
         var anyUnknown = false;
-        var resolved = Expression().Replace(value, match =>
+        var resolved = Expression.Replace(value, match =>
         {
             var parts = match.Groups[1].Value.Split('.');
             var name = parts[0];
@@ -175,7 +185,7 @@ internal static partial class FakeConfiguration
                     var own = Resolve(expression, resources, self, depth + 1, out var cannot);
                     if (!cannot)
                     {
-                        return own;
+                        return WithShortTimeout(KindOfResourceType(resource.Type), own);
                     }
                 }
 
@@ -237,7 +247,7 @@ internal static partial class FakeConfiguration
         return string.Join(";", kept);
     }
 
-    public static bool HasExpression(string value) => Expression().IsMatch(value);
+    public static bool HasExpression(string value) => Expression.IsMatch(value);
 
     /// <summary>
     /// What a host asked for when it failed for want of a connection string, so the probe can be
@@ -249,14 +259,14 @@ internal static partial class FakeConfiguration
     {
         foreach (var error in errors)
         {
-            var match = MissingConnectionStringMessage().Match(error.Message);
+            var match = MissingConnectionStringMessage.Match(error.Message);
             if (!match.Success)
             {
                 continue;
             }
 
             var name = match.Groups[1].Value;
-            var section = IntegrationSection().Match(error.Message);
+            var section = IntegrationSection.Match(error.Message);
             var kind = (section.Success ? ResourceKinds.OfIdentifier(section.Groups[1].Value) : null)
                        ?? ResourceKinds.OfIdentifier(name)
                        ?? "other";
@@ -267,13 +277,13 @@ internal static partial class FakeConfiguration
     }
 
     [GeneratedRegex(@"\{([A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*)\}")]
-    private static partial Regex Expression();
+    private static partial Regex Expression { get; }
 
     [GeneratedRegex(@"ConnectionStrings:([A-Za-z0-9_\-\.]+)")]
-    private static partial Regex MissingConnectionStringMessage();
+    private static partial Regex MissingConnectionStringMessage { get; }
 
     [GeneratedRegex(@"'(Aspire:[^']+)'")]
-    private static partial Regex IntegrationSection();
+    private static partial Regex IntegrationSection { get; }
 }
 
 /// <summary>
@@ -377,23 +387,12 @@ internal static partial class ResourceKinds
         return null;
     }
 
-    private static string[] Words(string? text) => [.. NotAlphanumeric().Split((text ?? "").ToLowerInvariant()).Where(t => t.Length > 0)];
+    private static string[] Words(string? text) => [.. NotAlphanumeric.Split((text ?? "").ToLowerInvariant()).Where(t => t.Length > 0)];
 
-    private static bool ContainsRun(string[] tokens, string[] run)
-    {
-        for (var i = 0; i + run.Length <= tokens.Length; i++)
-        {
-            if (run.Select((word, j) => tokens[i + j] == word).All(equal => equal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private static bool ContainsRun(string[] tokens, string[] run) => tokens.AsSpan().IndexOf(run) >= 0;
 
     [GeneratedRegex("[^a-z0-9]+")]
-    private static partial Regex NotAlphanumeric();
+    private static partial Regex NotAlphanumeric { get; }
 }
 
 /// <summary>The URLs a server listens on, as ASPNETCORE_URLS and a launch profile's applicationUrl list them.</summary>

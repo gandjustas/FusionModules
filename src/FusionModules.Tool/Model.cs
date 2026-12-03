@@ -38,7 +38,18 @@ internal sealed class InventoryDocument
     public CollisionsInfo Collisions { get; set; } = new();
 
     public List<InventoryError> Errors { get; set; } = [];
+
+    /// <summary>What a later inventory of the same run may take over where its files are as they were: see <see cref="InventoryOptions.Earlier"/>. Not written.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal TakenOver? Taken { get; set; }
 }
+
+/// <summary>
+/// The fingerprints of the files an inventory's evaluation and restore, and its deployment, read —
+/// with what each found: the errors of the first, the deployment, Aspire model and errors of the
+/// second, as JSON, so that taking them over gives a copy and the hosts' notes are not in it.
+/// </summary>
+internal sealed record TakenOver(string EvaluationInputs, string EvaluationErrors, string DeploymentInputs, string Deployment);
 
 internal sealed class InputInfo
 {

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FusionModules.Tool.Probe;
 
 namespace FusionModules.Tool;
@@ -8,9 +9,9 @@ namespace FusionModules.Tool;
 /// these over all its hosts; <c>dotnet modules topology</c> takes them over the hosts it names, which
 /// is what that host would say before anyone builds it.
 /// </summary>
-internal static class Collisions
+internal static partial class Collisions
 {
-    private const string FusionModulesAssembly = "FusionModules";
+    internal const string FusionModulesAssembly = "FusionModules";
 
     public static CollisionsInfo Find(IReadOnlyList<HostInfo> hosts) => new()
     {
@@ -36,13 +37,21 @@ internal static class Collisions
     /// disagree are a reconciliation, listed apart. A host with no module yet counts as its own future
     /// module. The framework's services, consumed as sequences, and those shared by design are left out.
     /// </remarks>
-    private static List<ServiceCollision> Services(IReadOnlyList<HostInfo> hosts)
+    private static List<ServiceCollision> Services(IReadOnlyList<HostInfo> hosts) => Services(hosts, null);
+
+    /// <summary>
+    /// The same rule, with what a host with no module yet keeps in its program told apart:
+    /// <paramref name="inProgram"/> says, by a registration's index in the host's <c>Services</c>,
+    /// that a statement which stays in the program made it — the program's, not the future
+    /// module's. convert counts so: what it leaves in Program.cs stays the program's.
+    /// </summary>
+    public static List<ServiceCollision> Services(IReadOnlyList<HostInfo> hosts, Func<HostInfo, int, bool>? inProgram)
     {
         var registrations = hosts
-            .SelectMany(host => (host.Runtime?.Services ?? []).Where(Counts).Select(service => (
+            .SelectMany(host => (host.Runtime?.Services ?? []).Select((service, index) => (Service: service, Index: index)).Where(entry => Counts(entry.Service)).Select(entry => (
                 Host: host.Service,
-                Module: service.Module ?? (host.Runtime!.Modules is { Count: > 0 } ? null : host.Service),
-                Service: service)))
+                Module: entry.Service.Module ?? (host.Runtime!.Modules is { Count: > 0 } || inProgram?.Invoke(host, entry.Index) == true ? null : host.Service),
+                Service: entry.Service)))
             .GroupBy(entry => Names.Service(entry.Service), StringComparer.Ordinal);
 
         var collisions = new List<ServiceCollision>();
@@ -101,7 +110,8 @@ internal static class Collisions
             collisions.Add(new RouteCollision
             {
                 Route = group.Key,
-                SharedHandler = overlapping.Select(site => site.Endpoint.Handler).Distinct().Count() == 1,
+                // One handler: one method of one assembly — the same lambda name in two programs is two handlers.
+                SharedHandler = overlapping.Select(site => (site.Endpoint.Assembly, site.Endpoint.Handler)).Distinct().Count() == 1,
                 Sites = [.. overlapping.Select(site => new RouteSite
                 {
                     Service = site.Host.Service,
@@ -140,7 +150,7 @@ internal static class Collisions
         }
 
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["controller"] = parts[^2][..^"Controller".Length], ["action"] = parts[^1] };
-        var written = segments.Select(segment => System.Text.RegularExpressions.Regex.Match(segment, @"^\{(\w+)(=(\w+))?(\?)?\}$") is { Success: true } parameter
+        var written = segments.Select(segment => RouteParameter.Match(segment) is { Success: true } parameter
             ? (Text: values.TryGetValue(parameter.Groups[1].Value, out var value) ? value : segment,
                Droppable: parameter.Groups[4].Success || (parameter.Groups[3].Success && (!values.TryGetValue(parameter.Groups[1].Value, out var given) || string.Equals(given, parameter.Groups[3].Value, StringComparison.OrdinalIgnoreCase))))
             : (Text: segment, Droppable: false)).ToList();
@@ -246,4 +256,7 @@ internal static class Collisions
                 Sites = [.. group.Select(entry => new DbContextSite { Service = entry.Service, Provider = entry.Context.Provider, ConnectionString = entry.Context.ConnectionString })],
             })
             .OrderBy(collision => collision.Type, StringComparer.Ordinal)];
+
+    [GeneratedRegex(@"^\{(\w+)(=(\w+))?(\?)?\}$")]
+    private static partial Regex RouteParameter { get; }
 }

@@ -154,49 +154,10 @@ internal static class StatementMarks
     /// <summary>The application assemblies a registration names, each once.</summary>
     private static IEnumerable<string> Assemblies(ServiceDescriptor descriptor)
     {
-        var found = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var application = ProbeError.ApplicationAssemblies;
-        if (application is null)
-        {
-            return found;
-        }
-
-        void Add(Type? type)
-        {
-            if (type is null)
-            {
-                return;
-            }
-
-            if (type.Assembly.GetName().Name is { } name && application.Contains(name))
-            {
-                found.Add(name);
-            }
-
-            if (type.IsGenericType && !type.IsGenericTypeDefinition)
-            {
-                foreach (var argument in type.GetGenericArguments())
-                {
-                    Add(argument);
-                }
-            }
-        }
-
-        Add(descriptor.ServiceType);
-        if (descriptor.IsKeyedService)
-        {
-            Add(descriptor.KeyedImplementationType);
-            Add(descriptor.KeyedImplementationInstance?.GetType());
-            Add(descriptor.KeyedImplementationFactory?.Method.DeclaringType);
-        }
-        else
-        {
-            Add(descriptor.ImplementationType);
-            Add(descriptor.ImplementationInstance?.GetType());
-            Add(descriptor.ImplementationFactory?.Method.DeclaringType);
-        }
-
-        return found;
+        return application is null
+            ? []
+            : new SortedSet<string>(TypeNames.Named(descriptor).SelectMany(TypeNames.AssembliesOf).Where(application.Contains), StringComparer.OrdinalIgnoreCase);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

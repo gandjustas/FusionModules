@@ -10,7 +10,6 @@ namespace FusionModules.Tool;
 /// </summary>
 internal static class Comparison
 {
-    private const string FusionModulesAssembly = "FusionModules";
 
     /// <summary>
     /// What is compared: one line per thing a host composes, the same line for the same thing in both.
@@ -35,7 +34,7 @@ internal static class Comparison
         // The registration a single resolution returns: what a moved registration can change
         // without adding or removing anything.
         new("winner", runtime => Registrations(runtime).Where(service => service.Wins == true).Select(service => $"{Names.Service(service)} -> {Names.Implementation(service)}"), Merged: false),
-        new("framework registrations", runtime => (runtime.FrameworkServices ?? []).Where(pair => pair.Key != FusionModulesAssembly).Select(pair => $"{pair.Key}: {pair.Value}"), Merged: false),
+        new("framework registrations", runtime => (runtime.FrameworkServices ?? []).Where(pair => pair.Key != Collisions.FusionModulesAssembly).Select(pair => $"{pair.Key}: {pair.Value}"), Merged: false),
         new("hosted service", runtime => HostedServices(runtime).Select(HostedService)),
         new("health check", runtime => runtime.HealthChecks ?? []),
         new("authentication scheme", runtime => runtime.AuthenticationSchemes ?? []),
@@ -350,10 +349,10 @@ internal static class Comparison
         [.. HostedServices(runtime).Where(service => service.Application).Select(HostedService)];
 
     private static IEnumerable<ProbeService> Registrations(ProbeOutput runtime) =>
-        (runtime.Services ?? []).Where(service => service.Assembly != FusionModulesAssembly && service.ServiceAssembly != FusionModulesAssembly);
+        (runtime.Services ?? []).Where(service => service.Assembly != Collisions.FusionModulesAssembly && service.ServiceAssembly != Collisions.FusionModulesAssembly);
 
     private static IEnumerable<ProbeHostedService> HostedServices(ProbeOutput runtime) =>
-        (runtime.HostedServices ?? []).Where(service => service.Assembly != FusionModulesAssembly);
+        (runtime.HostedServices ?? []).Where(service => service.Assembly != Collisions.FusionModulesAssembly);
 
     private static string HostedService(ProbeHostedService service) =>
         service.Type ?? Names.WithAssembly(Names.Method(service.Factory ?? "(factory)"), service.Assembly);

@@ -6,6 +6,23 @@ namespace FusionModules.Tool.Tests;
 public class AnalysisTests
 {
     [Test]
+    public async Task ARedisResourcesOwnConnectionString_GetsTheShortConnectTimeout()
+    {
+        // mgms: the model's own expression for Redis, faked, had no connectTimeout — each client waited 5 s.
+        var resources = new Dictionary<string, ProbeAspireResource>
+        {
+            ["redis"] = new() { Name = "redis", Type = "RedisResource", ConnectionString = "{redis.bindings.tcp.host}:{redis.bindings.tcp.port},password={redis-password.value}" },
+            ["db"] = new() { Name = "db", Type = "PostgresDatabaseResource" },
+        };
+
+        var redis = FakeConfiguration.Resolve("{redis.connectionString}", resources);
+
+        await Assert.That(redis).StartsWith($"{FakeConfiguration.Address},password=").And.EndsWith(",connectTimeout=2000,connectRetry=0");
+        await Assert.That(FakeConfiguration.WithShortTimeout("redis", "h:1,connectTimeout=500")).IsEqualTo("h:1,connectTimeout=500");
+        await Assert.That(FakeConfiguration.WithShortTimeout("postgres", "Host=h")).IsEqualTo("Host=h");
+    }
+
+    [Test]
     [Arguments("/api/items/{id}", "/api/items/{}")]
     [Arguments("api/Items/{itemId}/", "/api/items/{}")]
     [Arguments("/api/items/{id:int}", "/api/items/{int}")]
@@ -34,6 +51,23 @@ public class AnalysisTests
         await Assert.That(items.SharedHandler).IsFalse();
         // A constraint makes it another route to the matcher: basket's {id:int} is not catalog's {id}.
         await Assert.That(collisions.Any(c => c.Route == "/api/items/{int}")).IsFalse();
+        await Assert.That(collisions.Single(c => c.Route == "/health").SharedHandler).IsTrue();
+    }
+
+    [Test]
+    public async Task OneLambdaName_InTwoPrograms_IsTwoHandlers_NotAShared()
+    {
+        // Each program's first lambda is Program.<<Main>$>b__0_0: the same name, another assembly.
+        var lambda = "Program.<<Main>$>b__0_0";
+        var hosts = new[]
+        {
+            Host("alpha", endpoints: [Endpoint("/", "GET", lambda, "Alpha"), Endpoint("/health", null, "HealthCheckMiddleware.InvokeAsync", "Shared")]),
+            Host("beta", endpoints: [Endpoint("/", "GET", lambda, "Beta"), Endpoint("/health", null, "HealthCheckMiddleware.InvokeAsync", "Shared")]),
+        };
+
+        var collisions = Collisions.Find(hosts).Routes;
+
+        await Assert.That(collisions.Single(c => c.Route == "/").SharedHandler).IsFalse();
         await Assert.That(collisions.Single(c => c.Route == "/health").SharedHandler).IsTrue();
     }
 
@@ -204,11 +238,12 @@ public class AnalysisTests
             },
         };
 
-    private static ProbeEndpoint Endpoint(string route, string? method, string? handler = null) => new()
+    private static ProbeEndpoint Endpoint(string route, string? method, string? handler = null, string? assembly = null) => new()
     {
         Route = route,
         Methods = method is null ? null : [method],
         Handler = handler ?? $"Handler{route.GetHashCode()}",
+        Assembly = assembly,
     };
 
     private static ProbeService Service(string serviceType, string serviceAssembly, string implementation) => new()

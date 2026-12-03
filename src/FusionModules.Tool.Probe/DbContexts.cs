@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FusionModules.Tool.Probe;
@@ -64,12 +65,6 @@ internal static class DbContexts
             try
             {
                 ReadOptions(type, services, context);
-                if (context.Provider is null)
-                {
-                    // Configured in OnConfiguring rather than through DbContextOptions<T>: what
-                    // `dotnet ef` does — create the context and ask it. Creating one connects to nothing.
-                    ReadFromInstance(type, services, context);
-                }
             }
             catch (Exception exception)
             {
@@ -77,23 +72,14 @@ internal static class DbContexts
                 context.Error = $"{error.Type}: {error.Message}";
             }
 
-            DbContextModels.Read(type, services, context);
+            // Configured in OnConfiguring rather than through DbContextOptions<T>: what `dotnet ef`
+            // does — ask the context it creates, the one whose model is read. Creating one connects to nothing.
+            DbContextModels.Read(type, services, context, context.Provider is null && context.Error is null ? instance => ReadFromInstance(instance, context) : null);
             result.DbContexts.Add(context);
         }
     }
 
-    private static bool IsDbContext(Type type)
-    {
-        for (var current = type.BaseType; current is not null; current = current.BaseType)
-        {
-            if (current.FullName == DbContextType)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private static bool IsDbContext(Type type) => TypeNames.Bases(type.BaseType).Any(current => current.FullName == DbContextType);
 
     private static void ReadOptions(Type contextType, IServiceProvider services, ProbeDbContext context)
     {
@@ -137,17 +123,11 @@ internal static class DbContexts
         }
     }
 
-    private static void ReadFromInstance(Type contextType, IServiceProvider services, ProbeDbContext context)
+    private static void ReadFromInstance(object instance, ProbeDbContext context)
     {
-        using var scope = services.CreateScope();
-        if (scope.ServiceProvider.GetService(contextType) is not { } instance)
-        {
-            return;
-        }
-
         try
         {
-            var database = contextType.GetProperty("Database")?.GetValue(instance);
+            var database = instance.GetType().GetProperty("Database")?.GetValue(instance);
             context.Provider = database?.GetType().GetProperty("ProviderName")?.GetValue(database) as string;
             var relational = AppDomain.CurrentDomain.GetAssemblies()
                 .FirstOrDefault(a => a.GetName().Name == "Microsoft.EntityFrameworkCore.Relational")
@@ -157,33 +137,15 @@ internal static class DbContexts
                 context.ConnectionString = Secrets.MaskConnectionString(getConnectionString.Invoke(null, [database]) as string);
             }
         }
-        finally
+        catch (Exception exception)
         {
-            (instance as IDisposable)?.Dispose();
+            var error = ProbeError.From("dbcontext", exception is TargetInvocationException { InnerException: { } inner } ? inner : exception);
+            context.Error = $"{error.Type}: {error.Message}";
         }
     }
 
-    private static Type BaseOf(Type contextType)
-    {
-        var current = contextType;
-        while (current.BaseType is not null && current.FullName != DbContextType)
-        {
-            current = current.BaseType;
-        }
+    /// <summary>DbContext itself among a context type's bases; the last of them where it is not one.</summary>
+    private static Type BaseOf(Type contextType) => TypeNames.Bases(contextType).First(current => current.FullName == DbContextType || current.BaseType is null);
 
-        return current;
-    }
-
-    private static bool HasBase(Type type, string fullName)
-    {
-        for (var current = type; current is not null; current = current.BaseType)
-        {
-            if (current.FullName == fullName)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private static bool HasBase(Type type, string fullName) => TypeNames.Bases(type).Any(current => current.FullName == fullName);
 }

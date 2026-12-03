@@ -8,9 +8,9 @@ using FusionModules.Tool.Probe;
 namespace FusionModules.Tool;
 
 /// <summary>
-/// Where restore and build output go: never the solution's own bin/ and obj/. MSBuild's artifacts
-/// layout (UseArtifactsOutput + ArtifactsPath, as global properties) gives every project its own
-/// directory under one root, so building several hosts that share libraries needs no coordination.
+/// The build is the solution's own, in place — its bin/ and obj/, restore included — as `dotnet build`
+/// makes it; this directory holds only what the run itself writes: the traversal project, the probes'
+/// results and working directories, the programs compiled in the tool's process, Aspire's manifest.
 /// </summary>
 internal sealed class Workspace
 {
@@ -20,8 +20,6 @@ internal sealed class Workspace
         System.IO.Directory.CreateDirectory(directory);
         GlobalProperties =
         [
-            "UseArtifactsOutput=true",
-            $"ArtifactsPath={Path.Combine(directory, "artifacts")}",
             $"Configuration={configuration}",
             // Build-time OpenAPI generation writes its document into the project directory, not the
             // output: the one common build step that would change the solution's own files.
@@ -60,7 +58,8 @@ internal static partial class HostBuilder
     /// that concern it or anything it references; an empty list means it built.
     /// </summary>
     public static async Task<Dictionary<string, List<string>>> BuildAsync(
-        IReadOnlyList<ProjectInfo> projects, IReadOnlyDictionary<string, ProjectInfo> all, string root, Workspace workspace, string? framework, CancellationToken cancellationToken)
+        IReadOnlyList<ProjectInfo> projects, IReadOnlyDictionary<string, ProjectInfo> all, string root, Workspace workspace, string? framework, CancellationToken cancellationToken,
+        IReadOnlyList<string>? restoreErrors = null)
     {
         var errors = projects.ToDictionary(p => p.FullPath, _ => new List<string>(), StringComparer.OrdinalIgnoreCase);
         if (projects.Count == 0)
@@ -102,8 +101,10 @@ internal static partial class HostBuilder
             File.Delete(path);
         }
 
-        var failed = ErrorLines(result.Output)
-            .Select(l => (Line: l, Match: ProjectSuffix().Match(l)))
+        // The restore's errors with the build's: a host does not build when its own project or one it
+        // references did not restore — another's (a test project's NU1201) is not its own.
+        var failed = (restoreErrors ?? []).Concat(ErrorLines(result.Output))
+            .Select(l => (Line: l, Project: ErrorProject(l)))
             .ToList();
 
         foreach (var project in projects)
@@ -115,7 +116,7 @@ internal static partial class HostBuilder
             }
 
             errors[project.FullPath].AddRange(failed
-                .Where(f => f.Match.Success && scope.Contains(f.Match.Groups[1].Value))
+                .Where(f => f.Project is not null && scope.Contains(f.Project))
                 .Select(f => f.Line)
                 .Distinct()
                 .Take(10));
@@ -136,8 +137,21 @@ internal static partial class HostBuilder
         output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(l => l.Contains(": error ", StringComparison.Ordinal));
 
+    /// <summary>
+    /// The project an error line concerns: the compiler's and MSBuild's name it in brackets at the end
+    /// ("… [D:\src\A\A.csproj]"); NuGet's restore names it first ("D:\src\A\A.csproj : error NU1201: …
+    /// [the solution]").
+    /// </summary>
+    internal static string? ErrorProject(string line) =>
+        ProjectSuffix.Match(line) is { Success: true } suffix ? suffix.Groups[1].Value
+        : LeadingProject.Match(line) is { Success: true } leading ? leading.Groups[1].Value
+        : null;
+
     [GeneratedRegex(@"\[([^\[\]]+\.(?:csproj|fsproj|vbproj))(?:::[^\]]*)?\]\s*$")]
-    private static partial Regex ProjectSuffix();
+    private static partial Regex ProjectSuffix { get; }
+
+    [GeneratedRegex(@"^\s*(.+?\.(?:csproj|fsproj|vbproj))\s*:\s*error\s")]
+    private static partial Regex LeadingProject { get; }
 }
 
 internal static class HostProber
@@ -201,8 +215,10 @@ internal static class HostProber
     /// </summary>
     public static async Task<ProbeOutput> ProbeAsync(
         ProjectInfo project, string name, string mode, IReadOnlyDictionary<string, string> environment, Workspace workspace, InventoryOptions options, CancellationToken cancellationToken,
-        string? instrumented = null)
+        string? instrumented = null, ProbeTarget? target = null)
     {
+        // What runs: an instrumented build of the program, a host convert compiled, or the build's output.
+        var assembly = instrumented ?? target?.Assembly ?? project.TargetPath!;
         var targetPath = project.TargetPath!;
         var check = Check(targetPath, Frameworks.Choose(project.TargetFrameworks, options.Framework));
         if (check.WhyNot is { } reason)
@@ -222,8 +238,8 @@ internal static class HostProber
 
         arguments.AddRange(
         [
-            "--depsfile", Path.ChangeExtension(instrumented ?? targetPath, ".deps.json"),
-            "--runtimeconfig", Path.ChangeExtension(instrumented ?? targetPath, ".runtimeconfig.json"),
+            "--depsfile", Path.ChangeExtension(assembly, ".deps.json"),
+            "--runtimeconfig", Path.ChangeExtension(assembly, ".runtimeconfig.json"),
         ]);
         foreach (var folder in AssetsReader.PackageFolders(project.ProjectAssetsFile))
         {
@@ -231,7 +247,7 @@ internal static class HostProber
         }
 
         // An instrumented build of the program alone, its marks read; the rest of the build beside the original.
-        arguments.AddRange([ProbeAssembly, "--assembly", instrumented ?? targetPath, "--output", output, "--mode", mode,
+        arguments.AddRange([ProbeAssembly, "--assembly", assembly, "--output", output, "--mode", mode,
             "--timeout", options.ProbeTimeout.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "--fake-address", FakeConfiguration.Address]);
         if (options.AllServices)
@@ -239,9 +255,10 @@ internal static class HostProber
             arguments.Add("--all-services");
         }
 
+        // The marks' run is read for what each statement added; its answers are the ordinary run's.
         if (instrumented is not null)
         {
-            arguments.AddRange(["--marks", "--fallback", Path.GetDirectoryName(targetPath)!]);
+            arguments.AddRange(["--marks", "--fallback", Path.GetDirectoryName(targetPath)!, "--no-requests"]);
         }
 
         // The content root is the project directory, as under `dotnet run`, so appsettings.json and
@@ -249,7 +266,7 @@ internal static class HostProber
         // application writes to a relative path (a SQLite file, a log) does not land in the solution.
         var scratch = WorkingDirectory(workspace, name);
         Directory.CreateDirectory(scratch);
-        var projectDirectory = Path.GetDirectoryName(project.FullPath)!;
+        var projectDirectory = target?.ContentRoot ?? Path.GetDirectoryName(project.FullPath)!;
         var withContentRoot = new Dictionary<string, string>(environment, StringComparer.OrdinalIgnoreCase)
         {
             ["ASPNETCORE_CONTENTROOT"] = projectDirectory,

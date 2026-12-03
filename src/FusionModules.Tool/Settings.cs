@@ -25,7 +25,7 @@ internal static class AppSettingsReader
             var keys = new SortedDictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                using var document = JsonDocument.Parse(File.ReadAllText(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                using var document = JsonDocument.Parse(Files.ReadAllText(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
                 Flatten(document.RootElement, "", keys);
             }
             catch (JsonException exception)
@@ -69,11 +69,76 @@ internal static class AppSettingsReader
         }
     }
 
+    /// <summary>
+    /// The line (0-based) of a settings file's property at a configuration key, found by its whole
+    /// path — ConnectionStrings:Default, not the first "Default" of the file, which is often
+    /// Logging:LogLevel:Default — or -1 where the file has none or does not parse. An array's items
+    /// are keyed by their index, as configuration keys them.
+    /// </summary>
+    public static int KeyLine(ReadOnlySpan<byte> json, string key)
+    {
+        if (json.StartsWith("﻿"u8))
+        {
+            json = json[3..];
+        }
+
+        var reader = new Utf8JsonReader(json, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        var frames = new List<Frame>();
+        try
+        {
+            while (reader.Read())
+            {
+                var top = frames.Count > 0 ? frames[^1] : null;
+                string? at = null;
+                switch (reader.TokenType)
+                {
+                    case JsonTokenType.PropertyName:
+                        top!.Name = reader.GetString();
+                        at = top.Name;
+                        break;
+                    case JsonTokenType.StartObject or JsonTokenType.StartArray:
+                        var segment = top is null ? null : top.Array ? (top.Index++).ToString(System.Globalization.CultureInfo.InvariantCulture) : top.Name;
+                        at = top is { Array: true } ? segment : null;
+                        frames.Add(new Frame { Array = reader.TokenType == JsonTokenType.StartArray, Segment = segment });
+                        break;
+                    case JsonTokenType.EndObject or JsonTokenType.EndArray:
+                        frames.RemoveAt(frames.Count - 1);
+                        break;
+                    default:
+                        at = top is { Array: true } ? (top.Index++).ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+                        break;
+                }
+
+                // The path of the container the token is in — its own frame left out when it opened one — and the token's name.
+                if (at is not null && string.Equals(string.Join(':', frames.Skip(1).Take(frames.Count - 1 - (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray ? 1 : 0)).Select(frame => frame.Segment).Append(at)), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return json[..(int)reader.TokenStartIndex].Count((byte)'\n');
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return -1;
+    }
+
+    private sealed class Frame
+    {
+        public bool Array { get; init; }
+
+        public string? Segment { get; init; }
+
+        public string? Name { get; set; }
+
+        public int Index { get; set; }
+    }
+
     /// <summary>An environment variable name as a configuration key: ConnectionStrings__db is ConnectionStrings:db.</summary>
     public static string KeyOf(string environmentVariable) => environmentVariable.Replace("__", ":", StringComparison.Ordinal);
 }
 
-internal sealed record LaunchProfile(string Name, Dictionary<string, string> Environment, string? ApplicationUrl, string? CommandLineArgs);
+internal sealed record LaunchProfile(string Name, Dictionary<string, string> Environment, string? ApplicationUrl);
 
 internal static class LaunchSettingsReader
 {
@@ -89,7 +154,7 @@ internal static class LaunchSettingsReader
 
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            using var document = JsonDocument.Parse(Files.ReadAllText(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             if (!document.RootElement.TryGetProperty("profiles", out var elements))
             {
                 return profiles;
@@ -114,8 +179,7 @@ internal static class LaunchSettingsReader
                 profiles.Add(new LaunchProfile(
                     profile.Name,
                     environment,
-                    profile.Value.TryGetProperty("applicationUrl", out var url) ? url.GetString() : null,
-                    profile.Value.TryGetProperty("commandLineArgs", out var args) ? args.GetString() : null));
+                    profile.Value.TryGetProperty("applicationUrl", out var url) ? url.GetString() : null));
             }
         }
         catch (JsonException)

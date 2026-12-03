@@ -192,18 +192,8 @@ internal static class AppHostProbe
     /// over, and with it every literal variable of a resource — <c>ASPNETCORE_HOSTINGSTARTUPASSEMBLIES</c>,
     /// the topology itself.
     /// </summary>
-    internal static string KnownAnnotation(Type type)
-    {
-        for (var current = type; current is not null; current = current.BaseType)
-        {
-            if (Array.IndexOf(KnownAnnotations, current.Name) >= 0)
-            {
-                return current.Name;
-            }
-        }
-
-        return type.Name;
-    }
+    internal static string KnownAnnotation(Type type) =>
+        TypeNames.Bases(type).FirstOrDefault(current => Array.IndexOf(KnownAnnotations, current.Name) >= 0)?.Name ?? type.Name;
 
     private static void AddRelationship(List<ProbeAspireRelationship> relationships, string? resource, string type)
     {

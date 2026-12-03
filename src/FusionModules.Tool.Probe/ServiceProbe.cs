@@ -175,7 +175,7 @@ internal static class ServiceProbe
             try
             {
                 ReadEndpoints(services, result.Status == "started", result);
-                if (result.Status == "started")
+                if (result.Status == "started" && SendRequests)
                 {
                     Request(services, result);
                 }
@@ -189,8 +189,10 @@ internal static class ServiceProbe
 
         try
         {
+            // Everything is read by now, and the probe exits right after: a host whose hosted
+            // services do not stop at once (progcoder's) is not waited on for long.
             lifetime?.StopApplication();
-            entryPointCompleted.Task.Wait(TimeSpan.FromSeconds(5));
+            entryPointCompleted.Task.Wait(TimeSpan.FromSeconds(1));
         }
         catch
         {
@@ -203,6 +205,9 @@ internal static class ServiceProbe
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Request(IServiceProvider services, ProbeOutput result) => WebProbe.Request(services, result);
+
+    /// <summary>Whether a started web host is asked its endpoints' GETs: not where nobody reads the answers (--no-requests).</summary>
+    public static bool SendRequests { get; set; } = true;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Attach(object host) => WebProbe.Attach(host);
@@ -380,18 +385,9 @@ internal static class ServiceProbe
     /// <summary>The module class, when the registration is a FusionModules module registering itself.</summary>
     private static Type? ModuleType(ServiceDescriptor descriptor)
     {
-        var implementation = descriptor.IsKeyedService
-            ? descriptor.KeyedImplementationType ?? descriptor.KeyedImplementationInstance?.GetType()
-            : descriptor.ImplementationType ?? descriptor.ImplementationInstance?.GetType();
-        for (var current = implementation?.BaseType; current is not null; current = current.BaseType)
-        {
-            if (current.FullName == ModuleBase)
-            {
-                return implementation;
-            }
-        }
-
-        return null;
+        var (type, instance, _) = TypeNames.Implementation(descriptor);
+        var implementation = type ?? instance?.GetType();
+        return TypeNames.Bases(implementation?.BaseType).Any(current => current.FullName == ModuleBase) ? implementation : null;
     }
 
     /// <summary>FusionModules' own assemblies: what they register is wiring, not the application.</summary>
@@ -407,22 +403,8 @@ internal static class ServiceProbe
             Lifetime = descriptor.Lifetime.ToString(),
         };
 
-        Type? implementationType;
-        object? instance;
-        Delegate? factory;
-        if (descriptor.IsKeyedService)
-        {
-            service.Key = descriptor.ServiceKey?.ToString();
-            implementationType = descriptor.KeyedImplementationType;
-            instance = descriptor.KeyedImplementationInstance;
-            factory = descriptor.KeyedImplementationFactory;
-        }
-        else
-        {
-            implementationType = descriptor.ImplementationType;
-            instance = descriptor.ImplementationInstance;
-            factory = descriptor.ImplementationFactory;
-        }
+        var (implementationType, instance, factory) = TypeNames.Implementation(descriptor);
+        service.Key = descriptor.IsKeyedService ? descriptor.ServiceKey?.ToString() : null;
 
         if (implementationType is not null)
         {
@@ -455,24 +437,8 @@ internal static class ServiceProbe
         return service;
     }
 
-    private static bool Touches(ServiceDescriptor descriptor, HashSet<string> application)
-    {
-        if (TypeNames.Mentions(descriptor.ServiceType, application))
-        {
-            return true;
-        }
-
-        if (descriptor.IsKeyedService)
-        {
-            return TypeNames.Mentions(descriptor.KeyedImplementationType, application)
-                || TypeNames.Mentions(descriptor.KeyedImplementationInstance?.GetType(), application)
-                || TypeNames.Mentions(descriptor.KeyedImplementationFactory?.Method.DeclaringType, application);
-        }
-
-        return TypeNames.Mentions(descriptor.ImplementationType, application)
-            || TypeNames.Mentions(descriptor.ImplementationInstance?.GetType(), application)
-            || TypeNames.Mentions(descriptor.ImplementationFactory?.Method.DeclaringType, application);
-    }
+    private static bool Touches(ServiceDescriptor descriptor, HashSet<string> application) =>
+        TypeNames.Named(descriptor).Any(type => TypeNames.Mentions(type, application));
 
     internal static List<string>? SplitList(string? value) =>
         string.IsNullOrWhiteSpace(value)
@@ -527,19 +493,45 @@ internal static class TypeNames
         return type;
     }
 
-    public static bool Mentions(Type? type, HashSet<string> assemblies)
+    public static bool Mentions(Type? type, HashSet<string> assemblies) => AssembliesOf(type).Any(assemblies.Contains);
+
+    /// <summary>A type and its base types, the type first; none for null.</summary>
+    public static IEnumerable<Type> Bases(Type? type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            yield return current;
+        }
+    }
+
+    /// <summary>The assembly of a type and those of its generic arguments, by name.</summary>
+    public static IEnumerable<string> AssembliesOf(Type? type)
     {
         if (type is null)
         {
-            return false;
+            yield break;
         }
 
-        if (assemblies.Contains(type.Assembly.GetName().Name ?? ""))
+        yield return type.Assembly.GetName().Name ?? "";
+        if (type.IsGenericType && !type.IsGenericTypeDefinition)
         {
-            return true;
+            foreach (var name in type.GetGenericArguments().SelectMany(AssembliesOf))
+            {
+                yield return name;
+            }
         }
+    }
 
-        return type.IsGenericType && !type.IsGenericTypeDefinition && type.GetGenericArguments().Any(a => Mentions(a, assemblies));
+    /// <summary>What a registration is implemented by — a type, an instance or a factory — keyed or not.</summary>
+    public static (Type? Type, object? Instance, Delegate? Factory) Implementation(ServiceDescriptor descriptor) => descriptor.IsKeyedService
+        ? (descriptor.KeyedImplementationType, descriptor.KeyedImplementationInstance, descriptor.KeyedImplementationFactory)
+        : (descriptor.ImplementationType, descriptor.ImplementationInstance, descriptor.ImplementationFactory);
+
+    /// <summary>The types a registration names: its service type, and its implementation's type, its instance's or its factory's declaring type.</summary>
+    public static IEnumerable<Type?> Named(ServiceDescriptor descriptor)
+    {
+        var (type, instance, factory) = Implementation(descriptor);
+        return [descriptor.ServiceType, type, instance?.GetType(), factory?.Method.DeclaringType];
     }
 }
 

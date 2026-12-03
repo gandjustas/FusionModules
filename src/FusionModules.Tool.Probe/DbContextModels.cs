@@ -21,8 +21,11 @@ internal static partial class DbContextModels
 {
     private const string Metadata = "Microsoft.EntityFrameworkCore.Metadata.";
 
-    /// <summary>Reads the model of the context the container gives, or says why it could not.</summary>
-    public static void Read(Type contextType, IServiceProvider services, ProbeDbContext context)
+    /// <summary>
+    /// Reads the model of the context the container gives, or says why it could not; <paramref name="first"/>
+    /// is asked of the same instance before, for what else is read of it.
+    /// </summary>
+    public static void Read(Type contextType, IServiceProvider services, ProbeDbContext context, Action<object>? first = null)
     {
         try
         {
@@ -34,6 +37,7 @@ internal static partial class DbContextModels
 
             try
             {
+                first?.Invoke(instance);
                 context.Model = Describe(instance);
             }
             finally

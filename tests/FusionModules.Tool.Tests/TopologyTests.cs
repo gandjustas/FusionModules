@@ -149,6 +149,27 @@ public class TopologyTests
         ]);
     }
 
+    [Test]
+    public async Task WhatAConvertedProgramKeeps_IsTheProgramsRegistration_NotItsFutureModules()
+    {
+        // Before convert no host has a module: each registration counts as the future module's. What
+        // a statement convert keeps in Program.cs made — AddCarter(), scanning the service's assembly —
+        // stays the program's: to reconcile, not a startup failure; what moves stays the module's.
+        HostInfo[] hosts =
+        [
+            Host("basket", [], Service("Carter.ICarterModule", "Basket.Endpoints", assembly: "Basket"), Service("Shared.IStep", "Basket.Step", assembly: "Basket")),
+            Host("catalog", [], Service("Carter.ICarterModule", "Catalog.Endpoints", assembly: "Catalog"), Service("Shared.IStep", "Catalog.Step", assembly: "Catalog")),
+        ];
+
+        var before = Collisions.Services(hosts, null);
+        var converted = Collisions.Services(hosts, (_, index) => index == 0);
+
+        await Assert.That(before.Where(collision => collision.ByModules).Select(collision => collision.ServiceType)).IsEquivalentTo(["Carter.ICarterModule", "Shared.IStep"]);
+        await Assert.That(converted.Single(collision => collision.ServiceType == "Carter.ICarterModule").ByModules).IsFalse();
+        await Assert.That(converted.Single(collision => collision.ServiceType == "Shared.IStep").ByModules).IsTrue();
+        await Assert.That(converted.Single(collision => collision.ServiceType == "Carter.ICarterModule").Sites.Select(site => site.Module)).IsEquivalentTo(new string?[] { null, null });
+    }
+
     internal static InventoryDocument Document(params HostInfo[] hosts) => new() { Tool = "test", Hosts = [.. hosts] };
 
     internal static HostInfo Host(string service, string[] modules, params ProbeService[] services) => new()

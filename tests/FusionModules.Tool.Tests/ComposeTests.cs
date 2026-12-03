@@ -61,6 +61,58 @@ public class ComposeTests
     }
 
     [Test]
+    public async Task MergeKeys_GiveAServiceTheSharedBlock_UnderItsOwnKeys()
+    {
+        // x-common shared by anchor, as many compose files do: without the merge, both lose it.
+        using var fixture = new Fixture(("docker-compose.yml", """
+            x-common: &common
+              environment:
+                ASPNETCORE_ENVIRONMENT: Development
+              ports:
+                - "8080"
+            services:
+              orders:
+                <<: *common
+                image: orders
+              billing:
+                <<: *common
+                image: billing
+                ports:
+                  - "9090:8080"
+            """));
+
+        var services = ComposeReader.FromYaml([fixture["docker-compose.yml"]]).ToDictionary(s => s.Name);
+
+        await Assert.That(services.Keys).IsEquivalentTo(["orders", "billing"]);
+        await Assert.That(services["orders"].Environment["ASPNETCORE_ENVIRONMENT"]).IsEqualTo("Development");
+        await Assert.That(services["orders"].Ports.Single().TargetPort).IsEqualTo(8080);
+        await Assert.That(services["billing"].Ports.Single().Port).IsEqualTo(9090);
+    }
+
+    [Test]
+    public async Task AServicesEnvironmentLines_AreFoundAsYaml_WhateverTheIndentation()
+    {
+        // Four spaces, a list and a map, and the same variable in another service: only the service's own.
+        using var fixture = new Fixture(("docker-compose.yml", """
+            services:
+                orders:
+                    image: orders
+                    environment:
+                        - ASPNETCORE_ENVIRONMENT=Development
+                        - ConnectionStrings__Database=Host=ordersdb
+                billing:
+                    environment:
+                        ConnectionStrings__Database: Host=billingdb
+            """));
+
+        var file = fixture["docker-compose.yml"];
+
+        await Assert.That(Compatibility.ComposeEnvironmentLines(file, "orders", "ConnectionStrings__Database")).IsEquivalentTo([5]);
+        await Assert.That(Compatibility.ComposeEnvironmentLines(file, "billing", "connectionstrings__database")).IsEquivalentTo([8]);
+        await Assert.That(Compatibility.ComposeEnvironmentLines(file, "shipping", "ConnectionStrings__Database")).IsEmpty();
+    }
+
+    [Test]
     public async Task DotEnv_FillsInterpolation()
     {
         using var fixture = new Fixture(

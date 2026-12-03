@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using FusionModules.Analyzers;
@@ -160,7 +160,12 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
     /// The project's source generators that load in the tool's Roslyn, and, for each that does not —
     /// built for a newer SDK's, as Razor's is — the files it wrote in the build.
     /// </summary>
-    private static List<ISourceGenerator> Generators(Microsoft.CodeAnalysis.Project opened, ProjectInfo project, out List<string> generated)
+    internal static List<ISourceGenerator> Generators(Microsoft.CodeAnalysis.Project opened, ProjectInfo project, out List<string> generated) =>
+        Generators(opened, project, out generated, out _);
+
+    /// <inheritdoc cref="Generators(Microsoft.CodeAnalysis.Project, ProjectInfo, out List{string})"/>
+    /// <param name="notLoaded">The references whose generators did not load: what the build ran in their stead.</param>
+    internal static List<ISourceGenerator> Generators(Microsoft.CodeAnalysis.Project opened, ProjectInfo project, out List<string> generated, out List<string> notLoaded)
     {
         var loaded = new List<ISourceGenerator>();
         var failed = new List<string>();
@@ -191,7 +196,10 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
                 }
             }
 
-            if (broken)
+            // No generator found counts as not loaded too: a reference whose load failed earlier in the
+            // workspace (the failure is reported once) yields none, and an analyzer-only one wrote nothing
+            // in the build to take.
+            if (broken || found.IsEmpty)
             {
                 failed.Add(Path.GetFileNameWithoutExtension(reference.FullPath ?? reference.Display ?? ""));
             }
@@ -202,6 +210,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
         }
 
         generated = [];
+        notLoaded = [];
         if (project.GeneratedFilesPath is { } path &&
             Path.GetFullPath(Path.Combine(Path.GetDirectoryName(project.FullPath)!, path)) is var directory && Directory.Exists(directory))
         {
@@ -210,6 +219,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
                 var written = Path.Combine(directory, assembly);
                 if (Directory.Exists(written))
                 {
+                    notLoaded.Add(assembly);
                     generated.AddRange(Directory.EnumerateFiles(written, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
                 }
             }
@@ -227,7 +237,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
     }
 
     /// <summary>Every file of a directory, hard-linked into another — copied where a link cannot be made.</summary>
-    private static void Link(string from, string to, string[] except)
+    internal static void Link(string from, string to, string[] except)
     {
         foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
@@ -369,6 +379,23 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
     /// <summary>The instrumented assembly, with the original's embedded resources; null when it compiled, else why not.</summary>
     private static string? Emit(Compilation compilation, string original, string output, CancellationToken cancellationToken)
     {
+        var result = EmitAssembly(compilation, original, output, cancellationToken);
+        if (result.Success)
+        {
+            return null;
+        }
+
+        var errors = result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Take(3).Select(diagnostic => diagnostic.ToString());
+        return $"the instrumented build does not compile: {string.Join("; ", errors)}";
+    }
+
+    /// <summary>
+    /// A compilation written as an assembly, with the embedded resources of the assembly its project's
+    /// build made (<paramref name="original"/>): what the build put in it from .resx and the like,
+    /// which a compilation alone does not have. Warnings stay warnings, whatever the project says.
+    /// </summary>
+    internal static EmitResult EmitAssembly(Compilation compilation, string original, string output, CancellationToken cancellationToken)
+    {
         // Warnings stay warnings: the marks make code after a return unreachable.
         compilation = compilation.WithOptions(compilation.Options
             .WithGeneralDiagnosticOption(ReportDiagnostic.Default)
@@ -394,14 +421,7 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
         }
 
         using var stream = File.Create(output);
-        var result = compilation.Emit(stream, manifestResources: resources, cancellationToken: cancellationToken);
-        if (result.Success)
-        {
-            return null;
-        }
-
-        var errors = result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Take(3).Select(diagnostic => diagnostic.ToString());
-        return $"the instrumented build does not compile: {string.Join("; ", errors)}";
+        return compilation.Emit(stream, manifestResources: resources, cancellationToken: cancellationToken);
     }
 
     /// <summary>

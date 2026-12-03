@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 
 namespace FusionModules.Tool;
@@ -32,7 +33,6 @@ internal static class ComposeDiscovery
 {
     private static readonly string[] BaseNames = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
     private static readonly string[] OverrideNames = ["compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml"];
-    private static readonly HashSet<string> Skipped = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules", ".git", ".vs", ".idea", "artifacts" };
 
     /// <summary>
     /// The compose files beside the solution: its own directory first, then the directories below it
@@ -78,7 +78,7 @@ internal static class ComposeDiscovery
         var level = new List<string> { root };
         for (var depth = 0; depth < 2; depth++)
         {
-            level = [.. level.SelectMany(SafeDirectories).Where(d => !Skipped.Contains(Path.GetFileName(d)))];
+            level = [.. level.SelectMany(SafeDirectories).Where(d => !SourceTree.IsSkipped(Path.GetFileName(d)) && Path.GetFileName(d) != ".idea")];
             foreach (var directory in level)
             {
                 yield return directory;
@@ -115,7 +115,7 @@ internal static class ComposeDiscovery
     }
 }
 
-internal static class ComposeReader
+internal static partial class ComposeReader
 {
     /// <summary>
     /// `docker compose config` when the CLI is there: it applies override files, .env, interpolation
@@ -228,8 +228,9 @@ internal static class ComposeReader
 
         foreach (var file in files)
         {
-            var text = Interpolate(File.ReadAllText(file), variables);
-            if (deserializer.Deserialize<object>(text) is not Dictionary<object, object?> root
+            var text = Interpolate(Files.ReadAllText(file), variables);
+            // Merge keys (<<: *common, an x- block's anchor) as compose applies them: their keys, the service's own over them.
+            if (deserializer.Deserialize<object>(new MergingParser(new Parser(new StringReader(text)))) is not Dictionary<object, object?> root
                 || !root.TryGetValue("services", out var servicesNode) || servicesNode is not Dictionary<object, object?> services)
             {
                 continue;
@@ -391,7 +392,7 @@ internal static class ComposeReader
             return variables;
         }
 
-        foreach (var line in File.ReadAllLines(path))
+        foreach (var line in Files.ReadAllLines(path))
         {
             var trimmed = line.Trim();
             if (trimmed.Length == 0 || trimmed.StartsWith('#'))
@@ -409,7 +410,8 @@ internal static class ComposeReader
         return variables;
     }
 
-    private static readonly Regex Variable = new(@"\$\$|\$\{(?<name>[A-Za-z_][A-Za-z0-9_]*)(?:(?<op>:?[-?+])(?<arg>[^}]*))?\}|\$(?<bare>[A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
+    [GeneratedRegex(@"\$\$|\$\{(?<name>[A-Za-z_][A-Za-z0-9_]*)(?:(?<op>:?[-?+])(?<arg>[^}]*))?\}|\$(?<bare>[A-Za-z_][A-Za-z0-9_]*)")]
+    private static partial Regex Variable { get; }
 
     /// <summary>Compose interpolation: the shell's environment wins over .env, as in compose itself.</summary>
     internal static string Interpolate(string text, IReadOnlyDictionary<string, string> dotEnv) =>
@@ -449,7 +451,7 @@ internal static class DockerfileReader
     {
         string? entrypoint = null;
         var projects = new List<string>();
-        foreach (var line in LogicalLines(File.ReadAllLines(path)))
+        foreach (var line in LogicalLines(Files.ReadAllLines(path)))
         {
             var space = line.IndexOfAny([' ', '\t']);
             if (space < 0)

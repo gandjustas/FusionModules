@@ -73,8 +73,6 @@ internal static class InputResolver
 
     private const int SearchDepth = 3;
 
-    private static readonly HashSet<string> SkippedDirectories = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules", "artifacts" };
-
     /// <summary>The .sln and .slnx files among these; of a .sln and a .slnx of one name, the .slnx.</summary>
     private static List<string> Solutions(IEnumerable<string> files)
     {
@@ -108,7 +106,7 @@ internal static class InputResolver
         foreach (var child in children.Order(StringComparer.OrdinalIgnoreCase))
         {
             var name = Path.GetFileName(child);
-            if (name.StartsWith('.') || SkippedDirectories.Contains(name))
+            if (name.StartsWith('.') || SourceTree.IsSkipped(name))
             {
                 continue;
             }
@@ -462,6 +460,10 @@ internal static class Frameworks
             .First();
     }
 
+    /// <summary>Whether a project with these target frameworks can be a module: one of them is net8.0 or later, as FusionModules needs.</summary>
+    internal static bool CanBeModule(IEnumerable<string> frameworks) =>
+        frameworks.Any(framework => framework.StartsWith("net", StringComparison.OrdinalIgnoreCase) && !framework.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase) && VersionOf(framework).Major >= 8);
+
     /// <summary>The version a target framework moniker names: net8.0 is 8.0, netcoreapp3.1 3.1, net48 4.8; 0.0 for none.</summary>
     internal static Version VersionOf(string framework)
     {
@@ -489,7 +491,8 @@ internal static class AssetsReader
 
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(assetsFile));
+            using var stream = File.OpenRead(assetsFile);
+            using var document = JsonDocument.Parse(stream);
             if (!document.RootElement.TryGetProperty("targets", out var targets))
             {
                 return versions;
@@ -535,7 +538,8 @@ internal static class AssetsReader
 
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(assetsFile));
+            using var stream = File.OpenRead(assetsFile);
+            using var document = JsonDocument.Parse(stream);
             if (document.RootElement.TryGetProperty("packageFolders", out var packageFolders))
             {
                 folders.AddRange(packageFolders.EnumerateObject().Select(f => f.Name));

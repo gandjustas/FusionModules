@@ -49,7 +49,35 @@ internal sealed class InventoryOptions
     /// each statement adds — registrations, hosted services, middleware, endpoints.
     /// </summary>
     public bool Statements { get; set; }
+
+    /// <summary>
+    /// With <see cref="Statements"/>, only the hosts that can be modules are probed a second time:
+    /// a project targeting net8.0 or later, as FusionModules needs. convert takes no other, and the
+    /// instrumented build and probe of a net6.0 service is time it never uses.
+    /// </summary>
+    public bool StatementsForModulesOnly { get; set; }
+
+    /// <summary>Every host probed anew: no probe taken from the cache of the work directory.</summary>
+    public bool NoCache { get; set; }
+
+    /// <summary>
+    /// The inventory taken before a step that changes C# sources only — convert's — in the same work
+    /// directory: its evaluation and restore, and its deployment, are taken over where the files they
+    /// read are as they were (their fingerprints the same), instead of being made again.
+    /// </summary>
+    public InventoryDocument? Earlier { get; set; }
+
+    /// <summary>
+    /// Where each host is probed, given by convert for the inventory after: a host it compiled in its
+    /// own process, put together in a folder of the run's; null for a host nothing of which changed,
+    /// whose probe <see cref="Earlier"/> has. With it, nothing is built: convert's hosts are compiled
+    /// already, the others are as they were.
+    /// </summary>
+    public Func<HostInfo, ProjectInfo, CancellationToken, Task<ProbeTarget?>>? Targets { get; set; }
 }
+
+/// <summary>An assembly to probe in place of a host's build output, and the folder it reads its settings from when not the project's.</summary>
+internal sealed record ProbeTarget(string Assembly, string? ContentRoot);
 
 /// <summary><c>dotnet modules compare</c>: two inventories, or with --merged, one host against the services it took in.</summary>
 internal sealed record CompareOptions(string Before, string After, string? Host, List<string> Services);
@@ -63,6 +91,8 @@ internal static class Program
         Usage: dotnet modules inventory [path] [options]
                dotnet modules compare <before.json> <after.json> [--merged <host> <service>...]
                dotnet modules topology <inventory.json> [<service>...] [--pairs]
+               dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
+               dotnet modules markers [path] [--json]
 
         inventory: what a solution deploys and what each host composes, as JSON.
 
@@ -93,10 +123,14 @@ internal static class Program
                                    own assemblies.
           --statements             Probe each host a second time, an instrumented build of its program,
                                    for what each statement of Program.cs (or Startup) adds.
-          --work-dir <dir>         Where restore and build output go (default: a directory under the
-                                   system temp directory, kept between runs for incremental builds).
+          --work-dir <dir>         Where the tool keeps what is its own: probe results, the probed
+                                   hosts' working directories (default: a directory under the system
+                                   temp directory). The solution builds in place, in its own bin and obj.
           --parallel <n>           Probes to run at once (default: half the processors, at most 4).
           -q, --quiet              No progress on standard error.
+          --no-cache               Probe every host anew. Otherwise a host whose project and referenced
+                                   projects' files, environment and options are as a run before probed
+                                   them is taken from that probe (in the work directory).
           --compare <file>         Compare with an inventory taken before, as `compare` does, and exit
                                    with 2 when they differ.
 
@@ -106,6 +140,29 @@ internal static class Program
           --merged <host> <service>...  Compare the host of the second inventory with the services of
                                    the first that it took in.
 
+        convert: every service of the solution as a module of its own project — MOD0015's fix on each
+        program, MOD0016's on each project, run with the whole solution in view — and convert's own
+        edits, held in memory: the hosts built in place and probed, the changed projects compiled in
+        this process, each changed host probed again and compared with what it composed before; the
+        files are written only when every step held. Prints, per service, what moved, what was
+        edited, and every statement the program keeps with the reason it stays.
+          --before <file>          The inventory of the solution as it is, taken earlier; else taken now.
+          --verify                 Accepted: convert always compiles, probes and compares.
+          --dry-run                Everything but the writing.
+          --keep-contexts          Leave the services' DbContexts as they are (no MOD0016).
+          --report <file>          The report as JSON too.
+        A collision of the services that stops one host's start, and that convert cannot settle with
+        an edit of its own, it writes in the code as a MODULE-JOIN comment above the statement it
+        concerns, and lists each one in a line. What would behave otherwise in one host without
+        stopping its start is a line "differs in one host", nothing in the code. Run again, convert
+        takes out the markers whose reason is gone and writes the others anew. Exit code 0 converted,
+        ready to join; 1 converted, markers left: the edits join needs first, each at its places;
+        2 not converted, nothing written: a service did not build, the conversion does not compile,
+        or a host composes something else; 4 the command line or its input is wrong.
+
+        markers: the MODULE-JOIN markers of a solution as they are on disk, one a line; nothing built.
+          --json                   Each in full: file, lines, kind, text.
+
         topology: what one host composing these hosts' services would report — what fails startup,
         what fails requests, what to reconcile — before anyone builds it. All hosts when none is
         named. Exit code 2 when it would fail startup.
@@ -113,6 +170,18 @@ internal static class Program
         """;
 
     private static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            return await RunAsync(args);
+        }
+        finally
+        {
+            await ProcessRunner.ShutdownCompilerAsync();
+        }
+    }
+
+    private static async Task<int> RunAsync(string[] args)
     {
         ProcessRunner.Inherited = new HashSet<string>(System.Environment.GetEnvironmentVariables().Keys.Cast<string>(), StringComparer.OrdinalIgnoreCase);
 
@@ -142,14 +211,16 @@ internal static class Program
                 "inventory" => await InventoryAsync(Parse(args[1..])),
                 "compare" => await CompareAsync(ParseCompare(args[1..])),
                 "topology" => await TopologyAsync(ParseTopology(args[1..])),
-                _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
+                "convert" => await ConvertAsync(ParseConvert(args[1..])),
+                "markers" => MarkersCommand(args[1..]),
+                _ => throw new UsageException($"Unknown command '{args[0]}'."),
             };
         }
-        catch (ArgumentException exception)
+        catch (UsageException exception)
         {
             Console.Error.WriteLine(exception.Message);
             Console.Error.WriteLine("Run 'dotnet modules --help' for the commands and their options.");
-            return 1;
+            return InputError(args);
         }
         catch (HelpRequested)
         {
@@ -159,9 +230,12 @@ internal static class Program
         catch (InventoryInputException exception)
         {
             Console.Error.WriteLine(exception.Message);
-            return 1;
+            return InputError(args);
         }
     }
+
+    /// <summary>An input error's exit code: convert's 1 says markers are left, so its input errors are 4; the other commands' are 1.</summary>
+    private static int InputError(string[] args) => args.Length > 0 && args[0] == "convert" ? 4 : 1;
 
     internal static string Version =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
@@ -198,6 +272,88 @@ internal static class Program
         var comparison = Comparison.Compare(baseline, document);
         comparison.Write(options.Output is null ? Console.Error : Console.Out, options.Compare!, options.Output ?? "this inventory");
         return comparison.Same ? 0 : 2;
+    }
+
+    private static async Task<int> ConvertAsync(ConvertOptions options)
+    {
+        if (!Microsoft.Build.Locator.MSBuildLocator.IsRegistered)
+        {
+            Microsoft.Build.Locator.MSBuildLocator.RegisterDefaults();
+        }
+
+        Action<string> log = options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message);
+        var (report, exitCode) = await new Converter(options, log).RunAsync();
+        await Converter.WriteAsync(report, Console.Out, options.Report);
+
+        // Where the time went, -q or not: on standard error, beside the report's own copy.
+        Console.Error.WriteLine("convert phases: " + string.Join("; ", report.Phases.Select(phase => $"{phase.Name} {phase.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s")));
+        return exitCode;
+    }
+
+    /// <summary><c>dotnet modules markers</c>: read from disk, nothing built.</summary>
+    private static int MarkersCommand(string[] args)
+    {
+        var (path, json) = ParseMarkers(args);
+        var input = InputResolver.Resolve(path ?? Directory.GetCurrentDirectory());
+        var markers = Markers.Read(input.Root);
+        if (json)
+        {
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(markers, JsonFormat.Options));
+        }
+        else
+        {
+            foreach (var marker in markers)
+            {
+                Console.WriteLine(marker.OneLine);
+            }
+
+            Console.WriteLine(markers.Count == 0 ? "No MODULE-JOIN marker." : $"{markers.Count} MODULE-JOIN marker(s): in each file, at each line, a comment says what to do; do it, and delete the comment.");
+        }
+
+        return 0;
+    }
+
+    /// <summary><c>markers</c>' command line: one path at most, and --json.</summary>
+    internal static (string? Path, bool Json) ParseMarkers(string[] args)
+    {
+        if (args.Any(arg => arg is "-h" or "--help" or "-?"))
+        {
+            throw new HelpRequested();
+        }
+
+        if (args.FirstOrDefault(arg => arg.StartsWith('-') && arg != "--json") is { } unknown)
+        {
+            throw new UsageException($"markers does not take {unknown}: only a path and --json.");
+        }
+
+        var paths = args.Where(arg => !arg.StartsWith('-')).ToList();
+        return paths.Count > 1
+            ? throw new UsageException("markers takes one path: a solution, a project or a directory.")
+            : (paths.FirstOrDefault(), args.Contains("--json"));
+    }
+
+    internal static ConvertOptions ParseConvert(string[] args)
+    {
+        var options = new ConvertOptions();
+        var rest = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--before" when i + 1 < args.Length: options.Before = args[++i]; break;
+                case "--report" when i + 1 < args.Length: options.Report = args[++i]; break;
+                case "--verify": options.Verify = true; break;
+                case "--dry-run": options.DryRun = true; break;
+                case "--keep-contexts": options.KeepContexts = true; break;
+                case "-o" or "--output" or "--compare" or "--statements" or "--static":
+                    // Inventory's options that convert would only ignore: its inventory is its own.
+                    throw new UsageException($"convert does not take {args[i]}: it takes the inventory itself, with every statement's facts, and writes its report with --report.");
+                default: rest.Add(args[i]); break;
+            }
+        }
+
+        options.Inventory = Parse([.. rest]);
+        return options;
     }
 
     private static async Task<int> CompareAsync(CompareOptions options)
@@ -256,7 +412,7 @@ internal static class Program
         var merged = flags.GetValueOrDefault("--merged");
         if (files.Count != 2 || merged is { Count: < 2 })
         {
-            throw new ArgumentException("compare expects two inventories, and after --merged a host and the services it took in.");
+            throw new UsageException("compare expects two inventories, and after --merged a host and the services it took in.");
         }
 
         return new CompareOptions(files[0], files[1], merged?[0], merged is null ? [] : merged[1..]);
@@ -267,7 +423,7 @@ internal static class Program
         var (names, flags) = Split(args, "--pairs");
         if (names.Count == 0 || flags.GetValueOrDefault("--pairs") is { Count: > 0 })
         {
-            throw new ArgumentException("topology expects an inventory, then the services to compose, then --pairs if wanted.");
+            throw new UsageException("topology expects an inventory, then the services to compose, then --pairs if wanted.");
         }
 
         return new TopologyOptions(names[0], names[1..], flags.ContainsKey("--pairs"));
@@ -290,7 +446,7 @@ internal static class Program
             {
                 current = known.Contains(argument) && !flags.ContainsKey(argument)
                     ? flags[argument] = []
-                    : throw new ArgumentException($"Unknown argument '{argument}'.");
+                    : throw new UsageException($"Unknown argument '{argument}'.");
             }
             else
             {
@@ -312,7 +468,7 @@ internal static class Program
             {
                 if (i + 1 >= args.Length)
                 {
-                    throw new ArgumentException($"{argument} needs a value.");
+                    throw new UsageException($"{argument} needs a value.");
                 }
 
                 return args[++i];
@@ -327,7 +483,7 @@ internal static class Program
                     var seconds = Value();
                     options.ProbeTimeout = double.TryParse(seconds, NumberStyles.Float, CultureInfo.InvariantCulture, out var timeout) && timeout > 0 && timeout <= int.MaxValue / 1000
                         ? TimeSpan.FromSeconds(timeout)
-                        : throw new ArgumentException($"--timeout expects a positive number of seconds, not '{seconds}'.");
+                        : throw new UsageException($"--timeout expects a positive number of seconds, not '{seconds}'.");
                     break;
                 case "-c" or "--configuration": options.Configuration = Value(); break;
                 case "-f" or "--framework": options.Framework = Value(); break;
@@ -342,16 +498,17 @@ internal static class Program
                     var count = Value();
                     options.Parallelism = int.TryParse(count, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parallelism) && parallelism >= 1
                         ? parallelism
-                        : throw new ArgumentException($"--parallel expects a whole number of at least 1, not '{count}'.");
+                        : throw new UsageException($"--parallel expects a whole number of at least 1, not '{count}'.");
                     break;
                 case "-q" or "--quiet": options.Quiet = true; break;
+                case "--no-cache": options.NoCache = true; break;
                 case "--compare": options.Compare = Value(); break;
                 case "--env":
                     var pair = Value();
                     var equals = pair.IndexOf('=');
                     if (equals <= 0)
                     {
-                        throw new ArgumentException($"--env expects NAME=VALUE, not '{pair}'.");
+                        throw new UsageException($"--env expects NAME=VALUE, not '{pair}'.");
                     }
 
                     var key = pair[..equals];
@@ -370,7 +527,7 @@ internal static class Program
                 default:
                     if (argument.StartsWith('-') || pathSet)
                     {
-                        throw new ArgumentException($"Unknown argument '{argument}'.");
+                        throw new UsageException($"Unknown argument '{argument}'.");
                     }
 
                     options.Path = argument;
@@ -383,4 +540,7 @@ internal static class Program
     }
 
     private sealed class HelpRequested : Exception;
+
+    /// <summary>A command line the tool does not take: its message, and where the usage is. Never an error of the run itself.</summary>
+    internal sealed class UsageException(string message) : Exception(message);
 }

@@ -33,7 +33,7 @@ internal static partial class Names
 
     /// <summary>A service type with its key, the key without the GUID Scrutor's <c>Decorate</c> makes per run.</summary>
     public static string Service(ProbeService service) =>
-        service.Key is null ? service.ServiceType : $"{service.ServiceType} [key {Guid().Replace(service.Key, "*")}]";
+        service.Key is null ? service.ServiceType : $"{service.ServiceType} [key {Guid.Replace(service.Key, "*")}]";
 
     /// <summary>
     /// A route as the matcher tells routes apart: literals case-insensitively, parameters by their
@@ -42,7 +42,7 @@ internal static partial class Names
     /// slash. The runtime's route check keys endpoints the same way.
     /// </summary>
     public static string Route(string route) =>
-        "/" + Parameter().Replace(route.Trim().Trim('/'), match =>
+        "/" + Parameter.Replace(route.Trim().Trim('/'), match =>
         {
             var constraints = match.Groups["constraints"].Value.Split(':', StringSplitOptions.RemoveEmptyEntries);
             var optional = match.Groups["optional"].Success || match.Groups["default"].Success;
@@ -60,9 +60,9 @@ internal static partial class Names
                     $"No host '{name}' in {document}. Its hosts: {string.Join(", ", inventory.Hosts.Select(host => host.Service))}."))];
 
     [GeneratedRegex(@"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")]
-    private static partial Regex Guid();
+    private static partial Regex Guid { get; }
 
     // {id}, {id:int}, {id:int:min(1)}, {id?}, {page=1}, {*rest}, {**path}.
     [GeneratedRegex(@"\{(?<catchAll>\*{0,2})(?<name>[^{}:=?]*)(?<constraints>(?::[^{}=?:]+(?:\([^)]*\))?)*)(?<default>=[^{}?]*)?(?<optional>\?)?\}")]
-    private static partial Regex Parameter();
+    private static partial Regex Parameter { get; }
 }

@@ -73,7 +73,7 @@ listed in the error. Defaults to the current directory.
 | `--compose-file <file>` | The compose files to read, instead of discovering them — and instead of an Aspire AppHost in the solution. Repeatable, in override order. |
 | `--no-docker` | Read compose files directly rather than through `docker compose config`. |
 | `--all-services` | List every DI registration. By default only those touching the solution's own assemblies are listed, and the rest are counted per assembly. |
-| `--work-dir <dir>` | Where restore and build output go. Default: a directory per solution under the system temp directory, kept between runs so the next build is incremental. |
+| `--work-dir <dir>` | Where the tool keeps what is its own: probe results, the probed hosts' working directories. Default: a directory per solution under the system temp directory. The solution builds in place, in its own `bin/` and `obj/`. |
 | `--parallel <n>` | Hosts probed at once. Default: half the processors, at most 4. |
 | `-q`, `--quiet` | No progress. |
 | `--compare <file>` | Compare the new document with one taken before, as [`compare`](#comparing-two-inventories) does: the report goes to standard output with `-o`, to standard error without. |
@@ -364,9 +364,11 @@ not read: review the document before sharing it.
 - **The manifest fallback runs an AppHost's Program to its end**, in publish mode
   (`--publisher manifest`), when the probe could not read its model: whatever the AppHost does
   after `Run()` — and whatever its own code does in publish mode — runs too.
-- **The build runs the projects' own targets.** Output goes to the work directory (MSBuild's
-  artifacts layout, as global properties) and build-time OpenAPI document generation is switched
-  off, but a custom target that writes into the source tree still does.
+- **The build runs the projects' own targets, in place.** The hosts and what they reference build
+  as `dotnet build` builds them, into their own `bin/` and `obj/`, so the next build of yours is
+  incremental; build-time OpenAPI document generation is switched off, and what source generators
+  make is written beside the build (`EmitCompilerGeneratedFiles`). A custom target that writes
+  into the source tree still does.
 - **Middleware order is not captured**: a built pipeline is a chain of delegates, not a list.
 - **Endpoints of a host stopped by its own startup code** are those mapped before it stopped: a
   `WebApplication`'s up to the failure, its startup filters' (modules'), MVC's controllers and
@@ -677,7 +679,7 @@ apart.
 
 ## The work directory
 
-`%TEMP%/fusion-modules-inventory/<solution>-<hash>` by default: `artifacts/` (MSBuild's artifacts
-layout — `bin/`, `obj/` and the restore's assets for every project), `probes/` for results in
-flight, `cwd/<service>/` for the probed applications' working directories. It is kept, so the next run
-builds incrementally; delete it to start clean, or pass `--work-dir`.
+`%TEMP%/fusion-modules-inventory/<solution>-<hash>` by default: `probes/` for results in flight,
+`cwd/<service>/` for the probed applications' working directories, and what convert compiles and
+probes there (`convert/`). The solution itself builds in place; delete the folder at will, or pass
+`--work-dir`.

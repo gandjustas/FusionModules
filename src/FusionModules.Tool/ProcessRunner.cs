@@ -36,24 +36,61 @@ internal static class ProcessRunner
     /// <summary>How long the output may take to close once the process has exited.</summary>
     private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>
-    /// A build of the tool's own, in processes of its own: no MSBuild node, compiler server or Razor
-    /// server lives on after it, and none started earlier — by the user, by another run, with
-    /// another environment — is used by it. A Razor server left over from another environment once
-    /// built the inventory's Razor hosts with RZ1021, which read as a host that changed. Nobody
-    /// else's process is stopped; the tool simply does not talk to them. As environment variables,
-    /// which MSBuild reads as properties, so every build the tool starts gets them.
-    /// </summary>
     /// <summary>The variables the tool's process started with: see <see cref="RunAsync"/>. Set once, in Main.</summary>
     internal static HashSet<string>? Inherited { get; set; }
 
+    /// <summary>Whether this run started dotnet with anything but exec — a build, a restore, MSBuild — that may have started a compiler server.</summary>
+    private static volatile bool dotnetRan;
+
+    /// <summary>The pipe of this run's compiler server: no other run's, the user's or an IDE's.</summary>
+    internal static readonly string CompilationId = $"fusion-modules-{Environment.ProcessId}-{Guid.NewGuid():N}";
+
+    /// <summary>
+    /// A build of the tool's own, in processes of its own: no MSBuild node or Razor server lives on
+    /// after it, and none started earlier — by the user, by another run, with another environment —
+    /// is used by it. A Razor server left over from another environment once built the inventory's
+    /// Razor hosts with RZ1021, which read as a host that changed. Its C# compiles share a compiler
+    /// server of this run's own — its own pipe, which no other build knows — that the tool shuts down
+    /// as it exits (<see cref="ShutdownCompilerAsync"/>). Nobody else's process is stopped; the tool
+    /// simply does not talk to them. As environment variables, which MSBuild reads as properties, so
+    /// every build the tool starts gets them.
+    /// </summary>
     internal static readonly IReadOnlyList<(string Name, string Value)> OwnBuild =
     [
         ("MSBUILDDISABLENODEREUSE", "1"),
         ("DOTNET_CLI_USE_MSBUILD_SERVER", "0"),
-        ("UseSharedCompilation", "false"),
+        ("UseSharedCompilation", "true"),
+        ("SharedCompilationId", CompilationId),
         ("UseRazorBuildServer", "false"),
     ];
+
+    /// <summary>
+    /// This run's compiler server, if a build started it, told to shut down — by its pipe, which only
+    /// this run's builds used: the SDK's VBCSCompiler with -shutdown.
+    /// </summary>
+    internal static async Task ShutdownCompilerAsync()
+    {
+        // No build of this run, no server of this run: topology, compare, markers and --help start none.
+        if (!dotnetRan)
+        {
+            return;
+        }
+
+        try
+        {
+            var sdk = Microsoft.Build.Locator.MSBuildLocator.QueryVisualStudioInstances().FirstOrDefault()?.MSBuildPath;
+            if (sdk is null || Path.Combine(sdk, "Roslyn", "bincore", "VBCSCompiler.dll") is not { } server || !File.Exists(server))
+            {
+                return;
+            }
+
+            await RunAsync("dotnet", ["exec", server, "-shutdown", $"-pipename:{CompilationId}"], Path.GetTempPath(), TimeSpan.FromMinutes(1));
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        {
+            // Shutting down is a courtesy: a server nobody talks to exits by itself once idle.
+        }
+    }
 
     /// <summary>
     /// Runs a process to its end or its timeout, whichever comes first, killing its tree on timeout.
@@ -70,6 +107,11 @@ internal static class ProcessRunner
         CancellationToken cancellationToken = default,
         bool application = false)
     {
+        if (fileName == "dotnet" && arguments.FirstOrDefault() != "exec")
+        {
+            dotnetRan = true;
+        }
+
         var start = new ProcessStartInfo(fileName)
         {
             WorkingDirectory = workingDirectory,

@@ -1,0 +1,503 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace FusionModules.Tool.Tests;
+
+/// <summary>
+/// `dotnet modules convert --verify` as a user runs it, over a solution of two services that collide:
+/// the files it writes, its markers, its exit code, its output and its report. The tool runs as its
+/// own process — MSBuild's locator, the probe and the builds as they are outside the tests.
+/// </summary>
+[NotInParallel("end-to-end")]
+public class ConvertEndToEndTests
+{
+    private static readonly string Checkout = Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(Fixture.RepositoryRoot).ToLowerInvariant())))[..8].ToLowerInvariant();
+
+    /// <summary>
+    /// Alpha and Beta, each a web program, each registering its own Shared.IGreeter (by a factory),
+    /// its own Shared.IClock (a plain AddSingleton&lt;IClock, AlphaClock&gt;(), taken by an endpoint), its
+    /// own set of Shared.IStep (two each, read as a sequence), its own cookie scheme under the one name "Cookies", and its own value of ConnectionStrings:Db.
+    /// Each also calls Shared's AddHandlers(), which registers the calling assembly's IHandler types as
+    /// Carter's AddCarter() does: a call of code both programs share, which stays in the program.
+    /// FusionModules is referenced as the built assembly: no project of the repository is built by the
+    /// fixture's builds.
+    /// </summary>
+    private static Fixture TwoServices()
+    {
+        var files = new List<(string, string)>
+        {
+            ("Fx.slnx", Fixture.Solution("Shared/Shared.csproj", "Alpha/Alpha.csproj", "Beta/Beta.csproj")),
+            ("Shared/Shared.csproj", Fixture.Project(body: """
+                  <ItemGroup>
+                    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+                  </ItemGroup>
+                """)),
+            ("Shared/IGreeter.cs", "namespace Shared;\n\npublic interface IGreeter\n{\n    string Greet();\n}\n"),
+            ("Shared/IClock.cs", "namespace Shared;\n\npublic interface IClock\n{\n    string Now();\n}\n"),
+            ("Shared/IStep.cs", "namespace Shared;\n\npublic interface IStep\n{\n    string Name { get; }\n}\n"),
+            ("Shared/Handlers.cs", """
+                using System.Reflection;
+                using System.Runtime.CompilerServices;
+                using Microsoft.Extensions.DependencyInjection;
+
+                namespace Shared;
+
+                public interface IHandler
+                {
+                    string Name { get; }
+                }
+
+                public static class HandlerRegistration
+                {
+                    /// <summary>Every IHandler of the calling assembly: what it registers is the caller's, by no name of it.</summary>
+                    [MethodImpl(MethodImplOptions.NoInlining)]
+                    public static IServiceCollection AddHandlers(this IServiceCollection services)
+                    {
+                        foreach (var type in Assembly.GetCallingAssembly().GetTypes().Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IHandler).IsAssignableFrom(type)))
+                        {
+                            services.AddSingleton(typeof(IHandler), type);
+                        }
+
+                        return services;
+                    }
+                }
+
+                """),
+        };
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            var lower = service.ToLowerInvariant();
+            files.Add(($"{service}/{service}.csproj", Fixture.Executable(body: """
+                  <ItemGroup>
+                    <ProjectReference Include="../Shared/Shared.csproj" />
+                    <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
+                  </ItemGroup>
+                """)));
+            files.Add(($"{service}/Program.cs", $$"""
+                using Shared;
+
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Services.AddSingleton<IGreeter>(_ => new {{service}}Greeter());
+                builder.Services.AddSingleton<IClock, {{service}}Clock>();
+                builder.Services.AddSingleton<IStep, {{service}}StepOne>();
+                builder.Services.AddSingleton<IStep, {{service}}StepTwo>();
+                builder.Services.AddHandlers();
+                builder.Services.AddAuthentication().AddCookie(options => options.LoginPath = "/{{lower}}/login");
+                var app = builder.Build();
+                app.MapGet("/{{lower}}", (IGreeter greeter) => greeter.Greet());
+                app.MapGet("/{{lower}}/time", (IClock clock) => clock.Now());
+                app.Run();
+
+                """));
+            files.Add(($"{service}/{service}Greeter.cs", $$"""
+                using Shared;
+
+                internal sealed class {{service}}Greeter : IGreeter
+                {
+                    public string Greet() => "{{lower}}";
+                }
+
+                """));
+            files.Add(($"{service}/{service}Clock.cs", $$"""
+                using Shared;
+
+                internal sealed class {{service}}Clock : IClock
+                {
+                    public string Now() => "{{lower}} 12:00";
+                }
+
+                """));
+            files.Add(($"{service}/{service}Steps.cs", $$"""
+                using Shared;
+
+                internal sealed class {{service}}StepOne : IStep
+                {
+                    public string Name => "{{lower}} one";
+                }
+
+                internal sealed class {{service}}StepTwo : IStep
+                {
+                    public string Name => "{{lower}} two";
+                }
+
+                internal sealed class {{service}}Handler : IHandler
+                {
+                    public string Name => "{{lower}}";
+                }
+
+                """));
+            files.Add(($"{service}/appsettings.json", $$"""{ "ConnectionStrings": { "Db": "Data Source={{lower}}.db" } }"""));
+        }
+
+        var fixture = new Fixture([.. files]);
+        Directory.CreateDirectory(fixture["lib"]);
+        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
+        return fixture;
+    }
+
+    /// <summary>The library as this build of the repository made it, in the tests' own configuration.</summary>
+    private static string FusionModulesAssembly()
+    {
+        var configuration = Path.GetFileName(Path.GetDirectoryName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))!;
+        var path = Path.Combine(Fixture.RepositoryRoot, "src", "FusionModules", "bin", configuration, "net10.0", "FusionModules.dll");
+        return File.Exists(path) ? path : throw new FileNotFoundException("Build src/FusionModules first: the fixture references its assembly.", path);
+    }
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunTool(string directory, params string[] arguments)
+    {
+        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+        await process.WaitForExitAsync(timeout.Token);
+        return (process.ExitCode, await output, await error);
+    }
+
+    /// <summary>One web service, its registration and its endpoint: nothing collides, nothing is left to do before join.</summary>
+    private static Fixture OneService(string program)
+    {
+        var fixture = new Fixture(
+            ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj")),
+            ("Alpha/Alpha.csproj", Fixture.Executable(body: """
+                  <ItemGroup>
+                    <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
+                  </ItemGroup>
+                """)),
+            ("Alpha/Program.cs", program),
+            ("Alpha/Clock.cs", "internal interface IClock\n{\n    string Now();\n}\n\ninternal sealed class Clock : IClock\n{\n    public string Now() => \"12:00\";\n}\n"));
+        Directory.CreateDirectory(fixture["lib"]);
+        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
+        return fixture;
+    }
+
+    private const string OneProgram = """
+        var builder = WebApplication.CreateBuilder(args);
+        builder.Services.AddSingleton<IClock, Clock>();
+        var app = builder.Build();
+        app.MapGet("/time", (IClock clock) => clock.Now());
+        app.Run();
+
+        """;
+
+    /// <summary>
+    /// Alpha and Beta, each calling Shared's AddSharedCookies() — the scheme "Cookies" registered by
+    /// code both share — each with its own Site:Title, which Shared reads, and each mapping "/" with a
+    /// handler of its own: what convert has no edit for, and is to settle before join.
+    /// </summary>
+    private static Fixture TwoServicesSharingCode()
+    {
+        var files = new List<(string, string)>
+        {
+            ("Fx.slnx", Fixture.Solution("Shared/Shared.csproj", "Alpha/Alpha.csproj", "Beta/Beta.csproj")),
+            ("Shared/Shared.csproj", Fixture.Project(body: """
+                  <ItemGroup>
+                    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+                  </ItemGroup>
+                """)),
+            ("Shared/SharedSetup.cs", """
+                using Microsoft.Extensions.Configuration;
+                using Microsoft.Extensions.DependencyInjection;
+
+                namespace Shared;
+
+                public static class SharedSetup
+                {
+                    public static IServiceCollection AddSharedCookies(this IServiceCollection services)
+                    {
+                        services.AddAuthentication().AddCookie();
+                        return services;
+                    }
+
+                    public static string Title(this IConfiguration configuration) => configuration["Site:Title"] ?? "";
+                }
+
+                """),
+        };
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            files.Add(($"{service}/{service}.csproj", Fixture.Executable(body: """
+                  <ItemGroup>
+                    <ProjectReference Include="../Shared/Shared.csproj" />
+                    <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
+                  </ItemGroup>
+                """)));
+            files.Add(($"{service}/Program.cs", $$"""
+                using Shared;
+
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Services.AddSharedCookies();
+                var app = builder.Build();
+                app.MapGet("/", (IConfiguration configuration) => "{{service}}: " + configuration.Title());
+                app.Run();
+
+                """));
+            files.Add(($"{service}/appsettings.json", $$"""{ "Site": { "Title": "{{service}} shop" } }"""));
+        }
+
+        var fixture = new Fixture([.. files]);
+        Directory.CreateDirectory(fixture["lib"]);
+        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
+        return fixture;
+    }
+
+    [Test]
+    public async Task Convert_WhatSharedCodeDoesForEachModule_AndARouteBothServe_AreMarkers_And1()
+    {
+        using var fixture = TwoServicesSharingCode();
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-shared-{Checkout}");
+
+        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+
+        await Assert.That(output).Contains("Before join,").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(exitCode).IsEqualTo(1);
+
+        // The scheme, where the shared code registers it; the setting, join's: a line, no marker.
+        var shared = await File.ReadAllTextAsync(fixture["Shared/SharedSetup.cs"]);
+        await Assert.That(output).Contains("auth-scheme — The authentication scheme 'Cookies' is registered by shared code that Alpha, Beta each call");
+        await Assert.That(output).Contains("differs in one host settings-key: 'Site:Title' (appsettings.json)");
+        await Assert.That(shared).Contains("MODULE-JOIN(auth-scheme)").And.DoesNotContain("MODULE-JOIN(settings-key)");
+
+        // The route: one comment, at the first module's class, naming the other's place too.
+        await Assert.That(output).Contains("route-collision — The route / is served by Alpha, Beta");
+        var alpha = await File.ReadAllTextAsync(fixture["Alpha/Module.cs"]);
+        await Assert.That(alpha).Contains("MODULE-JOIN(route-collision)").And.Contains("At Beta/Module.cs:");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Beta/Module.cs"])).DoesNotContain("MODULE-JOIN(route-collision)");
+    }
+
+    /// <summary>
+    /// Alpha and Beta, each naming its item endpoint "GetItem" by a literal and linking to it by
+    /// CreatedAtRoute, its list endpoint "ListItems" by a constant of its own, and its search
+    /// endpoint "FindItem" by an expression no syntax gives the value of.
+    /// </summary>
+    private static Fixture TwoServicesNamingEndpoints()
+    {
+        var files = new List<(string, string)>
+        {
+            ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj")),
+        };
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            var lower = service.ToLowerInvariant();
+            files.Add(($"{service}/{service}.csproj", Fixture.Executable(body: """
+                  <ItemGroup>
+                    <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
+                  </ItemGroup>
+                """)));
+            files.Add(($"{service}/Program.cs", $$"""
+                var builder = WebApplication.CreateBuilder(args);
+                var app = builder.Build();
+                app.MapGet("/{{lower}}/items/{id}", (int id) => id).WithName("GetItem");
+                app.MapPost("/{{lower}}/items", () => Results.CreatedAtRoute("GetItem", new { id = 1 }));
+                app.MapGet("/{{lower}}/items", () => new[] { 1 }).WithName({{service}}Names.List);
+                app.MapGet("/{{lower}}/find", () => 1).WithName("Find" + "Item");
+                app.Run();
+
+                """));
+            files.Add(($"{service}/{service}Names.cs", $$"""
+                internal static class {{service}}Names
+                {
+                    public const string List = "ListItems";
+                }
+
+                """));
+        }
+
+        var fixture = new Fixture([.. files]);
+        Directory.CreateDirectory(fixture["lib"]);
+        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
+        return fixture;
+    }
+
+    [Test]
+    public async Task Convert_AnEndpointNameTwoModulesGive_IsRenamedWhereTheSyntaxGivesIt_ElseAMarker()
+    {
+        using var fixture = TwoServicesNamingEndpoints();
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-names-{Checkout}");
+
+        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+
+        await Assert.That(output).Contains("collides endpoint name GetItem").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
+
+        // GetItem: named and linked to by literals of each module's own code — convert's edit, compiled and probed.
+        await Assert.That(output).Contains("made endpoint-name: The endpoint name 'GetItem' is given by Alpha, Beta");
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            var module = await File.ReadAllTextAsync(fixture[$"{service}/Module.cs"]);
+            await Assert.That(module).Contains($".WithName(\"{service}GetItem\")").And.Contains($"Results.CreatedAtRoute(\"{service}GetItem\", new {{ id = 1 }})");
+        }
+
+        // ListItems: named by a constant — its value known, the argument becomes the module's literal.
+        await Assert.That(output).Contains("made endpoint-name: The endpoint name 'ListItems' is given by Alpha, Beta");
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            await Assert.That(await File.ReadAllTextAsync(fixture[$"{service}/Module.cs"])).Contains($".WithName(\"{service}ListItems\")");
+        }
+
+        // FindItem: named by an expression — no edit of convert's, a marker; converted, edits to make: 1.
+        await Assert.That(output).Contains("endpoint-name — The endpoint name 'FindItem' is given by Alpha, Beta");
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).Contains("Every host composes what it did before");
+    }
+
+    [Test]
+    public async Task Convert_AServiceWithNothingToJoin_Is0_AndWritesItsModule()
+    {
+        using var fixture = OneService(OneProgram);
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-one-{Checkout}");
+
+        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+
+        await Assert.That(output).Contains("Alpha: converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsTrue();
+        await Assert.That(output).Contains("Every host composes what it did before").And.DoesNotContain("Before join");
+    }
+
+    [Test]
+    public async Task Convert_AServiceThatDoesNotBuild_Is2_AndWritesNothing()
+    {
+        // The program does not compile as it is: no conversion of it is proved, so none is written.
+        using var fixture = OneService(OneProgram.Replace("clock.Now()", "clock.Later()", StringComparison.Ordinal));
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-broken-{Checkout}");
+        var files = Sources(fixture.Root);
+
+        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+
+        await Assert.That(output).Contains("Not converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(output).Contains("Alpha does not build as it is, before convert");
+        await Assert.That(Sources(fixture.Root)).IsEqualTo(files);
+        await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsFalse();
+    }
+
+    [Test]
+    public async Task Convert_TwoServicesThatCollide_WritesModulesMarkersAndAReport()
+    {
+        using var fixture = TwoServices();
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-{Checkout}");
+        var reportPath = fixture["report.json"];
+
+        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportPath);
+
+        // Each program a module of its own project; the registration and the mapping moved.
+        await Assert.That(output).Contains("Alpha: converted").And.Contains("Beta: converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            await Assert.That(File.Exists(fixture[$"{service}/Module.cs"])).IsTrue();
+            await Assert.That(await File.ReadAllTextAsync(fixture[$"{service}/Module.cs"])).Contains("ModuleBase").And.Contains("AddSingleton<IGreeter>");
+            await Assert.That(await File.ReadAllTextAsync(fixture[$"{service}/Program.cs"])).DoesNotContain("AddSingleton<IGreeter>");
+        }
+
+        // What the inventory says collides, each with its places.
+        await Assert.That(output).Contains("collides service Shared.IGreeter");
+        await Assert.That(output).Contains("collides service Shared.IClock");
+        await Assert.That(output).Contains("collides authentication scheme Cookies");
+        await Assert.That(output).Contains("collides configuration key ConnectionStrings:Db (appsettings.json)");
+
+        // The key two modules value otherwise: join's to take into the host — a line of the report, no marker.
+        await Assert.That(output).Contains("differs in one host settings-key: 'ConnectionStrings:Db' (appsettings.json)")
+            .And.DoesNotContain("MODULE-JOIN(settings-key)");
+
+        // The scheme two modules register under one name is convert's to rename, built and kept.
+        await Assert.That(output).Contains("made auth-scheme: The authentication scheme 'Cookies' is registered by Alpha, Beta");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Program.cs"])).Contains("AddCookie(\"AlphaCookies\", options =>").And.DoesNotContain("MODULE-JOIN");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Beta/Program.cs"])).Contains("AddCookie(\"BetaCookies\", options =>");
+
+        // IClock, registered plainly and taken by an endpoint of the module's own: keyed by convert,
+        // built, and the same to --verify but for the key.
+        await Assert.That(output).Contains("made service-collision: Shared.IClock");
+        var alpha = await File.ReadAllTextAsync(fixture["Alpha/Module.cs"]);
+        await Assert.That(alpha).Contains("AddKeyedSingleton<IClock, AlphaClock>(\"Alpha\");");
+        await Assert.That(alpha).Contains("([Microsoft.Extensions.DependencyInjection.FromKeyedServices(\"Alpha\")] IClock clock) => clock.Now()");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Beta/Module.cs"])).Contains("AddKeyedSingleton<IClock, BetaClock>(\"Beta\");");
+
+        // IGreeter, registered by a factory: no edit convert can make of the registration — a marker
+        // that names it without one, and gives the consumers' edit.
+        using var report = JsonDocument.Parse(await File.ReadAllTextAsync(reportPath));
+        var markers = report.RootElement.GetProperty("markers").EnumerateArray().Select(marker => $"{marker.GetProperty("file").GetString()} {marker.GetProperty("kind").GetString()}").ToList();
+        await Assert.That(markers).IsEquivalentTo(["Alpha/Module.cs service-collision", "Alpha/Module.cs service-collision"]);
+        await Assert.That(alpha).Contains("now: builder.Services.AddSingleton<IGreeter>(_ => new AlphaGreeter());").And.DoesNotContain("AddKeyedSingleton<IGreeter>");
+        await Assert.That(alpha).Contains("Make it: endpoints.MapGet(\"/alpha\", ([Microsoft.Extensions.DependencyInjection.FromKeyedServices(\"Alpha\")] IGreeter greeter) => greeter.Greet());");
+
+        // IStep, a set each module registers two of: FusionModules' check stops the start on it, and
+        // whether the host reads one sequence or each module its own is the owner's — a marker in
+        // the module classes, in words, with no edit.
+        await Assert.That(output).Contains("collides service Shared.IStep");
+        await Assert.That(alpha).Contains("MODULE-JOIN(service-collision): Shared.IStep: each module registers its own, and one host resolves one.")
+            .And.Contains("FusionModules:AllowedServiceCollisions").And.DoesNotContain("AddKeyedSingleton<IStep");
+        // Markers left: converted, and edits to make before join — 1.
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).Contains("Before join, 2 edit(s)").And.Contains("- Alpha/Module.cs:");
+
+        // IHandler, registered by AddHandlers(), which stays in each program: the programs' — no
+        // marker, no recipe; a line that names the statement where convert left it.
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            await Assert.That(await File.ReadAllTextAsync(fixture[$"{service}/Program.cs"])).Contains("builder.Services.AddHandlers();");
+            await Assert.That(await File.ReadAllTextAsync(fixture[$"{service}/Module.cs"])).DoesNotContain("AddHandlers").And.DoesNotContain("Shared.IHandler");
+        }
+
+        var handlerLine = Line(output, "collides service Shared.IHandler ");
+        var alphaHandlers = Array.FindIndex(File.ReadAllLines(fixture["Alpha/Program.cs"]), line => line.Contains("AddHandlers()", StringComparison.Ordinal)) + 1;
+        await Assert.That(handlerLine).Contains("(programs: to reconcile").And.Contains($"Alpha (Alpha/Program.cs:{alphaHandlers})").And.DoesNotContain("AllowedServiceCollisions");
+        await Assert.That(Line(output, "collides service Shared.IStep ")).Contains("(modules: fails startup in one host)");
+
+        // Proved before written: compiled in the tool's process, and every host composes what it did.
+        await Assert.That(output).Contains("The changed projects compile.");
+        await Assert.That(output).Contains("Every host composes what it did before");
+        await Assert.That(report.RootElement.GetProperty("built").GetBoolean()).IsTrue();
+        await Assert.That(report.RootElement.GetProperty("same").GetBoolean()).IsTrue();
+
+        // Where the time went: in the report, and on standard error.
+        var phases = report.RootElement.GetProperty("phases").EnumerateArray().Select(phase => phase.GetProperty("name").GetString()!).ToList();
+        await Assert.That(phases).Contains("inventory before").And.Contains("load the solution").And.Contains("services").And.Contains("write")
+            .And.Contains("compile").And.Contains("markers").And.Contains("inventory after").And.Contains("compare").And.Contains("inventory before: build");
+        await Assert.That(error).Contains("convert phases: inventory before ");
+
+        // Run again over its own result: nothing to write, the same exit code, the same markers, the
+        // same lines — what the first run said of modules and programs is what the code it wrote says.
+        var files = Sources(fixture.Root);
+        var (againCode, againOutput, _) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", fixture["report-again.json"]);
+        await Assert.That(againOutput).Contains("(nothing written)");
+        await Assert.That(againCode).IsEqualTo(exitCode);
+        await Assert.That(Sources(fixture.Root)).IsEqualTo(files);
+        using var again = JsonDocument.Parse(await File.ReadAllTextAsync(fixture["report-again.json"]));
+        await Assert.That(again.RootElement.GetProperty("markers").ToString()).IsEqualTo(report.RootElement.GetProperty("markers").ToString());
+        await Assert.That(again.RootElement.GetProperty("behaviour").ToString()).IsEqualTo(report.RootElement.GetProperty("behaviour").ToString());
+        await Assert.That(Line(againOutput, "collides service Shared.IHandler ")).IsEqualTo(handlerLine);
+        await Assert.That(Line(againOutput, "collides service Shared.IStep ")).Contains("(modules: fails startup in one host)");
+        await Assert.That(againOutput).Contains("Every host composes what it did before");
+
+        // The host whose code only its markers changed — the run before probed it as it wrote it —
+        // taken from the cache, not probed again; the other, unchanged, as the inventory before saw it.
+        var againPhases = again.RootElement.GetProperty("phases").EnumerateArray().Select(phase => phase.GetProperty("name").GetString()).ToList();
+        await Assert.That(againPhases.Any(name => name!.StartsWith("inventory after: probes from the cache: ", StringComparison.Ordinal))).IsTrue().Because(string.Join(", ", againPhases));
+
+        // A marker whose reason is gone, taken out: that run wrote something, and says so.
+        var beta = fixture["Beta/Program.cs"];
+        await File.WriteAllTextAsync(beta, "// MODULE-JOIN(service-collision): Shared.IGone: a reason that is gone.\n// Then delete this comment.\n" + await File.ReadAllTextAsync(beta));
+        var (_, staleOutput, _) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        await Assert.That(staleOutput).DoesNotContain("(nothing written)");
+        await Assert.That(Sources(fixture.Root)).IsEqualTo(files);
+    }
+
+    /// <summary>The line of the output that starts so.</summary>
+    private static string Line(string output, string start) =>
+        output.Split('\n').Select(line => line.TrimEnd('\r')).FirstOrDefault(line => line.StartsWith(start, StringComparison.Ordinal)) ?? $"(no line starting \"{start}\")";
+
+    /// <summary>The solution's sources and settings as they are on disk: path and text.</summary>
+    private static string Sources(string root) => string.Concat(
+        Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Where(file => Path.GetExtension(file) is ".cs" or ".csproj" or ".slnx" or ".json" && !Path.GetFileName(file).StartsWith("report", StringComparison.Ordinal))
+            .Where(file => !Path.GetRelativePath(root, file).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+            .Order(StringComparer.Ordinal)
+            .Select(file => $"--- {Path.GetRelativePath(root, file)}\n{File.ReadAllText(file)}\n"));
+}

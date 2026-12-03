@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using FusionModules.Tool.Probe;
 
 namespace FusionModules.Tool;
@@ -8,7 +10,7 @@ namespace FusionModules.Tool;
 /// probe each host. Every failure past the input is recorded in the document and the run goes on —
 /// one service that does not build or start must not cost the inventory of the others.
 /// </summary>
-internal sealed class Inventory(InventoryOptions options, Action<string> log)
+internal sealed partial class Inventory(InventoryOptions options, Action<string> log)
 {
     private static readonly string[] HostKinds = ["web", "worker", "console"];
 
@@ -16,10 +18,30 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
     private readonly Dictionary<string, ProjectInfo> projects = new(StringComparer.OrdinalIgnoreCase);
     private ResolvedInput input = null!;
     private Workspace workspace = null!;
+    private readonly Stopwatch phase = new();
+
+    /// <summary>The restore's error lines, each naming its project: a host's build counts those of its own projects.</summary>
+    private List<string> restoreErrors = [];
+
+    /// <summary>The fingerprint of what the projects' evaluation reads: a part of each probe's key in the cache.</summary>
+    private string evaluationInputs = "";
+
+    /// <summary>
+    /// How long each stage of the run took, in order: evaluate, restore, deployment, build, probe —
+    /// and, summed over the hosts that ran at once, the probes and the instrumented builds apart.
+    /// </summary>
+    public List<(string Name, TimeSpan Time)> Phases { get; } = [];
+
+    private void Phase(string name)
+    {
+        Phases.Add((name, phase.Elapsed));
+        phase.Restart();
+    }
 
     public async Task<InventoryDocument> RunAsync(CancellationToken cancellationToken = default)
     {
         var stopwatch = Stopwatch.StartNew();
+        phase.Restart();
         input = InputResolver.Resolve(options.Path);
         var target = input.Solution ?? input.Project!;
         workspace = new Workspace(options.WorkDirectory is null ? Workspace.DefaultFor(target) : Path.GetFullPath(options.WorkDirectory), options.Configuration);
@@ -35,17 +57,109 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
             Project = input.Project is null ? null : Relative(input.Project),
         };
 
-        await EvaluateProjectsAsync(cancellationToken);
+        // After a step that changed C# sources alone (convert), what the files it did not touch decide
+        // is taken over from the inventory before it: the projects as evaluated and restored where no
+        // project, props, targets or solution file changed; the deployment where no compose file,
+        // launch profile or AppHost file did.
+        var earlier = options.Earlier;
+        evaluationInputs = InputsFingerprint(input.Root, EvaluationInputs);
+        if (earlier?.Taken is { } taken && (taken.EvaluationInputs == evaluationInputs || options.Targets is not null))
+        {
+            log("Projects as the inventory before evaluated and restored them: none of their files changed");
+            foreach (var project in earlier.Projects)
+            {
+                projects[project.FullPath] = project;
+            }
 
+            document.Projects = [.. earlier.Projects];
+            document.Errors.AddRange(JsonSerializer.Deserialize<List<InventoryError>>(taken.EvaluationErrors, JsonFormat.Options)!);
+            Phase("evaluate and restore (as before)");
+        }
+        else
+        {
+            await EvaluateProjectsAsync(cancellationToken);
+            Phase("evaluate");
+            await RestoreAsync(target, cancellationToken);
+            Phase("restore");
+        }
+
+        var evaluated = document.Errors.Count;
+        var deploymentInputs = InputsFingerprint(input.Root, DeploymentInputs, document.Projects.Where(project => project.Kind == "aspire-host").Select(project => Path.GetDirectoryName(project.FullPath)!));
+        if (earlier?.Taken is { } before && before.DeploymentInputs == deploymentInputs)
+        {
+            log("Deployment as the inventory before read it: none of its files changed");
+            var (deployment, aspire, errors) = JsonSerializer.Deserialize<(DeploymentInfo, ProbeAspireModel?, List<InventoryError>)>(before.Deployment, TakenOptions);
+            (document.Deployment, document.Aspire) = (deployment, aspire);
+            document.Errors.AddRange(errors);
+            Phase("deployment (as before)");
+        }
+        else
+        {
+            await DiscoverDeploymentAsync(cancellationToken);
+            Phase("deployment");
+        }
+
+        // What a later inventory may take over, as it stands now: before the hosts add their notes.
+        document.Taken = new TakenOver(
+            evaluationInputs,
+            JsonSerializer.Serialize(document.Errors.Take(evaluated).ToList(), JsonFormat.Options),
+            deploymentInputs,
+            JsonSerializer.Serialize((document.Deployment, document.Aspire, document.Errors.Skip(evaluated).ToList()), TakenOptions));
+        await InventoryHostsAsync(cancellationToken);
+
+        // Collisions compare the real values — two different passwords are a collision — and only
+        // then is anything secret masked, everywhere the document repeats configuration.
+        document.Collisions = Collisions.Find(document.Hosts);
+        Redact(document);
+        document.DurationMs = stopwatch.ElapsedMilliseconds;
+        document.Sources = SourceFingerprint.Of(document.Root);
+        return document;
+    }
+
+    /// <summary>The files a project's evaluation and restore read, besides what MSBuild's SDK brings.</summary>
+    private static readonly string[] EvaluationInputs = ["*.csproj", "*.fsproj", "*.vbproj", "*.props", "*.targets", "*.sln", "*.slnx", "*.slnf", "nuget.config", "global.json"];
+
+    /// <summary>The files a deployment is read from: compose files and theirs, launch profiles; an AppHost's folder, whole.</summary>
+    private static readonly string[] DeploymentInputs = ["*compose*.yml", "*compose*.yaml", ".env", "Dockerfile*", "launchSettings.json"];
+
+    private static readonly JsonSerializerOptions TakenOptions = new(JsonFormat.Options) { IncludeFields = true };
+
+    /// <summary>The files below the root that match these patterns, and every file of these folders: one hash of their paths and contents.</summary>
+    private static string InputsFingerprint(string root, string[] patterns, IEnumerable<string>? folders = null)
+    {
+        var files = patterns.SelectMany(pattern => SourceTree.Files(root, pattern))
+            .Concat((folders ?? []).SelectMany(folder => SourceTree.Files(folder, "*")))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var file in files)
+        {
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(ProcessFacts.Relative(root, file).ToLowerInvariant() + "\n"));
+            hash.AppendData(Files.ReadAllBytes(file));
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private async Task RestoreAsync(string target, CancellationToken cancellationToken)
+    {
         if (!options.Static)
         {
-            log($"Restoring {Path.GetFileName(target)} into {workspace.Directory}");
+            log($"Restoring {Path.GetFileName(target)}");
             var restore = await HostBuilder.RestoreAsync(target, workspace, cancellationToken);
             if (!restore.Succeeded)
             {
-                var errors = HostBuilder.ErrorLines(restore.Output).Distinct().Take(10).ToList();
-                var detail = errors.Count > 0 ? string.Join("\n", errors) : ProcessRunner.Tail(restore.Output, 6);
-                Error("restore", Path.GetFileName(target), $"Restore reported errors; the projects it could restore are still built.\n{detail}");
+                // Each project's own: a host's build counts only those of the projects it is made of.
+                restoreErrors = [.. HostBuilder.ErrorLines(restore.Output).Distinct()];
+                foreach (var group in restoreErrors.GroupBy(line => HostBuilder.ErrorProject(line) is { } project ? Relative(project) : Path.GetFileName(target)))
+                {
+                    Error("restore", group.Key, string.Join("\n", group.Take(10)));
+                }
+
+                if (restoreErrors.Count == 0)
+                {
+                    Error("restore", Path.GetFileName(target), $"Restore failed: {ProcessRunner.Tail(restore.Output, 6)}");
+                }
             }
 
             foreach (var project in projects.Values)
@@ -57,17 +171,6 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
                 }
             }
         }
-
-        await DiscoverDeploymentAsync(cancellationToken);
-        await InventoryHostsAsync(cancellationToken);
-
-        // Collisions compare the real values — two different passwords are a collision — and only
-        // then is anything secret masked, everywhere the document repeats configuration.
-        document.Collisions = Collisions.Find(document.Hosts);
-        Redact(document);
-        document.DurationMs = stopwatch.ElapsedMilliseconds;
-        document.Sources = SourceFingerprint.Of(document.Root);
-        return document;
     }
 
     /// <summary>
@@ -357,9 +460,21 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
         }
     }
 
+    /// <summary>A project's launch profiles, its launchSettings.json read once a run.</summary>
+    private List<LaunchProfile> LaunchProfilesOf(ProjectInfo project)
+    {
+        var directory = Path.GetDirectoryName(project.FullPath)!;
+        lock (launchProfiles)
+        {
+            return launchProfiles.TryGetValue(directory, out var read) ? read : launchProfiles[directory] = LaunchSettingsReader.Read(directory);
+        }
+    }
+
+    private readonly Dictionary<string, List<LaunchProfile>> launchProfiles = new(StringComparer.OrdinalIgnoreCase);
+
     private DeploymentService ExecutableService(ProjectInfo project)
     {
-        var profiles = LaunchSettingsReader.Read(Path.GetDirectoryName(project.FullPath)!);
+        var profiles = LaunchProfilesOf(project);
         var profile = options.LaunchProfile is null ? profiles.FirstOrDefault() : profiles.FirstOrDefault(p => p.Name == options.LaunchProfile);
         return new DeploymentService
         {
@@ -398,7 +513,7 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
         if (!options.Static)
         {
             log($"Building and probing the AppHost {appHost.Name}");
-            var build = await HostBuilder.BuildAsync([appHost], projects, input.Root, workspace, options.Framework, cancellationToken);
+            var build = await HostBuilder.BuildAsync([appHost], projects, input.Root, workspace, options.Framework, cancellationToken, restoreErrors);
             if (build[appHost.FullPath] is { Count: > 0 } errors)
             {
                 Error("build", appHost.Path, string.Join("\n", errors));
@@ -466,12 +581,15 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
         return true;
     }
 
+    [GeneratedRegex(@"\berror\s+([A-Za-z]+\d+)\s*:\s*(.*?)(?:\s+\[[^\[\]]*\])?\s*$")]
+    private static partial Regex BuildErrorLine { get; }
+
     /// <summary>"NETSDK1228: message" out of an MSBuild error line, the first that has a code.</summary>
     internal static string FirstBuildError(IReadOnlyList<string> errors)
     {
         foreach (var line in errors)
         {
-            var match = System.Text.RegularExpressions.Regex.Match(line, @"\berror\s+([A-Za-z]+\d+)\s*:\s*(.*?)(?:\s+\[[^\[\]]*\])?\s*$");
+            var match = BuildErrorLine.Match(line);
             if (match.Success)
             {
                 return $"{match.Groups[1].Value}: {match.Groups[2].Value}";
@@ -595,7 +713,7 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
             Project = u.Project!.Path,
             TargetFramework = Frameworks.Choose(u.Project.TargetFrameworks, options.Framework),
             Configuration = AppSettingsReader.Read(Path.GetDirectoryName(u.Project.FullPath)!),
-            LaunchProfiles = LaunchSettingsReader.Read(Path.GetDirectoryName(u.Project.FullPath)!).Select(p => p.Name).ToList() is { Count: > 0 } names ? names : null,
+            LaunchProfiles = LaunchProfilesOf(u.Project).Select(p => p.Name).ToList() is { Count: > 0 } names ? names : null,
         })).ToList();
         document.Hosts = [.. hosts.Select(h => h.Host)];
 
@@ -612,13 +730,23 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
             return;
         }
 
+        // Convert's inventory after builds nothing: its hosts are compiled in its process already.
         var distinctProjects = hosts.Select(h => h.Project).Distinct().ToList();
-        log($"Building {distinctProjects.Count} host project(s)");
-        var build = await HostBuilder.BuildAsync(distinctProjects, projects, input.Root, workspace, options.Framework, cancellationToken);
+        var build = distinctProjects.ToDictionary(project => project.FullPath, _ => new List<string>(), StringComparer.OrdinalIgnoreCase);
+        if (options.Targets is null)
+        {
+            log($"Building {distinctProjects.Count} host project(s)");
+            build = await HostBuilder.BuildAsync(distinctProjects, projects, input.Root, workspace, options.Framework, cancellationToken, restoreErrors);
+            Phase("build");
+        }
+
+        long probing = 0, instrumenting = 0;
 
         log($"Probing {hosts.Count} host(s), {options.Parallelism} at a time{(options.Statements ? ", each a second time instrumented" : "")}");
         using var gate = new SemaphoreSlim(options.Parallelism);
         using var facts = options.Statements ? new StatementFacts(workspace, options) : null;
+        var cache = options.NoCache ? null : new ProbeCache(Path.Combine(workspace.Directory, "probe-cache"));
+        var cached = 0;
         await Task.WhenAll(hosts.Select(async h =>
         {
             if (build[h.Project.FullPath] is { Count: > 0 } errors)
@@ -629,13 +757,65 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
                 return;
             }
 
+            // Convert's inventory after: the host as convert compiled it, as soon as it is — or, nothing of
+            // it changed, the probe the inventory before made of it.
+            ProbeTarget? target = null;
+            if (options.Targets is { } targets)
+            {
+                target = await targets(h.Host, h.Project, cancellationToken);
+                if (target is null)
+                {
+                    var before = options.Earlier?.Hosts.FirstOrDefault(host => host.Service == h.Host.Service);
+                    h.Host.Runtime = before?.Runtime is { } runtime ? JsonSerializer.Deserialize<ProbeOutput>(JsonSerializer.Serialize(runtime, JsonFormat.Options), JsonFormat.Options) : null;
+                    h.Host.BuildError = before?.BuildError;
+                    log($"  {h.Host.Service}: unchanged, as probed before");
+                    return;
+                }
+            }
+
+            // The probe a run before took of the same sources, options and environment: not taken again.
+            // Without the statements' facts it needs, only the instrumented probe runs.
+            var key = cache?.Key(h.Host, h.Project, input.Root, evaluationInputs, options);
+            var kept = key is null ? null : cache!.Get(key);
+            if (kept is not null)
+            {
+                h.Host.Runtime = ProbeCache.Copy(kept.Runtime);
+                h.Host.Environment = kept.Environment;
+                h.Host.FakedEnvironment = kept.FakedEnvironment;
+                if (facts is null)
+                {
+                    (h.Host.Runtime.Statements, h.Host.Runtime.StatementsNote) = (null, null);
+                }
+
+                if (facts is null || ProbeCache.HasStatements(kept.Runtime))
+                {
+                    Interlocked.Increment(ref cached);
+                    log(ProgressLine(h.Host.Service, h.Host.Runtime) + " (as probed before, cached)");
+                    if (h.Host.Runtime.Status is not "started")
+                    {
+                        Error("probe", h.Host.Service, $"{h.Host.Runtime.Status}: {Reason(h.Host.Runtime)}");
+                    }
+
+                    return;
+                }
+            }
+
             await gate.WaitAsync(cancellationToken);
             try
             {
-                h.Host.Runtime = await ProbeWithFakesAsync(h.Project, h.Host, cancellationToken);
-                if (facts is not null)
+                var started = Stopwatch.GetTimestamp();
+                // The ordinary probe kept, or taken now.
+                h.Host.Runtime = kept is not null ? h.Host.Runtime! : await ProbeWithFakesAsync(h.Project, h.Host, cancellationToken, target);
+
+                Interlocked.Add(ref probing, Stopwatch.GetTimestamp() - started);
+                if (facts is not null && options.StatementsForModulesOnly && !Frameworks.CanBeModule(h.Project.TargetFrameworks) && h.Host.Runtime is { } skipped)
+                {
+                    skipped.StatementsNote = $"not instrumented: it targets {string.Join(", ", h.Project.TargetFrameworks)}, and a module needs net8.0 or later";
+                }
+                else if (facts is not null)
                 {
                     string? why;
+                    started = Stopwatch.GetTimestamp();
                     try
                     {
                         why = await facts.AttachAsync(h.Project, h.Host, cancellationToken);
@@ -643,6 +823,10 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
                         why = $"{exception.GetType().Name}: {exception.Message}";
+                    }
+                    finally
+                    {
+                        Interlocked.Add(ref instrumenting, Stopwatch.GetTimestamp() - started);
                     }
 
                     if (why is not null && h.Host.Runtime is { } runtime)
@@ -656,12 +840,29 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
                 {
                     Error("probe", h.Host.Service, $"{h.Host.Runtime.Status}: {Reason(h.Host.Runtime)}");
                 }
+
+                if (key is not null)
+                {
+                    cache!.Put(key, h.Host);
+                }
             }
             finally
             {
                 gate.Release();
             }
         }));
+
+        Phase("probe");
+        if (cached > 0)
+        {
+            log($"{cached} host(s) as probed before, from the cache: the same sources, options and environment");
+            Phases.Add(($"probes from the cache: {cached}", TimeSpan.Zero));
+        }
+        Phases.Add(("probes, summed", Stopwatch.GetElapsedTime(0, probing)));
+        if (facts is not null)
+        {
+            Phases.Add(("instrumented builds and probes, summed", Stopwatch.GetElapsedTime(0, instrumenting)));
+        }
 
         if (MigrationRace(hosts.Select(h => h.Host), options.Parallelism) is { } race)
         {
@@ -670,9 +871,8 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
         }
     }
 
-    private static readonly System.Text.RegularExpressions.Regex SchemaFailure = new(
-        @"(?i)\b(relation|table|object|column|schema)\b[^\n]*\b(does not exist|already exists)\b|invalid object name|there is already an object named|__EFMigrationsHistory|\b42P0[17]\b|duplicate key|deadlock",
-        System.Text.RegularExpressions.RegexOptions.Compiled);
+    [GeneratedRegex(@"(?i)\b(relation|table|object|column|schema)\b[^\n]*\b(does not exist|already exists)\b|invalid object name|there is already an object named|__EFMigrationsHistory|\b42P0[17]\b|duplicate key|deadlock")]
+    private static partial Regex SchemaFailure { get; }
 
     /// <summary>
     /// Several hosts that did not start, each over the database schema — a table missing or already
@@ -740,7 +940,7 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
     /// Probes, and when the host failed for want of a connection string that nothing in the
     /// deployment supplied, probes again with a fake one — up to three times.
     /// </summary>
-    private async Task<ProbeOutput> ProbeWithFakesAsync(ProjectInfo project, HostInfo host, CancellationToken cancellationToken)
+    private async Task<ProbeOutput> ProbeWithFakesAsync(ProjectInfo project, HostInfo host, CancellationToken cancellationToken, ProbeTarget? target = null)
     {
         var environment = new Dictionary<string, string>(host.Environment!, StringComparer.OrdinalIgnoreCase);
         var faked = host.FakedEnvironment?.ToList() ?? [];
@@ -748,7 +948,7 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
         var attempt = 0;
         while (true)
         {
-            probe = await HostProber.ProbeAsync(project, host.Service, "service", environment, workspace, options, cancellationToken);
+            probe = await HostProber.ProbeAsync(project, host.Service, "service", environment, workspace, options, cancellationToken, target: target);
             if (probe.Status == "started" || ++attempt > 3 || FakeConfiguration.MissingConnectionString(probe.Errors) is not { } missing)
             {
                 break;
@@ -871,5 +1071,5 @@ internal sealed class Inventory(InventoryOptions options, Action<string> log)
         }
     }
 
-    private string Relative(string path) => Path.GetRelativePath(input.Root, path).Replace('\\', '/');
+    private string Relative(string path) => ProcessFacts.Relative(input.Root, path);
 }

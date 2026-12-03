@@ -88,6 +88,8 @@
   <!-- FusionModules.Tool: compose files, when the docker CLI is not there to normalise them. -->
   <ItemGroup>
     <PackageVersion Include="YamlDotNet" Version="16.3.0" />
+    <!-- Where a user-secrets id's store is, on every OS, as the configuration provider finds it. -->
+    <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.14" />
   </ItemGroup>
 
 </Project>

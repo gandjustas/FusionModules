@@ -10,11 +10,12 @@ namespace FusionModules.Tool.Probe;
 //   dotnet exec --depsfile App.deps.json --runtimeconfig App.runtimeconfig.json
 //               [--additionalprobingpath <nuget packages>] FusionModules.Tool.Probe.dll
 //               --assembly <App.dll> --output <result.json> [--mode service|apphost]
-//               [--timeout <seconds>] [--all-services] [--marks] [--fallback <directory>]
+//               [--timeout <seconds>] [--all-services] [--marks] [--fallback <directory>] [--no-requests]
 //               [-- <application arguments>]
 //
 // --marks: the assembly is an instrumented build of the program, calling back after each statement
-// (StatementMarks); --fallback: where the rest of its build output is.
+// (StatementMarks); --fallback: where the rest of its build output is; --no-requests: the
+// endpoints are read, none is asked (the marks' run, whose answers nobody reads).
 //
 // Always exits 0 once it has written its result; what went wrong is in the result's errors.
 internal static class Program
@@ -45,6 +46,7 @@ internal static class Program
                 case "--marks": StatementMarks.Install(); break;
                 case "--run-startup-work": ServiceProbe.RunStartupWork = true; break;
                 case "--fallback": fallback = args[++i]; break;
+                case "--no-requests": ServiceProbe.SendRequests = false; break;
                 case "--fake-address": ErrorHints.FakeAddress = args[++i]; break;
                 case "--":
                     applicationArguments.AddRange(args.Skip(i + 1));

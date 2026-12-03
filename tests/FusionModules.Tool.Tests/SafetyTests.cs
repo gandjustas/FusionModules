@@ -106,7 +106,8 @@ public class SafetyTests
 
         var (environment, _) = AspireModel.ProbeEnvironment(model.Resources[1], model);
 
-        await Assert.That(environment["ConnectionStrings__redis"]).IsEqualTo($"{FakeConfiguration.Address},password={FakeConfiguration.Secret}");
+        // The TLS part left out; the guess's short connect timeout after the password, not glued onto it.
+        await Assert.That(environment["ConnectionStrings__redis"]).IsEqualTo($"{FakeConfiguration.Address},password={FakeConfiguration.Secret},connectTimeout=2000,connectRetry=0");
     }
 
     [Test]

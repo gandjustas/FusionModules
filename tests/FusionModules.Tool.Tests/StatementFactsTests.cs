@@ -60,4 +60,22 @@ public class StatementFactsTests
         await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).Contains(
             "registration order of Catalog.IStep: Singleton Catalog.First (Catalog), Singleton Catalog.Second (Catalog) -> Singleton Catalog.Second (Catalog), Singleton Catalog.First (Catalog)");
     }
+
+    /// <summary>The routing WebApplication added by itself, written out by the conversion at the pipeline's head, is no difference; anywhere else it is.</summary>
+    [Test]
+    [Arguments("pipeline: Cors -> Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware > Microsoft.AspNetCore.Authorization.AuthorizationMiddlewareInternal > Cors", true)]
+    [Arguments("pipeline:  -> Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware", true)]
+    [Arguments("pipeline: Cors > Microsoft.AspNetCore.Authentication.AuthenticationMiddleware -> Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware > Cors > Microsoft.AspNetCore.Authentication.AuthenticationMiddleware", true)]
+    [Arguments("pipeline: Cors > Microsoft.AspNetCore.Authentication.AuthenticationMiddleware -> Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware > Microsoft.AspNetCore.Authentication.AuthenticationMiddleware > Cors", false)]
+    [Arguments("pipeline: Cors -> Cors > Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware", false)]
+    [Arguments("pipeline: Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware > Cors -> Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware > Cors > Gzip", false)]
+    public async Task RoutingMadeExplicit_OnlyAtTheHead(string difference, bool expected) =>
+        await Assert.That(Converter.RoutingMadeExplicit(difference)).IsEqualTo(expected);
+
+    /// <summary>A host that now starts runs the program on past where it stopped: only more after the same pipeline.</summary>
+    [Test]
+    [Arguments("pipeline: Swagger -> Swagger > HttpsRedirection", true)]
+    [Arguments("pipeline: Swagger > Cors -> Swagger > HttpsRedirection > Cors", false)]
+    public async Task APipelineThatGrewOn_IsToldApart(string difference, bool expected) =>
+        await Assert.That(Converter.PipelineGrewOn(difference)).IsEqualTo(expected);
 }

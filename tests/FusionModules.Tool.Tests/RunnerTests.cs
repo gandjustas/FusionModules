@@ -93,11 +93,21 @@ public class RunnerTests
     [Arguments("--parallel", "0")]
     [Arguments("--env", "NOEQUALS")]
     public async Task ABadArgument_IsAUsageError(string option, string value) =>
-        await Assert.That(() => Program.Parse([".", option, value])).Throws<ArgumentException>();
+        await Assert.That(() => Program.Parse([".", option, value])).Throws<Program.UsageException>();
+
+    [Test]
+    public async Task Markers_TakesAPathAndJson_AndRefusesTheRest()
+    {
+        await Assert.That(Program.ParseMarkers(["src/App.sln", "--json"])).IsEqualTo(((string?)"src/App.sln", true));
+        await Assert.That(Program.ParseMarkers([])).IsEqualTo(((string?)null, false));
+        await Assert.That(() => Program.ParseMarkers(["--jsno"])).Throws<Program.UsageException>().WithMessageContaining("--jsno");
+        await Assert.That(() => Program.ParseMarkers(["a.sln", "b.sln"])).Throws<Program.UsageException>();
+        await Assert.That(() => Program.ParseMarkers(["--help"])).Throws<Exception>();
+    }
 
     [Test]
     public async Task AnOptionWithoutItsValue_IsAUsageError() =>
-        await Assert.That(() => Program.Parse([".", "--timeout"])).Throws<ArgumentException>().WithMessageContaining("needs a value");
+        await Assert.That(() => Program.Parse([".", "--timeout"])).Throws<Program.UsageException>().WithMessageContaining("needs a value");
 
     [Test]
     public async Task CompareAndTopology_TakeTheirArguments()
@@ -119,7 +129,7 @@ public class RunnerTests
     [Arguments("topology", new string[0])]
     [Arguments("topology", new[] { "inventory.json", "--pairs", "catalog-api" })]
     public async Task CompareAndTopology_RefuseWhatTheyDoNotTake(string command, string[] args) =>
-        await Assert.That(() => command == "compare" ? (object)Program.ParseCompare(args) : Program.ParseTopology(args)).Throws<ArgumentException>();
+        await Assert.That(() => command == "compare" ? (object)Program.ParseCompare(args) : Program.ParseTopology(args)).Throws<Program.UsageException>();
 
     [Test]
     public async Task AFileThatIsNotAnInventory_IsAnInputError()
