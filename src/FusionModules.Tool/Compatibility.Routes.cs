@@ -52,7 +52,7 @@ internal static partial class Compatibility
                 OwnersEdit = true,
                 Title = $"The route {collision.Route} is served by {string.Join(", ", services)}, and one host routes it to one endpoint",
                 Why = string.Join("; ", described) +
-                      ". In one host a request that matches both fails: \"The request matched multiple endpoints\".",
+                      ". In one host a request that matches more than one fails: \"The request matched multiple endpoints\".",
                 Choice = "Give each module's endpoint a path of its own (a prefix: MapGroup, [Route], an area or a path base), or keep one module's and delete the others'.",
                 Services = [.. services],
                 Places = places,

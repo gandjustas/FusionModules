@@ -28,7 +28,7 @@ fail() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; failures=$((failures + 1)); }
 log "Packing"
 rm -rf "$feed"
 # Every package, one version: MinVer reads it from the same tag.
-for project in FusionModules FusionModules.EntityFrameworkCore FusionModules.Testing; do
+for project in FusionModules FusionModules.EntityFrameworkCore FusionModules.Testing FusionModules.Tool; do
     dotnet pack "$root/src/$project/$project.csproj" -c Release -o "$feed" --nologo -v q
 done
 # FusionModules.<digit>: FusionModules.* alone also matches FusionModules.EntityFrameworkCore and
@@ -87,6 +87,18 @@ check_companion() {
         fi
     done
 }
+
+# The tool: its own entry point, and the probe it starts inside each application, beside it.
+tool_nupkg="$feed/FusionModules.Tool.$version.nupkg"
+if [ -f "$tool_nupkg" ]; then
+    tool_entries="$(pwsh -NoProfile -Command "[IO.Compression.ZipFile]::OpenRead('$(native "$tool_nupkg")').Entries.FullName" | tr -d '\r')"
+    for expected in         "tools/net10.0/any/DotnetToolSettings.xml"         "tools/net10.0/any/dotnet-modules.dll"         "tools/net10.0/any/probe/FusionModules.Tool.Probe.dll"
+    do
+        if grep -qx "$expected" <<<"$tool_entries"; then pass "FusionModules.Tool: $expected"; else fail "FusionModules.Tool: missing $expected"; fi
+    done
+else
+    fail "no FusionModules.Tool.$version.nupkg: the packages were packed at different versions"
+fi
 
 # The floors: the lowest versions each package supports (see the two csproj files for why EF Core 8's
 # is 8.0.10).
@@ -720,6 +732,22 @@ case "$module" in
     *Microsoft.AspNetCore.Analyzers.dll*) pass "module gets the Web SDK's Startup analyzer" ;;
     *) fail "no Microsoft.AspNetCore.Analyzers.dll in @(Analyzer) for a module" ;;
 esac
+
+# The tool as a stranger installs it — from the feed, into a folder of its own — run on the host
+# built above: it builds in place, probes the host in its own process, and finds the module.
+log "The tool installs and takes an inventory"
+if dotnet tool install FusionModules.Tool --version "$version" --tool-path "$(native "$work/tool")" --configfile "$(native "$work/consumer/NuGet.config")" > "$work/tool-install.log" 2>&1; then
+    pass "installs from the feed"
+    if "$work/tool/dotnet-modules" inventory "$(native "$work/consumer/Host/Host.csproj")" -q --work-dir "$(native "$work/tool-work")" -o "$(native "$work/inventory.json")" > "$work/inventory.log" 2>&1; then
+        pass "takes an inventory"
+        if grep -q '"status": "started"' "$work/inventory.json"; then pass "the host started under the probe"; else fail "the host did not start under the probe:"; grep '"status"' "$work/inventory.json" || cat "$work/inventory.log"; fi
+        if grep -q 'GoodModule' "$work/inventory.json"; then pass "the inventory names GoodModule"; else fail "the inventory does not name GoodModule"; fi
+    else
+        fail "inventory failed"; cat "$work/inventory.log"
+    fi
+else
+    fail "did not install"; cat "$work/tool-install.log"
+fi
 
 log "Result"
 if [ "$failures" -eq 0 ]; then

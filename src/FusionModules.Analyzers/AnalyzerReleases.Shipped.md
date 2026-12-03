@@ -36,3 +36,12 @@ MOD0014 | FusionModules.Usage | Warning | Two modules register one service with 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 MOD0015 | FusionModules.Usage | Info | This program's own registrations can move into a module
+MOD0016 | FusionModules.Usage | Info | Entity configuration and DbSet properties can move out of the DbContext
+
+## Release 0.4.1
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+MOD0017 | FusionModules.Usage | Error | Two modules map one table or one entity
