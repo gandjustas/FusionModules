@@ -26,12 +26,11 @@ dotnet_diagnostic.Proj0027.severity = none
 # The tool is not a library: no XML documentation and no package validation (it sets both off itself).
 dotnet_diagnostic.Proj0240.severity = none
 dotnet_diagnostic.Proj0244.severity = none
-# Package validation runs with its defaults and no baseline yet; the stricter ApiCompat switches are not adopted.
-dotnet_diagnostic.Proj0241.severity = none
-dotnet_diagnostic.Proj0249.severity = none
+# A suppression file written on every pack would accept each break as it comes: breaks are fixed, or
+# suppressed by hand with a reason.
 dotnet_diagnostic.Proj0250.severity = none
-dotnet_diagnostic.Proj0251.severity = none
-dotnet_diagnostic.Proj0252.severity = none
+# Strict mode against the baseline fails on what a release adds as well as on what it breaks.
+dotnet_diagnostic.Proj0247.severity = none
 # No package icon, product name or SBOM: the packages carry a readme and repository metadata only.
 dotnet_diagnostic.Proj0212.severity = none
 dotnet_diagnostic.Proj0213.severity = none
