@@ -29,7 +29,9 @@ MOD0015's fix writes the `Module.cs`, and the service keeps running alone
 The order that has held up on real solutions, each step leaving everything green:
 
 1. `dotnet modules inventory` before any edit, and its facts frozen into tests.
-2. MOD0015 on every service, each still an executable with its own `Program.cs`; `compare`.
+2. MOD0015 on every service, each still an executable with its own `Program.cs` —
+   `dotnet modules convert` does it for all of them and proves it; its `MODULE-JOIN` markers, until
+   it exits 0, are the edits join needs first (Modules).
 3. `dotnet modules topology` on that inventory: what one host would fail on is the work list.
 4. The services into the host, **still calling each other over the network** — point each
    client's address at the host itself. Removing a hop and moving a service in one step leaves two

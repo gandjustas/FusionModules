@@ -40,7 +40,9 @@ MOD0015's fix writes the `Module.cs`, and the service keeps running alone
 The order that has held up on real solutions, each step leaving everything green:
 
 1. `dotnet modules inventory` before any edit, and its facts frozen into tests.
-2. MOD0015 on every service, each still an executable with its own `Program.cs`; `compare`.
+2. MOD0015 on every service, each still an executable with its own `Program.cs` —
+   `dotnet modules convert` does it for all of them and proves it; its `MODULE-JOIN` markers, until
+   it exits 0, are the edits join needs first ([Modules](#phase-2-into-modules)).
 3. `dotnet modules topology` on that inventory: what one host would fail on is the work list.
 4. The services into the host, **still calling each other over the network** — point each
    client's address at the host itself. Removing a hop and moving a service in one step leaves two
@@ -1224,6 +1226,30 @@ sealed class Module : ModuleBase
 Middleware the service ran for itself goes at the top of `Configure`, before `UseEndpoints`.
 Middleware that was really cross-cutting goes to the host — but only after reconciling it with
 the other services, which was Phase 1's job.
+
+### Every service at once: `dotnet modules convert`
+
+For a whole solution, prefer the tool to running the fix service by service. It runs MOD0015 and
+MOD0016 with the solution in view, settles what it can of the services' collisions itself, and
+proves all of it — compiled in its own process, every changed host probed and compared with the
+inventory before — before it writes a line ([convert.md](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/convert.md)).
+
+```bash
+dotnet modules convert Shop.slnx
+```
+
+Read its exit code before anything else:
+
+- **0** — converted; nothing stands between the services and one host.
+- **1** — converted, and `MODULE-JOIN` comments mark the edits to make before join. The console
+  lists each with its places. Several are the user's to decide (which module owns a route, a
+  table): ask, make the edit, delete the comment, run convert again until it is 0. Settings are not
+  marked: what the modules value otherwise is for the join, which takes them into the host.
+- **2** — nothing written: a service did not build, the conversion does not compile, or a host
+  composes something else after it. The output says which; fix that, not the conversion.
+- **4** — the command line is wrong.
+
+Commit after a 0 or a 1, before making the markers' edits, so each edit is its own diff.
 
 ### Let MOD0015 write the first draft
 

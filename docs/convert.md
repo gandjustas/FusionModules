@@ -1,0 +1,130 @@
+# `dotnet modules convert`
+
+Turns every service of a solution into a module of its own project, in one run, and says what is
+left to do before the services can share one host. Each service keeps running alone as it did:
+its project stays an executable, its `Program.cs` keeps what belongs to the application, and
+`Module.cs` gets what is the service's own ([MOD0015](rules/MOD0015.md),
+[MOD0016](rules/MOD0016.md)).
+
+```bash
+dotnet modules convert path/to/Shop.slnx
+echo $?   # 0, 1, 2 or 4
+```
+
+Nothing is written until the conversion is proved. If it cannot be proved, nothing is written at
+all.
+
+## What a run does
+
+1. **Builds the hosts in place**, with restore, as `dotnet build` would, into their own `bin/` and
+   `obj/`. These are the services the deployment runs and the projects they reference. A service
+   that does not build stops the run: exit 2.
+2. **Takes the inventory** of every host ([inventory.md](inventory.md)), probes in parallel.
+3. **Converts in memory**, on the solution held open in Roslyn for the whole run:
+   - MOD0015 on each program;
+   - MOD0016 on each project (`--keep-contexts` skips it);
+   - convert's own edits for what the services collide on, where an edit can settle it.
+4. **Compiles the changed projects in its own process.** Generators it cannot load, such as Razor
+   from a newer SDK, are taken as the build ran them. Where a changed file is one only such a
+   generator reads (a `.razor` page), the projects are built from a copy of the sources, outside
+   the solution.
+5. **Probes each changed host** from a temporary folder: its build output with the changed
+   assemblies in place.
+6. **Compares the two inventories,** up to the module. Order counts only where it matters: the
+   middleware pipeline, and registrations of one type where the last one wins. Two kinds of
+   difference are allowed:
+   - those convert's own edits declare: a key, a renamed scheme or health check, startup work
+     moved into the module;
+   - a host that now starts because its startup work moved.
+7. **Writes,** only when all of the above held: the converted code, convert's own edits, and the
+   MODULE-JOIN markers.
+
+## Exit codes
+
+| Code | Meaning | Written |
+|---|---|---|
+| 0 | Converted. Nothing is left to do before join. | Everything |
+| 1 | Converted, with MODULE-JOIN markers: edits to make before join. A rerun is 1 again until they are made. | Everything |
+| 2 | Not converted: a host did not build before, the conversion does not compile, or a host composes something else after it. | Nothing |
+| 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
+
+The console lists every marker with its places, `file:line`, under **Before join**. With code 2
+it says why instead: the build or compile errors by file, or each host's differences.
+
+## Options
+
+| Option | |
+|---|---|
+| `--dry-run` | Everything but the writing. The exit code is the one a real run would give. |
+| `--keep-contexts` | No MOD0016: the `DbContext`s stay as they are. |
+| `--report <file>` | The report as JSON: services, edits, markers, failures, phases. |
+| `--before <inventory.json>` | An inventory taken before, used instead of a new one when no C# source changed since. |
+| `--verify` | Accepted, changes nothing: convert always compiles, probes and compares. |
+| inventory's options | `--no-docker`, `--work-dir`, `--parallel`, `--configuration` and the others ([inventory.md](inventory.md#usage)). |
+
+## MODULE-JOIN markers
+
+A marker is a comment above the line to change. It says:
+
+- what collides, and why one host fails on it or behaves otherwise;
+- what to do;
+- each other place, `At file:line, now: <the line as it is>`.
+
+Make the edit, delete the comment, and run convert again. It takes out every marker, and writes
+again the ones whose reason is still there. `dotnet modules markers` lists the markers on disk.
+
+| Marker | When | What to do |
+|---|---|---|
+| `service-collision` | Modules register one contract with implementations of their own, and convert cannot key them: a factory, or a set read as a sequence. | Key each module's registration and its consumers, or let the host have one. |
+| `auth-scheme` | One scheme name registered by every module alike, or by shared code each module calls. A second registration stops one host's start. | Register it once, in the host; or let the shared code take a scheme name from each module. |
+| `content-root` | A module finds files by `ContentRootPath` or `WebRootPath`. In one host that is the host's folder. | Find them by the module assembly's folder, or ship them with the host. |
+| `route-collision` | Two modules serve one route and method with handlers of their own. | A path of each module's own (a prefix), or keep one. |
+| `endpoint-name` | Two modules name endpoints alike, and convert cannot rename it: the name is an expression it cannot evaluate, or shared code names or links by it. Link generation throws in one host. | A name of each module's own, wherever code links by it. |
+| `shared-table` | Two modules' `DbContext`s map one table. | Decide which module owns it ([data](../skill/skills/fusion-modules/references/data.md)). |
+
+## What convert edits itself
+
+Each edit is listed in the report as `made <kind>`, and proved by the compilation and the
+comparison like the rest:
+
+| Edit | What |
+|---|---|
+| `service-collision` | A contract each module registers plainly: keyed by the service's name, and its own consumers take it with `[FromKeyedServices]`. |
+| `auth-scheme` | A scheme each module registers otherwise in its own code: renamed after the module's project, in the registration and wherever the module authorizes. |
+| `settings-key` | A key each module's own code reads by name: a key per module, in the reads and in the settings. A connection string most modules share: their value, set for the others. |
+| `endpoint-name` | An endpoint name each module gives and links by in its own code (a literal, `nameof` or a string constant): each of those arguments becomes the name after the module's project. |
+| `user-secrets` | One store for the modules' user secrets. |
+| `one-per-process` | Shared code that starts a hosted service for each caller (a message bus): it returns at its start when the service is registered already, so one process gets one. |
+
+What neither stops one host's start nor needs code changed before join is a line of the report,
+`differs in one host`, and nothing in the code. Examples: a program that keeps a registration of
+its own, or a scheme renamed only where code names it.
+
+**Configuration is join's.** A key the modules value otherwise, and a module's own
+`appsettings*.json` that one host does not read, are not markers. Taking the modules' settings
+into the host is join's work, and a conflict there is join's error. convert reports a key the
+modules value otherwise as a `differs in one host` line, one per key with every settings file in
+it. Its own edits of keys and secrets, in the table above, stay: they change code that reads a key,
+not the values.
+
+## Running it again
+
+The loop is: convert, make a marker's edit, delete its comment, convert again. A run takes the
+probes the run before kept ([the work directory](inventory.md#the-work-directory)):
+- the inventory after of a run that wrote keeps its probes of what it wrote;
+- the next run probes again only the hosts whose projects, or the projects they reference,
+  changed since;
+- the build in place runs every time, and builds only what changed.
+
+`--no-cache` probes everything.
+
+## Limits
+
+- **Compiled in memory.** The tool's Roslyn compiles the changed projects. A changed `.razor` page
+  is checked by building a copy of the sources outside the solution, from the solution's folder:
+  a `Directory.Build.props` above that folder is not in the copy.
+- **Programs not run are not built.** A program the deployment does not run is held to the
+  compile errors it had before conversion.
+- **What it cannot see** it does not mark: a value that only a library or the environment reads,
+  or a route mapped by a component that the probe never builds.
+- **New files** get a byte order mark where the `Program.cs` beside them has one.

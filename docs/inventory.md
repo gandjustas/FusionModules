@@ -73,7 +73,8 @@ listed in the error. Defaults to the current directory.
 | `--compose-file <file>` | The compose files to read, instead of discovering them — and instead of an Aspire AppHost in the solution. Repeatable, in override order. |
 | `--no-docker` | Read compose files directly rather than through `docker compose config`. |
 | `--all-services` | List every DI registration. By default only those touching the solution's own assemblies are listed, and the rest are counted per assembly. |
-| `--work-dir <dir>` | Where the tool keeps what is its own: probe results, the probed hosts' working directories. Default: a directory per solution under the system temp directory. The solution builds in place, in its own `bin/` and `obj/`. |
+| `--work-dir <dir>` | Where the tool keeps what is its own: probe results, the probed hosts' working directories, the probe cache. Default: a directory per solution under the system temp directory. The solution builds in place, in its own `bin/` and `obj/`. |
+| `--no-cache` | Probe every host anew, not from the probes a run before kept ([the work directory](#the-work-directory)). |
 | `--parallel <n>` | Hosts probed at once. Default: half the processors, at most 4. |
 | `-q`, `--quiet` | No progress. |
 | `--compare <file>` | Compare the new document with one taken before, as [`compare`](#comparing-two-inventories) does: the report goes to standard output with `-o`, to standard error without. |
@@ -683,3 +684,14 @@ apart.
 `cwd/<service>/` for the probed applications' working directories, and what convert compiles and
 probes there (`convert/`). The solution itself builds in place; delete the folder at will, or pass
 `--work-dir`.
+
+`probe-cache/` keeps each host's probe by what decides it:
+- the tool's build, and the options that change a probe;
+- the host and its environment, the address of the fake services aside;
+- the projects' evaluation inputs (`*.csproj`, `*.props`, `nuget.config`, `global.json`);
+- every file of the host's project and of the projects it references, C# without MODULE-JOIN
+  markers.
+
+A host with the same key is not probed again, in `inventory` and in `convert` alike. A probe kept
+without the statements' facts that `convert` needs runs only the instrumented probe. `--no-cache`
+probes every host anew.
