@@ -1,7 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Meziantou.Framework.Yaml.Nodes;
+using YamlDotNet.Core;
+using YamlDotNet.Serialization;
 
 namespace FusionModules.Tool;
 
@@ -222,13 +223,14 @@ internal static partial class ComposeReader
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(files[0]))!;
         var variables = DotEnv(Path.Combine(directory, ".env"));
+        var deserializer = new DeserializerBuilder().Build();
         var merged = new Dictionary<string, Dictionary<object, object?>>(StringComparer.Ordinal);
 
         foreach (var file in files)
         {
             var text = Interpolate(Files.ReadAllText(file), variables);
-            var stream = YamlStream.Load(new StringReader(text));
-            if (stream.Count == 0 || Plain(stream[0].Contents) is not Dictionary<object, object?> root
+            // Merge keys (<<: *common, an x- block's anchor) as compose applies them: their keys, the service's own over them.
+            if (deserializer.Deserialize<object>(new MergingParser(new Parser(new StringReader(text)))) is not Dictionary<object, object?> root
                 || !root.TryGetValue("services", out var servicesNode) || servicesNode is not Dictionary<object, object?> services)
             {
                 continue;
@@ -313,56 +315,6 @@ internal static partial class ComposeReader
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// A YAML node as plain values: mappings, lists, and every scalar as its text — 8080, true and 1.10
-    /// stay as written, as compose keeps them — or null for an empty, ~ or null one. Merge keys
-    /// (<<: *common, an x- block's anchor) are applied as compose applies them: at their place, the
-    /// mapping's own keys over theirs, and an earlier merged mapping over a later one.
-    /// </summary>
-    internal static object? Plain(YamlNode? node)
-    {
-        switch (node)
-        {
-            case YamlValue value:
-                return value.Style == Meziantou.Framework.Yaml.ScalarStyle.Plain && value.Value is "" or "~" or "null" or "Null" or "NULL" ? null : value.Value;
-            case YamlSequence sequence:
-                return sequence.Select(Plain).ToList();
-            case YamlMapping mapping:
-                var own = mapping.Where(pair => !IsMergeKey(pair.Key)).Select(pair => Plain(pair.Key)).OfType<object>().ToHashSet();
-                var result = new Dictionary<object, object?>();
-                foreach (var (key, value) in mapping)
-                {
-                    if (!IsMergeKey(key))
-                    {
-                        if (Plain(key) is { } name)
-                        {
-                            result[name] = Plain(value);
-                        }
-
-                        continue;
-                    }
-
-                    var sources = value is YamlSequence list ? list.OfType<YamlMapping>() : value is YamlMapping single ? [single] : [];
-                    foreach (var source in sources)
-                    {
-                        foreach (var (name, merged) in (Dictionary<object, object?>)Plain(source)!)
-                        {
-                            if (!own.Contains(name))
-                            {
-                                result.TryAdd(name, merged);
-                            }
-                        }
-                    }
-                }
-
-                return result;
-            default:
-                return null;
-        }
-
-        static bool IsMergeKey(YamlNode key) => key is YamlValue { Value: "<<", Style: Meziantou.Framework.Yaml.ScalarStyle.Plain };
     }
 
     private static object MergeEnvironment(object? earlier, object? later)

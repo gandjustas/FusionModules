@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Meziantou.Framework.Yaml.Nodes;
+using YamlDotNet.RepresentationModel;
 
 namespace FusionModules.Tool;
 
@@ -375,31 +375,31 @@ internal static partial class Compatibility
     /// </summary>
     internal static List<int> ComposeEnvironmentLines(string compose, string service, string variable)
     {
-        YamlStream stream;
+        var stream = new YamlStream();
         try
         {
             using var reader = new StringReader(Files.ReadAllText(compose));
-            stream = YamlStream.Load(reader);
+            stream.Load(reader);
         }
-        catch (Meziantou.Framework.Yaml.YamlException)
+        catch (YamlDotNet.Core.YamlException)
         {
             return [];
         }
 
         static YamlNode? Child(YamlNode? node, string name) =>
-            (node as YamlMapping)?
-                .FirstOrDefault(pair => string.Equals((pair.Key as YamlValue)?.Value, name, StringComparison.OrdinalIgnoreCase)).Value;
+            (node as YamlMappingNode)?.Children
+                .FirstOrDefault(pair => string.Equals((pair.Key as YamlScalarNode)?.Value, name, StringComparison.OrdinalIgnoreCase)).Value;
 
-        var environment = stream.Count == 0 ? null : Child(Child(Child(stream[0].Contents, "services"), service), "environment");
+        var environment = stream.Documents.Count == 0 ? null : Child(Child(Child(stream.Documents[0].RootNode, "services"), service), "environment");
         var entries = environment switch
         {
-            YamlSequence list => list.OfType<YamlValue>()
-                .Where(item => item.Value?.Split('=')[0].Trim().Equals(variable, StringComparison.OrdinalIgnoreCase) == true),
-            YamlMapping map => map.Keys.OfType<YamlValue>()
-                .Where(name => string.Equals(name.Value, variable, StringComparison.OrdinalIgnoreCase)),
+            YamlSequenceNode list => list.Children.OfType<YamlScalarNode>()
+                .Where(item => item.Value?.Split('=')[0].Trim().Equals(variable, StringComparison.OrdinalIgnoreCase) == true).Cast<YamlNode>(),
+            YamlMappingNode map => map.Children.Keys.OfType<YamlScalarNode>()
+                .Where(name => string.Equals(name.Value, variable, StringComparison.OrdinalIgnoreCase)).Cast<YamlNode>(),
             _ => [],
         };
-        return [.. entries.Select(entry => entry.Scalar.Start.Line)];
+        return [.. entries.Select(entry => (int)entry.Start.Line - 1)];
     }
 
     /// <summary>A project file, then each Directory.Build.props from its folder up to the root: where a property it evaluates may be set.</summary>
