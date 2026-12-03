@@ -19,8 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\FusionModules.Testing\FusionModules.Testing.csproj" />
-    <ProjectReference Include="..\FusionModules.Testing.TestHost\FusionModules.Testing.TestHost.csproj" />
+    <ProjectReference Include="../../src/FusionModules.Testing/FusionModules.Testing.csproj" />
+    <ProjectReference Include="../FusionModules.Testing.TestHost/FusionModules.Testing.TestHost.csproj" />
   </ItemGroup>
 
 </Project>

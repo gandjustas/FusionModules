@@ -15,13 +15,13 @@
 
   <!-- Wired up as samples/Directory.Build.props does it: the rules apply to it as to any module. -->
   <ItemGroup>
-    <ProjectReference Include="..\..\src\FusionModules\FusionModules.csproj" />
-    <ProjectReference Include="..\..\src\FusionModules.Analyzers\FusionModules.Analyzers.csproj"
+    <ProjectReference Include="../../src/FusionModules/FusionModules.csproj" />
+    <ProjectReference Include="../../src/FusionModules.Analyzers/FusionModules.Analyzers.csproj"
                       ReferenceOutputAssembly="false"
                       OutputItemType="Analyzer" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 
-  <Import Project="..\..\src\FusionModules\build\FusionModules.targets" />
+  <Import Project="../../src/FusionModules/build/FusionModules.targets" />
 
 </Project>

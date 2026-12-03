@@ -1,6 +1,6 @@
 <Project>
 
-  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <Import Project="../Directory.Build.props" />
 
   <!--
     Every project in this sample gets the same EF Core references, so the host, its modules and

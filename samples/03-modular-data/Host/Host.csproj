@@ -12,10 +12,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Orders\Orders.Entities.csproj" />
-    <ProjectReference Include="..\Modules\Customers\Customers.Entities.csproj" />
-    <ProjectReference Include="..\Modules\CustomersApi\CustomersModule.csproj" />
-    <ProjectReference Include="..\Modules\Billing\BillingModule.csproj" />
+    <ProjectReference Include="../Modules/Orders/Orders.Entities.csproj" />
+    <ProjectReference Include="../Modules/Customers/Customers.Entities.csproj" />
+    <ProjectReference Include="../Modules/CustomersApi/CustomersModule.csproj" />
+    <ProjectReference Include="../Modules/Billing/BillingModule.csproj" />
   </ItemGroup>
 
   <!-- The EF Core integration, consumed the same two ways as FusionModules (samples/Directory.Build.props). -->

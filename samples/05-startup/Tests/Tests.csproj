@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <IsPublishable>false</IsPublishable>
     <OutputType>Exe</OutputType>
     <RootNamespace>Sample.Startup.Tests</RootNamespace>
     <IsTestProject>true</IsTestProject>
@@ -11,13 +12,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Host\Host.csproj" />
-    <ProjectReference Include="..\Contracts\Startup.Contracts.csproj" />
+    <ProjectReference Include="../Host/Host.csproj" />
+    <ProjectReference Include="../Contracts/Startup.Contracts.csproj" />
   </ItemGroup>
 
   <!-- The module under test, so its assembly lands in this project's output. -->
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Catalog\CatalogModule.csproj" />
+    <ProjectReference Include="../Modules/Catalog/CatalogModule.csproj" />
   </ItemGroup>
 
 </Project>

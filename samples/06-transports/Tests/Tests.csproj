@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <IsPublishable>false</IsPublishable>
     <OutputType>Exe</OutputType>
     <RootNamespace>Sample.Transports.Tests</RootNamespace>
     <IsTestProject>true</IsTestProject>
@@ -11,16 +12,16 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Host\Host.csproj" />
-    <ProjectReference Include="..\Contracts\Pricing.Contracts.csproj" />
+    <ProjectReference Include="../Host/Host.csproj" />
+    <ProjectReference Include="../Contracts/Pricing.Contracts.csproj" />
   </ItemGroup>
 
   <!-- The modules under test, so their assemblies land in this project's output. -->
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Checkout\CheckoutModule.csproj" />
-    <ProjectReference Include="..\Modules\Pricing\PricingModule.csproj" />
-    <ProjectReference Include="..\Modules\PricingApi\PricingApiModule.csproj" />
-    <ProjectReference Include="..\Modules\PricingClient\PricingClientModule.csproj" />
+    <ProjectReference Include="../Modules/Checkout/CheckoutModule.csproj" />
+    <ProjectReference Include="../Modules/Pricing/PricingModule.csproj" />
+    <ProjectReference Include="../Modules/PricingApi/PricingApiModule.csproj" />
+    <ProjectReference Include="../Modules/PricingClient/PricingClientModule.csproj" />
   </ItemGroup>
 
 </Project>

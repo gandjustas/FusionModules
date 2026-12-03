@@ -18,8 +18,8 @@
     ignoring HOSTINGSTARTUPASSEMBLIES entirely. See docs/rules/MOD0007.md.
   -->
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Dashboard\DashboardModule.csproj" />
-    <ProjectReference Include="..\Modules\Status\StatusModule.csproj" />
+    <ProjectReference Include="../Modules/Dashboard/DashboardModule.csproj" />
+    <ProjectReference Include="../Modules/Status/StatusModule.csproj" />
   </ItemGroup>
 
 </Project>

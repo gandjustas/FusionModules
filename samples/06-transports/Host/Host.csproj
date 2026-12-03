@@ -10,10 +10,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Checkout\CheckoutModule.csproj" />
-    <ProjectReference Include="..\Modules\Pricing\PricingModule.csproj" />
-    <ProjectReference Include="..\Modules\PricingApi\PricingApiModule.csproj" />
-    <ProjectReference Include="..\Modules\PricingClient\PricingClientModule.csproj" />
+    <ProjectReference Include="../Modules/Checkout/CheckoutModule.csproj" />
+    <ProjectReference Include="../Modules/Pricing/PricingModule.csproj" />
+    <ProjectReference Include="../Modules/PricingApi/PricingApiModule.csproj" />
+    <ProjectReference Include="../Modules/PricingClient/PricingClientModule.csproj" />
   </ItemGroup>
 
 </Project>

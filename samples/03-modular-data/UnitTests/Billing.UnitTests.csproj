@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <IsPublishable>false</IsPublishable>
     <!-- Clears the single-TFM default from samples/Directory.Build.props, which would win. -->
     <TargetFramework />
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
@@ -31,9 +32,9 @@
     other library, which is the whole point of testing business logic separately.
   -->
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Billing\BillingModule.csproj" />
-    <ProjectReference Include="..\Modules\Orders\Orders.Entities.csproj" />
-    <ProjectReference Include="..\Modules\Customers\Customers.Entities.csproj" />
+    <ProjectReference Include="../Modules/Billing/BillingModule.csproj" />
+    <ProjectReference Include="../Modules/Orders/Orders.Entities.csproj" />
+    <ProjectReference Include="../Modules/Customers/Customers.Entities.csproj" />
   </ItemGroup>
 
   <!-- The EF Core integration, consumed the same two ways as FusionModules (samples/Directory.Build.props). -->

@@ -20,12 +20,12 @@
 
   <!-- Brings probe/FusionModules.Tool.Probe.dll into this output too, where the tool looks for it. -->
   <ItemGroup>
-    <ProjectReference Include="..\..\src\FusionModules.Tool\FusionModules.Tool.csproj" />
+    <ProjectReference Include="../../src/FusionModules.Tool/FusionModules.Tool.csproj" />
   </ItemGroup>
 
   <!-- Built before the tests: ConvertEndToEndTests' fixture references its assembly, not its project. -->
   <ItemGroup>
-    <ProjectReference Include="..\..\src\FusionModules\FusionModules.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/FusionModules/FusionModules.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!--
@@ -33,7 +33,7 @@
     model too and the two would otherwise clash. Not the probe the tool runs — that is probe/.
   -->
   <ItemGroup>
-    <ProjectReference Include="..\..\src\FusionModules.Tool.Probe\FusionModules.Tool.Probe.csproj" Aliases="probe" />
+    <ProjectReference Include="../../src/FusionModules.Tool.Probe/FusionModules.Tool.Probe.csproj" Aliases="probe" />
   </ItemGroup>
 
 </Project>

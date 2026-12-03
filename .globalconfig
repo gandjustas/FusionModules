@@ -1,0 +1,74 @@
+is_global = true
+
+# DotNetProjectFile.Analyzers (Proj) reports on project files, which .editorconfig sections do not
+# reach: its rules are configured here, for the whole repository. The rest of the analyzers and the
+# precedence between them are in .editorconfig.
+
+# --- Choices the repository made on purpose ---
+
+# TreatWarningsAsErrors is the repository's choice: every analyzer it carries is meant to fail a build.
+dotnet_diagnostic.Proj0039.severity = none
+# Implicit usings are on for every project; the SDK's set is what the code is written against.
+dotnet_diagnostic.Proj0003.severity = none
+# LangVersion latest: the libraries multi-target and use what the newest compiler accepts.
+dotnet_diagnostic.Proj0048.severity = none
+# NuGet audit, lock files and a NuGet.config are not used: the feeds are nuget.org's defaults and CI restores fresh.
+dotnet_diagnostic.Proj0040.severity = none
+dotnet_diagnostic.Proj0043.severity = none
+dotnet_diagnostic.Proj0300.severity = none
+# The SDK's defaults for OutputType and IsPublishable are the intended ones; only test projects say otherwise.
+dotnet_diagnostic.Proj0010.severity = none
+dotnet_diagnostic.Proj0400.severity = none
+# The samples clear TargetFramework and set TargetFrameworks after the shared props: the empty node is the point.
+dotnet_diagnostic.Proj0007.severity = none
+dotnet_diagnostic.Proj0011.severity = none
+dotnet_diagnostic.Proj0027.severity = none
+# The tool is not a library: no XML documentation and no package validation (it sets both off itself).
+dotnet_diagnostic.Proj0240.severity = none
+dotnet_diagnostic.Proj0244.severity = none
+# Package validation runs with its defaults and no baseline yet; the stricter ApiCompat switches are not adopted.
+dotnet_diagnostic.Proj0241.severity = none
+dotnet_diagnostic.Proj0249.severity = none
+dotnet_diagnostic.Proj0250.severity = none
+dotnet_diagnostic.Proj0251.severity = none
+dotnet_diagnostic.Proj0252.severity = none
+# No package icon, product name or SBOM: the packages carry a readme and repository metadata only.
+dotnet_diagnostic.Proj0212.severity = none
+dotnet_diagnostic.Proj0213.severity = none
+dotnet_diagnostic.Proj0216.severity = none
+dotnet_diagnostic.Proj0243.severity = none
+# global.json names the SDK the repository builds with, a preview included.
+dotnet_diagnostic.Proj6014.severity = none
+# EF Core's own analyzers are not added: the EF projects are thin and covered by the rest.
+dotnet_diagnostic.Proj1001.severity = none
+# A transitive package of the analyzer-testing library, not referenced by the repository.
+dotnet_diagnostic.Proj0501.severity = none
+# The analyzer's license acknowledgment for SonarAnalyzer.CSharp: the owner's decision, not the build's.
+dotnet_diagnostic.Proj0503.severity = none
+
+# --- What the analyzer cannot see or gets wrong ---
+
+# Imports and items through $(MSBuildThisFileDirectory) and property functions are not resolved by the analyzer.
+dotnet_diagnostic.Proj0006.severity = none
+dotnet_diagnostic.Proj0033.severity = none
+dotnet_diagnostic.Proj0034.severity = none
+dotnet_diagnostic.Proj0811.severity = none
+# The analyzer and code-fix projects are references for packing, not executables.
+dotnet_diagnostic.Proj1300.severity = none
+# Item conditions on per-item metadata (%(...)) and per-file Exists() cannot move to the group.
+dotnet_diagnostic.Proj0028.severity = none
+
+# --- Style of project files: noise ---
+
+# Order of items, packages, usings and resources; groups of one node type; empty lines; attributes over
+# child nodes; the BOM; commented-out XML. The files are grouped by purpose, with comments.
+dotnet_diagnostic.Proj0015.severity = none
+dotnet_diagnostic.Proj0016.severity = none
+dotnet_diagnostic.Proj0019.severity = none
+dotnet_diagnostic.Proj0020.severity = none
+dotnet_diagnostic.Proj0024.severity = none
+dotnet_diagnostic.Proj0052.severity = none
+dotnet_diagnostic.Proj1703.severity = none
+dotnet_diagnostic.Proj2002.severity = none
+dotnet_diagnostic.Proj3000.severity = none
+dotnet_diagnostic.Proj3002.severity = none

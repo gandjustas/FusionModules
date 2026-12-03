@@ -25,7 +25,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="..\..\src\FusionModules\FusionModules.csproj" />
+    <ProjectReference Include="../../src/FusionModules/FusionModules.csproj" />
   </ItemGroup>
 
   <!--
@@ -33,7 +33,7 @@
     settings can be checked against the same list.
   -->
   <ItemGroup>
-    <Compile Include="..\Shared\TypeSpellingCases.cs" Link="Shared\TypeSpellingCases.cs" />
+    <Compile Include="../Shared/TypeSpellingCases.cs" Link="Shared/TypeSpellingCases.cs" />
   </ItemGroup>
 
 </Project>

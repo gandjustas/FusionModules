@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\FusionModules.Analyzers\FusionModules.Analyzers.csproj" />
+    <ProjectReference Include="../FusionModules.Analyzers/FusionModules.Analyzers.csproj" />
   </ItemGroup>
 
   <!-- The conversion, called directly: by the tests, and by `dotnet modules convert`. -->

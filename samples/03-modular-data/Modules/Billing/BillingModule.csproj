@@ -18,8 +18,8 @@
     fails startup if a topology loads this module without them.
   -->
   <ItemGroup>
-    <ProjectReference Include="..\Orders\Orders.Entities.csproj" />
-    <ProjectReference Include="..\Customers\Customers.Entities.csproj" />
+    <ProjectReference Include="../Orders/Orders.Entities.csproj" />
+    <ProjectReference Include="../Customers/Customers.Entities.csproj" />
   </ItemGroup>
 
   <!--

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <IsPublishable>false</IsPublishable>
     <!-- Clears the single-TFM default from samples/Directory.Build.props, which would win. -->
     <TargetFramework />
     <TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
@@ -14,13 +15,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Host\Host.csproj" />
+    <ProjectReference Include="../Host/Host.csproj" />
   </ItemGroup>
 
   <!-- The modules under test, so their assemblies land in this project's output. -->
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Weather\WeatherModule.csproj" />
-    <ProjectReference Include="..\Modules\Greeting\GreetingModule.csproj" />
+    <ProjectReference Include="../Modules/Weather/WeatherModule.csproj" />
+    <ProjectReference Include="../Modules/Greeting/GreetingModule.csproj" />
   </ItemGroup>
 
 </Project>

@@ -184,7 +184,7 @@
     <ItemGroup>
       <_FusionModulesModuleFile Include="@(Compile)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '^(\w*Module\d*|(.*[\\/])?\w+(Configuration|Extensions)\d*)\.cs$'))" />
     </ItemGroup>
-    <ItemGroup Condition="@(_FusionModulesModuleFile->Count()) != @(_FusionModulesModuleFile->Distinct()->Count())">
+    <ItemGroup Label="One of each module file" Condition="@(_FusionModulesModuleFile->Count()) != @(_FusionModulesModuleFile->Distinct()->Count())">
       <Compile Remove="@(_FusionModulesModuleFile)" />
       <Compile Include="@(_FusionModulesModuleFile->Distinct())" />
     </ItemGroup>

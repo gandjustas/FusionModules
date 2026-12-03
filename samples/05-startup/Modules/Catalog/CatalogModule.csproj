@@ -5,7 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Contracts\Startup.Contracts.csproj" />
+    <ProjectReference Include="../../Contracts/Startup.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

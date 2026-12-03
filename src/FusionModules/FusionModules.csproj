@@ -33,22 +33,22 @@
     something the runtime assembly compiles against.
   -->
   <ItemGroup>
-    <ProjectReference Include="..\FusionModules.Analyzers\FusionModules.Analyzers.csproj"
+    <ProjectReference Include="../FusionModules.Analyzers/FusionModules.Analyzers.csproj"
                       ReferenceOutputAssembly="false"
                       OutputItemType="Analyzer" />
-    <ProjectReference Include="..\FusionModules.CodeFixes\FusionModules.CodeFixes.csproj"
+    <ProjectReference Include="../FusionModules.CodeFixes/FusionModules.CodeFixes.csproj"
                       ReferenceOutputAssembly="false"
                       OutputItemType="Analyzer" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="build\FusionModules.targets" Pack="true" PackagePath="buildTransitive\$(PackageId).targets" />
+    <None Include="build/FusionModules.targets" Pack="true" PackagePath="buildTransitive\$(PackageId).targets" />
   </ItemGroup>
 
   <!-- What the startup checks and the analyzers have to agree on, and how the log lines are written; compiled into each that needs it. -->
   <ItemGroup>
-    <Compile Include="..\Shared\TopologyConventions.cs" Link="Shared\TopologyConventions.cs" />
-    <Compile Include="..\Shared\PartsLogLine.cs" Link="Shared\PartsLogLine.cs" />
+    <Compile Include="../Shared/TopologyConventions.cs" Link="Shared/TopologyConventions.cs" />
+    <Compile Include="../Shared/PartsLogLine.cs" Link="Shared/PartsLogLine.cs" />
   </ItemGroup>
 
   <!--
@@ -57,9 +57,9 @@
     after build. eng/pack-validate.sh asserts both land in the package.
   -->
   <ItemGroup>
-    <None Include="..\FusionModules.Analyzers\bin\$(Configuration)\netstandard2.0\FusionModules.Analyzers.dll"
+    <None Include="../FusionModules.Analyzers/bin/$(Configuration)/netstandard2.0/FusionModules.Analyzers.dll"
           Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-    <None Include="..\FusionModules.CodeFixes\bin\$(Configuration)\netstandard2.0\FusionModules.CodeFixes.dll"
+    <None Include="../FusionModules.CodeFixes/bin/$(Configuration)/netstandard2.0/FusionModules.CodeFixes.dll"
           Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>
 

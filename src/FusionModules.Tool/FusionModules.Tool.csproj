@@ -34,13 +34,13 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\FusionModules.CodeFixes\FusionModules.CodeFixes.csproj" />
-    <ProjectReference Include="..\FusionModules.Analyzers\FusionModules.Analyzers.csproj" />
+    <ProjectReference Include="../FusionModules.CodeFixes/FusionModules.CodeFixes.csproj" />
+    <ProjectReference Include="../FusionModules.Analyzers/FusionModules.Analyzers.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\FusionModules.Tool.Probe\ProbeModel.cs" Link="Probe\ProbeModel.cs" />
-    <Compile Include="..\FusionModules.Tool.Probe\Secrets.cs" Link="Probe\Secrets.cs" />
+    <Compile Include="../FusionModules.Tool.Probe/ProbeModel.cs" Link="Probe/ProbeModel.cs" />
+    <Compile Include="../FusionModules.Tool.Probe/Secrets.cs" Link="Probe/Secrets.cs" />
     <InternalsVisibleTo Include="FusionModules.Tool.Tests" />
   </ItemGroup>
 
@@ -56,7 +56,7 @@
       without the property. Asked for with it, it would be a second instance of the same project,
       writing the same obj folder at the same time.
     -->
-    <ProjectReference Include="..\FusionModules.Tool.Probe\FusionModules.Tool.Probe.csproj"
+    <ProjectReference Include="../FusionModules.Tool.Probe/FusionModules.Tool.Probe.csproj"
                       ReferenceOutputAssembly="false"
                       Private="false" />
   </ItemGroup>
@@ -71,7 +71,7 @@
       <_FusionModulesProbeFile Include="@(_FusionModulesProbeAssembly)" />
       <_FusionModulesProbeFile Include="@(_FusionModulesProbeAssembly->'%(RootDir)%(Directory)%(Filename).pdb')" Condition="Exists('%(RootDir)%(Directory)%(Filename).pdb')" />
       <None Include="@(_FusionModulesProbeFile)"
-            Link="probe\%(Filename)%(Extension)"
+            Link="probe/%(Filename)%(Extension)"
             CopyToOutputDirectory="PreserveNewest"
             CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>

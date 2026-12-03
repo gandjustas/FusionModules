@@ -36,7 +36,7 @@
 
   <!-- What the startup checks and the analyzers have to agree on; compiled into both. -->
   <ItemGroup>
-    <Compile Include="..\Shared\TopologyConventions.cs" Link="Shared\TopologyConventions.cs" />
+    <Compile Include="../Shared/TopologyConventions.cs" Link="Shared/TopologyConventions.cs" />
   </ItemGroup>
 
   <ItemGroup>

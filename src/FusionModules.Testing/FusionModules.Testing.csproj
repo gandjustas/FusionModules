@@ -28,7 +28,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="..\FusionModules\FusionModules.csproj" />
+    <ProjectReference Include="../FusionModules/FusionModules.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" VersionOverride="$(MvcTestingFloor)" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
   </ItemGroup>
@@ -40,8 +40,8 @@
     member of a later FusionModules is no contract for an earlier FusionModules.Testing.
   -->
   <ItemGroup>
-    <Compile Include="..\FusionModules\EndpointTable.Owner.cs" Link="Shared\EndpointTable.Owner.cs" />
-    <Compile Include="..\FusionModules\EndpointTable.Current.cs" Link="Shared\EndpointTable.Current.cs" />
+    <Compile Include="../FusionModules/EndpointTable.Owner.cs" Link="Shared/EndpointTable.Owner.cs" />
+    <Compile Include="../FusionModules/EndpointTable.Current.cs" Link="Shared/EndpointTable.Current.cs" />
   </ItemGroup>
 
 </Project>

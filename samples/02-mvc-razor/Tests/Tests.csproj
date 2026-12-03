@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <IsPublishable>false</IsPublishable>
     <!-- Clears the single-TFM default from samples/Directory.Build.props, which would win. -->
     <TargetFramework />
     <TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
@@ -14,12 +15,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Host\Host.csproj" />
+    <ProjectReference Include="../Host/Host.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Dashboard\DashboardModule.csproj" />
-    <ProjectReference Include="..\Modules\Status\StatusModule.csproj" />
+    <ProjectReference Include="../Modules/Dashboard/DashboardModule.csproj" />
+    <ProjectReference Include="../Modules/Status/StatusModule.csproj" />
   </ItemGroup>
 
 </Project>

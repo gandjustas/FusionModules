@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Notifications\NotificationsModule.csproj" />
+    <ProjectReference Include="../Modules/Notifications/NotificationsModule.csproj" />
   </ItemGroup>
 
 </Project>
