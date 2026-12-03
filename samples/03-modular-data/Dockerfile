@@ -22,6 +22,8 @@ COPY --parents samples/Directory.Build.* samples/03-modular-data/**/*.csproj sam
 RUN --mount=type=cache,target=/root/.nuget/packages \
     dotnet restore samples/03-modular-data/Host/Host.csproj
 
+# The analyzers' configuration: without it every rule the repository turns off fails the publish.
+COPY --parents .editorconfig .globalconfig ./
 COPY --parents src samples/03-modular-data ./
 RUN --mount=type=cache,target=/root/.nuget/packages \
     dotnet publish samples/03-modular-data/Host/Host.csproj -c Release --no-restore -f net10.0 -o /app
