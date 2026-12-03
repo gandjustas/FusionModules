@@ -14,7 +14,7 @@ namespace DashboardModule.Areas.Dashboard.Controllers;
 // member's effective accessibility by its containing type, which is exactly why it may take
 // internal parameters.
 [Area(Module.AreaName)]
-internal class HomeController(Tiles tiles) : Controller
+internal sealed class HomeController(Tiles tiles) : Controller
 {
     public IActionResult Index() => View(new DashboardView(tiles.Count));
 }

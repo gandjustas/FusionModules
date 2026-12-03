@@ -36,7 +36,7 @@ public class ViewModuleTests
         // page invokes it twice — by name and through the generic overload — because both reach an
         // internal component and only the <vc:...> element does not.
         var dashboard = await client.GetStringAsync("/Dashboard", cancellationToken);
-        await Assert.That(System.Text.RegularExpressions.Regex.Matches(dashboard, "counted by a view component").Count)
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(dashboard, "counted by a view component"))
             .IsEqualTo(2);
         await Assert.That((await client.GetAsync("/status", cancellationToken)).StatusCode).IsEqualTo(HttpStatusCode.NotFound);
     }

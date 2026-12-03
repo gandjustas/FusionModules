@@ -117,20 +117,20 @@ public class ModuleControllerDiscoveryTests
     }
 }
 
-internal class InternalOrdersController : ControllerBase;
+internal sealed class InternalOrdersController : ControllerBase;
 
 public class PublicOrdersController : ControllerBase;
 
 internal abstract class AbstractController : ControllerBase;
 
-internal class OpenGenericController<T> : ControllerBase;
+internal sealed class OpenGenericController<T> : ControllerBase;
 
 [NonController]
-internal class DeclinedController : ControllerBase;
+internal sealed class DeclinedController : ControllerBase;
 
-internal class NotAControllerAtAll;
+internal sealed class NotAControllerAtAll;
 
 internal static class Outer
 {
-    internal class NestedController : ControllerBase;
+    internal sealed class NestedController : ControllerBase;
 }

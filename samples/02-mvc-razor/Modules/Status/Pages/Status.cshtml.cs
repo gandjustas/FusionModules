@@ -8,7 +8,7 @@ namespace StatusModule.Pages;
 // internal model is what that class is built for. What must stay public is the constructor
 // (ActivatorUtilities only sees public ones) and the handler methods (found with GetMethods()),
 // which is the same bargain a controller strikes.
-internal class StatusModel : PageModel
+internal sealed class StatusModel : PageModel
 {
     public DateTimeOffset Since { get; } = DateTimeOffset.UtcNow;
 

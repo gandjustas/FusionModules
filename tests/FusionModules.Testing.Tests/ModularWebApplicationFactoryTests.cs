@@ -83,7 +83,7 @@ public class ModularWebApplicationFactoryTests
     [Test]
     public async Task NullModules_AreRejected()
     {
-        var error = Assert.Throws<ArgumentNullException>(() => new ModularWebApplicationFactory<Program>(null!));
+        var error = Assert.Throws<ArgumentNullException>(() => _ = new ModularWebApplicationFactory<Program>(null!));
 
         await Assert.That(error.ParamName).IsEqualTo("modules");
     }

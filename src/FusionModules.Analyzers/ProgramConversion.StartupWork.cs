@@ -94,8 +94,8 @@ internal static partial class ProgramConversion
                     Order = entry.Statement.SpanStart,
                 });
                 Plan.Removed.Add(entry.Removable);
-                Plan.StartupUsesEnvironment |= statement.Rewrites.Values.Contains(ModuleRewrite.StartupEnvironment);
-                Plan.StartupUsesConfiguration |= statement.Rewrites.Values.Contains(ModuleRewrite.StartupConfiguration);
+                Plan.StartupUsesEnvironment |= statement.Rewrites.ContainsValue(ModuleRewrite.StartupEnvironment);
+                Plan.StartupUsesConfiguration |= statement.Rewrites.ContainsValue(ModuleRewrite.StartupConfiguration);
                 foreach (var (tree, node, text) in statement.Retyped)
                 {
                     var edit = Plan.EditOf(tree);

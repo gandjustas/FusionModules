@@ -1,6 +1,6 @@
 # The analyzers of this repository, and where two of them catch one thing, which one speaks.
 #
-# In order of precedence: the .NET SDK's own (CA, IDE; AnalysisLevel latest),
+# In order of precedence: the .NET SDK's own (CA, IDE; AnalysisLevel latest-recommended),
 # Microsoft.VisualStudio.Threading.Analyzers (VSTHRD), Meziantou.Analyzer (MA), Roslynator (RCS),
 # DotNetProjectFile.Analyzers (Proj). A rule that duplicates one above it is off here, with the one
 # it duplicates named; a rule off for its noise says why.
@@ -22,9 +22,27 @@ dotnet_diagnostic.MA0051.severity = none
 # Noise: the tool's patterns run over the user's own sources and settings, not untrusted input.
 dotnet_diagnostic.MA0009.severity = none
 
+# The .NET SDK's own (CA), recommended level
+# Noise: a private helper returns the interface its callers read; the concrete type would be a
+# performance detail of no weight in code that runs once per build or startup.
+dotnet_diagnostic.CA1859.severity = none
+# Noise: the libraries log a few warnings once, at startup; LoggerMessage delegates pay off on hot paths.
+dotnet_diagnostic.CA1848.severity = none
+
 # Roslynator (RCS)
 # Noise: the exceptions here are private, thrown by their own code with the one constructor it uses.
 dotnet_diagnostic.RCS1194.severity = none
+
+[{tests,samples}/**.cs]
+# Test names read as sentences, words joined by underscores.
+dotnet_diagnostic.CA1707.severity = none
+# Controller actions, page handlers, view components and test doubles: members a framework or a test
+# reaches on an instance.
+dotnet_diagnostic.CA1822.severity = none
+# Fixture namespaces name what they model (Ownership.Shared), not an API anyone calls from VB.
+dotnet_diagnostic.CA1716.severity = none
+# Test data written where it is used: an array built once per test is no cost.
+dotnet_diagnostic.CA1861.severity = none
 
 [src/{FusionModules,FusionModules.EntityFrameworkCore,FusionModules.Testing}/**.cs]
 dotnet_diagnostic.MA0004.severity = warning

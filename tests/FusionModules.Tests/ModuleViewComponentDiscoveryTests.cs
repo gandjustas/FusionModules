@@ -81,7 +81,7 @@ public class ModuleViewComponentDiscoveryTests
     }
 }
 
-internal class InternalTilesViewComponent : ViewComponent
+internal sealed class InternalTilesViewComponent : ViewComponent
 {
     // Public on an internal class, because MVC finds it with public-only binding flags — and may
     // therefore take and return internal types, which is the entire point.
@@ -94,21 +94,21 @@ public class PublicTilesViewComponent : ViewComponent
 }
 
 [ViewComponent]
-internal class InternalSummary : ViewComponent
+internal sealed class InternalSummary : ViewComponent
 {
     public IViewComponentResult Invoke() => Content("summary");
 }
 
 internal abstract class AbstractTilesViewComponent : ViewComponent;
 
-internal class OpenGenericViewComponent<T> : ViewComponent;
+internal sealed class OpenGenericViewComponent<T> : ViewComponent;
 
 [NonViewComponent]
-internal class DeclinedViewComponent : ViewComponent;
+internal sealed class DeclinedViewComponent : ViewComponent;
 
-internal class NotAViewComponentAtAll;
+internal sealed class NotAViewComponentAtAll;
 
 internal static class OuterComponents
 {
-    internal class NestedViewComponent : ViewComponent;
+    internal sealed class NestedViewComponent : ViewComponent;
 }

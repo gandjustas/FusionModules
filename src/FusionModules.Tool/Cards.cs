@@ -276,7 +276,7 @@ internal static partial class Cards
         // .AddMessageBroker(…)) — not a call inside its arguments: TimeSpan.FromSeconds is everywhere.
         var names = sites.SelectMany(site => ChainNames(site.Statement)).Distinct(StringComparer.Ordinal).ToList();
         var name = names
-            .Select(candidate => (Name: candidate, Calls: texts.Values.Sum(text => Regex.Matches(text, $@"\.\s*{candidate}\s*\(").Count)))
+            .Select(candidate => (Name: candidate, Calls: texts.Values.Sum(text => Regex.Count(text, $@"\.\s*{candidate}\s*\("))))
             .Where(candidate => candidate.Calls >= 2)
             .OrderByDescending(candidate => candidate.Calls)
             .Select(candidate => candidate.Name)

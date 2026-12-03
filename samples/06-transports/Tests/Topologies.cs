@@ -8,14 +8,13 @@ namespace Sample.Transports.Tests;
 
 /// <summary>The edge collapsed: checkout and pricing in one process, resolved through DI.</summary>
 [InheritsTests]
-public sealed class MergedTopology : PricingContractTests
+public sealed class MergedTopology : PricingContractTests, IDisposable
 {
     private readonly ModularWebApplicationFactory<Program> _factory = new("CheckoutModule", "PricingModule");
 
     protected override Task<HttpClient> CheckoutAsync() => Task.FromResult(_factory.CreateClient());
 
-    [After(Test)]
-    public void Release() => _factory.Dispose();
+    public void Dispose() => _factory.Dispose();
 }
 
 /// <summary>
@@ -27,7 +26,7 @@ public sealed class MergedTopology : PricingContractTests
 /// host, which is what the named <c>HttpClient</c> is for.
 /// </remarks>
 [InheritsTests]
-public sealed class RemoteTopology : PricingContractTests
+public sealed class RemoteTopology : PricingContractTests, IDisposable
 {
     private readonly ModularWebApplicationFactory<Program> _pricing = new("PricingModule", "PricingApiModule");
     private CheckoutFactory? _checkout;
@@ -60,8 +59,7 @@ public sealed class RemoteTopology : PricingContractTests
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
     }
 
-    [After(Test)]
-    public void Release()
+    public void Dispose()
     {
         _checkout?.Dispose();
         _pricing.Dispose();
