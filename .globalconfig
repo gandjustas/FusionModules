@@ -12,8 +12,7 @@ dotnet_diagnostic.Proj0039.severity = none
 dotnet_diagnostic.Proj0003.severity = none
 # LangVersion latest: the libraries multi-target and use what the newest compiler accepts.
 dotnet_diagnostic.Proj0048.severity = none
-# NuGet audit, lock files and a NuGet.config are not used: the feeds are nuget.org's defaults and CI restores fresh.
-dotnet_diagnostic.Proj0040.severity = none
+# Lock files and a NuGet.config are not used: the feed is nuget.org's default and CI restores fresh.
 dotnet_diagnostic.Proj0043.severity = none
 dotnet_diagnostic.Proj0300.severity = none
 # The SDK's defaults for OutputType and IsPublishable are the intended ones; only test projects say otherwise.
