@@ -144,7 +144,7 @@ public class ConvertEndToEndTests
         return File.Exists(path) ? path : throw new FileNotFoundException("Build src/FusionModules first: the fixture references its assembly.", path);
     }
 
-    private static async Task<(int ExitCode, string Output, string Error)> RunTool(string directory, params string[] arguments)
+    private static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments)
     {
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
@@ -254,7 +254,7 @@ public class ConvertEndToEndTests
         using var fixture = TwoServicesSharingCode();
         var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-shared-{Checkout}");
 
-        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).Contains("Before join,").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(1);
@@ -322,7 +322,7 @@ public class ConvertEndToEndTests
         using var fixture = TwoServicesNamingEndpoints();
         var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-names-{Checkout}");
 
-        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).Contains("collides endpoint name GetItem").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
 
@@ -353,7 +353,7 @@ public class ConvertEndToEndTests
         using var fixture = OneService(OneProgram);
         var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-one-{Checkout}");
 
-        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).Contains("Alpha: converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(0);
@@ -369,7 +369,7 @@ public class ConvertEndToEndTests
         var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-broken-{Checkout}");
         var files = Sources(fixture.Root);
 
-        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).Contains("Not converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(2);
@@ -385,7 +385,7 @@ public class ConvertEndToEndTests
         var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-{Checkout}");
         var reportPath = fixture["report.json"];
 
-        var (exitCode, output, error) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportPath);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportPath);
 
         // Each program a module of its own project; the registration and the mapping moved.
         await Assert.That(output).Contains("Alpha: converted").And.Contains("Beta: converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
@@ -446,7 +446,7 @@ public class ConvertEndToEndTests
         }
 
         var handlerLine = Line(output, "collides service Shared.IHandler ");
-        var alphaHandlers = Array.FindIndex(File.ReadAllLines(fixture["Alpha/Program.cs"]), line => line.Contains("AddHandlers()", StringComparison.Ordinal)) + 1;
+        var alphaHandlers = Array.FindIndex(await File.ReadAllLinesAsync(fixture["Alpha/Program.cs"]), line => line.Contains("AddHandlers()", StringComparison.Ordinal)) + 1;
         await Assert.That(handlerLine).Contains("(programs: to reconcile").And.Contains($"Alpha (Alpha/Program.cs:{alphaHandlers})").And.DoesNotContain("AllowedServiceCollisions");
         await Assert.That(Line(output, "collides service Shared.IStep ")).Contains("(modules: fails startup in one host)");
 
@@ -465,7 +465,7 @@ public class ConvertEndToEndTests
         // Run again over its own result: nothing to write, the same exit code, the same markers, the
         // same lines — what the first run said of modules and programs is what the code it wrote says.
         var files = Sources(fixture.Root);
-        var (againCode, againOutput, _) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", fixture["report-again.json"]);
+        var (againCode, againOutput, _) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", fixture["report-again.json"]);
         await Assert.That(againOutput).Contains("(nothing written)");
         await Assert.That(againCode).IsEqualTo(exitCode);
         await Assert.That(Sources(fixture.Root)).IsEqualTo(files);
@@ -484,7 +484,7 @@ public class ConvertEndToEndTests
         // A marker whose reason is gone, taken out: that run wrote something, and says so.
         var beta = fixture["Beta/Program.cs"];
         await File.WriteAllTextAsync(beta, "// MODULE-JOIN(service-collision): Shared.IGone: a reason that is gone.\n// Then delete this comment.\n" + await File.ReadAllTextAsync(beta));
-        var (_, staleOutput, _) = await RunTool(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (_, staleOutput, _) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(staleOutput).DoesNotContain("(nothing written)");
         await Assert.That(Sources(fixture.Root)).IsEqualTo(files);
     }

@@ -158,8 +158,8 @@ public class KnownModulesGeneratorTests
     {
         // A host that grants its tests InternalsVisibleTo hands them its list and check; a second
         // copy of each in the tests would be CS0436 wherever they are used.
-        var references = await AnalyzerTest.BaseReferences.Value;
-        var framework = await AnalyzerTest.Framework.Value;
+        var references = await AnalyzerTest.BaseReferences.GetValueAsync();
+        var framework = await AnalyzerTest.Framework.GetValueAsync();
         var host = AnalyzerTest.Compile(
             "Host",
             [AnalyzerTest.GeneratedForAHost, """[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Tests")]"""],

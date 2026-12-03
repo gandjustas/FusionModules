@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 using Microsoft.CodeAnalysis.Text;
+using Microsoft.VisualStudio.Threading;
 
 namespace FusionModules.Analyzers.Tests;
 
@@ -145,8 +146,8 @@ public class EntityConfigurationTests
         }
         """;
 
-    private static readonly Lazy<Task<MetadataReference>> EntityFramework = new(async () =>
-        AnalyzerTest.Compile("Microsoft.EntityFrameworkCore.Stubs", [EntityFrameworkStubs], [.. await AnalyzerTest.BaseReferences.Value, await AnalyzerTest.Framework.Value]));
+    private static readonly AsyncLazy<MetadataReference> EntityFramework = new(joinableTaskFactory: null, valueFactory: async () =>
+        AnalyzerTest.Compile("Microsoft.EntityFrameworkCore.Stubs", [EntityFrameworkStubs], [.. await AnalyzerTest.BaseReferences.GetValueAsync(), await AnalyzerTest.Framework.GetValueAsync()]));
 
     /// <summary>A shop's entities, in the context's namespace.</summary>
     private const string Entities = """
@@ -2479,8 +2480,8 @@ public class EntityConfigurationTests
             ReferenceAssemblies = ReferenceAssemblies.Default,
         };
 
-        test.TestState.AdditionalReferences.Add(await AnalyzerTest.Framework.Value);
-        test.TestState.AdditionalReferences.Add(await EntityFramework.Value);
+        test.TestState.AdditionalReferences.Add(await AnalyzerTest.Framework.GetValueAsync());
+        test.TestState.AdditionalReferences.Add(await EntityFramework.GetValueAsync());
         return test;
     }
 
@@ -2491,8 +2492,8 @@ public class EntityConfigurationTests
             ReferenceAssemblies = ReferenceAssemblies.Default,
         };
 
-        test.TestState.AdditionalReferences.Add(await AnalyzerTest.Framework.Value);
-        test.TestState.AdditionalReferences.Add(await EntityFramework.Value);
+        test.TestState.AdditionalReferences.Add(await AnalyzerTest.Framework.GetValueAsync());
+        test.TestState.AdditionalReferences.Add(await EntityFramework.GetValueAsync());
         return test;
     }
 }

@@ -63,6 +63,7 @@ internal static partial class FakeConfiguration
     /// refusal — those retries still going on. Either way nothing listens, and nobody waits the two
     /// seconds out.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD002", Justification = "A quarter of a second's wait behind a static property, on the tool's own thread: no synchronization context to deadlock.")]
     private static bool Refuses(int port)
     {
         using var client = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);

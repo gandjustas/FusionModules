@@ -127,6 +127,7 @@ internal static class ProgramToModule
     /// Every reference to a method in the solution, with its semantic model; null when one cannot
     /// be read. Synchronous, as the analysis is: only dotnet modules convert asks, off any UI thread.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD002", Justification = "A callback of the synchronous analysis MOD0015 shares with its analyzer; only dotnet modules convert asks, off any UI thread.")]
     private static System.Collections.Generic.IReadOnlyList<(SyntaxNode Node, SemanticModel Model)>? Callers(Solution solution, IMethodSymbol method, CancellationToken cancellationToken)
     {
         var definition = Microsoft.CodeAnalysis.FindSymbols.SymbolFinder.FindSourceDefinitionAsync(method, solution, cancellationToken).GetAwaiter().GetResult() ?? method;
@@ -183,6 +184,7 @@ internal static class ProgramToModule
     /// An own method's declarations in its project's compilation, found by its documentation ID: in
     /// a workspace a referenced project's symbols may not lead to their source by themselves.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD002", Justification = "A callback of the synchronous analysis MOD0015 shares with its analyzer; only dotnet modules convert asks, off any UI thread.")]
     private static IEnumerable<(SyntaxNode Declaration, Compilation Compilation)> Sources(
         IMethodSymbol method, Dictionary<string, Compilation> compilations, Dictionary<string, Project> others, CancellationToken cancellationToken)
     {

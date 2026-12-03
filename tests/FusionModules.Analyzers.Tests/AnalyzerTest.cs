@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Testing;
+using Microsoft.VisualStudio.Threading;
 
 namespace FusionModules.Analyzers.Tests;
 
@@ -26,15 +27,15 @@ internal static class AnalyzerTest
     // Lazy rather than ??=: TUnit runs tests in parallel, and each would otherwise resolve and
     // compile the same references for itself.
     /// <summary>The reference assemblies every compilation in the suite starts from.</summary>
-    public static readonly Lazy<Task<ImmutableArray<MetadataReference>>> BaseReferences = new(
+    public static readonly AsyncLazy<ImmutableArray<MetadataReference>> BaseReferences = new(joinableTaskFactory: null, valueFactory:
         () => ReferenceAssemblies.Default.ResolveAsync(LanguageNames.CSharp, CancellationToken.None));
 
     /// <summary>The framework stubs and the <c>ModuleBase</c> stub, as one compiled assembly.</summary>
-    public static readonly Lazy<Task<MetadataReference>> Framework = new(async () =>
-        Compile("Framework", [FrameworkStubs, ModuleBaseStub], await BaseReferences.Value));
+    public static readonly AsyncLazy<MetadataReference> Framework = new(joinableTaskFactory: null, valueFactory: async () =>
+        Compile("Framework", [FrameworkStubs, ModuleBaseStub], await BaseReferences.GetValueAsync()));
 
-    private static readonly Lazy<Task<MetadataReference>> FrameworkWithoutModuleBase = new(async () =>
-        Compile("Framework", [FrameworkStubs], await BaseReferences.Value));
+    private static readonly AsyncLazy<MetadataReference> FrameworkWithoutModuleBase = new(joinableTaskFactory: null, valueFactory: async () =>
+        Compile("Framework", [FrameworkStubs], await BaseReferences.GetValueAsync()));
 
     /// <summary>
     /// Stand-ins for the framework types the rules look up by metadata name.
@@ -412,7 +413,7 @@ internal static class AnalyzerTest
     /// </summary>
     public static async Task ArrangeAsync(SolutionState state, bool withModuleBase, IEnumerable<string> sources)
     {
-        state.AdditionalReferences.Add(await (withModuleBase ? Framework : FrameworkWithoutModuleBase).Value);
+        state.AdditionalReferences.Add(await (withModuleBase ? Framework : FrameworkWithoutModuleBase).GetValueAsync());
 
         foreach (var source in sources)
         {
@@ -496,8 +497,8 @@ internal static class AnalyzerTest
         VerifyReferencingModuleAsync<TAnalyzer>(source, OutputKind.ConsoleApplication, moduleSource, ordinaryBuild: true, expected);
 
     /// <summary>The module of <see cref="ReferencedModule"/>, compiled once, as a metadata reference.</summary>
-    public static readonly Lazy<Task<MetadataReference>> ModuleReference = new(async () =>
-        Compile(ModuleProject, [ReferencedModule], [.. await BaseReferences.Value, await Framework.Value]));
+    public static readonly AsyncLazy<MetadataReference> ModuleReference = new(joinableTaskFactory: null, valueFactory: async () =>
+        Compile(ModuleProject, [ReferencedModule], [.. await BaseReferences.GetValueAsync(), await Framework.GetValueAsync()]));
 
     /// <summary>
     /// Verifies a host that references a module, as a host with modules does: the sources, the
@@ -507,7 +508,7 @@ internal static class AnalyzerTest
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
         var test = await BuildAsync<TAnalyzer>(withModuleBase: true, sources);
-        test.TestState.AdditionalReferences.Add(await ModuleReference.Value);
+        test.TestState.AdditionalReferences.Add(await ModuleReference.GetValueAsync());
         if (sources.Any(source => source.Contains("static void Main", StringComparison.Ordinal)))
         {
             // A program, so that a project kind left to the entry point has one to find.
@@ -532,7 +533,7 @@ internal static class AnalyzerTest
     public static async Task VerifyHostWithLibraryAsync<TAnalyzer>(string librarySource, string source, params DiagnosticResult[] expected)
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
-        ImmutableArray<MetadataReference> references = [.. await BaseReferences.Value, await Framework.Value];
+        ImmutableArray<MetadataReference> references = [.. await BaseReferences.GetValueAsync(), await Framework.GetValueAsync()];
         var module = Compile(ModuleProject, [ReferencedModule], references);
         var library = Compile("SharedLibrary", [librarySource], [.. references, module]);
 
@@ -553,7 +554,7 @@ internal static class AnalyzerTest
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
         var test = await BuildAsync<TAnalyzer>(withModuleBase: true, [source]);
-        test.TestState.AdditionalReferences.Add(await ModuleReference.Value);
+        test.TestState.AdditionalReferences.Add(await ModuleReference.GetValueAsync());
         test.TestState.OutputKind = OutputKind.ConsoleApplication;
         test.TestState.ExpectedDiagnostics.AddRange(expected);
         test.CompilerDiagnostics = CompilerDiagnostics.None;
@@ -579,7 +580,7 @@ internal static class AnalyzerTest
             module.Sources.Add(moduleSource);
         }
 
-        module.AdditionalReferences.Add(await Framework.Value);
+        module.AdditionalReferences.Add(await Framework.GetValueAsync());
 
         test.TestState.AdditionalProjects.Add(ModuleProject, module);
         test.TestState.AdditionalProjectReferences.Add(ModuleProject);

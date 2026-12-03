@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.VisualStudio.Threading;
 
 namespace FusionModules.Analyzers.Tests.Fixtures;
 
@@ -11,8 +12,8 @@ namespace FusionModules.Analyzers.Tests.Fixtures;
 internal static class PackageStubs
 {
     /// <summary>The stubs as one compiled assembly.</summary>
-    public static readonly Lazy<Task<MetadataReference>> Reference = new(async () =>
-        AnalyzerTest.Compile("Packages", [Source], [.. await AnalyzerTest.BaseReferences.Value, await AnalyzerTest.Framework.Value]));
+    public static readonly AsyncLazy<MetadataReference> Reference = new(joinableTaskFactory: null, valueFactory: async () =>
+        AnalyzerTest.Compile("Packages", [Source], [.. await AnalyzerTest.BaseReferences.GetValueAsync(), await AnalyzerTest.Framework.GetValueAsync()]));
 
     /// <summary>
     /// The namespaces the Web SDK imports implicitly, as a project's generated global usings: the

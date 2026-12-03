@@ -19,6 +19,7 @@ namespace NotificationsModule;
 
 interface INotificationClient
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "VSTHRD200", Justification = "SignalR's method name on the wire: what clients call.")]
     Task Notify(Notification notification);
 }
 

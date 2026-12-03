@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 using Microsoft.CodeAnalysis.Text;
+using Microsoft.VisualStudio.Threading;
 
 namespace FusionModules.Analyzers.Tests;
 
@@ -115,8 +116,8 @@ public class ProgramToModuleTests
         }
         """;
 
-    private static readonly Lazy<Task<MetadataReference>> Web = new(async () =>
-        AnalyzerTest.Compile("WebStubs", [WebStubs], [.. await AnalyzerTest.BaseReferences.Value, await AnalyzerTest.Framework.Value]));
+    private static readonly AsyncLazy<MetadataReference> Web = new(joinableTaskFactory: null, valueFactory: async () =>
+        AnalyzerTest.Compile("WebStubs", [WebStubs], [.. await AnalyzerTest.BaseReferences.GetValueAsync(), await AnalyzerTest.Framework.GetValueAsync()]));
 
     /// <summary>The service's own code, beside its Program.cs.</summary>
     private const string OwnCode = """
@@ -811,7 +812,7 @@ public class ProgramToModuleTests
             "Orders.Api",
             LanguageNames.CSharp,
             compilationOptions: new CSharpCompilationOptions(OutputKind.ConsoleApplication),
-            metadataReferences: [.. await AnalyzerTest.BaseReferences.Value, await AnalyzerTest.Framework.Value, await Web.Value]));
+            metadataReferences: [.. await AnalyzerTest.BaseReferences.GetValueAsync(), await AnalyzerTest.Framework.GetValueAsync(), await Web.GetValueAsync()]));
         var document = workspace.AddDocument(project.Id, "Program.cs", SourceText.From(Source));
 
         var actions = new List<CodeAction>();
@@ -1528,7 +1529,7 @@ public class ProgramToModuleTests
             app.Run();
             """);
 
-        var references = new[] { await AnalyzerTest.Framework.Value, await Web.Value };
+        var references = new[] { await AnalyzerTest.Framework.GetValueAsync(), await Web.GetValueAsync() };
         var infrastructure = new ProjectState("Ordering.Infrastructure", LanguageNames.CSharp, "/Infrastructure/", "cs");
         infrastructure.Sources.Add("""
             using Microsoft.Extensions.DependencyInjection;
@@ -1600,8 +1601,8 @@ public class ProgramToModuleTests
         };
 
         test.TestState.OutputKind = OutputKind.ConsoleApplication;
-        test.TestState.AdditionalReferences.Add(await AnalyzerTest.Framework.Value);
-        test.TestState.AdditionalReferences.Add(await Web.Value);
+        test.TestState.AdditionalReferences.Add(await AnalyzerTest.Framework.GetValueAsync());
+        test.TestState.AdditionalReferences.Add(await Web.GetValueAsync());
         test.FixedState.OutputKind = OutputKind.ConsoleApplication;
         return test;
     }
@@ -1612,7 +1613,7 @@ public class ProgramToModuleTests
     /// </summary>
     private static async Task AddSolutionAsync(CSharpCodeFixTest<ProgramConversionAnalyzer, ProgramToModuleCodeFixProvider, DefaultVerifier> test)
     {
-        var references = new[] { await AnalyzerTest.Framework.Value, await Web.Value };
+        var references = new[] { await AnalyzerTest.Framework.GetValueAsync(), await Web.GetValueAsync() };
 
         var infrastructure = new ProjectState("Ordering.Infrastructure", LanguageNames.CSharp, "/Infrastructure/", "cs");
         infrastructure.Sources.Add("""
@@ -1658,8 +1659,8 @@ public class ProgramToModuleTests
     {
         var test = new CSharpAnalyzerTest<ProgramConversionAnalyzer, DefaultVerifier> { ReferenceAssemblies = ReferenceAssemblies.Default };
         test.TestState.OutputKind = OutputKind.ConsoleApplication;
-        test.TestState.AdditionalReferences.Add(await AnalyzerTest.Framework.Value);
-        test.TestState.AdditionalReferences.Add(await Web.Value);
+        test.TestState.AdditionalReferences.Add(await AnalyzerTest.Framework.GetValueAsync());
+        test.TestState.AdditionalReferences.Add(await Web.GetValueAsync());
         foreach (var source in sources)
         {
             test.TestState.Sources.Add(source);

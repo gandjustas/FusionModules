@@ -79,11 +79,13 @@ public class HubClientReachabilityTests
 
 internal interface IInternalPaymentClient
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "VSTHRD200", Justification = "SignalR's method name on the wire: what clients call.")]
     Task Paid(string reference);
 }
 
 public interface IPublicPaymentClient
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "VSTHRD200", Justification = "SignalR's method name on the wire: what clients call.")]
     Task Paid(string reference);
 }
 

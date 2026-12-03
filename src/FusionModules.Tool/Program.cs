@@ -218,8 +218,8 @@ internal static class Program
         }
         catch (UsageException exception)
         {
-            Console.Error.WriteLine(exception.Message);
-            Console.Error.WriteLine("Run 'dotnet modules --help' for the commands and their options.");
+            await Console.Error.WriteLineAsync(exception.Message);
+            await Console.Error.WriteLineAsync("Run 'dotnet modules --help' for the commands and their options.");
             return InputError(args);
         }
         catch (HelpRequested)
@@ -229,7 +229,7 @@ internal static class Program
         }
         catch (InventoryInputException exception)
         {
-            Console.Error.WriteLine(exception.Message);
+            await Console.Error.WriteLineAsync(exception.Message);
             return InputError(args);
         }
     }
@@ -255,7 +255,7 @@ internal static class Program
         var json = JsonSerializer.Serialize(document, JsonFormat.Options);
         if (options.Output is null)
         {
-            Console.Out.WriteLine(json);
+            await Console.Out.WriteLineAsync(json);
         }
         else
         {
@@ -286,7 +286,7 @@ internal static class Program
         await Converter.WriteAsync(report, Console.Out, options.Report);
 
         // Where the time went, -q or not: on standard error, beside the report's own copy.
-        Console.Error.WriteLine("convert phases: " + string.Join("; ", report.Phases.Select(phase => $"{phase.Name} {phase.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s")));
+        await Console.Error.WriteLineAsync("convert phases: " + string.Join("; ", report.Phases.Select(phase => $"{phase.Name} {phase.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s")));
         return exitCode;
     }
 

@@ -543,7 +543,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
             if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".props", StringComparison.OrdinalIgnoreCase))
             {
-                var was = UserSecretsId.Match(File.ReadAllText(path));
+                var was = UserSecretsId.Match(await File.ReadAllTextAsync(path, cancellationToken));
                 var now = UserSecretsId.Match(text);
                 if (was.Success && now.Success && was.Groups[1].Value != now.Groups[1].Value)
                 {

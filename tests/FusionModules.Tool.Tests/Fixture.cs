@@ -72,9 +72,9 @@ internal sealed class Fixture : IDisposable
     /// Any error in the document fails the test first, by name: a project MSBuild could not evaluate
     /// would otherwise only show as a project of the wrong kind further down.
     /// </summary>
-    public static async Task<InventoryDocument> StaticInventory(string path, params string[] extra)
+    public static async Task<InventoryDocument> StaticInventoryAsync(string path, params string[] extra)
     {
-        var document = await StaticInventoryWithErrors(path, extra);
+        var document = await StaticInventoryWithErrorsAsync(path, extra);
         if (document.Errors.Count > 0)
         {
             throw new InvalidOperationException(
@@ -85,7 +85,7 @@ internal sealed class Fixture : IDisposable
     }
 
     /// <summary>The same, for a test of the errors themselves.</summary>
-    public static Task<InventoryDocument> StaticInventoryWithErrors(string path, params string[] extra)
+    public static Task<InventoryDocument> StaticInventoryWithErrorsAsync(string path, params string[] extra)
     {
         var options = Program.Parse([path, "--static", "-q", .. extra]);
         return new Inventory(options, _ => { }).RunAsync();

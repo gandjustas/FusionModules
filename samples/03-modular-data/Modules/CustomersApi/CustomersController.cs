@@ -45,7 +45,7 @@ internal sealed class CustomersController(DbContext db) : ControllerBase
     /// about.
     /// </remarks>
     [HttpGet("/customers")]
-    public Task<List<CustomerView>> List(CancellationToken cancellationToken) =>
+    public Task<List<CustomerView>> ListAsync(CancellationToken cancellationToken) =>
         db.Set<Customer>()
             .OrderBy(customer => customer.Id)
             .Select(customer => new CustomerView(customer.Id, customer.Name, customer.Email))

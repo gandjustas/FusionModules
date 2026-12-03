@@ -1,0 +1,16 @@
+# The analyzers of this repository, and where two of them catch one thing, which one speaks.
+#
+# In order of precedence: the .NET SDK's own (CA, IDE; AnalysisLevel latest),
+# Microsoft.VisualStudio.Threading.Analyzers (VSTHRD), Meziantou.Analyzer (MA), Roslynator (RCS),
+# SonarAnalyzer.CSharp (S), DotNetProjectFile.Analyzers (Proj). A rule that duplicates one above it
+# is off here, with the one it duplicates named; a rule off for its noise says why.
+
+root = true
+
+[*.cs]
+
+[src/FusionModules.Tool.Probe/**.cs]
+# The probe runs inside the probed application, on threads of its own with no synchronization
+# context, and waits for that application's host with timeouts by design; HostFactoryResolver is
+# ASP.NET Core's own, kept as it is.
+dotnet_diagnostic.VSTHRD002.severity = none

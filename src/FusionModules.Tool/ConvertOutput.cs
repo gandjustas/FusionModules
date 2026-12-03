@@ -83,13 +83,13 @@ internal sealed partial class Converter
 
     public static async Task WriteAsync(ConvertReport report, TextWriter writer, string? json)
     {
-        writer.WriteLine(report.Failures.Count > 0
+        await writer.WriteLineAsync(report.Failures.Count > 0
             ? $"Not converted: {report.Solution} (nothing written)."
             : $"Converted {report.Solution}{(report.Written ? string.Empty : " (nothing written)")}.");
         foreach (var service in report.Services)
         {
-            writer.WriteLine();
-            writer.WriteLine($"{service.Service ?? service.Project}: {service.Outcome}{(service.Reason is null ? string.Empty : $" — {service.Reason}")}; convert moved {service.Moved}{(service.StartupWork > 0 ? $"; startup work {service.StartupWork}" : string.Empty)}");
+            await writer.WriteLineAsync();
+            await writer.WriteLineAsync($"{service.Service ?? service.Project}: {service.Outcome}{(service.Reason is null ? string.Empty : $" — {service.Reason}")}; convert moved {service.Moved}{(service.StartupWork > 0 ? $"; startup work {service.StartupWork}" : string.Empty)}");
 
             // Each of the service's lists under its own prefix, in this order.
             (string Prefix, IEnumerable<string> Lines)[] lists =
@@ -118,14 +118,14 @@ internal sealed partial class Converter
         // Before join: each edit the markers ask for, in full, with every place it is to be made at.
         if (report.Markers.Count > 0)
         {
-            writer.WriteLine();
-            writer.WriteLine($"Before join, {report.Markers.Count} edit(s), each a MODULE-JOIN comment in the code: make it, delete the comment, run convert again.");
+            await writer.WriteLineAsync();
+            await writer.WriteLineAsync($"Before join, {report.Markers.Count} edit(s), each a MODULE-JOIN comment in the code: make it, delete the comment, run convert again.");
             foreach (var marker in report.Markers)
             {
-                writer.WriteLine($"- {marker.OneLine}");
+                await writer.WriteLineAsync($"- {marker.OneLine}");
                 foreach (var line in marker.Text.Split('\n').Skip(1))
                 {
-                    writer.WriteLine($"    {line}");
+                    await writer.WriteLineAsync($"    {line}");
                 }
             }
         }
@@ -133,21 +133,21 @@ internal sealed partial class Converter
         Write(writer, [("note: ", report.Notes)]);
         if (report.Failures.Count > 0)
         {
-            writer.WriteLine("Not written, because:");
+            await writer.WriteLineAsync("Not written, because:");
             foreach (var failure in report.Failures)
             {
-                writer.WriteLine($"- {failure}");
+                await writer.WriteLineAsync($"- {failure}");
             }
         }
 
         if (report.Built is true)
         {
-            writer.WriteLine("The changed projects compile.");
+            await writer.WriteLineAsync("The changed projects compile.");
         }
 
         if (report.Same is { } same)
         {
-            writer.WriteLine(same ? "Every host composes what it did before, but for the startup work that moved." : "Some hosts compose something else: see 'differs'.");
+            await writer.WriteLineAsync(same ? "Every host composes what it did before, but for the startup work that moved." : "Some hosts compose something else: see 'differs'.");
         }
 
         if (json is not null)

@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Emit;
+using Microsoft.VisualStudio.Threading;
 
 namespace FusionModules.Analyzers.Tests;
 
@@ -65,9 +66,9 @@ internal static class RegistrationTest
         """;
 
     /// <summary>The .NET reference assemblies and the framework stubs with <see cref="DependencyInjectionStubs"/>, compiled once.</summary>
-    private static readonly Lazy<Task<ImmutableArray<MetadataReference>>> Framework = new(async () =>
+    private static readonly AsyncLazy<ImmutableArray<MetadataReference>> Framework = new(joinableTaskFactory: null, valueFactory: async () =>
     {
-        var references = await AnalyzerTest.BaseReferences.Value;
+        var references = await AnalyzerTest.BaseReferences.GetValueAsync();
         return references.Add(AnalyzerTest.Compile(
             "Framework",
             [AnalyzerTest.FrameworkStubs, AnalyzerTest.ModuleBaseStub, DependencyInjectionStubs],
@@ -161,7 +162,7 @@ internal static class RegistrationTest
     /// <summary>The framework, and the contracts library when there is one.</summary>
     public static async Task<ImmutableArray<MetadataReference>> ReferencesAsync(string? contracts = null)
     {
-        var framework = await Framework.Value;
+        var framework = await Framework.GetValueAsync();
         return contracts is null ? framework : framework.Add(AnalyzerTest.Compile("Contracts", [contracts], framework));
     }
 

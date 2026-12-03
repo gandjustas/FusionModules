@@ -10,6 +10,7 @@ sealed class NotificationHub : Hub<INotificationClient>
 {
     public const string Path = "/hubs/notifications";
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "VSTHRD200", Justification = "SignalR's method name on the wire: what clients call.")]
     public Task Subscribe(string topic) =>
         Groups.AddToGroupAsync(Context.ConnectionId, topic);
 }

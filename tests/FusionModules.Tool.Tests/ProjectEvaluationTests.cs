@@ -54,7 +54,7 @@ public class ProjectEvaluationTests
     {
         using var fixture = Solution();
 
-        var document = await Fixture.StaticInventory(fixture["Shop.slnx"]);
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"]);
         var api = document.Projects.Single(p => p.Name == "Api");
 
         await Assert.That(api.AssemblyName).IsEqualTo("Shop.Api");
@@ -76,7 +76,7 @@ public class ProjectEvaluationTests
     {
         using var fixture = Solution();
 
-        var document = await Fixture.StaticInventory(fixture["Shop.slnx"]);
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"]);
         var api = document.Projects.Single(p => p.Name == "Api");
 
         await Assert.That(api.ProjectReferences).IsEquivalentTo(["Domain/Domain.csproj"]);
@@ -92,7 +92,7 @@ public class ProjectEvaluationTests
     {
         using var fixture = Solution();
 
-        var document = await Fixture.StaticInventory(fixture["Shop.slnx"], "--framework", "net8.0");
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"], "--framework", "net8.0");
 
         var api = document.Projects.Single(p => p.Name == "Api");
         await Assert.That(api.PackageReferences.Select(p => p.Id)).DoesNotContain("Humanizer.Core");
@@ -107,7 +107,7 @@ public class ProjectEvaluationTests
             ("Api/Api.csproj", Fixture.Executable()),
             ("Broken/Broken.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"));
 
-        var document = await Fixture.StaticInventoryWithErrors(fixture["Shop.slnx"]);
+        var document = await Fixture.StaticInventoryWithErrorsAsync(fixture["Shop.slnx"]);
 
         await Assert.That(document.Projects.Single(p => p.Name == "Broken").Error).IsNotNull();
         await Assert.That(document.Errors).Contains(e => e.Stage == "evaluate" && e.Subject == "Broken/Broken.csproj");

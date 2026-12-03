@@ -62,8 +62,8 @@ internal static class GeneratorTest
         Dictionary<string, string>? globalOptions = null,
         Dictionary<string, string>? treeOptions = null)
     {
-        var references = await AnalyzerTest.BaseReferences.Value;
-        var framework = await AnalyzerTest.Framework.Value;
+        var references = await AnalyzerTest.BaseReferences.GetValueAsync();
+        var framework = await AnalyzerTest.Framework.GetValueAsync();
 
         var compiled = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
         var indexes = new Dictionary<string, int>(StringComparer.Ordinal);

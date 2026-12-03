@@ -71,6 +71,8 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" Version="1.1.2" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.CodeFix.Testing" Version="1.1.2" />
+    <!-- AsyncLazy: the analyzer tests' compiled references, made once and awaited by every test. -->
+    <PackageVersion Include="Microsoft.VisualStudio.Threading" Version="18.12.1" />
     <!--
       What the samples and the tests run: they reference it themselves, beside FusionModules.Testing
       (samples/Directory.Build.targets, tests/FusionModules.Testing.Tests). Not FusionModules.Testing's
@@ -90,6 +92,14 @@
     <PackageVersion Include="YamlDotNet" Version="16.3.0" />
     <!-- Where a user-secrets id's store is, on every OS, as the configuration provider finds it. -->
     <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.14" />
+  </ItemGroup>
+
+  <!--
+    The analyzers every project of the repository builds with: global, so private — nothing of them
+    reaches a package's dependencies. Which one speaks where two overlap is in .editorconfig.
+  -->
+  <ItemGroup>
+    <GlobalPackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.12.1" />
   </ItemGroup>
 
 </Project>

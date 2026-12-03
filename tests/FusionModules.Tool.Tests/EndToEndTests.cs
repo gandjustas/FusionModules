@@ -15,7 +15,7 @@ public class EndToEndTests
 
     private static string WorkDirectory(string name) => Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-{name}-{Checkout}");
 
-    private static Task<InventoryDocument> Run(string path, string workName, params string[] extra)
+    private static Task<InventoryDocument> RunAsync(string path, string workName, params string[] extra)
     {
         var options = Program.Parse([path, "-q", "--work-dir", WorkDirectory(workName), "--timeout", "60", .. extra]);
         return new Inventory(options, _ => { }).RunAsync();
@@ -26,7 +26,7 @@ public class EndToEndTests
     {
         var host = Path.Combine(Fixture.RepositoryRoot, "samples", "01-minimal-api", "Host", "Host.csproj");
 
-        var document = await Run(host, "sample01", "--env", "HOSTINGSTARTUPASSEMBLIES=WeatherModule;GreetingModule");
+        var document = await RunAsync(host, "sample01", "--env", "HOSTINGSTARTUPASSEMBLIES=WeatherModule;GreetingModule");
 
         await Assert.That(document.Errors).IsEmpty();
         var runtime = document.Hosts.Single().Runtime!;
@@ -62,7 +62,7 @@ public class EndToEndTests
     {
         var host = Path.Combine(Fixture.RepositoryRoot, "samples", "01-minimal-api", "Host", "Host.csproj");
 
-        var document = await Run(host, "sample01", "--framework", framework, "--env", "HOSTINGSTARTUPASSEMBLIES=WeatherModule");
+        var document = await RunAsync(host, "sample01", "--framework", framework, "--env", "HOSTINGSTARTUPASSEMBLIES=WeatherModule");
 
         var runtime = document.Hosts.Single().Runtime!;
         await Assert.That(runtime.Status).IsEqualTo("started");
@@ -75,7 +75,7 @@ public class EndToEndTests
     {
         var host = Path.Combine(Fixture.RepositoryRoot, "samples", "06-transports", "Host", "Host.csproj");
 
-        var document = await Run(host, "sample06", "--env", "HOSTINGSTARTUPASSEMBLIES=CheckoutModule;PricingModule;PricingApiModule");
+        var document = await RunAsync(host, "sample06", "--env", "HOSTINGSTARTUPASSEMBLIES=CheckoutModule;PricingModule;PricingApiModule");
 
         await Assert.That(document.Errors).IsEmpty();
         var hostInfo = document.Hosts.Single();
@@ -104,7 +104,7 @@ public class EndToEndTests
     {
         var host = Path.Combine(Fixture.RepositoryRoot, "samples", "02-mvc-razor", "Host", "Host.csproj");
 
-        var document = await Run(host, "sample02", "--launch-profile", "AllModules");
+        var document = await RunAsync(host, "sample02", "--launch-profile", "AllModules");
 
         var service = document.Deployment.Services.Single();
         await Assert.That(service.LaunchProfile).IsEqualTo("AllModules");
@@ -150,7 +150,7 @@ public class EndToEndTests
                 }
                 """));
 
-        var document = await Run(fixture["Api/Api.csproj"], $"throws-{Path.GetFileName(fixture.Root)}");
+        var document = await RunAsync(fixture["Api/Api.csproj"], $"throws-{Path.GetFileName(fixture.Root)}");
 
         var runtime = document.Hosts.Single().Runtime!;
         await Assert.That(runtime.Status).IsEqualTo("built");
@@ -249,7 +249,7 @@ public class EndToEndTests
                 app.Run();
                 """));
 
-        var document = await Run(fixture["Shop.slnx"], $"stop-{framework}-{Path.GetFileName(fixture.Root)}", "--framework", framework, "--timeout", "15");
+        var document = await RunAsync(fixture["Shop.slnx"], $"stop-{framework}-{Path.GetFileName(fixture.Root)}", "--framework", framework, "--timeout", "15");
         var hosts = document.Hosts.ToDictionary(h => h.Service, h => h.Runtime!);
 
         await Assert.That(hosts["Disposing"].Status).IsEqualTo("built");
@@ -295,7 +295,7 @@ public class EndToEndTests
                 namespace Legacy { public sealed class Clock { } }
                 """));
 
-        var document = await Run(fixture["Legacy/Legacy.csproj"], $"net6-{Path.GetFileName(fixture.Root)}");
+        var document = await RunAsync(fixture["Legacy/Legacy.csproj"], $"net6-{Path.GetFileName(fixture.Root)}");
 
         var runtime = document.Hosts.Single().Runtime!;
         await Assert.That(runtime.Status).IsEqualTo("started");
@@ -386,7 +386,7 @@ public class EndToEndTests
                 }
                 """));
 
-        var document = await Run(fixture["Host/Host.csproj"], $"module-{Path.GetFileName(fixture.Root)}", "--env", "HOSTINGSTARTUPASSEMBLIES=ShopModule");
+        var document = await RunAsync(fixture["Host/Host.csproj"], $"module-{Path.GetFileName(fixture.Root)}", "--env", "HOSTINGSTARTUPASSEMBLIES=ShopModule");
 
         var runtime = document.Hosts.Single().Runtime!;
         await Assert.That(runtime.Status).IsEqualTo("built");

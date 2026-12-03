@@ -38,10 +38,10 @@ internal sealed class FixtureSolution
 
     public static async Task<FixtureSolution> CreateAsync(params FixtureProject[] projects)
     {
-        var references = new List<MetadataReference>(await AnalyzerTest.BaseReferences.Value)
+        var references = new List<MetadataReference>(await AnalyzerTest.BaseReferences.GetValueAsync())
         {
-            await AnalyzerTest.Framework.Value,
-            await PackageStubs.Reference.Value,
+            await AnalyzerTest.Framework.GetValueAsync(),
+            await PackageStubs.Reference.GetValueAsync(),
         };
 
         var solution = new AdhocWorkspace().CurrentSolution;

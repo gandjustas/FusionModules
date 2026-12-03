@@ -261,7 +261,7 @@ public class SafetyTests
             ("Worker/Worker.csproj", Fixture.Executable("Microsoft.NET.Sdk.Worker")),
             ("Worker/appsettings.json", """{ "ConnectionStrings": { "db": "Host=db;Password=workerPassword" }, "Identity": { "ClientSecret": "worker-secret" } }"""));
 
-        var document = await Fixture.StaticInventory(fixture.Root);
+        var document = await Fixture.StaticInventoryAsync(fixture.Root);
 
         var api = document.Hosts.Single(h => h.Service == "Api");
         await Assert.That(api.Configuration!["appsettings.json"]["ConnectionStrings:db"]).IsEqualTo("Host=db;Password=***");

@@ -445,8 +445,8 @@ public class CodeFixTests
         // The generated host code comes with a host, and a host with modules references them.
         if (generated is not null || projectKind == "Host")
         {
-            test.TestState.AdditionalReferences.Add(await AnalyzerTest.ModuleReference.Value);
-            test.FixedState.AdditionalReferences.Add(await AnalyzerTest.ModuleReference.Value);
+            test.TestState.AdditionalReferences.Add(await AnalyzerTest.ModuleReference.GetValueAsync());
+            test.FixedState.AdditionalReferences.Add(await AnalyzerTest.ModuleReference.GetValueAsync());
         }
 
         if (projectKind is not null)

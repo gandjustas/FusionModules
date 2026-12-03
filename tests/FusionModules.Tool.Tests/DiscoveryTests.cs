@@ -91,7 +91,7 @@ public class DiscoveryTests
                 }
                 """));
 
-        var document = await Fixture.StaticInventory(fixture["filters/services.slnf"]);
+        var document = await Fixture.StaticInventoryAsync(fixture["filters/services.slnf"]);
 
         await Assert.That(document.Projects.Where(p => p.InSolution).Select(p => p.Name)).IsEquivalentTo(["Api", "Worker"]);
     }
@@ -122,7 +122,7 @@ public class DiscoveryTests
                     image: postgres:16
                 """));
 
-        var document = await Fixture.StaticInventory(fixture["Shop.slnx"], "--no-docker");
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"], "--no-docker");
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("compose");
         var services = document.Deployment.Services.ToDictionary(s => s.Name);
@@ -145,7 +145,7 @@ public class DiscoveryTests
             ("Api/Api.csproj", Fixture.Executable()),
             ("docker-compose.yml", "services:\n  shop:\n    image: someone/storefront:1\n  db:\n    image: postgres:16\n"));
 
-        var document = await Fixture.StaticInventory(fixture["Shop.slnx"], "--no-docker");
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"], "--no-docker");
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("executables");
         await Assert.That(document.Deployment.Services.Select(s => s.Name)).IsEquivalentTo(["Api"]);
@@ -162,7 +162,7 @@ public class DiscoveryTests
             ("Api/Api.csproj", Fixture.Executable()),
             ("deploy/compose.yaml", "services:\n  api:\n    image: shop/api:1\n"));
 
-        var document = await Fixture.StaticInventory(fixture["Shop.slnx"], "--no-docker", "--compose-file", fixture["deploy/compose.yaml"]);
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"], "--no-docker", "--compose-file", fixture["deploy/compose.yaml"]);
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("compose");
         await Assert.That(document.Deployment.Services.Single().Project).IsEqualTo("Api/Api.csproj");
@@ -186,7 +186,7 @@ public class DiscoveryTests
             """)),
             ("docker-compose.yml", "services:\n  api:\n    build: ./Api\n"));
 
-        var document = await Fixture.StaticInventory(fixture["Shop.slnx"]);
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"]);
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("aspire");
         await Assert.That(document.Deployment.Sources).IsEquivalentTo(["AppHost/AppHost.csproj"]);
@@ -217,7 +217,7 @@ public class DiscoveryTests
                 image: postgres:16
             """));
 
-        var document = await Fixture.StaticInventory(fixture["src/Shop.slnx"], "--no-docker");
+        var document = await Fixture.StaticInventoryAsync(fixture["src/Shop.slnx"], "--no-docker");
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("compose");
         await Assert.That(document.Deployment.Sources).IsEquivalentTo(["../docker-compose.yml"]);
@@ -248,7 +248,7 @@ public class DiscoveryTests
               <ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" /></ItemGroup>
             """)));
 
-        var document = await Fixture.StaticInventory(fixture.Root);
+        var document = await Fixture.StaticInventoryAsync(fixture.Root);
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("executables");
         await Assert.That(document.Deployment.Services.Select(s => s.Name)).IsEquivalentTo(["Api", "Worker"]);
@@ -271,7 +271,7 @@ public class DiscoveryTests
     {
         using var fixture = new Fixture(("Lib/Lib.csproj", Fixture.Project()));
 
-        var document = await Fixture.StaticInventory(fixture["Lib/Lib.csproj"]);
+        var document = await Fixture.StaticInventoryAsync(fixture["Lib/Lib.csproj"]);
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("project");
         await Assert.That(document.Deployment.Services).IsEmpty();
@@ -284,7 +284,7 @@ public class DiscoveryTests
     {
         using var fixture = new Fixture(("Api/Api.csproj", Fixture.Executable()));
 
-        var document = await Fixture.StaticInventory(fixture["Api/Api.csproj"]);
+        var document = await Fixture.StaticInventoryAsync(fixture["Api/Api.csproj"]);
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("project");
         await Assert.That(document.Deployment.Services.Single().Type).IsEqualTo("web");
@@ -342,7 +342,7 @@ public class DiscoveryTests
             ("Api/Api.csproj", Fixture.Executable()),
             ("Worker/Worker.csproj", Fixture.Executable("Microsoft.NET.Sdk.Worker")));
 
-        var document = await Fixture.StaticInventory(fixture.Root,
+        var document = await Fixture.StaticInventoryAsync(fixture.Root,
             "--env", "Api:ConnectionStrings__common=Host=db", "--env", "Shared=1", "--env", "Logging:LogLevel:Default=Debug");
 
         var api = document.Hosts.Single(h => h.Service == "Api").Environment!;
@@ -359,7 +359,7 @@ public class DiscoveryTests
     {
         using var fixture = new Fixture(("Shop.slnx", Fixture.Solution("Lib/Lib.csproj")), ("Lib/Lib.csproj", Fixture.Project()));
 
-        var document = await Fixture.StaticInventory(fixture.Root);
+        var document = await Fixture.StaticInventoryAsync(fixture.Root);
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("none");
     }

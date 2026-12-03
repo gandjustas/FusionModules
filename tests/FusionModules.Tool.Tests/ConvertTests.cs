@@ -73,8 +73,8 @@ public class ConvertTests
     [Test]
     public async Task ALineConvertAdds_EndsAsTheFilesLinesDo()
     {
-        var lf = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("var a = 1;\nvar b = 2;\n").GetRoot();
-        var crlf = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("var a = 1;\r\nvar b = 2;\r\n").GetRoot();
+        var lf = await Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("var a = 1;\nvar b = 2;\n").GetRootAsync();
+        var crlf = await Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("var a = 1;\r\nvar b = 2;\r\n").GetRootAsync();
 
         await Assert.That(Converter.LineBreak(lf).ToFullString()).IsEqualTo("\n");
         await Assert.That(Converter.LineBreak(crlf).ToFullString()).IsEqualTo("\r\n");

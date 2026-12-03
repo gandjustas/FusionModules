@@ -85,7 +85,11 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
             compilation = await withoutGenerators.GetCompilationAsync(cancellationToken);
             generators = Generators(opened, project, out generated);
             parseOptions = (CSharpParseOptions)opened.ParseOptions!;
-            additionalTexts = [.. opened.AdditionalDocuments.Select(document => (AdditionalText)new AdditionalDocumentText(document.FilePath ?? document.Name, document.GetTextAsync(cancellationToken).GetAwaiter().GetResult()))];
+            additionalTexts = [];
+            foreach (var document in opened.AdditionalDocuments)
+            {
+                additionalTexts.Add(new AdditionalDocumentText(document.FilePath ?? document.Name, await document.GetTextAsync(cancellationToken)));
+            }
             optionsProvider = opened.AnalyzerOptions.AnalyzerConfigOptionsProvider;
         }
         finally
