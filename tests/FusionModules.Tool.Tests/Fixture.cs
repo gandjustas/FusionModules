@@ -1,4 +1,5 @@
 using System.Reflection;
+using Meziantou.Framework;
 
 namespace FusionModules.Tool.Tests;
 
@@ -9,17 +10,17 @@ namespace FusionModules.Tool.Tests;
 /// </summary>
 internal sealed class Fixture : IDisposable
 {
+    private readonly TemporaryDirectory _directory = TemporaryDirectory.Create();
+
     public Fixture(params (string Path, string Content)[] files)
     {
-        Root = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", Guid.NewGuid().ToString("N")[..12]);
-        Directory.CreateDirectory(Root);
         foreach (var (path, content) in files)
         {
             Write(path, content);
         }
     }
 
-    public string Root { get; }
+    public string Root => _directory.FullPath.Value;
 
     public string this[string relative] => Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
 
@@ -34,7 +35,7 @@ internal sealed class Fixture : IDisposable
     {
         try
         {
-            Directory.Delete(Root, recursive: true);
+            _directory.Dispose();
         }
         catch (IOException)
         {

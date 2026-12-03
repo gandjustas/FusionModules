@@ -1,4 +1,5 @@
 using FusionModules.Tool.Probe;
+using Meziantou.Framework;
 
 namespace FusionModules.Tool.Tests;
 
@@ -8,7 +9,9 @@ public class ProbeCacheTests
     /// <summary>Alpha referencing Shared, and Other that neither does.</summary>
     private sealed class Solution : IDisposable
     {
-        public string Root { get; } = Directory.CreateTempSubdirectory("fm-probe-cache-").FullName;
+        private readonly TemporaryDirectory _directory = TemporaryDirectory.Create();
+
+        public string Root => _directory.FullPath.Value;
 
         public Solution()
         {
@@ -33,7 +36,7 @@ public class ProbeCacheTests
                 new ProjectInfo { Path = "Alpha/Alpha.csproj", TransitiveProjectReferences = ["Shared/Shared.csproj"] },
                 Root, "inputs", new InventoryOptions());
 
-        public void Dispose() => Directory.Delete(Root, recursive: true);
+        public void Dispose() => _directory.Dispose();
     }
 
     [Test]

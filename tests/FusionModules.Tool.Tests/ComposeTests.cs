@@ -90,6 +90,51 @@ public class ComposeTests
     }
 
     [Test]
+    public async Task Values_StayAsWritten_AndAServicesOwnKeysWinOverMergedOnes()
+    {
+        using var fixture = new Fixture(("docker-compose.yml", """
+            x-common: &common
+              image: base
+              environment:
+                VERSION: 1.10
+            x-debug: &debug
+              image: debug
+              environment:
+                DEBUG: true
+            services:
+              orders:
+                <<: [*common, *debug]
+                environment:
+                  EMPTY:
+                  TILDE: ~
+                  QUOTED: "null"
+            """));
+
+        var orders = ComposeReader.FromYaml([fixture["docker-compose.yml"]]).Single();
+
+        // The earlier merged mapping over the later one; the service's own environment over both.
+        await Assert.That(orders.Image).IsEqualTo("base");
+        await Assert.That(orders.Environment.Keys).IsEquivalentTo(["EMPTY", "TILDE", "QUOTED"]);
+        await Assert.That(orders.Environment["EMPTY"]).IsNull();
+        await Assert.That(orders.Environment["TILDE"]).IsNull();
+        await Assert.That(orders.Environment["QUOTED"]).IsEqualTo("null");
+
+        using var shared = new Fixture(("docker-compose.yml", """
+            x-common: &common
+              environment:
+                VERSION: 1.10
+                DEBUG: true
+            services:
+              orders:
+                <<: *common
+            """));
+
+        var environment = ComposeReader.FromYaml([shared["docker-compose.yml"]]).Single().Environment;
+        await Assert.That(environment["VERSION"]).IsEqualTo("1.10");
+        await Assert.That(environment["DEBUG"]).IsEqualTo("true");
+    }
+
+    [Test]
     public async Task AServicesEnvironmentLines_AreFoundAsYaml_WhateverTheIndentation()
     {
         // Four spaces, a list and a map, and the same variable in another service: only the service's own.

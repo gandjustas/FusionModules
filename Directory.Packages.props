@@ -94,9 +94,12 @@
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.14" />
   </ItemGroup>
 
-  <!-- FusionModules.Tool: compose files, when the docker CLI is not there to normalise them. -->
+  <!-- FusionModules.Tool: compose files, when the docker CLI is not there to normalise them, and the lines of appsettings keys. -->
   <ItemGroup>
-    <PackageVersion Include="YamlDotNet" Version="16.3.0" />
+    <PackageVersion Include="Meziantou.Framework.Yaml" Version="2.0.18" />
+    <PackageVersion Include="Meziantou.Framework.Language.Json" Version="4.0.14" />
+    <!-- FusionModules.Tool.Tests: the temporary folders of the tests. -->
+    <PackageVersion Include="Meziantou.Framework.TemporaryDirectory" Version="3.0.19" />
     <!-- Where a user-secrets id's store is, on every OS, as the configuration provider finds it. -->
     <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.14" />
   </ItemGroup>

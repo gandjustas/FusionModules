@@ -1,3 +1,5 @@
+using Meziantou.Framework;
+
 namespace FusionModules.Tool.Tests;
 
 /// <summary>
@@ -9,7 +11,9 @@ public class CompatibilityTests
     /// <summary>A solution's folder: Alpha and Beta, each a module in its own project, and Shared.</summary>
     private sealed class Solution : IDisposable
     {
-        public string Root { get; } = Directory.CreateTempSubdirectory("fm-compatibility-").FullName;
+        private readonly TemporaryDirectory _directory = TemporaryDirectory.Create();
+
+        public string Root => _directory.FullPath.Value;
 
         public Solution()
         {
@@ -42,7 +46,7 @@ public class CompatibilityTests
         public List<Card> Find(InventoryDocument inventory) =>
             Compatibility.Find(inventory, inventory.Hosts, new View(Root), Root);
 
-        public void Dispose() => Directory.Delete(Root, recursive: true);
+        public void Dispose() => _directory.Dispose();
     }
 
     /// <summary>Each service owns its own folder.</summary>

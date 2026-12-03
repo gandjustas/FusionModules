@@ -1,3 +1,5 @@
+using Meziantou.Framework;
+
 namespace FusionModules.Tool.Tests;
 
 /// <summary>MODULE-JOIN markers: written above their statement, read back, taken out and written anew alike.</summary>
@@ -20,67 +22,55 @@ public class MarkerTests
     [Test]
     public async Task AMarker_StandsAboveItsStatement_NamesThePlacesAsTheyAreAfterIt_AndIsReadBack()
     {
-        var root = Directory.CreateTempSubdirectory("markers").FullName;
-        try
-        {
-            var file = Path.Combine(root, "Basket.cs");
-            await File.WriteAllTextAsync(file, "class Basket\n{\n    services.AddScoped<IEmailSender, SmtpSender>();\n}\nclass Sender\n{\npublic Sender(IEmailSender sender)\n}\n");
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        var file = Path.Combine(root, "Basket.cs");
+        await File.WriteAllTextAsync(file, "class Basket\n{\n    services.AddScoped<IEmailSender, SmtpSender>();\n}\nclass Sender\n{\npublic Sender(IEmailSender sender)\n}\n");
 
-            Markers.Insert(root, [Collision("Basket.cs", 7)]);
-            var markers = Markers.Read(root);
+        Markers.Insert(root, [Collision("Basket.cs", 7)]);
+        var markers = Markers.Read(root);
 
-            await Assert.That(markers.Count).IsEqualTo(1);
-            var marker = markers[0];
-            await Assert.That(marker.Kind).IsEqualTo("service-collision");
-            await Assert.That(marker.Line).IsEqualTo(3);
-            await Assert.That(marker.Text).Contains("Then delete this comment.");
-            await Assert.That(marker.Text).DoesNotContain("TODO");
-            var lines = await File.ReadAllLinesAsync(file);
-            await Assert.That(lines[marker.EndLine]).IsEqualTo("    services.AddScoped<IEmailSender, SmtpSender>();");
+        await Assert.That(markers.Count).IsEqualTo(1);
+        var marker = markers[0];
+        await Assert.That(marker.Kind).IsEqualTo("service-collision");
+        await Assert.That(marker.Line).IsEqualTo(3);
+        await Assert.That(marker.Text).Contains("Then delete this comment.");
+        await Assert.That(marker.Text).DoesNotContain("TODO");
+        var lines = await File.ReadAllLinesAsync(file);
+        await Assert.That(lines[marker.EndLine]).IsEqualTo("    services.AddScoped<IEmailSender, SmtpSender>();");
 
-            // The second place is named where it is once the marker is in.
-            var sender = Array.FindIndex(lines, line => line.StartsWith("public Sender(", StringComparison.Ordinal)) + 1;
-            await Assert.That(marker.Text).Contains($"Basket.cs:{sender}");
-            await Assert.That(marker.OneLine).StartsWith("Basket.cs:3 service-collision — IEmailSender");
+        // The second place is named where it is once the marker is in.
+        var sender = Array.FindIndex(lines, line => line.StartsWith("public Sender(", StringComparison.Ordinal)) + 1;
+        await Assert.That(marker.Text).Contains($"Basket.cs:{sender}");
+        await Assert.That(marker.OneLine).StartsWith("Basket.cs:3 service-collision — IEmailSender");
 
-            // Taken out, the code is as it was; written again, the same.
-            var withMarker = await File.ReadAllTextAsync(file);
-            Markers.StripAll(root);
-            await Assert.That(Markers.Read(root).Count).IsEqualTo(0);
-            Markers.Insert(root, [Collision("Basket.cs", 7)]);
-            await Assert.That(await File.ReadAllTextAsync(file)).IsEqualTo(withMarker);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        // Taken out, the code is as it was; written again, the same.
+        var withMarker = await File.ReadAllTextAsync(file);
+        Markers.StripAll(root);
+        await Assert.That(Markers.Read(root).Count).IsEqualTo(0);
+        Markers.Insert(root, [Collision("Basket.cs", 7)]);
+        await Assert.That(await File.ReadAllTextAsync(file)).IsEqualTo(withMarker);
     }
 
     [Test]
     public async Task WithTheSolutionBelowTheRepositorysRoot_PlacesAreNamedFromTheRoot_WhereAReaderStands()
     {
-        var repository = Directory.CreateTempSubdirectory("markers").FullName;
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(repository, ".git"));
-            var root = Path.Combine(repository, "src");
-            Directory.CreateDirectory(Path.Combine(root, "Basket"));
-            await File.WriteAllTextAsync(Path.Combine(root, "Basket", "Basket.cs"), "class Basket\n{\n    services.AddScoped<IEmailSender, SmtpSender>();\n}\nclass Sender\n{\npublic Sender(IEmailSender sender)\n}\n");
+        using var temporary = TemporaryDirectory.Create();
+        var repository = temporary.FullPath.Value;
+        Directory.CreateDirectory(Path.Combine(repository, ".git"));
+        var root = Path.Combine(repository, "src");
+        Directory.CreateDirectory(Path.Combine(root, "Basket"));
+        await File.WriteAllTextAsync(Path.Combine(root, "Basket", "Basket.cs"), "class Basket\n{\n    services.AddScoped<IEmailSender, SmtpSender>();\n}\nclass Sender\n{\npublic Sender(IEmailSender sender)\n}\n");
 
-            Markers.Insert(root, [Collision("Basket/Basket.cs", 7)]);
-            var marker = Markers.Read(root).Single();
+        Markers.Insert(root, [Collision("Basket/Basket.cs", 7)]);
+        var marker = Markers.Read(root).Single();
 
-            await Assert.That(marker.File).IsEqualTo("src/Basket/Basket.cs");
-            await Assert.That(marker.Text).Contains("At src/Basket/Basket.cs:");
-            await Assert.That(marker.Text).DoesNotContain("At Basket/Basket.cs:");
+        await Assert.That(marker.File).IsEqualTo("src/Basket/Basket.cs");
+        await Assert.That(marker.Text).Contains("At src/Basket/Basket.cs:");
+        await Assert.That(marker.Text).DoesNotContain("At Basket/Basket.cs:");
 
-            var block = string.Join("\n", Markers.Lines(Collision("Basket/Basket.cs"), (_, line) => line, "", root));
-            await Assert.That(block).Contains("At src/Basket/Basket.cs:3, now:");
-        }
-        finally
-        {
-            Directory.Delete(repository, recursive: true);
-        }
+        var block = string.Join("\n", Markers.Lines(Collision("Basket/Basket.cs"), (_, line) => line, "", root));
+        await Assert.That(block).Contains("At src/Basket/Basket.cs:3, now:");
     }
 
     [Test]

@@ -1,3 +1,5 @@
+using Meziantou.Framework;
+
 namespace FusionModules.Tool.Tests;
 
 /// <summary>What `dotnet modules convert` decides before it opens a solution.</summary>
@@ -97,27 +99,21 @@ public class ConvertTests
     [Test]
     public async Task TheFingerprint_NamesWhatChanged_AddedAndRemoved()
     {
-        var root = Directory.CreateTempSubdirectory("fingerprint").FullName;
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root, "src", "obj"));
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "Program.cs"), "var a = 1;");
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "Old.cs"), "class Old { }");
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "obj", "Generated.cs"), "class G { }");
-            var before = SourceFingerprint.Of(root);
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        Directory.CreateDirectory(Path.Combine(root, "src", "obj"));
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "Program.cs"), "var a = 1;");
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "Old.cs"), "class Old { }");
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "obj", "Generated.cs"), "class G { }");
+        var before = SourceFingerprint.Of(root);
 
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "Program.cs"), "var a = 2;");
-            File.Delete(Path.Combine(root, "src", "Old.cs"));
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "New.cs"), "class New { }");
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "obj", "Generated.cs"), "class G2 { }");
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "Program.cs"), "var a = 2;");
+        File.Delete(Path.Combine(root, "src", "Old.cs"));
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "New.cs"), "class New { }");
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "obj", "Generated.cs"), "class G2 { }");
 
-            await Assert.That(before.Keys).DoesNotContain("src/obj/Generated.cs");
-            await Assert.That(SourceFingerprint.Changed(before, root)).IsEquivalentTo(["src/New.cs", "src/Old.cs", "src/Program.cs"]);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        await Assert.That(before.Keys).DoesNotContain("src/obj/Generated.cs");
+        await Assert.That(SourceFingerprint.Changed(before, root)).IsEquivalentTo(["src/New.cs", "src/Old.cs", "src/Program.cs"]);
     }
 
     [Test]
@@ -125,76 +121,64 @@ public class ConvertTests
     {
         // ms-sample in round 6, README §6: convert without --keep-contexts made Basket's DbSets
         // extension members, then join --keep-contexts said "left as they are (no MOD0016)".
-        var root = Directory.CreateTempSubdirectory("prepared").FullName;
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root, "src", "Basket", "Data"));
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "Basket", "Data", "BasketDataBaseContextExtensions.cs"), """
-                using Microsoft.EntityFrameworkCore;
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        Directory.CreateDirectory(Path.Combine(root, "src", "Basket", "Data"));
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "Basket", "Data", "BasketDataBaseContextExtensions.cs"), """
+            using Microsoft.EntityFrameworkCore;
 
-                namespace BasketService.Data;
+            namespace BasketService.Data;
 
-                public static class BasketDataBaseContextExtensions
-                {
-                    public static DbSet<Product> Products(this DbContext context) => context.Set<Product>();
-                }
-                """);
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "Basket", "Data", "BasketDataBaseContext.cs"), """
-                public class BasketDataBaseContext(DbContextOptions<BasketDataBaseContext> options) : DbContext(options)
-                {
-                    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.ApplyConfigurationsFromAssembly(typeof(BasketDataBaseContext).Assembly);
-                }
-                """);
+            public static class BasketDataBaseContextExtensions
+            {
+                public static DbSet<Product> Products(this DbContext context) => context.Set<Product>();
+            }
+            """);
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "Basket", "Data", "BasketDataBaseContext.cs"), """
+            public class BasketDataBaseContext(DbContextOptions<BasketDataBaseContext> options) : DbContext(options)
+            {
+                protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.ApplyConfigurationsFromAssembly(typeof(BasketDataBaseContext).Assembly);
+            }
+            """);
 
-            var prepared = Converter.PreparedContexts(root);
-            await Assert.That(prepared).IsEquivalentTo(["src/Basket/Data/BasketDataBaseContextExtensions.cs"]);
-            await Assert.That(Converter.KeepContextsNote(prepared)).Contains("an earlier convert without the flag made the DbSets extension members already (src/Basket/Data/BasketDataBaseContextExtensions.cs)");
-            await Assert.That(Converter.KeepContextsNote([])).IsEqualTo("--keep-contexts: the services' DbContexts are left as they are (no MOD0016)");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        var prepared = Converter.PreparedContexts(root);
+        await Assert.That(prepared).IsEquivalentTo(["src/Basket/Data/BasketDataBaseContextExtensions.cs"]);
+        await Assert.That(Converter.KeepContextsNote(prepared)).Contains("an earlier convert without the flag made the DbSets extension members already (src/Basket/Data/BasketDataBaseContextExtensions.cs)");
+        await Assert.That(Converter.KeepContextsNote([])).IsEqualTo("--keep-contexts: the services' DbContexts are left as they are (no MOD0016)");
     }
 
     /// <summary>A registration of the service's own that convert kept back is a marker in Program.cs, read back as one.</summary>
     [Test]
     public async Task Convert_ARegistrationOfItsOwnKeptBack_IsAMarkerAboveIt()
     {
-        var root = Directory.CreateTempSubdirectory("convert-marker").FullName;
-        try
-        {
-            var service = Path.Combine(root, "Basket");
-            Directory.CreateDirectory(service);
-            const string program = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddBasketCache();\nvar app = builder.Build();\napp.Run();\n";
-            const string module = "using FusionModules;\n\ninternal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.Services.AddBasketStore();\n    }\n}\n";
-            await File.WriteAllTextAsync(Path.Combine(service, "Program.cs"), program);
-            await File.WriteAllTextAsync(Path.Combine(service, "Module.cs"), module);
-            var report = new ConvertReport { Root = root };
-            var conversion = new ServiceConversion { Project = "Basket/Basket.csproj", Service = "basket", Outcome = "converted" };
-            conversion.Remaining.Add(new RemainingStatement("Program.cs:2", "builder.Services.AddBasketCache();", "AddBasketCache: added the service's own (inventory), and stays for another reason: it shares a statement with what may not move, or comes after a contract that stays", OwnKeptBack: true));
-            conversion.Remaining.Add(new RemainingStatement("Program.cs:1", "builder.Services.AddServiceDefaults();", "AddServiceDefaults: the whole application's"));
-            report.Services.Add(conversion);
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        var service = Path.Combine(root, "Basket");
+        Directory.CreateDirectory(service);
+        const string program = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddBasketCache();\nvar app = builder.Build();\napp.Run();\n";
+        const string module = "using FusionModules;\n\ninternal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.Services.AddBasketStore();\n    }\n}\n";
+        await File.WriteAllTextAsync(Path.Combine(service, "Program.cs"), program);
+        await File.WriteAllTextAsync(Path.Combine(service, "Module.cs"), module);
+        var report = new ConvertReport { Root = root };
+        var conversion = new ServiceConversion { Project = "Basket/Basket.csproj", Service = "basket", Outcome = "converted" };
+        conversion.Remaining.Add(new RemainingStatement("Program.cs:2", "builder.Services.AddBasketCache();", "AddBasketCache: added the service's own (inventory), and stays for another reason: it shares a statement with what may not move, or comes after a contract that stays", OwnKeptBack: true));
+        conversion.Remaining.Add(new RemainingStatement("Program.cs:1", "builder.Services.AddServiceDefaults();", "AddServiceDefaults: the whole application's"));
+        report.Services.Add(conversion);
 
-            Markers.Insert(root, Cards.ConvertStatements(report));
-            var markers = Markers.Read(root);
+        Markers.Insert(root, Cards.ConvertStatements(report));
+        var markers = Markers.Read(root);
 
-            await Assert.That(markers.Count).IsEqualTo(1);
-            await Assert.That(markers[0].File).IsEqualTo("Basket/Program.cs");
-            await Assert.That(markers[0].Line).IsEqualTo(2);
-            await Assert.That(markers[0].Text).Contains("builder.Services.AddBasketCache();");
-            var lines = await File.ReadAllLinesAsync(Path.Combine(service, "Program.cs"));
-            await Assert.That(lines[markers[0].EndLine]).IsEqualTo("builder.Services.AddBasketCache();");
+        await Assert.That(markers.Count).IsEqualTo(1);
+        await Assert.That(markers[0].File).IsEqualTo("Basket/Program.cs");
+        await Assert.That(markers[0].Line).IsEqualTo(2);
+        await Assert.That(markers[0].Text).Contains("builder.Services.AddBasketCache();");
+        var lines = await File.ReadAllLinesAsync(Path.Combine(service, "Program.cs"));
+        await Assert.That(lines[markers[0].EndLine]).IsEqualTo("builder.Services.AddBasketCache();");
 
-            // Its reason gone — the statement moved as the marker says —, it is not written again.
-            Markers.StripAll(root);
-            await File.WriteAllTextAsync(Path.Combine(service, "Program.cs"), program.Replace("builder.Services.AddBasketCache();\n", "", StringComparison.Ordinal));
-            await Assert.That(Cards.ConvertStatements(report).Count).IsEqualTo(0);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        // Its reason gone — the statement moved as the marker says —, it is not written again.
+        Markers.StripAll(root);
+        await File.WriteAllTextAsync(Path.Combine(service, "Program.cs"), program.Replace("builder.Services.AddBasketCache();\n", "", StringComparison.Ordinal));
+        await Assert.That(Cards.ConvertStatements(report).Count).IsEqualTo(0);
     }
 
     [Test]
@@ -217,22 +201,16 @@ public class ConvertTests
     {
         // mgms: ConfigureMinigmzServices calls AddHostedService<AccessListSubscriber>(), whose
         // descriptor's ServiceType is IHostedService: a guard on ServiceType never returns.
-        var root = Directory.CreateTempSubdirectory("convert-hosted").FullName;
-        try
-        {
-            var file = Path.Combine(root, "StartupExtension.cs");
-            await File.WriteAllTextAsync(file, "public static class StartupExtension\n{\n    public static IServiceCollection ConfigureMinigmzServices(this IServiceCollection services)\n    {\n        services.AddAuthentication().AddJwtBearer();\n        services.AddHostedService<AccessListSubscriber>();\n        return services;\n    }\n}\n");
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        var file = Path.Combine(root, "StartupExtension.cs");
+        await File.WriteAllTextAsync(file, "public static class StartupExtension\n{\n    public static IServiceCollection ConfigureMinigmzServices(this IServiceCollection services)\n    {\n        services.AddAuthentication().AddJwtBearer();\n        services.AddHostedService<AccessListSubscriber>();\n        return services;\n    }\n}\n");
 
-            var card = Cards.SharedHostedOnce(new View(root), "minigmz.utils", "ConfigureMinigmzServices", ["game-dice", "game-coinflip"], root);
+        var card = Cards.SharedHostedOnce(new View(root), "minigmz.utils", "ConfigureMinigmzServices", ["game-dice", "game-coinflip"], root);
 
-            await Assert.That(card).IsNotNull();
-            await Assert.That(card!.Places[0].Became).Contains("services.Any(d => d.ImplementationType == typeof(AccessListSubscriber))");
-            await Assert.That(card.Why).Contains("once however often");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        await Assert.That(card).IsNotNull();
+        await Assert.That(card!.Places[0].Became).Contains("services.Any(d => d.ImplementationType == typeof(AccessListSubscriber))");
+        await Assert.That(card.Why).Contains("once however often");
     }
 
     private sealed class View(string root) : ISolutionView
@@ -246,42 +224,36 @@ public class ConvertTests
     public async Task UserSecretIds_AreTheEvaluatedOnes_AndTheirLineIsWhereverItIsSet()
     {
         // B sets its id in a Directory.Build.props of its own: the project file has none to read.
-        var root = Directory.CreateTempSubdirectory("secrets").FullName;
-        try
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        foreach (var (service, project, props) in new[] { ("A", "<Project><PropertyGroup><UserSecretsId>id-a</UserSecretsId></PropertyGroup></Project>", null), ("B", "<Project />", "<Project>\n  <PropertyGroup>\n    <UserSecretsId>id-b</UserSecretsId>\n  </PropertyGroup>\n</Project>") })
         {
-            foreach (var (service, project, props) in new[] { ("A", "<Project><PropertyGroup><UserSecretsId>id-a</UserSecretsId></PropertyGroup></Project>", null), ("B", "<Project />", "<Project>\n  <PropertyGroup>\n    <UserSecretsId>id-b</UserSecretsId>\n  </PropertyGroup>\n</Project>") })
+            Directory.CreateDirectory(Path.Combine(root, service));
+            await File.WriteAllTextAsync(Path.Combine(root, service, $"{service}.csproj"), project);
+            await File.WriteAllTextAsync(Path.Combine(root, service, "Module.cs"), "internal sealed class Module : ModuleBase\n{\n}\n");
+            if (props is not null)
             {
-                Directory.CreateDirectory(Path.Combine(root, service));
-                await File.WriteAllTextAsync(Path.Combine(root, service, $"{service}.csproj"), project);
-                await File.WriteAllTextAsync(Path.Combine(root, service, "Module.cs"), "internal sealed class Module : ModuleBase\n{\n}\n");
-                if (props is not null)
-                {
-                    await File.WriteAllTextAsync(Path.Combine(root, service, "Directory.Build.props"), props);
-                }
+                await File.WriteAllTextAsync(Path.Combine(root, service, "Directory.Build.props"), props);
             }
-
-            var before = new InventoryDocument
-            {
-                Tool = "test",
-                Root = root,
-                Projects =
-                [
-                    new ProjectInfo { Path = "A/A.csproj", Name = "A", Properties = new(StringComparer.Ordinal) { ["UserSecretsId"] = "id-a" } },
-                    new ProjectInfo { Path = "B/B.csproj", Name = "B", Properties = new(StringComparer.Ordinal) { ["UserSecretsId"] = "id-b" } },
-                ],
-            };
-            List<HostInfo> modules = [new() { Service = "a", Project = "A/A.csproj" }, new() { Service = "b", Project = "B/B.csproj" }];
-
-            var card = Compatibility.UserSecrets(before, modules, new OwnView(root), root);
-
-            await Assert.That(card).IsNotNull();
-            await Assert.That(card!.Why).Contains("a id-a").And.Contains("b id-b");
-            await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["A/Module.cs:1", "A/A.csproj:1", "B/Directory.Build.props:3"]);
         }
-        finally
+
+        var before = new InventoryDocument
         {
-            Directory.Delete(root, recursive: true);
-        }
+            Tool = "test",
+            Root = root,
+            Projects =
+            [
+                new ProjectInfo { Path = "A/A.csproj", Name = "A", Properties = new(StringComparer.Ordinal) { ["UserSecretsId"] = "id-a" } },
+                new ProjectInfo { Path = "B/B.csproj", Name = "B", Properties = new(StringComparer.Ordinal) { ["UserSecretsId"] = "id-b" } },
+            ],
+        };
+        List<HostInfo> modules = [new() { Service = "a", Project = "A/A.csproj" }, new() { Service = "b", Project = "B/B.csproj" }];
+
+        var card = Compatibility.UserSecrets(before, modules, new OwnView(root), root);
+
+        await Assert.That(card).IsNotNull();
+        await Assert.That(card!.Why).Contains("a id-a").And.Contains("b id-b");
+        await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["A/Module.cs:1", "A/A.csproj:1", "B/Directory.Build.props:3"]);
     }
 
     private sealed class OwnView(string root) : ISolutionView

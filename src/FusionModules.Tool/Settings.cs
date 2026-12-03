@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Meziantou.Framework.Language;
+using Meziantou.Framework.Language.Json;
 
 namespace FusionModules.Tool;
 
@@ -82,57 +84,52 @@ internal static class AppSettingsReader
             json = json[3..];
         }
 
-        var reader = new Utf8JsonReader(json, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-        var frames = new List<Frame>();
-        try
-        {
-            while (reader.Read())
-            {
-                var top = frames.Count > 0 ? frames[^1] : null;
-                string? at = null;
-                switch (reader.TokenType)
-                {
-                    case JsonTokenType.PropertyName:
-                        top!.Name = reader.GetString();
-                        at = top.Name;
-                        break;
-                    case JsonTokenType.StartObject or JsonTokenType.StartArray:
-                        var segment = top is null ? null : top.Array ? (top.Index++).ToString(System.Globalization.CultureInfo.InvariantCulture) : top.Name;
-                        at = top is { Array: true } ? segment : null;
-                        frames.Add(new Frame { Array = reader.TokenType == JsonTokenType.StartArray, Segment = segment });
-                        break;
-                    case JsonTokenType.EndObject or JsonTokenType.EndArray:
-                        frames.RemoveAt(frames.Count - 1);
-                        break;
-                    default:
-                        at = top is { Array: true } ? (top.Index++).ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
-                        break;
-                }
-
-                // The path of the container the token is in — its own frame left out when it opened one — and the token's name.
-                if (at is not null && string.Equals(string.Join(':', frames.Skip(1).Take(frames.Count - 1 - (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray ? 1 : 0)).Select(frame => frame.Segment).Append(at)), key, StringComparison.OrdinalIgnoreCase))
-                {
-                    return json[..(int)reader.TokenStartIndex].Count((byte)'\n');
-                }
-            }
-        }
-        catch (JsonException)
-        {
-            // Settings that are not JSON have no keys to read: nothing found.
-        }
-
-        return -1;
+        // Comments and trailing commas are read as configuration reads them; a file that does not parse
+        // still has a tree, and the keys before what is wrong in it are found.
+        var tree = JsonSyntaxTree.ParseText(System.Text.Encoding.UTF8.GetString(json));
+        return Find(tree.GetRoot().Value, prefix: null, key) is { } span ? tree.GetLineSpan(span).Start.Line : -1;
     }
 
-    private sealed class Frame
+    /// <summary>The span of the member or array item at <paramref name="key"/> in a value whose own key is <paramref name="prefix"/>.</summary>
+    private static TextSpan? Find(JsonValueSyntax? value, string? prefix, string key)
     {
-        public bool Array { get; init; }
+        switch (value)
+        {
+            case JsonObjectSyntax container:
+                foreach (var member in container.Members)
+                {
+                    if (Match(prefix, member.Name ?? "", key, member.NameToken.Span, member.Value) is { } span)
+                    {
+                        return span;
+                    }
+                }
 
-        public string? Segment { get; init; }
+                break;
+            case JsonArraySyntax array:
+                for (var index = 0; index < array.Elements.Count; index++)
+                {
+                    var element = array.Elements[index];
+                    if (Match(prefix, index.ToString(System.Globalization.CultureInfo.InvariantCulture), key, element.Span, element) is { } span)
+                    {
+                        return span;
+                    }
+                }
 
-        public string? Name { get; set; }
+                break;
+        }
 
-        public int Index { get; set; }
+        return null;
+    }
+
+    private static TextSpan? Match(string? prefix, string segment, string key, TextSpan at, JsonValueSyntax? value)
+    {
+        var path = prefix is null ? segment : prefix + ":" + segment;
+        if (string.Equals(path, key, StringComparison.OrdinalIgnoreCase))
+        {
+            return at;
+        }
+
+        return key.StartsWith(path + ":", StringComparison.OrdinalIgnoreCase) ? Find(value, path, key) : null;
     }
 
     /// <summary>An environment variable name as a configuration key: ConnectionStrings__db is ConnectionStrings:db.</summary>

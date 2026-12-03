@@ -1,3 +1,5 @@
+using Meziantou.Framework;
+
 namespace FusionModules.Tool.Tests;
 
 /// <summary>Settings reads made of constants: seen as reads of their key, and renamed for a module in their own form.</summary>
@@ -5,16 +7,15 @@ public class ConfigReadsTests
 {
     private static ConfigReads Reads(params string[] sources)
     {
-        var root = Directory.CreateTempSubdirectory("reads").FullName;
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
         var files = sources.Select((source, index) =>
         {
             var file = Path.Combine(root, $"F{index}.cs");
             File.WriteAllText(file, source);
             return file;
         }).ToList();
-        var reads = ConfigReads.Of(files);
-        Directory.Delete(root, recursive: true);
-        return reads;
+        return ConfigReads.Of(files);
     }
 
     private const string Constants = """

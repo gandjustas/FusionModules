@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="TUnit" />
+    <PackageReference Include="Meziantou.Framework.TemporaryDirectory" />
   </ItemGroup>
 
   <!-- The end-to-end tests run the tool over samples/, a repository directory rather than build output. -->

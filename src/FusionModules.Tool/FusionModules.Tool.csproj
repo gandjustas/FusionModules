@@ -26,7 +26,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="Meziantou.Framework.Yaml" />
+    <PackageReference Include="Meziantou.Framework.Language.Json" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
     <!-- `dotnet modules convert`: the solution opened with MSBuild, MOD0015's and MOD0016's fixes run in-process. -->
     <PackageReference Include="Microsoft.Build.Locator" />

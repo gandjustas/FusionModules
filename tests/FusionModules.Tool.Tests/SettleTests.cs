@@ -1,3 +1,5 @@
+using Meziantou.Framework;
+
 namespace FusionModules.Tool.Tests;
 
 /// <summary>The rule of 29.11.2026: the tool's own edit, a line of the report, or a marker.</summary>
@@ -52,41 +54,35 @@ public class SettleTests
     [Test]
     public async Task AnEdit_IsMadeWhereItsLineIs_OrWhereItsTextMovedTo_AndUndone()
     {
-        var root = Directory.CreateTempSubdirectory("settle").FullName;
-        try
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        var file = Path.Combine(root, "Program.cs");
+        const string text = "var builder = WebApplication.CreateBuilder(args);\r\n    builder.Services.AddGrpcClient<CatalogClient>(o => { });\r\nbuilder.Services.AddScoped<Old>();\r\nvar app = builder.Build();\r\n";
+        await File.WriteAllTextAsync(file, text);
+        var card = new Card
         {
-            var file = Path.Combine(root, "Program.cs");
-            const string text = "var builder = WebApplication.CreateBuilder(args);\r\n    builder.Services.AddGrpcClient<CatalogClient>(o => { });\r\nbuilder.Services.AddScoped<Old>();\r\nvar app = builder.Build();\r\n";
-            await File.WriteAllTextAsync(file, text);
-            var card = new Card
-            {
-                Kind = "grpc-client",
-                Places =
-                [
-                    // Its line moved by two: found by its text.
-                    Place("Program.cs", 4, "builder.Services.AddGrpcClient<CatalogClient>(o => { });", "builder.Services.AddGrpcClient<CatalogClient>(\"basket.CatalogClient\", o => { });"),
-                    new CardPlace { File = "Program.cs", Line = 3, Quote = "builder.Services.AddScoped<Old>();", Was = "builder.Services.AddScoped<Old>();", Removed = true },
-                    Place("Program.cs", 4, "var app = builder.Build();", "builder.Services.AddScoped<New>();\nvar app = builder.Build();"),
-                ],
-            };
+            Kind = "grpc-client",
+            Places =
+            [
+                // Its line moved by two: found by its text.
+                Place("Program.cs", 4, "builder.Services.AddGrpcClient<CatalogClient>(o => { });", "builder.Services.AddGrpcClient<CatalogClient>(\"basket.CatalogClient\", o => { });"),
+                new CardPlace { File = "Program.cs", Line = 3, Quote = "builder.Services.AddScoped<Old>();", Was = "builder.Services.AddScoped<Old>();", Removed = true },
+                Place("Program.cs", 4, "var app = builder.Build();", "builder.Services.AddScoped<New>();\nvar app = builder.Build();"),
+            ],
+        };
 
-            var originals = Settle.Apply(root, card);
+        var originals = Settle.Apply(root, card);
 
-            await Assert.That(originals).IsNotNull();
-            await Assert.That(await File.ReadAllTextAsync(file)).IsEqualTo("var builder = WebApplication.CreateBuilder(args);\r\n    builder.Services.AddGrpcClient<CatalogClient>(\"basket.CatalogClient\", o => { });\r\nbuilder.Services.AddScoped<New>();\r\nvar app = builder.Build();\r\n");
+        await Assert.That(originals).IsNotNull();
+        await Assert.That(await File.ReadAllTextAsync(file)).IsEqualTo("var builder = WebApplication.CreateBuilder(args);\r\n    builder.Services.AddGrpcClient<CatalogClient>(\"basket.CatalogClient\", o => { });\r\nbuilder.Services.AddScoped<New>();\r\nvar app = builder.Build();\r\n");
 
-            Settle.Undo(originals!);
-            await Assert.That(await File.ReadAllTextAsync(file)).IsEqualTo(text);
+        Settle.Undo(originals!);
+        await Assert.That(await File.ReadAllTextAsync(file)).IsEqualTo(text);
 
-            // A line not there once: nothing written.
-            card.Places.Add(Place("Program.cs", 1, "builder.Services.AddNothing();", "builder.Services.AddSomething();"));
-            await Assert.That(Settle.Apply(root, card)).IsNull();
-            await Assert.That(await File.ReadAllTextAsync(file)).IsEqualTo(text);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        // A line not there once: nothing written.
+        card.Places.Add(Place("Program.cs", 1, "builder.Services.AddNothing();", "builder.Services.AddSomething();"));
+        await Assert.That(Settle.Apply(root, card)).IsNull();
+        await Assert.That(await File.ReadAllTextAsync(file)).IsEqualTo(text);
     }
 
     [Test]
@@ -94,25 +90,19 @@ public class SettleTests
     {
         // MultiShop: the default scheme's places name each API's Program.cs, which went; the
         // statement is in its module now.
-        var root = Directory.CreateTempSubdirectory("settle").FullName;
-        try
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        Directory.CreateDirectory(Path.Combine(root, "Basket"));
+        var module = Path.Combine(root, "Basket", "Module.cs");
+        await File.WriteAllTextAsync(module, "class Module\n{\n        builder.Services.AddAuthentication(\"BasketBearer\").AddJwtBearer(\"BasketBearer\", o => { });\n}\n");
+        var card = new Card
         {
-            Directory.CreateDirectory(Path.Combine(root, "Basket"));
-            var module = Path.Combine(root, "Basket", "Module.cs");
-            await File.WriteAllTextAsync(module, "class Module\n{\n        builder.Services.AddAuthentication(\"BasketBearer\").AddJwtBearer(\"BasketBearer\", o => { });\n}\n");
-            var card = new Card
-            {
-                Kind = "auth-scheme",
-                Places = [Place("Basket/Program.cs", 12, "builder.Services.AddAuthentication(\"BasketBearer\").AddJwtBearer(\"BasketBearer\", o => { });", "builder.Services.AddAuthentication().AddJwtBearer(\"BasketBearer\", o => { });")],
-            };
+            Kind = "auth-scheme",
+            Places = [Place("Basket/Program.cs", 12, "builder.Services.AddAuthentication(\"BasketBearer\").AddJwtBearer(\"BasketBearer\", o => { });", "builder.Services.AddAuthentication().AddJwtBearer(\"BasketBearer\", o => { });")],
+        };
 
-            await Assert.That(Settle.Apply(root, card)).IsNotNull();
-            await Assert.That(await File.ReadAllTextAsync(module)).Contains("        builder.Services.AddAuthentication().AddJwtBearer(\"BasketBearer\", o => { });");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        await Assert.That(Settle.Apply(root, card)).IsNotNull();
+        await Assert.That(await File.ReadAllTextAsync(module)).Contains("        builder.Services.AddAuthentication().AddJwtBearer(\"BasketBearer\", o => { });");
     }
 
     [Test]
