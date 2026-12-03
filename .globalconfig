@@ -41,10 +41,10 @@ dotnet_diagnostic.Proj0243.severity = none
 dotnet_diagnostic.Proj6014.severity = none
 # EF Core's own analyzers are not added: the EF projects are thin and covered by the rest.
 dotnet_diagnostic.Proj1001.severity = none
+# SonarAnalyzer.CSharp is not added: its license does not allow an AI to analyze what it reports.
+dotnet_diagnostic.Proj1003.severity = none
 # A transitive package of the analyzer-testing library, not referenced by the repository.
 dotnet_diagnostic.Proj0501.severity = none
-# The analyzer's license acknowledgment for SonarAnalyzer.CSharp: the owner's decision, not the build's.
-dotnet_diagnostic.Proj0503.severity = none
 
 # --- What the analyzer cannot see or gets wrong ---
 

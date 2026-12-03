@@ -1366,9 +1366,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
                 }
             }
 
-#pragma warning disable S4143 // The values set above guard a recursion that reaches this method again; this is its ownership.
             _bodies[method] = ownership;
-#pragma warning restore S4143
             _contracts[method] = contracts;
             if (statements is not null)
             {

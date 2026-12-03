@@ -788,9 +788,7 @@ internal static class WebProbe
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             // The program's own middleware, before the host adds what it adds while building.
-#pragma warning disable S2696 // One application per probe process: the filter reports to the probe's own static state.
             programPipeline = WebMarks.Pipeline(Application())?.Components.Count;
-#pragma warning restore S2696
             try
             {
                 next(app);

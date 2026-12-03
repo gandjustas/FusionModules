@@ -92,9 +92,7 @@ internal static class TopologyConventions
 
         var depth = 0;
         var start = 0;
-#pragma warning disable S8969 // Not null here in one compilation of this shared file; the null-forgiving operator is for the others.
         for (var i = 0; i <= value!.Length; i++)
-#pragma warning restore S8969
         {
             var c = i < value.Length ? value[i] : ';';
             if (c == '<')
