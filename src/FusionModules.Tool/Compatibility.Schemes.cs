@@ -63,6 +63,26 @@ internal static partial class Compatibility
                 if (common.Count > 0)
                 {
                     var services = sites.Select(site => site.Service).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+                    // Called from each service's program alone, in one text: what join puts in the host's
+                    // program once — the scheme registered once for the process. A line, not a marker
+                    // (progcoder's AddAuthenticationAndAuthorization, mgms's AddMinigmzJwtBearer).
+                    var calls = ProgramCalls(view, files, common, services);
+                    if (calls is { } once)
+                    {
+                        yield return new Card
+                        {
+                            Kind = "auth-scheme",
+                            Key = $"auth-scheme|{name}",
+                            Title = $"The authentication scheme '{name}' is registered by shared code that {string.Join(", ", services)} each call from their program alike: {once}",
+                            Why = "One host's program makes that call once: join puts the programs' one statement in it once, and the scheme is registered once for every module.",
+                            Choice = "Nothing before join; keep the call in each service's program, the same in each.",
+                            Services = [with(global::System.StringComparer.Ordinal), .. services],
+                            Places = [.. common],
+                        };
+                        continue;
+                    }
+
                     yield return new Card
                     {
                         Kind = "auth-scheme",
@@ -72,7 +92,8 @@ internal static partial class Compatibility
                         Title = $"The authentication scheme '{name}' is registered by shared code that {string.Join(", ", services)} each call, and one process has one scheme of a name",
                         Why = $"{string.Join(", ", sites.Select(site => $"{site.Service}: {site.Handler}"))}. In one host the second module's call stops the start: \"Scheme already exists: {name}\". " +
                               "The shared code is every module's, so convert gives it no module's name.",
-                        Choice = $"Either register '{name}' once for the process — out of the modules, in the host — with options every module can take (an audience each module checks in its own policy, say); or let the shared code take a scheme name from its caller, and have each module pass its own and authorize by it ([Authorize(AuthenticationSchemes = ...)], RequireAuthorization).",
+                        Choice = $"Either call the shared code that registers '{name}' from each service's Program.cs, and from nowhere in the module's code, with the same text in every program (options every module can take: an audience each module checks in its own policy, say) — join puts that one statement in the host's program once; or let the shared code take a scheme name from its caller, and have each module pass its own and authorize by it ([Authorize(AuthenticationSchemes = ...)], RequireAuthorization). A guard that registers it once at run time is not seen: until join, each service runs alone." +
+                                 (ModuleCalls(view, files, common, services) is { Count: > 0 } called ? $" The services call it at {string.Join(", ", called)}." : string.Empty),
                         Services = [with(global::System.StringComparer.Ordinal), .. services],
                         Places = [.. common, .. found.Select(item => Waiting(view, item.File, item.Line, files.Lines(item.File)[item.Line]))],
                     };
@@ -173,6 +194,105 @@ internal static partial class Compatibility
             };
         }
     }
+
+    /// <summary>
+    /// The one statement every service's program calls the registering shared code by — the method
+    /// around a registration, or a shared method that calls it, transitively — when each service calls
+    /// it only so: top-level statements of its Program.cs, the same text in each. Null otherwise: a
+    /// call from the service's other code (its module's, once converted), or programs that differ.
+    /// </summary>
+    private static string? ProgramCalls(ISolutionView view, SourceFiles files, List<CardPlace> registrations, List<string> services)
+    {
+        if (SharedMethods(view, files, registrations) is not { } methods)
+        {
+            return null;
+        }
+
+        string? text = null;
+        foreach (var service in services)
+        {
+            var calls = files.Own(service)
+                .SelectMany(file => files.Tree(file).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                    .Where(call => methods.Contains(CalledName(call))).Select(call => (File: file, Call: call)))
+                .ToList();
+            if (calls.Count == 0 || calls.Any(item => !string.Equals(Path.GetFileName(item.File), "Program.cs", StringComparison.OrdinalIgnoreCase) ||
+                                                      item.Call.FirstAncestorOrSelf<GlobalStatementSyntax>() is null))
+            {
+                return null;
+            }
+
+            var statements = string.Join("\n", calls.Select(item => Whitespace.Replace(item.Call.FirstAncestorOrSelf<StatementSyntax>()!.ToString(), "")).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+            if (text is not null && text != statements)
+            {
+                return null;
+            }
+
+            text = statements;
+        }
+
+        return text is null ? null : files.Own(services[0]).SelectMany(file => files.Tree(file).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            .First(call => methods.Contains(CalledName(call))).FirstAncestorOrSelf<StatementSyntax>()!.ToString().Trim();
+    }
+
+    /// <summary>
+    /// The shared methods that register a scheme: around each registration, then their shared callers, transitively; null
+    /// where a registration is in no shared method.
+    /// </summary>
+    private static HashSet<string>? SharedMethods(ISolutionView view, SourceFiles files, List<CardPlace> registrations)
+    {
+        // The shared methods that register it: around each registration, then their shared callers.
+        var methods = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var place in registrations)
+        {
+            var file = files.Shared.FirstOrDefault(candidate => string.Equals(view.Relative(candidate), place.File, StringComparison.OrdinalIgnoreCase));
+            if (file is null)
+            {
+                return null;
+            }
+
+            var tree = files.Tree(file);
+            var position = tree.GetText().Lines[place.Line - 1].Start;
+            if (tree.GetRoot().FindToken(position).Parent?.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { } method)
+            {
+                return null;
+            }
+
+            methods.Add(method.Identifier.ValueText);
+        }
+
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var method in files.Shared.SelectMany(file => files.Tree(file).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()))
+            {
+                if (!methods.Contains(method.Identifier.ValueText) && method.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call => methods.Contains(CalledName(call))))
+                {
+                    grew |= methods.Add(method.Identifier.ValueText);
+                }
+            }
+        }
+
+        return methods;
+    }
+
+    /// <summary>
+    /// Where each module calls the shared code that registers a scheme — progcoder's seven calls of
+    /// AddAuthenticationAndAuthorization, unnamed by the marker (round 6, 2.9).
+    /// </summary>
+    private static List<string> ModuleCalls(ISolutionView view, SourceFiles files, List<CardPlace> registrations, List<string> services) =>
+        SharedMethods(view, files, registrations) is not { } methods ? []
+            : [.. services.SelectMany(service => files.Own(service)
+                .SelectMany(file => files.Tree(file).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                    .Where(call => methods.Contains(CalledName(call)))
+                    .Select(call => $"{view.Relative(file)}:{(call.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}")))
+                .Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    private static string CalledName(InvocationExpressionSyntax call) => call.Expression switch
+    {
+        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+        SimpleNameSyntax simple => simple.Identifier.ValueText,
+        _ => string.Empty,
+    };
 
     /// <summary>The registration line with the module's own scheme name: given in place of the shared one, or first.</summary>
     private static string NameRegistration(string line, Regex registration, string name, string own)

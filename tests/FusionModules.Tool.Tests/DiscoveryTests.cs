@@ -198,6 +198,38 @@ public class DiscoveryTests
     }
 
     [Test]
+    public async Task AnAppHostReadByItsReferences_RunsEachServiceWithItsLaunchProfile()
+    {
+        // ms-sample: the AppHost did not build; the host it referenced was probed without its launch
+        // profile — no ASPNETCORE_HOSTINGSTARTUPASSEMBLIES —, started with no module, and 41 markers followed.
+        using var fixture = new Fixture(
+            ("Shop.slnx", Fixture.Solution("AppHost/AppHost.csproj", "ModulesHost/ModulesHost.csproj")),
+            ("AppHost/AppHost.csproj", Fixture.Executable("Microsoft.NET.Sdk", """
+              <PropertyGroup><IsAspireHost>true</IsAspireHost></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../ModulesHost/ModulesHost.csproj" /></ItemGroup>
+            """)),
+            ("ModulesHost/ModulesHost.csproj", Fixture.Executable()),
+            ("ModulesHost/Properties/launchSettings.json", """
+              {
+                "profiles": {
+                  "http": {
+                    "commandName": "Project",
+                    "applicationUrl": "http://localhost:5080",
+                    "environmentVariables": { "ASPNETCORE_HOSTINGSTARTUPASSEMBLIES": "BasketService;OrderService" }
+                  }
+                }
+              }
+              """));
+
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"]);
+
+        await Assert.That(document.Deployment.ReadBy).IsEqualTo("project-references");
+        var service = document.Deployment.Services.Single();
+        await Assert.That(service.LaunchProfile).IsEqualTo("http");
+        await Assert.That(service.Environment!["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"]).IsEqualTo("BasketService;OrderService");
+    }
+
+    [Test]
     public async Task ComposeFiles_AreTheDeployment_WhenThereIsNoAppHost()
     {
         using var fixture = new Fixture(

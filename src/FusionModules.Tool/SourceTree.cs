@@ -33,7 +33,8 @@ internal static class SourceTree
             ShouldRecursePredicate = (ref FileSystemEntry entry) => !Skipped.Contains(entry.FileName.ToString()),
             ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && FileSystemName.MatchesSimpleExpression(pattern, entry.FileName),
         };
-        return onDisk.Concat(added);
+        // Without the files the run deletes: they are gone for its readers.
+        return Tool.Files.Overlay is { } overlay ? onDisk.Where(file => !overlay.IsDeleted(file)).Concat(added) : onDisk.Concat(added);
     }
 
     /// <summary>The files below each of these folders, each once.</summary>

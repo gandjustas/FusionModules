@@ -45,6 +45,36 @@ internal static class Comparison
         new("error", runtime => runtime.Errors.Select(error => $"{error.Stage}: {error.Type ?? "error"}"), GoneIsNote: true),
     ];
 
+    /// <summary>The probe's stage that reads a section, where it is one of its own.</summary>
+    private static readonly Dictionary<string, string> ReadBy = new(StringComparer.Ordinal)
+    {
+        ["health check"] = "health checks",
+        ["authentication scheme"] = "authentication",
+        ["DbContext"] = "dbcontext",
+        ["endpoint"] = "endpoints",
+        ["registration"] = "services",
+    };
+
+    /// <summary>"health check not compared: not read in catalog (…)" when a side's probe failed to read the section; null otherwise.</summary>
+    private static string? Unread(Section section, IEnumerable<(string Service, ProbeOutput Runtime)> sides)
+    {
+        if (!ReadBy.TryGetValue(section.Name, out var stage))
+        {
+            return null;
+        }
+
+        // Not read: its stage failed and nothing of it came back (endpoints read in part are compared).
+        var failed = sides.Select(side => (side.Service, Error: side.Runtime.Errors.FirstOrDefault(error => error.Stage == stage), Read: section.Lines(side.Runtime).Any()))
+            .Where(side => side.Error is not null && !side.Read).Select(side => (side.Service, side.Error)).ToList();
+        if (failed.Count == 0)
+        {
+            return null;
+        }
+
+        var why = failed[0].Error!.Message.Split('\n').Select(part => part.Trim()).Where(part => part.Length > 0).Take(2);
+        return $"{section.Name} not compared: not read in {string.Join(", ", failed.Select(side => side.Service).Distinct(StringComparer.Ordinal))} ({failed[0].Error!.Hint ?? string.Join(" ", why)})";
+    }
+
     /// <summary>
     /// The message of the error a line names — its first line, compared by stage and type alone —
     /// so that the line says what failed (mgms, round 6, D8: "- error build: System.InvalidOperationException").
@@ -92,16 +122,19 @@ internal static class Comparison
     /// service did, and has every registration and DbContext one of them had — once, the programs'
     /// shared ones included, so those are compared as sets.
     /// </summary>
-    public static ComparisonResult CompareMerged(InventoryDocument before, IReadOnlyCollection<string> services, InventoryDocument after, string host)
+    /// <summary>After an added line of a merge that a service had too: the host has it more often than any service did.</summary>
+    internal const string MoreOften = " — more often than any service composed it";
+
+    public static ComparisonResult CompareMerged(InventoryDocument before, IReadOnlyCollection<string> services, InventoryDocument after, string host, string? hostAssembly = null)
     {
         var sources = Names.Hosts(before, services, "the first inventory");
         var merged = Names.Hosts(after, [host], "the second inventory")[0];
         var result = new ComparisonResult();
-        result.Hosts.Add(Host($"{merged.Service} = {string.Join(" + ", sources.Select(source => source.Service))}", sources, merged, merged: true));
+        result.Hosts.Add(Host($"{merged.Service} = {string.Join(" + ", sources.Select(source => source.Service))}", sources, merged, merged: true, hostAssembly));
         return result;
     }
 
-    private static HostComparison Host(string name, IReadOnlyList<HostInfo> before, HostInfo after, bool merged)
+    private static HostComparison Host(string name, IReadOnlyList<HostInfo> before, HostInfo after, bool merged, string? hostAssembly = null)
     {
         var host = new HostComparison(name);
         foreach (var source in before.Where(source => source.BuildError is null != (after.BuildError is null)))
@@ -121,6 +154,14 @@ internal static class Comparison
 
         foreach (var section in Sections.Where(section => !merged || section.Merged))
         {
+            // A section a side could not read — simple-store's health checks, where MassTransit 9 wanted
+            // its license — is not compared: only what both sides read is (else "- health check self").
+            if (Unread(section, before.Select(source => (source.Service, source.Runtime!)).Append((after.Service, after.Runtime))) is { } unread)
+            {
+                host.Notes.Add(unread);
+                continue;
+            }
+
             // What each line may number in the host: as many as the one service that had most of it,
             // for a merge; there, only whether it is there at all, when the count is not the point.
             var setOnly = merged && !section.Counted;
@@ -134,6 +175,31 @@ internal static class Comparison
             }
 
             var actual = section.Lines(after.Runtime).GroupBy(line => line, StringComparer.Ordinal).ToDictionary(group => group.Key, group => setOnly ? 1 : group.Count(), StringComparer.Ordinal);
+
+            // A service's statement join moved into the host's program: its lambda is the host's
+            // assembly's now, the same registration (simple-store's AddSingleton<KurrentDBClient>(sp => …),
+            // marked by join as the host's and as gone from Inventory). On a later run the host's own
+            // composition before it has the host's line too: it stays, and the service's is the same one
+            // (simple-store's second join: 0, then 1 and a marker on an unchanged tree).
+            if (merged && hostAssembly is not null)
+            {
+                var suffix = $" ({hostAssembly})";
+                foreach (var line in actual.Keys.Where(line => line.EndsWith(suffix, StringComparison.Ordinal)).ToList())
+                {
+                    var stem = line[..^suffix.Length];
+                    if (expected.Keys.FirstOrDefault(candidate => !actual.ContainsKey(candidate) && candidate.StartsWith(stem + " (", StringComparison.Ordinal) && candidate.EndsWith(')') &&
+                                                                  !candidate[(stem.Length + 2)..^1].Contains(' ', StringComparison.Ordinal)) is { } was)
+                    {
+                        actual[was] = actual[line];
+                        if (!expected.ContainsKey(line))
+                        {
+                            actual.Remove(line);
+                        }
+
+                        host.Notes.Add($"{section.Name} {was}: the host's program makes it now ({hostAssembly}), the statement moved there");
+                    }
+                }
+            }
 
             // A path that timed out on either side was not answered there: nothing to compare, said.
             if (section.Name == "response")
@@ -168,7 +234,9 @@ internal static class Comparison
 
                 for (var i = 0; i < added; i++)
                 {
-                    (section.AddedIsNote ? host.Notes : host.Differences).Add($"+ {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, [after.Runtime]) : "")}");
+                    // One the services composed, the host more often (round 5, 2.5: /alive, /health, Carter's endpoints —
+                    // "which no service composed after convert" was untrue of each).
+                    (section.AddedIsNote ? host.Notes : host.Differences).Add($"+ {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, [after.Runtime]) : "")}{(merged && was > 0 ? MoreOften : "")}");
                 }
             }
         }
@@ -356,6 +424,9 @@ internal static class Comparison
 
     private static string HostedService(ProbeHostedService service) =>
         service.Type ?? Names.WithAssembly(Names.Method(service.Factory ?? "(factory)"), service.Assembly);
+
+    /// <summary>The endpoints a host composes, each as the comparison's line reads it.</summary>
+    internal static IEnumerable<string> EndpointLines(ProbeOutput? runtime) => (runtime?.Endpoints ?? []).Select(Endpoint);
 
     private static string Endpoint(ProbeEndpoint endpoint) =>
         $"{(endpoint.Methods is { Count: > 0 } methods ? string.Join(",", methods.Order(StringComparer.Ordinal)) : "*")} " +

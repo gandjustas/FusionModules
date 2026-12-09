@@ -144,13 +144,20 @@ public class ConvertEndToEndTests
         return File.Exists(path) ? path : throw new FileNotFoundException("Build src/FusionModules first: the fixture references its assembly.", path);
     }
 
-    private static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments)
+    private static Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments) => RunToolAsync(directory, null, arguments);
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, (string Name, string Value)? variable, params string[] arguments)
     {
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
         foreach (var argument in arguments)
         {
             start.ArgumentList.Add(argument);
+        }
+
+        if (variable is var (name, value))
+        {
+            start.Environment[name] = value;
         }
 
         using var process = Process.Start(start)!;
@@ -249,7 +256,7 @@ public class ConvertEndToEndTests
     }
 
     [Test]
-    public async Task Convert_WhatSharedCodeDoesForEachModule_AndARouteBothServe_AreMarkers_And1()
+    public async Task Convert_ASchemeSharedCodeRegistersAlike_IsALine_ARouteBothServe_AMarker_And1()
     {
         using var fixture = TwoServicesSharingCode();
         var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-shared-{Checkout}");
@@ -259,11 +266,12 @@ public class ConvertEndToEndTests
         await Assert.That(output).Contains("Before join,").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(1);
 
-        // The scheme, where the shared code registers it; the setting, join's: a line, no marker.
+        // The scheme, registered by shared code each program calls alike: join calls it once in the
+        // host — a line, no marker (progcoder, mgms). The setting, join's: a line, no marker.
         var shared = await File.ReadAllTextAsync(fixture["Shared/SharedSetup.cs"]);
-        await Assert.That(output).Contains("auth-scheme — The authentication scheme 'Cookies' is registered by shared code that Alpha, Beta each call");
+        await Assert.That(output).Contains("auth-scheme: The authentication scheme 'Cookies' is registered by shared code that Alpha, Beta each call from their program alike");
         await Assert.That(output).Contains("differs in one host settings-key: 'Site:Title' (appsettings.json)");
-        await Assert.That(shared).Contains("MODULE-JOIN(auth-scheme)").And.DoesNotContain("MODULE-JOIN(settings-key)");
+        await Assert.That(shared).DoesNotContain("MODULE-JOIN(auth-scheme)").And.DoesNotContain("MODULE-JOIN(settings-key)");
 
         // The route: one comment, at the first module's class, naming the other's place too.
         await Assert.That(output).Contains("route-collision — The route / is served by Alpha, Beta");
@@ -348,6 +356,22 @@ public class ConvertEndToEndTests
     }
 
     [Test]
+    public async Task Convert_ThatFailsInTheMiddle_Is2_SaysWhy_AndWritesItsReport()
+    {
+        // run-aspnetcore and ms-sample: a run ended -1 with one line of output and no --report.
+        using var fixture = OneService("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-fault-{Checkout}");
+        var report = Path.Combine(fixture.Root, "convert.json");
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, (Joiner.FaultVariable, "convert"), "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", workDirectory, "--report", report);
+
+        await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Not converted").And.Contains("internal: InvalidOperationException: a fault at 'convert'");
+        await Assert.That(File.Exists(report)).IsTrue();
+        await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsFalse().Because("nothing written");
+    }
+
+    [Test]
     public async Task Convert_AServiceWithNothingToJoin_Is0_AndWritesItsModule()
     {
         using var fixture = OneService(OneProgram);
@@ -362,6 +386,78 @@ public class ConvertEndToEndTests
     }
 
     [Test]
+    public async Task Convert_AServiceWithNothingToMove_Is0_AndWritesAnEmptyModuleWithItsHostingStartup_ThenNothing()
+    {
+        // MultiShop's D1, progcoder's 14: a program with nothing of its own to move — convert made no
+        // module, join did not take the service, and the class written by hand lacked HostingStartup.
+        using var fixture = OneService("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-empty-{Checkout}");
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+
+        await Assert.That(output).Contains("Alpha: converted — nothing of the program's is the service's own to move, with the solution in view: an empty module made, for join to take").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(exitCode).IsEqualTo(0);
+        var module = await File.ReadAllTextAsync(fixture["Alpha/Module.cs"]);
+        await Assert.That(module).Contains("[assembly: HostingStartup(typeof(Alpha.Module))]").And.Contains("internal sealed class Module : ModuleBase");
+        await Assert.That(output).Contains("Every host composes what it did before");
+
+        // Again: a module now, nothing to make.
+        var again = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output);
+        await Assert.That(again.Output).Contains("(nothing written)");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).IsEqualTo(module);
+    }
+
+    [Test]
+    public async Task Convert_AServiceTheToolsCompilationCannotCompile_ButItsBuildCan_IsProvedByTheBuild_Not2()
+    {
+        // eShop's WebApp (round 4, 1.4): its pages, generated by the build, name the components of a Razor
+        // class library the tool compiles without Razor's generator — "does not compile once converted",
+        // exit 2, with no Do, for an empty module; the real build passes. Here a file only the real build
+        // compiles (a target outside design-time builds) stands for what only the build generates.
+        using var fixture = OneService("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.MapGet(\"/\", () => Hidden.Value);\napp.Run();\n");
+        await File.WriteAllTextAsync(fixture["Alpha/Hidden.cs"], "internal static class Hidden\n{\n    public const string Value = \"hidden\";\n}\n");
+        var project = await File.ReadAllTextAsync(fixture["Alpha/Alpha.csproj"]);
+        await File.WriteAllTextAsync(fixture["Alpha/Alpha.csproj"], project.Replace("</Project>", """
+              <ItemGroup>
+                <Compile Remove="Hidden.cs" />
+              </ItemGroup>
+              <Target Name="AddHidden" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+                <ItemGroup>
+                  <Compile Include="Hidden.cs" />
+                </ItemGroup>
+              </Target>
+            </Project>
+            """, StringComparison.Ordinal));
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-hidden-{Checkout}");
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+
+        await Assert.That(output).DoesNotContain("does not compile once converted").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(exitCode).IsEqualTo(0).Because(output);
+        await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsTrue();
+    }
+
+    [Test]
+    public async Task Convert_AProjectItDoesNotTake_ThatDoesNotStart_IsALine_NotAFailure()
+    {
+        // ms-sample (round 4, 1.5): a net6.0 gateway without FusionModules, "not taken", did not start under
+        // the probe — and stopped convert with exit 2, asking for a fix in a project join never touches.
+        using var fixture = OneService(OneProgram);
+        Directory.CreateDirectory(fixture["Gate"]);
+        await File.WriteAllTextAsync(fixture["Gate/Gate.csproj"], Fixture.Executable());
+        await File.WriteAllTextAsync(fixture["Gate/Program.cs"], "var builder = WebApplication.CreateBuilder(args);\nbuilder.Configuration.AddJsonFile(\"gateway/ocelot.json\", optional: false);\nvar app = builder.Build();\napp.Run();\n");
+        await File.WriteAllTextAsync(fixture["Fx.slnx"], Fixture.Solution("Alpha/Alpha.csproj", "Gate/Gate.csproj"));
+        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-gate-{Checkout}");
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Gate does not start under the probe").And.Contains("not taken by convert (it does not reference FusionModules), so not a failure");
+        await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsTrue();
+    }
+
+    [Test]
     public async Task Convert_AServiceThatDoesNotBuild_Is2_AndWritesNothing()
     {
         // The program does not compile as it is: no conversion of it is proved, so none is written.
@@ -373,7 +469,7 @@ public class ConvertEndToEndTests
 
         await Assert.That(output).Contains("Not converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(2);
-        await Assert.That(output).Contains("Alpha does not build as it is, before convert");
+        await Assert.That(output).Contains("Alpha does not build as the tree is now — before this run of convert");
         await Assert.That(Sources(fixture.Root)).IsEqualTo(files);
         await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsFalse();
     }

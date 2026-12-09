@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs each MODULE-JOIN marker (or each join block) by a coding model, one at a time, from the same
+# Runs each MODULE-JOIN marker (or each item join reports) by a coding model, one at a time, from the same
 # starting state, and checks what the model did: the solution builds, the marker is gone and convert
 # does not put it back, convert does not exit 2 (does not build, or a host composes something else).
 #
 #   eng/marker-bench.sh --worktree <dir> --start <commit> --solution <sln> --tool <dotnet-modules.dll>
 #                       --base-url <http://host:port/v1> --model-id <id> --out <dir>
-#                       [--blocks --host <host> [--join-arg <a>]...] [--only <1,3,...>] [--timeout <s>]
+#                       [--join --host <host> [--join-arg <a>]...] [--only <1,3,...>] [--timeout <s>]
 #                       [--context <tokens>] [--output-tokens <tokens>] [--keep-contexts]
 #
 # The working copy is checked out at <commit> (detached, then git reset --hard, git clean -fdx keeping bin and obj) before
@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
         --base-url) base_url=$2; shift 2;;
         --model-id) model_id=$2; shift 2;;
         --out) out=$2; shift 2;;
-        --blocks) blocks=1; shift;;
+        --join|--blocks) blocks=1; shift;;
         --host) host=$2; shift 2;;
         --join-arg) join_args+=("$2"); shift 2;;
         --keep-contexts) keep=1; shift;;
@@ -55,7 +55,7 @@ for v in worktree start solution tool base_url model_id out; do
     [ -n "${!v}" ] || { echo "--${v//_/-} is required" >&2; exit 1; }
 done
 [ -n "${NUGET_PACKAGES:-}" ] || { echo "NUGET_PACKAGES is not set: every dotnet call, the model's too, must restore into a folder of the run's own" >&2; exit 1; }
-[ "$blocks" = 0 ] || [ -n "$host" ] || { echo "--blocks needs --host" >&2; exit 1; }
+[ "$blocks" = 0 ] || [ -n "$host" ] || { echo "--join needs --host" >&2; exit 1; }
 opencode=${OPENCODE:-opencode}
 
 # No build servers survive a call, and none is shared with the model's builds.
@@ -93,7 +93,8 @@ join_cmd=(join "$solution" --host "$host")
 [ "$keep" = 1 ] && join_cmd+=(--keep-contexts)
 join_cmd+=("${join_args[@]}" --no-docker -q)
 
-# The items: the markers convert left at <commit>, or the blocks join prints there.
+# The items: the markers convert left at <commit>, or what join reports there — its MODULE-JOIN
+# markers (join-*) and its problems, each with its place and one instruction.
 reset || { echo "cannot reset $worktree to $start" >&2; exit 1; }
 # Restored first: join and convert read the projects through MSBuild, and a project whose obj a
 # run before took (a host join wrote, then reset) has no FusionModules for them.
@@ -103,12 +104,10 @@ if [ "$blocks" = 1 ]; then
     python -I - "$out/items.report.json" "$out/items.json" <<'PY'
 import json, re, sys
 report = json.load(open(sys.argv[1], encoding="utf-8"))
-items = []
-for text in report.get("blocks") or []:
-    text = text.replace("\r\n", "\n")
-    first = text.split("\n", 1)[0]
-    kind = re.match(r"MODULE-JOIN\(([^)]*)\)", first)
-    items.append({"kind": kind.group(1) if kind else "?", "summary": re.sub(r"^MODULE-JOIN\([^)]*\):\s*", "", first), "text": text})
+items = [dict(marker) for marker in report.get("markers") or []]
+for problem in report.get("problems") or []:
+    line = f"{problem['file']}({problem.get('line') or 1},{problem.get('column') or 1}): join {problem['stage']}: {problem['message']} Do: {problem['do']}"
+    items.append({"kind": "problem-" + problem["code"], "summary": problem["message"], "text": line, "file": problem["file"], "line": problem.get("line") or 1, "problem": True})
 json.dump(items, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 PY
     reset
@@ -157,8 +156,8 @@ import json, sys
 items, n, solution, blocks = json.load(open(sys.argv[1], encoding="utf-8")), int(sys.argv[2]), sys.argv[3], sys.argv[4] == "1"
 item = items[n - 1]
 text = item["text"].replace("\r\n", "\n")
-if blocks:
-    prompt = (f"`dotnet modules join` printed the block below about this repository. Do what it says, exactly as it says it, "
+if item.get("problem"):
+    prompt = (f"`dotnet modules join` printed the problem below about this repository. Do what it says, exactly as it says it, "
               f"and nothing else. Edit only files inside this repository. You may run `dotnet build {solution}`; "
               f"run no other command.\n\n{text}\n")
 else:
@@ -230,10 +229,10 @@ for line in open(os.path.join(out, f"{n}.events.jsonl"), encoding="utf-8", error
 
 after = load(f"{n}.after.markers.json")
 if blocks:
-    # A block is gone when join no longer prints it.
+    # An item is gone when join no longer reports it: its marker, or its problem.
     report = load(f"{n}.check.json") if os.path.exists(os.path.join(out, f"{n}.check.json")) else {}
-    printed = {re.sub(r"^MODULE-JOIN\([^)]*\):\s*", "", b.replace("\r\n", "\n").split("\n", 1)[0]) for b in report.get("blocks") or []}
-    gone = item["summary"] not in printed
+    printed = {(m["kind"], m["summary"]) for m in report.get("markers") or []} | {("problem-" + p["code"], p["message"]) for p in report.get("problems") or []}
+    gone = key not in printed
     back = False
     new = keys(after) - keys(load("base.markers.json"))
     convert = f"join {check}"
@@ -246,7 +245,7 @@ else:
 
 # Files changed outside the places the item names.
 named = set(re.findall(r"^\s*At ([^:\n]+):\d+", item["text"].replace("\r\n", "\n"), re.M))
-if not blocks:
+if not blocks or not item.get("problem"):
     named.add(item["file"])
 files = [f.strip() for f in open(os.path.join(out, f"{n}.files.txt"), encoding="utf-8") if f.strip()]
 elsewhere = [f for f in files if f not in named]

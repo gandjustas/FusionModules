@@ -14,18 +14,19 @@ internal static class Topology
             [.. hosts.Select(host => host.Service)],
             [.. hosts.Where(host => host.Runtime?.Services is null).Select(host => host.Service)],
             [.. hosts.Where(host => host.Runtime?.Services is not null && host.Runtime.Modules is not { Count: > 0 }).Select(host => host.Service)],
-            Collisions.Find([.. hosts.Where(host => host.Runtime?.Services is not null)]));
+            Collisions.Find([.. hosts.Where(host => host.Runtime?.Services is not null)], Collisions.SolutionAssemblies(inventory), Converter.WrittenBySolution(inventory.Root)));
     }
 
     /// <summary>Every pair of the named hosts — of all of them when none is named — with what the pair collides on.</summary>
     public static IEnumerable<string> Pairs(InventoryDocument inventory, IReadOnlyCollection<string> names)
     {
         var hosts = Names.Hosts(inventory, names).Where(host => host.Runtime?.Services is not null).OrderBy(host => host.Service, StringComparer.Ordinal).ToList();
+        var written = Converter.WrittenBySolution(inventory.Root);
         for (var i = 0; i < hosts.Count; i++)
         {
             for (var j = i + 1; j < hosts.Count; j++)
             {
-                var counts = TopologyReport.Counts(Collisions.Find([hosts[i], hosts[j]]));
+                var counts = TopologyReport.Counts(Collisions.Find([hosts[i], hosts[j]], Collisions.SolutionAssemblies(inventory), written));
                 yield return $"{hosts[i].Service} + {hosts[j].Service}: {(counts.Count == 0 ? "nothing" : string.Join(", ", counts))}";
             }
         }

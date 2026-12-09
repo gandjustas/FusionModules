@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -46,7 +47,19 @@ internal static partial class Markers
     public const string Tag = "MODULE-JOIN(";
     public const string Last = "Then delete this comment.";
 
+    /// <summary>The kinds of join's markers begin so; convert's do not. Each command takes out and writes its own only.</summary>
+    public const string JoinKind = "join-";
+
+    /// <summary>Whether a marker of this kind is join's.</summary>
+    public static bool IsJoins(string kind) => kind.StartsWith(JoinKind, StringComparison.Ordinal);
+
+    /// <summary>Whether a marker of this kind is convert's.</summary>
+    public static bool IsConverts(string kind) => !IsJoins(kind);
+
     private static bool IsLast(string line) => line.Contains(Last, StringComparison.Ordinal);
+
+    /// <summary>A place of a card's title by its line as the file is before the markers go in: written as its line once they are.</summary>
+    public static string LineToken(string file, int line) => $"⟦{file}:{line.ToString(CultureInfo.InvariantCulture)}⟧";
 
     /// <summary>
     /// A card as lines of text: the problem (what collides, and why one host does not start), then
@@ -59,7 +72,10 @@ internal static partial class Markers
         // The places as a reader standing in the repository finds them: from its root, not the solution's folder.
         string Shown(string file) => root is null ? file : Markers.Shown(root, file);
 
-        var lines = new List<string> { $"{Tag}{card.Kind}): {Sentence(card.Title)}" };
+        // A place in the title by its line before the markers go in (Markers.LineToken): its line once they are in.
+        var title = Regex.Replace(card.Title, @"⟦(?<file>[^⟧]+):(?<line>\d+)⟧", match =>
+            $"{match.Groups["file"].Value}:{line(match.Groups["file"].Value, int.Parse(match.Groups["line"].Value, CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)}");
+        var lines = new List<string> { $"{Tag}{card.Kind}): {Sentence(title)}" };
         lines.AddRange(Wrap(card.Why));
         if (card.Choice is { } choice)
         {
@@ -89,7 +105,9 @@ internal static partial class Markers
         }
 
         // The word a TODO search finds is not in a marker: a quoted line that has it is written apart.
-        return [.. lines.Select(text => Todo.Replace(text, "TO DO"))];
+        // Every line of the text a line of the comment: a title quoting a statement of several lines
+        // commented its first only, and the rest was code (progcoder's join-twice, CS1513 at exit 1).
+        return [.. lines.SelectMany(text => text.Replace("\r", "", StringComparison.Ordinal).Split('\n')).Select(text => Todo.Replace(text, "TO DO"))];
     }
 
     /// <summary>
@@ -118,8 +136,8 @@ internal static partial class Markers
     private static IEnumerable<string> Wrap(string text) =>
         text.Replace("\r", "", StringComparison.Ordinal).Split('\n').Select(line => line.TrimEnd()).Where(line => line.Length > 0);
 
-    /// <summary>The marker blocks of a text taken out: the text without them, and how many.</summary>
-    public static (string Text, int Removed) Strip(string text)
+    /// <summary>The marker blocks of a text taken out — those of the kinds <paramref name="which"/> takes, every one without it —: the text without them, and how many.</summary>
+    public static (string Text, int Removed) Strip(string text, Func<string, bool>? which = null)
     {
         var newLine = NewLineOf(text);
         var lines = text.Split('\n');
@@ -127,7 +145,8 @@ internal static partial class Markers
         var removed = 0;
         for (var i = 0; i < lines.Length; i++)
         {
-            if (lines[i].TrimStart().StartsWith("// " + Tag, StringComparison.Ordinal))
+            if (lines[i].TrimStart().StartsWith("// " + Tag, StringComparison.Ordinal) &&
+                (which is null || which(MarkerHead.Match(lines[i].TrimStart()).Groups[1].Value)))
             {
                 var end = i;
                 while (end < lines.Length && lines[end].TrimStart().StartsWith("//", StringComparison.Ordinal) && !IsLast(lines[end]))
@@ -174,6 +193,19 @@ internal static partial class Markers
         }
 
         return changed;
+    }
+
+    /// <summary>A card whose first place is no C# file: its first place in C# first, where a marker can stand.</summary>
+    public static void CodeFirst(IEnumerable<Card> cards)
+    {
+        foreach (var card in cards.Where(card => card.Places.FirstOrDefault() is { } first && !first.File.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (card.Places.FirstOrDefault(place => place.Line > 0 && place.File.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) is { } code)
+            {
+                card.Places.Remove(code);
+                card.Places.Insert(0, code);
+            }
+        }
     }
 
     /// <summary>

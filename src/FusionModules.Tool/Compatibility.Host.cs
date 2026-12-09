@@ -35,6 +35,14 @@ internal static partial class Compatibility
                 continue;
             }
 
+            // eShop (round 4, 3.1): typeof(Module) did not compile in eShop.Catalog.API.Infrastructure, the module
+            // being Catalog.API.Module; and Setup/catalog.json was not copied to the output, said nowhere. With global::
+            // (round 5, eShop D4): Catalog.API.Module in namespace eShop.Catalog.API.Infrastructure looks in eShop.Catalog first.
+            var moduleClass = SourceTree.Files(view.OwnDirectories(module.Service).Take(1)).Select(Files.ReadAllText)
+                .Where(text => ProcessFacts.ModuleClassLine(text) >= 0)
+                .Select(text => Regex.Match(text, @"^\s*namespace\s+(?<name>[\w.]+)", RegexOptions.Multiline))
+                .Where(space => space.Success).Select(space => $"global::{space.Groups["name"].Value}.Module").FirstOrDefault() ?? "Module";
+
             yield return new Card
             {
                 Kind = "content-root",
@@ -43,7 +51,7 @@ internal static partial class Compatibility
                 OwnersEdit = true,
                 Title = $"{module.Service} finds files by its content root, and one host's content root is the host's folder",
                 Why = $"In one host ContentRootPath and WebRootPath are the host project's: the files {module.Service} keeps in its own folder are not found there.",
-                Choice = "Find the module's files by its own assembly's folder (Path.GetDirectoryName(typeof(Module).Assembly.Location)), copied to the output, or as embedded resources; or copy them to the host.",
+                Choice = $"Find the module's files by its own assembly's folder (Path.GetDirectoryName(typeof({moduleClass}).Assembly.Location)), each file it reads copied to the output — <Content Update=\"<the file>\" CopyToOutputDirectory=\"PreserveNewest\" /> (or None Update) in its project file —, or as embedded resources; or copy them to the host. A parameter that read the content root and nothing else then (IWebHostEnvironment env of a primary constructor) goes too: unread, it is CS9113, an error under TreatWarningsAsErrors.",
                 Services = [with(global::System.StringComparer.Ordinal), module.Service],
                 Places = places,
             };

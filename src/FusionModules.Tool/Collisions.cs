@@ -13,7 +13,67 @@ internal static partial class Collisions
 {
     internal const string FusionModulesAssembly = "FusionModules";
 
-    public static CollisionsInfo Find(IReadOnlyList<HostInfo> hosts) => new()
+    public static CollisionsInfo Find(IReadOnlyList<HostInfo> hosts, IReadOnlySet<string>? solution = null, Func<ServiceCollision, bool>? written = null)
+    {
+        var info = FindAll(hosts);
+        Split(info, solution, written);
+        return info;
+    }
+
+    /// <summary>The solution's assemblies, by the inventory's projects: their assembly names and project names.</summary>
+    public static HashSet<string> SolutionAssemblies(InventoryDocument inventory) =>
+        inventory.Projects.SelectMany(project => new[] { project.AssemblyName, project.Name }).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The service collisions a package makes, out of the collisions and into PackageServices: only a
+    /// registration the solution's code makes collides (rule 11), as the startup check and MOD0014 judge.
+    /// Without the solution's assemblies known, every collision stays one. <paramref name="written"/> says
+    /// whether a line of the solution's code registers the collision's service (the records the startup
+    /// check reads, by the source here): such a registration is the solution's, a ready object
+    /// (AddSingleton&lt;IMongoClient&gt;(new MongoClient(…))) too. Without it, a ready object counts, as before.
+    /// </summary>
+    public static void Split(CollisionsInfo info, IReadOnlySet<string>? solution, Func<ServiceCollision, bool>? written = null)
+    {
+        // A singleton with each owner's values is the solution's own method's only where its lambda or
+        // type is the solution's: a package's, or without the solution known, is left alone, as the
+        // startup check leaves it.
+        info.Services = [.. info.Services.Where(collision => !collision.OwnValues || (solution is { Count: > 0 } &&
+            collision.Sites.SelectMany(site => site.Implementations).All(implementation => ImplementationAssembly().Match(implementation) is { Success: true } match && solution.Contains(match.Groups["assembly"].Value))))];
+        if (solution is null || solution.Count == 0)
+        {
+            return;
+        }
+
+        info.PackageServices = [.. info.Services.Where(collision => collision.ByModules && PackageMade(collision, solution) &&
+                                                                    (written is null ? !collision.Instances : !written(collision)))];
+        info.Services = [.. info.Services.Where(collision => !info.PackageServices.Contains(collision))];
+    }
+
+    /// <summary>
+    /// Made by a package only: the service type and every implementation — a type, an instance's type,
+    /// a factory's method — from assemblies that are not the solution's, by the assembly each names.
+    /// A package's type with the solution's implementation or factory is the solution's registration;
+    /// a ready object is the package's only where no line of the solution registers it (<see cref="Split"/>).
+    /// </summary>
+    internal static bool PackageMade(ServiceCollision collision, IReadOnlySet<string> solution)
+    {
+        var implementations = collision.Sites.SelectMany(site => site.Implementations).ToList();
+        return collision.ServiceAssembly is { Length: > 0 } serviceAssembly && !solution.Contains(serviceAssembly) &&
+               implementations.Count > 0 &&
+               implementations.All(implementation => ImplementationAssembly().Match(implementation) is { Success: true } match && !solution.Contains(match.Groups["assembly"].Value));
+    }
+
+    /// <summary>The method a factory is written in: <c>Fair.FairSeedProtection.&lt;AddFairSeedProtection&gt;b__0_0</c> is AddFairSeedProtection.</summary>
+    private static string Written(string factory)
+    {
+        var method = factory.Contains(".<", StringComparison.Ordinal) ? factory[(factory.IndexOf(".<", StringComparison.Ordinal) + 1)..] : factory[(factory.LastIndexOf('.') + 1)..];
+        return method.StartsWith('<') && method.IndexOf('>', StringComparison.Ordinal) is > 1 and var end ? method[1..end] : method;
+    }
+
+    [GeneratedRegex(@"\((?<assembly>[\w.]+)\)(\s*\[[^\]]*\])?\s*$", RegexOptions.ExplicitCapture)]
+    private static partial Regex ImplementationAssembly();
+
+    private static CollisionsInfo FindAll(IReadOnlyList<HostInfo> hosts) => new()
     {
         Services = Services(hosts),
         Routes = Routes(hosts),
@@ -69,9 +129,41 @@ internal static partial class Collisions
                         Implementations = [.. owner.Select(entry => Names.Implementation(entry.Service)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
                     })
                     .ToList();
+                // The same lambda or type in each, a singleton holding each owner's own values: one host keeps the last.
+                var held = group.Where(entry => entry.Module is not null == byModules).GroupBy(entry => (entry.Host, entry.Module))
+                    .Select(owner => owner.Last().Service).ToList();
+                if (byModules && owners.Count > 1 && held.All(service => service.Lifetime == "Singleton" && service.Values is not null) &&
+                    held.Select(service => service.Values).Distinct(StringComparer.Ordinal).Skip(1).Any() &&
+                    owners.All(owner => owner.Implementations.SequenceEqual(owners[0].Implementations, StringComparer.Ordinal)))
+                {
+                    for (var index = 0; index < owners.Count; index++)
+                    {
+                        owners[index].Implementations = [.. owners[index].Implementations.Select(implementation => $"{implementation} [{held[index].Values}]")];
+                    }
+
+                    collisions.Add(new ServiceCollision
+                    {
+                        ServiceType = group.Key,
+                        ServiceAssembly = group.First().Service.ServiceAssembly,
+                        Instances = held.Any(service => service.Implementation == "instance"),
+                        OwnValues = true,
+                        Method = held[0].Factory is { } factory ? Written(factory) : null,
+                        ByModules = byModules,
+                        Sites = owners,
+                    });
+                    continue;
+                }
+
                 if (owners.Count > 1 && owners.Any(owner => !owner.Implementations.SequenceEqual(owners[0].Implementations, StringComparer.Ordinal)))
                 {
-                    collisions.Add(new ServiceCollision { ServiceType = group.Key, ByModules = byModules, Sites = owners });
+                    collisions.Add(new ServiceCollision
+                    {
+                        ServiceType = group.Key,
+                        ServiceAssembly = group.First().Service.ServiceAssembly,
+                        Instances = group.Any(entry => entry.Module is not null == byModules && entry.Service.Implementation == "instance"),
+                        ByModules = byModules,
+                        Sites = owners,
+                    });
                 }
             }
         }

@@ -1,0 +1,231 @@
+namespace FusionModules.Tool.Tests;
+
+/// <summary>
+/// join's step 3 over files, in an overlay, nothing built: a service's project made a library, and the
+/// wave a library needs that no rule reports. Cases from the seven solutions (release/0.5.0's
+/// JoinTests): ms-sample's FluentValidation, run-aspnetcore's protobuf and Carter, eShop's tests with
+/// their mocks, MultiShop's wwwroot.
+/// </summary>
+public class JoinLibraryTests
+{
+    private static ProjectInfo Service(string name) => new() { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name, OutputType = "Exe" };
+
+    [Test]
+    public async Task AWebService_IsALibrary_ItsSdkTheRazorOne_WithItsWwwrootServedAtTheRoot_NoOpenApiBuild()
+    {
+        using var fixture = new Fixture(
+            ("Catalog/Catalog.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <OutputType>Exe</OutputType>
+                    <OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.0" />
+                  </ItemGroup>
+                </Project>
+                """),
+            ("Catalog/wwwroot/css/site.css", "body {}"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.MakeLibrary(fixture["Catalog/Catalog.csproj"], Service("Catalog"));
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var project = overlay.Text(fixture["Catalog/Catalog.csproj"])!;
+        await Assert.That(project).Contains("Sdk=\"Microsoft.NET.Sdk.Razor\"");
+        await Assert.That(project).Contains("<FrameworkReference Include=\"Microsoft.AspNetCore.App\" />");
+        await Assert.That(project).Contains("<Using Include=\"Microsoft.AspNetCore.Builder\" />");
+        await Assert.That(project).DoesNotContain("OutputType").And.DoesNotContain("OpenApi").And.DoesNotContain("ApiDescription");
+        await Assert.That(project).Contains("<AssemblyName>Catalog</AssemblyName>");
+        await Assert.That(project).Contains("<StaticWebAssetBasePath>/</StaticWebAssetBasePath>");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Catalog/Catalog.csproj"])).Contains("Microsoft.NET.Sdk.Web").Because("nothing is on disk before the end");
+    }
+
+    [Test]
+    public async Task AContentUpdateOfTheWebSdk_IsANoneUpdate_InTheLibrary()
+    {
+        // eShop D4 (round 6, 1.4): convert's content-root edit copied Setup\catalog.json by <Content Update>; join made
+        // Catalog.API a Microsoft.NET.Sdk library, where the file is a None item — the update updated nothing, and the
+        // host's output had no Setup/catalog.json.
+        using var fixture = new Fixture(
+            ("Catalog/Catalog.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <ItemGroup>
+                    <Content Update="Setup\catalog.json" CopyToOutputDirectory="PreserveNewest" />
+                  </ItemGroup>
+                </Project>
+                """));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.MakeLibrary(fixture["Catalog/Catalog.csproj"], Service("Catalog"));
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var project = overlay.Text(fixture["Catalog/Catalog.csproj"])!;
+        await Assert.That(project).Contains("Sdk=\"Microsoft.NET.Sdk\"");
+        await Assert.That(project).Contains("<None Update=\"Setup\\catalog.json\" CopyToOutputDirectory=\"PreserveNewest\" />").And.DoesNotContain("<Content");
+    }
+
+    [Test]
+    public async Task TwoServicesWithOneFileInWwwroot_TheSecondIsServedUnderItsOwnPath_ItsViewsNameItThere()
+    {
+        // eShop's Identity under /identity.api: its views' ~/css/site.css, ~/lib/… gave a sign-in page without styles.
+        using var fixture = new Fixture(
+            ("Web/Web.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"),
+            ("Web/wwwroot/css/site.css", "a {}"),
+            ("Admin/Admin.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"),
+            ("Admin/wwwroot/css/site.css", "b {}"),
+            ("Admin/wwwroot/lib/bootstrap/dist/css/bootstrap.min.css", "c {}"),
+            ("Admin/Views/Shared/_Layout.cshtml", "<link rel=\"stylesheet\" href=\"~/lib/bootstrap/dist/css/bootstrap.min.css\" />\n<link rel=\"stylesheet\" href=\"~/css/site.css\" asp-append-version=\"true\" />\n<a href=\"~/grants\">Grants</a>\n<img src='~/favicon.png' />\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.MakeLibrary(fixture["Web/Web.csproj"], Service("Web"));
+            joiner.MakeLibrary(fixture["Admin/Admin.csproj"], Service("Admin"));
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(overlay.Text(fixture["Web/Web.csproj"])!).Contains("<StaticWebAssetBasePath>/</StaticWebAssetBasePath>");
+        await Assert.That(overlay.Text(fixture["Admin/Admin.csproj"])!).Contains("<StaticWebAssetBasePath>/admin</StaticWebAssetBasePath>");
+        await Assert.That(overlay.Text(fixture["Admin/Views/Shared/_Layout.cshtml"])).IsEqualTo(
+            "<link rel=\"stylesheet\" href=\"~/admin/lib/bootstrap/dist/css/bootstrap.min.css\" />\n<link rel=\"stylesheet\" href=\"~/admin/css/site.css\" asp-append-version=\"true\" />\n<a href=\"~/grants\">Grants</a>\n<img src='~/favicon.png' />\n");
+    }
+
+    [Test]
+    public async Task AMartenStoreInterface_StaysPublic_MartenGeneratesItsStore()
+    {
+        // run-aspnetcore D4 (round 5, 1.2): MOD0001's fix made IBasketStore (AddMartenStore<IBasketStore>) internal —
+        // "CS0122: IBasketStore is inaccessible" in Marten's code generation at run time; join exit 0.
+        using var fixture = new Fixture(
+            ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <PackageReference Include=\"Marten\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Basket/IBasketStore.cs", "using Marten;\n\npublic interface IBasketStore : IDocumentStore\n{\n}\n"),
+            ("Basket/Module.cs", "internal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder) =>\n        builder.Services.AddMartenStore<IBasketStore>(options => options.Connection(\"\"));\n}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        HashSet<string> kept;
+        try
+        {
+            kept = joiner.Wave(Path.Combine(fixture.Root, "Basket/Basket.csproj"), new InventoryDocument { Projects = [Service("Basket")] });
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(kept).Contains("IBasketStore");
+        await Assert.That(overlay.Text(fixture["Basket/.editorconfig"])!).Contains("Marten generates the store of AddMartenStore<T> at run time");
+    }
+
+    [Test]
+    public async Task TheWave_LetsTestsAndTheirMocksIn_MakesProtobufInternal_ScansInternalValidators_AndKeepsWhatReflectionFindsPublic()
+    {
+        using var fixture = new Fixture(
+            ("Basket/Basket.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <ItemGroup>
+                    <Protobuf Include="Protos/discount.proto" GrpcServices="Client" />
+                  </ItemGroup>
+                </Project>
+                """),
+            ("Basket/Validation.cs", "public static class Validation\n{\n    public static void Add(IServiceCollection services) => services.AddValidatorsFromAssembly(typeof(Validation).Assembly);\n}\n"),
+            ("Basket/BasketModule.cs", "public sealed class BasketEndpoints : ICarterModule\n{\n    public void AddRoutes(IEndpointRouteBuilder app) { }\n}\n"),
+            ("Basket/Consumer.cs", "public sealed class CheckoutConsumer : IConsumer<Checkout>\n{\n}\n\npublic sealed record Checkout(string Id);\n"),
+            ("Basket/Messaging/IBasketBus.cs", "using MassTransit;\n\npublic interface IBasketBus : IBus\n{\n}\n"),
+            ("Basket.Tests/Basket.Tests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
+            ("Basket.Tests/Fixture.cs", "public sealed class BasketFixture\n{\n    public Checkout Last { get; set; } = new(\"\");\n}\n"));
+        var after = new InventoryDocument
+        {
+            Projects =
+            [
+                Service("Basket"),
+                new ProjectInfo
+                {
+                    Path = "Basket.Tests/Basket.Tests.csproj",
+                    Name = "Basket.Tests",
+                    AssemblyName = "Basket.Tests",
+                    IsTestProject = true,
+                    ProjectReferences = ["Basket/Basket.csproj"],
+                    PackageReferences = [new PackageInfo { Id = "Moq" }],
+                },
+            ],
+        };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        HashSet<string> kept;
+        try
+        {
+            // As join has it: the solution's root and the inventory's path (eShop's tests/Ordering.UnitTests got none).
+            kept = joiner.Wave(Path.Combine(fixture.Root, "Basket/Basket.csproj"), after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var project = overlay.Text(fixture["Basket/Basket.csproj"])!;
+        await Assert.That(project).Contains("<InternalsVisibleTo Include=\"Basket.Tests\" />").And.Contains("<InternalsVisibleTo Include=\"DynamicProxyGenAssembly2\" />");
+        await Assert.That(project).Contains("Access=\"Internal\"");
+        await Assert.That(overlay.Text(fixture["Basket/Validation.cs"])!).Contains("AddValidatorsFromAssembly(typeof(Validation).Assembly, includeInternalTypes: true)");
+        await Assert.That(kept).IsEquivalentTo(["BasketEndpoints", "CheckoutConsumer", "IBasketBus", "Checkout"]);
+        var editorconfig = overlay.Text(fixture["Basket/.editorconfig"])!;
+        await Assert.That(editorconfig).Contains("# Carter finds its modules among public types: BasketEndpoints");
+        await Assert.That(editorconfig).Contains("# a test project shows it in a public signature (Basket.Tests): Checkout");
+        await Assert.That(editorconfig).Contains("fusion_modules_allowed_public_types = ");
+    }
+
+    [Test]
+    public async Task EShopsServices_AWorkerIsALibrary_AnOwnAssetPathStays_AHostsAssetIsTheHosts()
+    {
+        // eShop: OrderProcessor on the Worker SDK (CS5001 once its program went); Identity.API's own
+        // StaticWebAssetBasePath "identity" rewritten to "/"; WebApp, the host, with logo-footer.svg too.
+        using var fixture = new Fixture(
+            ("OrderProcessor/OrderProcessor.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Worker\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n"),
+            ("Identity.API/Identity.API.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <StaticWebAssetBasePath>identity</StaticWebAssetBasePath>\n  </PropertyGroup>\n</Project>\n"),
+            ("Identity.API/wwwroot/images/logo-footer.svg", "<svg/>"),
+            ("WebhookClient/WebhookClient.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"),
+            ("WebhookClient/wwwroot/images/logo-footer.svg", "<svg/>"),
+            ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"),
+            ("WebApp/wwwroot/images/logo-footer.svg", "<svg/>"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.HostAtRoot(fixture["WebApp/WebApp.csproj"]);
+            joiner.MakeLibrary(fixture["OrderProcessor/OrderProcessor.csproj"], Service("OrderProcessor"));
+            joiner.MakeLibrary(fixture["Identity.API/Identity.API.csproj"], Service("Identity.API"));
+            joiner.MakeLibrary(fixture["WebhookClient/WebhookClient.csproj"], Service("WebhookClient"));
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var worker = overlay.Text(fixture["OrderProcessor/OrderProcessor.csproj"])!;
+        await Assert.That(worker).Contains("Sdk=\"Microsoft.NET.Sdk\"").And.Contains("<Using Include=\"Microsoft.Extensions.Hosting\" />");
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("OrderProcessor/OrderProcessor.csproj: Sdk Microsoft.NET.Sdk, with the Worker SDK's usings", StringComparison.Ordinal));
+        await Assert.That(overlay.Text(fixture["Identity.API/Identity.API.csproj"])!).Contains("<StaticWebAssetBasePath>identity</StaticWebAssetBasePath>").And.DoesNotContain("<StaticWebAssetBasePath>/</StaticWebAssetBasePath>");
+        await Assert.That(overlay.Text(fixture["WebhookClient/WebhookClient.csproj"])!).Contains("<StaticWebAssetBasePath>/webhookclient</StaticWebAssetBasePath>");
+    }
+}

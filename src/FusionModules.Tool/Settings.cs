@@ -145,7 +145,7 @@ internal static class LaunchSettingsReader
     {
         var path = Path.Combine(projectDirectory, "Properties", "launchSettings.json");
         var profiles = new List<LaunchProfile>();
-        if (!File.Exists(path))
+        if (!Files.Exists(path))
         {
             return profiles;
         }
