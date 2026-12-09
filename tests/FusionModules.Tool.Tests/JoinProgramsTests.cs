@@ -2911,19 +2911,12 @@ public class JoinProgramsTests
             [(new HostInfo { Service = "catalog", Project = "Catalog/Catalog.csproj" }, new ProjectInfo { Path = "Catalog/Catalog.csproj", Name = "Catalog", AssemblyName = "Catalog" })],
             fixture["Host/Host.csproj"]);
 
-        string[] mapping =
+        await Assert.That(cards.Select(card => $"{card.Places[0].File}:{card.Places[0].Line}")).IsEquivalentTo(
         [
             "Catalog/Products/GetProducts/GetProductsEndpoint.cs:5",
             "Catalog/Products/UpdateProduct/UpdateProductEndpoint.cs:5",
             "Catalog/Products/CreateProduct/CreateProductEndpoint.cs:5",
-        ];
-        var places = cards.Select(card => $"{card.Places[0].File}:{card.Places[0].Line}").ToList();
-        await Assert.That(places).Count().IsEqualTo(3);
-        await Assert.That(places).Contains(mapping[0]);
-        await Assert.That(places).Contains(mapping[1]);
-        // DELETE has no mapping of its own: the path's first line, as before — which file is first is the file
-        // system's order (by name on Windows, not on Linux), so any of the three that name the path.
-        await Assert.That(places.All(mapping.Contains)).IsTrue();
+        ]).Because("DELETE has no mapping of its own: the path's first line, as before");
 
         // eShop 3 (round 7, 2.4): a gRPC method's endpoint at MapGrpcService<T>(), not the class Module line; mgms: /alive, mapped
         // by the host's own MapMinigmzHealthChecks(), at that statement, not UseModuleRouting.

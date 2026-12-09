@@ -8,6 +8,18 @@ namespace FusionModules.Tool.Tests;
 public class DiscoveryTests
 {
     [Test]
+    public async Task TheSourceTree_IsWalkedFolderByFolder_EachByName_OnEveryFileSystem()
+    {
+        // CI's Linux read Order.Infrastructure before Basket.Infrastructure: "the first line that names it" was another line.
+        using var fixture = new Fixture(
+            ("b/z.cs", ""), ("B.cs", ""), ("a/c/x.cs", ""), ("a/y.cs", ""), ("a.cs", ""), ("bin/w.cs", ""), ("c.txt", ""));
+
+        var files = SourceTree.Files(fixture.Root).Select(file => Path.GetRelativePath(fixture.Root, file).Replace('\\', '/')).ToList();
+
+        await Assert.That(files).IsEquivalentTo(["a.cs", "B.cs", "a/y.cs", "b/z.cs", "a/c/x.cs"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task ADirectory_WithOneSolution_IsThatSolution()
     {
         using var fixture = new Fixture(("Shop.slnx", Fixture.Solution()), ("Api/Api.csproj", Fixture.Executable()));

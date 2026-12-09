@@ -25,16 +25,52 @@ internal static class SourceTree
             return added;
         }
 
-        // As Directory.EnumerateFiles with AllDirectories walks — hidden files and links included — but
-        // not into a skipped folder at all, and past a folder it may not read.
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.None, MatchType = MatchType.Win32 };
-        IEnumerable<string> onDisk = new FileSystemEnumerable<string>(directory, (ref FileSystemEntry entry) => entry.ToFullPath(), options)
-        {
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => !Skipped.Contains(entry.FileName.ToString()),
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && FileSystemName.MatchesSimpleExpression(pattern, entry.FileName),
-        };
+        var onDisk = Walk(directory, pattern);
         // Without the files the run deletes: they are gone for its readers.
         return Tool.Files.Overlay is { } overlay ? onDisk.Where(file => !overlay.IsDeleted(file)).Concat(added) : onDisk.Concat(added);
+    }
+
+    /// <summary>
+    /// As Directory.EnumerateFiles with AllDirectories walks — a folder's files, then its folders' in turn, hidden
+    /// files and links included, a linked folder not entered — but not into a skipped folder at all, past a folder it
+    /// may not read, and each folder's entries by name, case ignored. The file system's own order is that on Windows
+    /// and none in particular on Linux, where "the first line that names it" would differ from one machine to the next.
+    /// </summary>
+    private static IEnumerable<string> Walk(string directory, string pattern)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.None, MatchType = MatchType.Win32 };
+        var folders = new Queue<string>([directory]);
+        while (folders.TryDequeue(out var folder))
+        {
+            List<(string Path, string Name, bool IsDirectory, bool IsLink)> entries;
+            try
+            {
+                entries = [.. new FileSystemEnumerable<(string, string, bool, bool)>(folder,
+                    (ref FileSystemEntry entry) => (entry.ToFullPath(), entry.FileName.ToString(), entry.IsDirectory, (entry.Attributes & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint), options)];
+            }
+            catch (Exception exception) when (folder != directory && exception is UnauthorizedAccessException or IOException)
+            {
+                continue;
+            }
+
+            // Names that differ by case only (Linux) by their code units, so that the order is one.
+            entries.Sort((left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Name, right.Name) is var byName and not 0
+                ? byName : StringComparer.Ordinal.Compare(left.Name, right.Name));
+            foreach (var (path, name, isDirectory, isLink) in entries)
+            {
+                if (isDirectory)
+                {
+                    if (!isLink && !Skipped.Contains(name))
+                    {
+                        folders.Enqueue(path);
+                    }
+                }
+                else if (FileSystemName.MatchesSimpleExpression(pattern, name))
+                {
+                    yield return path;
+                }
+            }
+        }
     }
 
     /// <summary>The files below each of these folders, each once.</summary>
