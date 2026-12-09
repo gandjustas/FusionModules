@@ -49,8 +49,9 @@ wrong implementation. Instead:
 - register a **type of each module's own**: a concrete type, or a module-internal interface;
 - if the type is meant to be consumed as `IEnumerable<T>` (seeders, handlers, listeners), put an
   attribute named `MultipleImplementationsAttribute` on it — declared in the contracts library
-  itself, internal, matched by name — or list a type you do not own under
-  `FusionModules:AllowedServiceCollisions`.
+  itself, internal, matched by name — or list a type you do not own, that your code registers, under
+  `FusionModules:AllowedServiceCollisions`. What a package registers itself in each module (its type
+  and implementations all its own) is not counted.
 
 There is no setting that turns the check off. What is and is not a collision is in the
 [runtime reference](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/runtime.md).

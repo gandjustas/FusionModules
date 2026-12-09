@@ -10,6 +10,8 @@ internal static class TrackingNames
     public const string Module = nameof(Module);
     public const string RegistrationCandidates = nameof(RegistrationCandidates);
     public const string Registrations = nameof(Registrations);
+    public const string Calls = nameof(Calls);
+    public const string Library = nameof(Library);
     public const string TableCandidates = nameof(TableCandidates);
     public const string TableAttributes = nameof(TableAttributes);
     public const string OwnedTables = nameof(OwnedTables);

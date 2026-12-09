@@ -16,6 +16,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <!-- The startup check's rules over registrations made up in a test, without a host's build. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="FusionModules.Tests" />
+  </ItemGroup>
+
   <!--
     The surface is deliberately small, and this is what keeps it that way: adding a public type or
     member is a reviewable change to PublicAPI.Unshipped.txt rather than something that happens
@@ -49,6 +54,7 @@
   <ItemGroup>
     <Compile Include="../Shared/TopologyConventions.cs" Link="Shared/TopologyConventions.cs" />
     <Compile Include="../Shared/PartsLogLine.cs" Link="Shared/PartsLogLine.cs" />
+    <Compile Include="../Shared/HeldValues.cs" Link="Shared/HeldValues.cs" />
   </ItemGroup>
 
   <!--

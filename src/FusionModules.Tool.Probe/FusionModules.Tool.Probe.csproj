@@ -28,6 +28,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <!-- The tests reach the probe's logic through an extern alias: the tool compiles ProbeModel.cs too. -->
     <InternalsVisibleTo Include="FusionModules.Tool.Tests" />
+    <Compile Include="../Shared/HeldValues.cs" Link="Shared/HeldValues.cs" />
   </ItemGroup>
 
 </Project>

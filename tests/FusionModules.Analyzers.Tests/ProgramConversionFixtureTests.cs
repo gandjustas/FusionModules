@@ -299,6 +299,14 @@ public class ProgramConversionFixtureTests
         await Assert.That(module).Contains("MapHub<NotificationHub>(ApiRoutes.Hub.NotificationHub)");
         await Assert.That(module).Contains("MapGet(\"/\"");
         await Assert.That(program).Contains("app.UseApi();");
+
+        // progcoder 8 (round 7, 3.5): MapHub, from UseApi's body eight columns in, stood indented past MapGet, from the program.
+        var lines = (await after.TextAsync("Communication.Api", "Module.cs"))!.Replace("\r\n", "\n").Split('\n');
+        static int Column(string line) => line.Length - line.TrimStart().Length;
+        var hub = lines.Single(line => line.Contains("MapHub<", StringComparison.Ordinal));
+        var get = lines.Single(line => line.Contains("MapGet(", StringComparison.Ordinal));
+        await Assert.That(Column(hub)).IsEqualTo(Column(get)).Because(string.Join("\n", lines));
+        await Assert.That(lines).Contains(line => line.Trim() == "});" && Column(line) == Column(get)).Because(string.Join("\n", lines));
     }
 
     /// <summary>

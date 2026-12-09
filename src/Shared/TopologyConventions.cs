@@ -25,6 +25,13 @@ internal static class TopologyConventions
     public const string AllowedServiceCollisionsKey = "FusionModules:AllowedServiceCollisions";
 
     /// <summary>
+    /// The key of the host assembly's <c>AssemblyMetadataAttribute</c> that lists the solution's
+    /// assemblies, ';'-separated — written by FusionModules' build targets: the startup check counts
+    /// only registrations of the solution's code (a package's own, in each module, are not collisions).
+    /// </summary>
+    public const string SolutionAssembliesKey = "FusionModules.SolutionAssemblies";
+
+    /// <summary>
     /// The contracts the host's build lists as implemented by alternative modules, one per topology —
     /// its <c>fusion_modules_allowed_service_collisions</c>, which the generated <c>ValidateModules</c>
     /// writes here. Read only to word the collision message: a collision on such a contract still

@@ -213,7 +213,8 @@ internal sealed class ModuleLedger
         if (!_checksOff)
         {
             var allowed = TypeNames.ReadList(configuration, TopologyConventions.AllowedServiceCollisionsKey);
-            shared = ServiceCollisions.Check(added, allowed, configuration);
+            var solution = ServiceCollisions.SolutionAssemblies(services.GetService<IHostEnvironment>()?.ApplicationName, added);
+            shared = ServiceCollisions.Check(added, allowed, configuration, solution, solution is null ? null : ServiceCollisions.Recorded(added));
             SharedOptions.Warn(added, allowed, services);
         }
 

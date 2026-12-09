@@ -245,6 +245,31 @@ public class ModuleAnalyzerTests
             """);
 
     [Test]
+    public Task WhatAPublicHubClientInterfaceShows_IsExemptFromMod0001_AndWhatThatShowsInTurn() =>
+        // mgms: MOD0001's fix made RoundClosedPush internal; IBigFishClient.RoundClosed(RoundClosedPush) then
+        // did not compile (CS0051), nor would a public record with an internal property's type (CS0053).
+        AnalyzerTest.VerifyModuleAsync<ModuleAnalyzer>("""
+            using Microsoft.AspNetCore.SignalR;
+
+            public interface IBigFishClient
+            {
+                System.Threading.Tasks.Task RoundClosed(RoundClosedPush push);
+
+                System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Catch>> Caught();
+            }
+
+            public sealed record RoundClosedPush(Outcome Outcome);
+
+            public enum Outcome { Won, Lost }
+
+            public sealed record Catch(int Weight);
+
+            public sealed class {|MOD0001:Unrelated|} { }
+
+            sealed class BigFishHub : Hub<IBigFishClient> { }
+            """);
+
+    [Test]
     public Task InternalsVisibleToTypedClientBuilder_SilencesTheRule() =>
         // The recommended fix, and the reason this rule can be an error: one line keeps the whole
         // module internal, because the proxy's assembly is unsigned and named at runtime.

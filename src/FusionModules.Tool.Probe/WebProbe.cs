@@ -501,6 +501,7 @@ internal static class WebProbe
             if (services.GetService<Microsoft.AspNetCore.Authentication.IAuthenticationSchemeProvider>() is { } schemes)
             {
                 result.AuthenticationSchemes = [.. schemes.GetAllSchemesAsync().GetAwaiter().GetResult().Select(scheme => $"{scheme.Name} ({TypeNames.Of(scheme.HandlerType)})")];
+                result.DefaultAuthenticateScheme = schemes.GetDefaultAuthenticateSchemeAsync().GetAwaiter().GetResult()?.Name;
             }
         }
         catch (Exception exception)
@@ -681,14 +682,60 @@ internal static class WebProbe
 
         description.Assembly = owner?.Assembly.GetName().Name;
 
+        // A policy object (RequireAuthorization(policy => …)) by what it requires, as authorize data is: eShop's
+        // RequireAuthorization(policy => policy.AddAuthenticationSchemes(Bearer).RequireAuthenticatedUser()) was
+        // "authenticated, policy-object", another endpoint than [Authorize(AuthenticationSchemes = Bearer)]'s "schemes=Bearer".
         var authorization = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(Authorization).ToList();
-        if (endpoint.Metadata.GetMetadata<AuthorizationPolicy>() is not null)
+        var policies = endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>();
+        if (policies.Count > 0)
         {
-            authorization.Add("policy-object");
+            authorization.AddRange(policies.Select(Authorization));
+            if (authorization.Any(item => item.StartsWith("schemes=", StringComparison.Ordinal) || item.StartsWith("roles=", StringComparison.Ordinal)))
+            {
+                authorization.RemoveAll(item => item == "authenticated");
+            }
+        }
+
+        // A global AuthorizeFilter (MvcOptions.Filters) authorizes every controller action, and no
+        // endpoint metadata says so: MultiShop's Basket read as "no authorization" before join.
+        if (endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { FilterDescriptors: { } filters })
+        {
+            foreach (var filter in filters.Where(descriptor => descriptor.Scope == Microsoft.AspNetCore.Mvc.Filters.FilterScope.Global)
+                         .Select(descriptor => descriptor.Filter).OfType<Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter>())
+            {
+                authorization.Add(filter.Policy is { AuthenticationSchemes.Count: > 0 } policy ? $"schemes={string.Join(",", policy.AuthenticationSchemes)}" : "authenticated");
+            }
         }
 
         description.Authorization = authorization.Count > 0 ? authorization.Distinct(StringComparer.Ordinal).ToList() : null;
         return description;
+    }
+
+    /// <summary>A policy object as authorize data reads: its schemes, its roles, any other requirement by its type; "authenticated" for none of these.</summary>
+    private static string Authorization(AuthorizationPolicy policy)
+    {
+        var parts = new List<string>();
+        foreach (var requirement in policy.Requirements)
+        {
+            switch (requirement)
+            {
+                case Microsoft.AspNetCore.Authorization.Infrastructure.DenyAnonymousAuthorizationRequirement:
+                    break;
+                case Microsoft.AspNetCore.Authorization.Infrastructure.RolesAuthorizationRequirement roles:
+                    parts.Add($"roles={string.Join(",", roles.AllowedRoles)}");
+                    break;
+                default:
+                    parts.Add($"requires={requirement.GetType().Name}");
+                    break;
+            }
+        }
+
+        if (policy.AuthenticationSchemes.Count > 0)
+        {
+            parts.Add($"schemes={string.Join(",", policy.AuthenticationSchemes)}");
+        }
+
+        return parts.Count == 0 ? "authenticated" : string.Join(";", parts);
     }
 
     private static string Authorization(IAuthorizeData data)

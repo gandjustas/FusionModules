@@ -47,26 +47,207 @@ internal static class ServiceCollisions
     /// The service types several modules register with different implementations on purpose —
     /// marked on the contract or allowed in configuration — for the startup report.
     /// </returns>
-    public static IReadOnlyList<string> Check(IReadOnlyList<ModuleRegistration> added, IReadOnlySet<string> allowed, IConfiguration configuration)
+    public static IReadOnlyList<string> Check(IReadOnlyList<ModuleRegistration> added, IReadOnlySet<string> allowed, IConfiguration configuration, IReadOnlySet<string>? solution = null, IReadOnlySet<string>? recorded = null)
     {
-        var (collisions, shared) = Find(added, allowed);
+        var (collisions, shared) = Find(added, allowed, solution, recorded);
 
         return collisions.Count == 0
             ? shared
             : throw new InvalidOperationException(Describe(collisions, TypeNames.ReadList(configuration, TopologyConventions.AlternativeServicesKey)));
     }
 
-    private static (List<Collision> Collisions, List<string> Shared) Find(IReadOnlyList<ModuleRegistration> added, IReadOnlySet<string> allowed)
+    /// <summary>
+    /// The solution's assemblies as the host's build listed them (<see cref="TopologyConventions.SolutionAssembliesKey"/>
+    /// on the application's assembly), with the modules' own; null where the build listed none — a
+    /// host built without FusionModules' targets — and then every registration counts.
+    /// </summary>
+    internal static IReadOnlySet<string>? SolutionAssemblies(string? application, IReadOnlyList<ModuleRegistration> added)
+    {
+        if (string.IsNullOrEmpty(application))
+        {
+            return null;
+        }
+
+        System.Reflection.Assembly host;
+        try
+        {
+            host = System.Reflection.Assembly.Load(new System.Reflection.AssemblyName(application));
+        }
+        catch (Exception exception) when (exception is IOException or BadImageFormatException or ArgumentException)
+        {
+            return null;
+        }
+
+        var listed = host.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), inherit: false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == TopologyConventions.SolutionAssembliesKey)?.Value;
+        if (listed is null)
+        {
+            return null;
+        }
+
+        var solution = new HashSet<string>(listed.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.OrdinalIgnoreCase) { application };
+        solution.UnionWith(added.Select(entry => entry.Assembly.GetName().Name).OfType<string>());
+        return solution;
+    }
+
+    /// <summary>
+    /// A registration only a package made: the service type and every implementation — a type, a ready
+    /// object's type or a factory's method — from assemblies not the solution's (rule 11); a ready object only
+    /// where no record of the solution's code registers its service. Each module
+    /// calls the package, and the package registers its own: not the solution's code, not a collision.
+    /// A package's type with the solution's implementation or factory is the solution's registration.
+    /// </summary>
+    private static bool PackageMade(Type serviceType, IEnumerable<Registered> implementations, IReadOnlySet<string> solution)
+    {
+        static string? AssemblyOf(object key) => key switch
+        {
+            Type type => type.Assembly.GetName().Name,
+            System.Reflection.MethodInfo method => method.DeclaringType?.Assembly.GetName().Name,
+            _ => null,
+        };
+
+        return AssemblyOf(serviceType) is { } service && !solution.Contains(service) &&
+               implementations.All(implementation => AssemblyOf(implementation.Key) is { } assembly && !solution.Contains(assembly));
+    }
+
+    /// <summary>
+    /// The service types the solution's code registers, by identity (<see cref="Identity"/>), as the
+    /// modules' records have them (MOD0014's: <c>ModuleRegistrationAttribute</c>, which the package's
+    /// generator writes into each module): a module's own, and what a library's method it calls
+    /// registers, followed call by call (<c>ModuleCallAttribute</c>) through the libraries' records. A
+    /// library built without FusionModules records nothing, and what its methods register is not here.
+    /// </summary>
+    internal static HashSet<string> Recorded(IReadOnlyList<ModuleRegistration> added)
+    {
+        var recorded = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<(string From, string To, string ToAssembly)>();
+        foreach (var assembly in added.Select(entry => entry.Assembly).Distinct())
+        {
+            foreach (var (service, _) in Records(assembly, RegistrationAttribute))
+            {
+                recorded.Add(service);
+            }
+
+            foreach (var call in Calls(assembly))
+            {
+                pending.Enqueue(call);
+            }
+        }
+
+        var visited = new HashSet<(string, string)>();
+        while (pending.Count > 0)
+        {
+            var call = pending.Dequeue();
+            if (!visited.Add((call.ToAssembly, call.To)) || Load(call.ToAssembly) is not { } callee)
+            {
+                continue;
+            }
+
+            foreach (var (service, via) in Records(callee, RegistrationAttribute))
+            {
+                if (via == call.To)
+                {
+                    recorded.Add(service);
+                }
+            }
+
+            foreach (var next in Calls(callee).Where(next => next.From == call.To))
+            {
+                pending.Enqueue(next);
+            }
+        }
+
+        return recorded;
+    }
+
+    private const string RegistrationAttribute = "ModuleRegistrationAttribute";
+
+    private const string GeneratedNamespace = "FusionModules.Generated.";
+
+    /// <summary>A registration record's service identity and the method it is written in (empty in a 0.4 record).</summary>
+    private static IEnumerable<(string Service, string Via)> Records(System.Reflection.Assembly assembly, string name) =>
+        Attributes(assembly, name)
+            .Where(arguments => arguments.Count is 5 or 6)
+            .Select(arguments => (arguments[1], arguments.Count > 5 ? arguments[5] : ""));
+
+    private static IEnumerable<(string From, string To, string ToAssembly)> Calls(System.Reflection.Assembly assembly) =>
+        Attributes(assembly, "ModuleCallAttribute")
+            .Where(arguments => arguments.Count == 3)
+            .Select(arguments => (arguments[0], arguments[1], arguments[2]));
+
+    /// <summary>The string arguments of an assembly's generated attributes of a name, matched by name and namespace: each module declares its own.</summary>
+    private static IEnumerable<IReadOnlyList<string>> Attributes(System.Reflection.Assembly assembly, string name)
+    {
+        IList<System.Reflection.CustomAttributeData> attributes;
+        try
+        {
+            attributes = assembly.GetCustomAttributesData();
+        }
+        catch (Exception exception) when (exception is IOException or TypeLoadException or BadImageFormatException)
+        {
+            yield break;
+        }
+
+        foreach (var attribute in attributes)
+        {
+            if (attribute.AttributeType.Name == name &&
+                attribute.AttributeType.Namespace?.StartsWith(GeneratedNamespace, StringComparison.Ordinal) == true &&
+                attribute.ConstructorArguments.All(argument => argument.Value is string))
+            {
+                yield return [.. attribute.ConstructorArguments.Select(argument => (string)argument.Value!)];
+            }
+        }
+    }
+
+    private static System.Reflection.Assembly? Load(string name)
+    {
+        try
+        {
+            return System.Reflection.Assembly.Load(new System.Reflection.AssemblyName(name));
+        }
+        catch (Exception exception) when (exception is IOException or BadImageFormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A type's identity as the module's records write it: its full name and its assembly's, and so
+    /// for each generic argument — <c>Shop.IRepository`1[[Shop.Order, Shop]], Shop</c>.
+    /// </summary>
+    internal static string Identity(Type type) => type switch
+    {
+        { IsArray: true } => Identity(type.GetElementType()!) + "[]",
+        { IsGenericType: true, IsGenericTypeDefinition: false } =>
+            $"{type.GetGenericTypeDefinition().FullName}[{string.Join(",", type.GetGenericArguments().Select(argument => "[" + Identity(argument) + "]"))}], {type.Assembly.GetName().Name}",
+        _ => $"{type.FullName}, {type.Assembly.GetName().Name}",
+    };
+
+    private static (List<Collision> Collisions, List<string> Shared) Find(IReadOnlyList<ModuleRegistration> added, IReadOnlySet<string> allowed, IReadOnlySet<string>? solution = null, IReadOnlySet<string>? recorded = null)
     {
         var collisions = new List<Collision>();
         var shared = new List<string>();
 
         var candidates = added
-            .Where(entry => !IsFrameworkContract(entry.Descriptor.ServiceType))
+            .Where(entry => !IsFrameworkContract(entry.Descriptor.ServiceType) || !IsSequenceByDesign(entry.Descriptor.ServiceType))
             .GroupBy(entry => (entry.Descriptor.ServiceType, Key: GetKey(entry.Descriptor)));
         foreach (var group in candidates)
         {
             var serviceType = group.Key.ServiceType;
+
+            // A framework contract counts only where the solution's own method makes each module's
+            // singleton with other values (mgms' IDataProtector, CreateProtector(Purpose(game))).
+            if (IsFrameworkContract(serviceType))
+            {
+                if (solution is not null && group.Select(entry => entry.Module).Distinct(StringComparer.Ordinal).Skip(1).Any() &&
+                    !TypeNames.Matches(serviceType, allowed) && OtherArguments(group, solution) is { } framework)
+                {
+                    collisions.Add(new Collision(serviceType, group.Key.Key, framework, Arguments: true));
+                }
+
+                continue;
+            }
 
             // The same implementation registered by two modules is redundant rather than wrong:
             // whichever wins, every module gets what it asked for. "The same" is the same type, not
@@ -80,6 +261,30 @@ internal static class ServiceCollisions
             var first = byModule[0].Implementations.Select(i => i.Key).ToHashSet();
             if (byModule.Count < 2 || byModule.All(m => first.SetEquals(m.Implementations.Select(i => i.Key))))
             {
+                // One method of the solution's, called by each module with other arguments: the same
+                // lambda or the same type, but each module's singleton holds its own values, and the
+                // container keeps the last (mgms' AddFairRounds(game): IDataProtector, FairGame,
+                // IGameHealthChecker). Equal values are a repeat, not a collision (AddServiceDefaults).
+                if (byModule.Count > 1 && solution is not null && !IsMarkedMultiple(serviceType) && !TypeNames.Matches(serviceType, allowed) &&
+                    OtherArguments(group, solution) is { } arguments)
+                {
+                    collisions.Add(new Collision(serviceType, group.Key.Key, arguments, Arguments: true));
+                }
+
+                continue;
+            }
+
+            // A package's own registrations, which each module's call of it made: listed, not a collision.
+            // A ready object counts where a line of the solution's code registers its service — the
+            // modules' records say so (new MongoClient(...) under AddSingleton<IMongoClient>): which
+            // object is the solution's choice. One a package's method makes in each module is the
+            // package's: MassTransit's agent and outbox registrations, which it reads as lists. Without
+            // records to go by (null), every ready object counts, as before.
+            var instances = group.Any(entry => (entry.Descriptor.IsKeyedService ? entry.Descriptor.KeyedImplementationInstance : entry.Descriptor.ImplementationInstance) is not null);
+            var solutionsObject = instances && (recorded is null || recorded.Contains(Identity(serviceType)));
+            if (solution is not null && !solutionsObject && PackageMade(serviceType, byModule.SelectMany(module => module.Implementations), solution))
+            {
+                shared.Add($"{TypeNames.Readable(serviceType, full: false)} (a package's, in each module)");
                 continue;
             }
 
@@ -101,6 +306,59 @@ internal static class ServiceCollisions
 
         return (collisions, shared.Distinct(StringComparer.Ordinal).ToList());
     }
+
+    /// <summary>
+    /// Each module's singleton of one service, made by one method of the solution's with values of
+    /// each module's — a factory lambda of the solution's code whose captured values differ, or ready
+    /// objects of the solution's type that differ — with those values; null when they are the same,
+    /// when a module's is not such a singleton, or when nothing tells them apart.
+    /// </summary>
+    private static List<(string Module, string Implementations)>? OtherArguments(IEnumerable<ModuleRegistration> group, IReadOnlySet<string> solution)
+    {
+        var made = new List<(string Module, object? Values, string Name, System.Reflection.MethodInfo? Reader)>();
+        foreach (var perModule in group.GroupBy(entry => entry.Module, StringComparer.Ordinal))
+        {
+            var descriptor = perModule.Last().Descriptor;
+            if (descriptor.Lifetime != ServiceLifetime.Singleton)
+            {
+                return null;
+            }
+
+            var instance = descriptor.IsKeyedService ? descriptor.KeyedImplementationInstance : descriptor.ImplementationInstance;
+            Delegate? factory = descriptor.IsKeyedService ? descriptor.KeyedImplementationFactory : descriptor.ImplementationFactory;
+            if (instance is not null && solution.Contains(instance.GetType().Assembly.GetName().Name ?? ""))
+            {
+                made.Add((perModule.Key, instance, TypeNames.Readable(instance.GetType(), full: false), null));
+            }
+            else if (factory is { Target: { } target } && factory.Method.DeclaringType?.Assembly.GetName().Name is { } assembly && solution.Contains(assembly))
+            {
+                made.Add((perModule.Key, target, "factory in " + HeldValues.MethodOf(factory.Method), factory.Method));
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        var values = made.Select(item => HeldValues.Of(item.Values, item.Reader)).ToList();
+        if (values.All(value => value.Count == 0) || values.Skip(1).All(value => value.SequenceEqual(values[0])) ||
+            made.Skip(1).All(item => Equals(item.Values, made[0].Values)))
+        {
+            return null;
+        }
+
+        return [.. made.Select((item, index) => (item.Module, $"{item.Name} ({HeldValues.Describe(values[index])})"))];
+    }
+
+    /// <summary>
+    /// The framework's contracts it consumes as a sequence itself — options' configuration and
+    /// validation, hosted services, startup filters, health checks — and those shared by design: never
+    /// one module's singleton, whatever values each registration holds.
+    /// </summary>
+    private static bool IsSequenceByDesign(Type serviceType) =>
+        (serviceType.FullName is { } name && TopologyConventions.SharedByDesign.Contains(name)) ||
+        serviceType.Namespace is "Microsoft.Extensions.Options" or "Microsoft.Extensions.Hosting" or "Microsoft.AspNetCore.Hosting" or "Microsoft.Extensions.Diagnostics.HealthChecks" ||
+        serviceType.IsGenericType;
 
     private static object? GetKey(ServiceDescriptor descriptor) =>
         descriptor.IsKeyedService ? descriptor.ServiceKey : null;
@@ -206,6 +464,14 @@ internal static class ServiceCollisions
             return text.ToString().TrimEnd();
         }
 
+        // One method of the solution's, called by each module with its own values: the lines above name
+        // the method and the values. Keying, a type of each module's own, or one module's call — not the
+        // module list, they are not alternatives.
+        if (collisions.Any(collision => collision.Arguments))
+        {
+            text.AppendLine("Where one method of the solution's registers it in each module with other values (\"factory in M (…)\", or a ready object with its values), each module's call makes its own singleton and the last one wins: register it keyed by the module in M and resolve it so in the module's code, or give each module a type of its own, or call M in one module only.");
+        }
+
         // Alternatives first: two transports, two implementations of one capability, of which a
         // deployment picks one. dotnext-2026's Local and RemoteGrpc transports are such a pair, and
         // the advice that came first — key the registration — was the wrong fix for them.
@@ -213,12 +479,12 @@ internal static class ServiceCollisions
             .AppendLine("Otherwise register a keyed service, or a service type of each module's own. TryAdd does not help: first-wins hands a module the wrong implementation just as last-wins does.")
             .Append("If the type is meant to be consumed as IEnumerable<T>, put an attribute named ").Append(TopologyConventions.MultipleImplementationsAttributeName)
             .Append(" on it (declared anywhere; matched by name), or list it under ").Append(TopologyConventions.AllowedServiceCollisionsKey)
-            .Append(" when the type is not yours.");
+            .Append(" when the type is not yours and your own code registers it (a package's own registrations, made in each module, are not counted where the host's build lists the solution's assemblies).");
 
         return text.ToString();
     }
 
-    private sealed record Collision(Type ServiceType, object? Key, List<(string Module, string Implementations)> Registrations);
+    private sealed record Collision(Type ServiceType, object? Key, List<(string Module, string Implementations)> Registrations, bool Arguments = false);
 
     private readonly record struct Registered(object Key, string Name, string FullName);
 }

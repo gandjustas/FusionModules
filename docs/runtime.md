@@ -74,8 +74,75 @@ the wrong implementation. The message gives the advice in that order:
 If these modules are alternatives that no topology should load together, remove one of them from HOSTINGSTARTUPASSEMBLIES.
 Otherwise register a keyed service, or a service type of each module's own. TryAdd does not help: ...
 If the type is meant to be consumed as IEnumerable<T>, put an attribute named MultipleImplementationsAttribute
-on it (declared anywhere; matched by name), or list it under FusionModules:AllowedServiceCollisions when the type is not yours.
+on it (declared anywhere; matched by name), or list it under FusionModules:AllowedServiceCollisions when the type is not yours and your own code registers it (...).
 ```
+
+**Only the solution's registrations count.** A service type and implementations that all come from
+packages — MassTransit's `IAgentRegistration`, its outbox's and inbox's registrations, one for each
+module's bus — are a package's own registrations: each module calls the package, and the package
+registers what it reads as a sequence. They are not a collision; the startup report lists them as
+"(a package's, in each module)". A package's type with an implementation or a factory of the
+solution's is the solution's registration, and collides (an `IMongoClient` built by a service's own
+factory). The check knows the solution's assemblies from an `AssemblyMetadataAttribute` on the host's
+assembly, `FusionModules.SolutionAssemblies`, which FusionModules' build targets write: the host's
+project references, transitively, and the host. A host built without those targets (the assembly
+referenced by `HintPath`) has no such attribute, and its check counts every registration, ready
+objects included, as it did before 0.5: there join lists the package's types under
+`FusionModules:AllowedServiceCollisions` in the host's settings itself.
+
+**A ready object is the solution's where the solution's code registers its service.** A ready object
+of a package's type is the solution's choice of an instance when a line of the solution registers
+it — `AddSingleton<IMongoClient>(new MongoClient(...))` in two modules collides, allowed only by the
+attribute or by name. MassTransit 9's `AddEntityFrameworkOutbox` makes ready objects too, in each
+module — `IAgentRegistration`, `IAgentRegistration<TBus>`, `IEntityFrameworkOutboxDeliveryRegistration`,
+`IEntityFrameworkInboxCleanupRegistration` — which no line of the solution writes and MassTransit reads
+as lists (`BusDepot` takes `IEnumerable<IAgentRegistration>`): those are the package's, a line of the
+report. The check tells them apart by the modules' records, the ones [MOD0014](rules/MOD0014.md) reads:
+FusionModules' generator writes a `ModuleRegistrationAttribute` into each module's assembly, under
+`FusionModules.Generated.<assembly>`, for every service its code registers, and a
+`ModuleCallAttribute` for every call into a library's method, which the check follows into the
+solution's libraries built with the package's targets, as MOD0014 does. A library built without
+them records nothing: a ready object of a package's type that such a library's method registers in
+each module is not seen as the solution's, and passes as the package's — the startup check lets it
+through, MOD0014 does not see it, and `dotnet modules convert` and `join`, which read the source, still
+find the line (`AddSingleton<T>(…)`, `typeof(T)`, `AddSingleton(new T(…))`) and call it a collision.
+A ready object of the solution's own type is the solution's whatever the records say.
+
+### One method of the solution's, each module's own values
+
+A method of a shared library that each module calls with its own arguments registers, in each, the
+same lambda or the same type: "the same implementation", which two modules may register. But a
+singleton holds what it was made with, and one host keeps the last. mgms' 13 games each call
+`AddFairRounds(configuration, "<game>")`, which registers `CreateProtector(Purpose(game))` as
+`IDataProtector`, `new FairGame(game)` and a health checker over `game`: in one host every game
+would encrypt its seeds with the last game's purpose. So a singleton that a method of the solution's
+makes in each module — a factory lambda of the solution's code, or a ready object of the solution's
+type — collides when the simple values it holds differ: what the lambda captured, or what the object
+was given (`game = coinflip` / `game = dice`). The message names the method and the values:
+
+```text
+  Microsoft.AspNetCore.DataProtection.IDataProtector
+    Coinflip: factory in AddFairSeedProtection (game = coinflip)
+    Dice: factory in AddFairSeedProtection (game = dice)
+Where one method of the solution's registers it in each module with other values (...), each module's call makes its own singleton and the last one wins: register it keyed by the module in M and resolve it so in the module's code, or give each module a type of its own, or call M in one module only.
+```
+
+The same values in each module — `AddServiceDefaults()` with the same arguments — are a repeat, not
+a collision; so is an object that holds no simple value to tell it apart. The framework's contracts
+count here too (`IDataProtector`), except those the framework reads as a sequence itself: options'
+configuration, hosted services, startup filters, health checks, and generic contracts. A host whose
+build lists no solution assemblies does not judge whose method made a singleton. `dotnet modules
+convert` finds the same from the probe, which records a singleton's values, and marks the calls;
+`join` places the start's message at each module's call and at the method.
+
+Where the shared library reads the type itself — mgms' `FairRoundService<,>` takes `FairGame` —,
+a key by module is a rewrite of the shared code, not the module's edit: the services are made for
+one value per process. convert's one marker then says so and offers no key: it names every call of
+the method, in modules and programs; the other methods of the solution's that the same services call
+with values of their own and that register singletons of them (`AddGameHealthChecker("dice")`); every
+such registration, through nested methods too (`CreateProtector(game + …)`, `SetApplicationName`);
+and the line where the shared code reads the type. The choice left is the owner's: leave all but one
+of those services out of the join, or make the shared code serve several values in one process.
 
 The check runs at startup because that is where it can see everything: registrations made inside
 library extension methods, which no analyzer sees, and the set of modules this topology actually
@@ -136,7 +203,8 @@ On a generic type it covers every construction.
 
 ### A type you do not own: `FusionModules:AllowedServiceCollisions`
 
-For a library's type, which you cannot annotate, list it in configuration, in any of the
+For a library's type that your own code registers in several modules, which you cannot annotate,
+list it in configuration — what the library registers itself is not counted (above) —, in any of the
 [spellings](#naming-a-type) — a generic definition covers every construction:
 
 ```json
@@ -169,7 +237,8 @@ compares them across every module it references. The two checks see different th
 | | MOD0014 (build) | Startup check |
 |---|---|---|
 | Which modules | every module the host references, together | the modules this topology loads |
-| Registrations inside a library's extension method | not seen | seen |
+| Registrations inside a library's extension method | seen in a library of the solution's built with FusionModules' targets (its records); not in a package's or a library without them | seen |
+| One method of the solution's, each module's own values in a singleton | not seen: the records carry neither the lifetime nor the arguments | seen |
 | A `TryAdd` that lost to an earlier one | seen | not seen — it never reached the container |
 | Factories, instances | seen as written in the module's code | seen as registered |
 | Intended overlap on your own contract | `[MultipleImplementations]` | `[MultipleImplementations]` |

@@ -214,6 +214,28 @@ internal static class ProgramToModule
         }
     }
 
+    /// <summary>
+    /// A project whose program has nothing of its own to move made a module all the same: a new
+    /// <c>Module.cs</c>, its hosting startup attribute, the usings it needs and an empty module class —
+    /// what join takes as a module (MultiShop's D1, progcoder's 14: no module, so not joined, and the
+    /// class written by hand lacked the attribute). The solution unchanged when the project has a
+    /// module class already. In the program's encoding and line breaks.
+    /// </summary>
+    public static async Task<Solution> EmptyModuleAsync(Project project, CancellationToken cancellationToken)
+    {
+        if (await ModuleEditing.FindAsync(project, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return project.Solution;
+        }
+
+        var program = project.Documents.FirstOrDefault(document => string.Equals(document.Name, "Program.cs", System.StringComparison.OrdinalIgnoreCase));
+        var lineBreak = program is not null && await program.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is { } root
+            ? ModuleEditing.LineBreakOf(root)
+            : "\n";
+        var encoding = program is null ? null : (await program.GetTextAsync(cancellationToken).ConfigureAwait(false)).Encoding;
+        return await CreateModuleAsync(project.Solution, project.Id, string.Empty, string.Empty, null, "builder", "app", new HashSet<string>(System.StringComparer.Ordinal), lineBreak, encoding, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>The conversion; the solution unchanged when nothing moves.</summary>
     public static async Task<Solution> ConvertAsync(Document document, CancellationToken cancellationToken)
     {
@@ -744,13 +766,20 @@ internal static class ProgramToModule
                     .ToString() + ";\n";
             }
 
-            // The expression body of a UseEndpoints lambda becomes a statement of its own.
-            return statement.Node is ExpressionSyntax
-                ? "\n" + rewritten.ToString() + ";\n"
+            // The expression body of a UseEndpoints lambda becomes a statement of its own: its first line at the
+            // column it stood at, as its later lines are.
+            // Each statement is outdented on its own: they come from different places — progcoder's MapHub from UseApi's
+            // body, eight columns in, its MapGet from the program, at none — and the least of them all left MapHub
+            // indented past MapGet in the module (round 7, 3.5).
+            var text = statement.Node is ExpressionSyntax
+                ? "\n" + new string(' ', statement.Node.GetLocation().GetLineSpan().StartLinePosition.Character) + rewritten.ToString() + ";\n"
                 : rewritten.ToFullString();
+            // A blank line before it, in its leading trivia, stays between it and the one before.
+            var blankBefore = text.Replace("\r\n", "\n").TrimStart(' ', '\t').StartsWith("\n", System.StringComparison.Ordinal);
+            return (blankBefore ? "\n" : string.Empty) + BuilderRewriting.Outdent(text) + "\n";
         });
 
-        return CollapseBlankLines(BuilderRewriting.Outdent(string.Concat(parts)).Replace("\r\n", "\n")).Trim('\n');
+        return CollapseBlankLines(string.Concat(parts).Replace("\r\n", "\n")).Trim('\n');
     }
 
     /// <summary>Runs of blank lines as one: statements brought together from different groups bring their spacing with them.</summary>
@@ -1024,7 +1053,11 @@ internal static class ProgramToModule
 
             lines.Add($"{indent}internal sealed class {className} : {moduleBase}");
             lines.Add($"{indent}{{");
-            lines.Add(ModuleEditing.Indent(string.Join("\n\n", members), indent + "    ", "\n"));
+            if (members.Count > 0)
+            {
+                lines.Add(ModuleEditing.Indent(string.Join("\n\n", members), indent + "    ", "\n"));
+            }
+
             lines.Add($"{indent}}}");
             if (ns.Length > 0 && !fileScoped)
             {

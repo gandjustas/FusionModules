@@ -125,7 +125,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
     /// </summary>
     internal static readonly ImmutableDictionary<string, string> NotDecidedByFacts = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["AddMassTransit"] = "one bus per process: it registers the service's consumers, and a second call throws",
+        ["AddMassTransit"] = "one bus per process: it registers the service's consumers, and a second AddMassTransit() throws — a bus of its own, AddMassTransit<TBus>() (MultiBus), does not",
         ["AddQuartz"] = "one scheduler per process: it registers the service's jobs",
         ["AddHangfire"] = "one job storage per process",
         ["AddHangfireServer"] = "one job server per process",
