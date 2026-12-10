@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <PackageReference Include="TUnit" />
+    <!-- TUnit brings 10.0.10 to net8.0, which has a known vulnerability: see Directory.Packages.props. -->
+    <PackageReference Include="System.Text.Json" Condition="'$(TargetFramework)' == 'net8.0'" />
     <!-- SQLite builds a model without opening a connection: no database is needed here. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>

@@ -74,6 +74,13 @@
     <!-- AsyncLazy: the analyzer tests' compiled references, made once and awaited by every test. -->
     <PackageVersion Include="Microsoft.VisualStudio.Threading" Version="18.12.1" />
     <PackageVersion Include="TUnit" Version="1.81.10" />
+    <!--
+      Not a package anything here uses by itself: TUnit brings it (through
+      Microsoft.Testing.Extensions.CodeCoverage) to net8.0, where it is not part of the framework, at
+      10.0.10, which has CVE-2026-128145 (GHSA-jhxf-6qff-p2jg). The test projects that target net8.0
+      reference it at the patched version. Goes when TUnit brings a patched one.
+    -->
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <!-- Sample 04 connects a real client to a hub: a proxy that cannot be generated is the point. -->
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.14" />
   </ItemGroup>

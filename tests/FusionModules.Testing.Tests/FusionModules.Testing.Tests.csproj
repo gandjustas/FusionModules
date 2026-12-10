@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <PackageReference Include="TUnit" />
+    <!-- TUnit brings 10.0.10 to net8.0, which has a known vulnerability: see Directory.Packages.props. -->
+    <PackageReference Include="System.Text.Json" Condition="'$(TargetFramework)' == 'net8.0'" />
     <!--
       Only for its version: FusionModules.Testing brings it at the package's floor (8.0.0, 10.0.0),
       and these tests run the version Directory.Packages.props pins. Its targets, which copy the

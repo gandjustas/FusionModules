@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <PackageReference Include="TUnit" />
+    <!-- TUnit brings 10.0.10 to net8.0, which has a known vulnerability: see Directory.Packages.props. -->
+    <PackageReference Include="System.Text.Json" Condition="'$(TargetFramework)' == 'net8.0'" />
   </ItemGroup>
 
   <!-- RuntimeDocumentationTests reads docs/runtime.md, a repository file rather than build output. -->
