@@ -257,7 +257,11 @@ public sealed class HostAnalyzer : DiagnosticAnalyzer
     /// </remarks>
     private static void CheckRegistrations(CompilationAnalysisContext context, List<IAssemblySymbol> modules)
     {
-        var registrations = modules.SelectMany(ModuleRecords.Registrations).ToList();
+        // Each module's own, and what the solution's libraries register in the methods it calls.
+        var assemblies = context.Compilation.SourceModule.ReferencedAssemblySymbols
+            .GroupBy(assembly => assembly.Name, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var registrations = modules.SelectMany(module => ModuleRecords.Registrations(module, assemblies)).ToList();
 
         if (registrations.Count == 0)
         {

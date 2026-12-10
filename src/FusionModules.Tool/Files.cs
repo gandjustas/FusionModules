@@ -19,14 +19,17 @@ internal static class Files
         set => Current.Value = value;
     }
 
-    public static string ReadAllText(string path) => Overlay?.Text(path) ?? File.ReadAllText(path);
+    public static string ReadAllText(string path) => Overlay?.Text(path) ?? (Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllText(path));
+
+    /// <summary>A file the run deletes: not there for its readers, though still on disk.</summary>
+    private static bool Deleted(string path) => Overlay?.IsDeleted(path) == true;
 
     /// <summary>The lines, as <see cref="File.ReadAllLines(string)"/> splits them: CRLF, LF or CR, no last empty line.</summary>
     public static string[] ReadAllLines(string path)
     {
         if (Overlay?.Text(path) is not { } text)
         {
-            return File.ReadAllLines(path);
+            return Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllLines(path);
         }
 
         var lines = new List<string>();
@@ -39,9 +42,9 @@ internal static class Files
         return [.. lines];
     }
 
-    public static byte[] ReadAllBytes(string path) => Overlay?.Text(path) is { } text ? Encoding.UTF8.GetBytes(text) : File.ReadAllBytes(path);
+    public static byte[] ReadAllBytes(string path) => Overlay?.Text(path) is { } text ? Encoding.UTF8.GetBytes(text) : Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllBytes(path);
 
-    public static bool Exists(string path) => Overlay?.Text(path) is not null || File.Exists(path);
+    public static bool Exists(string path) => Overlay?.Text(path) is not null || (!Deleted(path) && File.Exists(path));
 
     /// <summary>A file's new text: into the overlay when there is one, else to disk, its byte order mark kept.</summary>
     public static void Write(string path, string text)
@@ -58,12 +61,43 @@ internal static class Files
 }
 
 /// <summary>
-/// Files changed in memory: their full paths and new texts. Written to disk in one go — each with
-/// its byte order mark, or, new, UTF-8 with one where the C# beside it has one (Program.cs first) — and only then.
+/// Files changed in memory: their full paths and new texts, and the files deleted. Written to disk in
+/// one go — each with its byte order mark, or, new, UTF-8 with one where the C# beside it has one
+/// (Program.cs first), the deleted ones deleted — and only then. A new project is its new files.
 /// </summary>
 internal sealed class Overlay
 {
     private readonly Dictionary<string, string> texts = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly HashSet<string> deleted = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A file deleted: gone for the run's readers, and from the disk when the overlay is written.</summary>
+    public void Delete(string path)
+    {
+        lock (texts)
+        {
+            var full = Path.GetFullPath(path);
+            texts.Remove(full);
+            deleted.Add(full);
+        }
+    }
+
+    public bool IsDeleted(string path)
+    {
+        lock (texts)
+        {
+            return deleted.Contains(Path.GetFullPath(path));
+        }
+    }
+
+    /// <summary>The files deleted that the disk still has: what writing the overlay deletes.</summary>
+    public IReadOnlyList<string> Removed()
+    {
+        lock (texts)
+        {
+            return [.. deleted.Where(File.Exists).Order(StringComparer.OrdinalIgnoreCase)];
+        }
+    }
 
     public string? Text(string path)
     {
@@ -77,7 +111,9 @@ internal sealed class Overlay
     {
         lock (texts)
         {
-            texts[Path.GetFullPath(path)] = text;
+            var full = Path.GetFullPath(path);
+            texts[full] = text;
+            deleted.Remove(full);
         }
     }
 
@@ -103,10 +139,41 @@ internal sealed class Overlay
     public IReadOnlyList<(string Path, string Text)> Changed() =>
         [.. All().Where(pair => !File.Exists(pair.Path) || File.ReadAllText(pair.Path) != pair.Text)];
 
-    /// <summary>The changed files written; their paths.</summary>
+    /// <summary>
+    /// The files of a solution copied with the overlay over them: its changed files as the overlay
+    /// holds them, its deleted ones gone. What is outside <paramref name="root"/> is not copied.
+    /// </summary>
+    public void ApplyTo(string root, string copy)
+    {
+        foreach (var (path, text) in All())
+        {
+            if (SourceCopy.Relative(root, path) is { } relative)
+            {
+                var target = Path.Combine(copy, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllText(target, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            }
+        }
+
+        foreach (var path in Removed())
+        {
+            if (SourceCopy.Relative(root, path) is { } relative)
+            {
+                File.Delete(Path.Combine(copy, relative));
+            }
+        }
+    }
+
+    /// <summary>The changed files written, the deleted ones deleted; their paths.</summary>
     public List<string> WriteToDisk()
     {
         var written = new List<string>();
+        foreach (var path in Removed())
+        {
+            File.Delete(path);
+            written.Add(path);
+        }
+
         foreach (var (path, text) in Changed())
         {
             if (File.Exists(path))

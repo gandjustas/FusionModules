@@ -50,7 +50,18 @@ internal sealed partial class Converter
         foreach (var collision in collisions.Services)
         {
             var serviceType = collision.ServiceType.Split(" [")[0];
-            lines.Add($"service {collision.ServiceType}{(collision.ByModules ? " (modules: fails startup in one host)" : " (programs: to reconcile — each program registers it, and one host runs one program)")}: " + string.Join(" | ", collision.Sites.Select(site =>
+            // simple-store D7: MassTransit's IAgentRegistration, each program's — "to reconcile", though the
+            // package registers its own in each module and the startup check lets it be (rule 11).
+            var packages = !collision.ByModules && collision.ServiceAssembly is { Length: > 0 } declaring &&
+                           collision.Sites.All(site => site.Implementations.All(implementation => ImplementationAssembly(implementation) is { } assembly &&
+                                                                                                   assembly.Split('.')[0] == declaring.Split('.')[0]));
+            // As join says it (round 6, 3.2): convert's "to reconcile" for Carter.ICarterModule, join's "no collision".
+            var why = !collision.ByModules && Joiner.OncePerHostTypes.TryGetValue(serviceType, out var registrar) && ProgramParts.OncePerHost.Contains(registrar)
+                ? $" (programs: registered by {registrar}(), which join makes once in the host's program for every module — one sequence of every module's, no collision)"
+                : collision.ByModules ? " (modules: fails startup in one host)"
+                : packages ? $" (programs: the package's — {collision.ServiceAssembly!.Split('.')[0]} registers its own in each module of one host, and the startup check lets it be: rule 11, nothing to do)"
+                : " (programs: to reconcile — each program registers it, and one host runs one program)";
+            lines.Add($"service {collision.ServiceType}{why}: " + string.Join(" | ", collision.Sites.Select(site =>
                 $"{(Kept(site, serviceType) is { } place ? $"{site.Service} ({place})" : StatementOf(site.Service, (statement, runtime) => statement.Services?.Any(index => runtime.Services![index].ServiceType == serviceType) == true))}: {string.Join(", ", site.Implementations)}")));
         }
 
@@ -81,11 +92,27 @@ internal sealed partial class Converter
         return lines;
     }
 
+    /// <summary>
+    /// A path as the output shows it: from the current folder, as every other path of the output — the
+    /// solution's was absolute in Opening, Converted and Not joined (run-aspnetcore 7, ms-sample 6, round 5,
+    /// 3.3). A path outside the current folder stays as it is.
+    /// </summary>
+    internal static string FromHere(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return path ?? string.Empty;
+        }
+
+        var relative = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetFullPath(path));
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? path : relative.Replace('\\', '/');
+    }
+
     public static async Task WriteAsync(ConvertReport report, TextWriter writer, string? json)
     {
         await writer.WriteLineAsync(report.Failures.Count > 0
-            ? $"Not converted: {report.Solution} (nothing written)."
-            : $"Converted {report.Solution}{(report.Written ? string.Empty : " (nothing written)")}.");
+            ? $"Not converted: {FromHere(report.Solution)} (nothing written)."
+            : $"Converted {FromHere(report.Solution)}{(report.Written ? string.Empty : " (nothing written)")}.");
         foreach (var service in report.Services)
         {
             await writer.WriteLineAsync();
@@ -168,4 +195,11 @@ internal sealed partial class Converter
     }
 
     private static string Shorten(string statement) => statement.Length <= 110 ? statement : statement[..107] + "...";
+
+    /// <summary>The assembly of a site's implementation, as <see cref="Names.Implementation"/> writes it: "Type (Assembly)", its values after.</summary>
+    private static string? ImplementationAssembly(string implementation) =>
+        ImplementationAssemblyPattern().Match(implementation) is { Success: true } match ? match.Groups["assembly"].Value : null;
+
+    [GeneratedRegex(@"\((?<assembly>[^()\s]+)\)(\s*\[.*\])?$")]
+    private static partial Regex ImplementationAssemblyPattern();
 }

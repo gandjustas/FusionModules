@@ -436,7 +436,21 @@ internal static class ServiceProbe
             service.Assembly ??= implementationType.Assembly.GetName().Name;
         }
 
+        if (descriptor.Lifetime == ServiceLifetime.Singleton && (instance ?? factory?.Target) is { } holder &&
+            service.Assembly is { } made && !made.StartsWith("System", StringComparison.Ordinal) && !made.StartsWith("Microsoft.", StringComparison.Ordinal) &&
+            HeldValues.Of(holder, instance is null ? factory?.Method : null) is { Count: > 0 } values)
+        {
+            service.Values = HeldValues.Describe(values.Select(value => (value.Name, Cut(Secrets.Mask(value.Name, value.Value) ?? ""))));
+        }
+
         return service;
+    }
+
+    /// <summary>A held value as the inventory writes it: one line, at most 60 characters.</summary>
+    private static string Cut(string value)
+    {
+        value = value.ReplaceLineEndings(" ");
+        return value.Length > 60 ? value[..57] + "..." : value;
     }
 
     private static bool Touches(ServiceDescriptor descriptor, HashSet<string> application) =>

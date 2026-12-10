@@ -142,6 +142,16 @@ internal sealed partial class Converter
         if (conversion.Moved == 0)
         {
             conversion.Reason = "nothing of the program's is the service's own to move, with the solution in view";
+
+            // A module all the same, empty, with its hosting startup: join takes the services that are
+            // modules — MultiShop's D1 and progcoder's 14 were not joined, and a class written by hand
+            // lacked the attribute (MOD0003). One with a module class already stays as it is.
+            if (solution.GetProject(project.Id) is { } current && await ModuleEditing.FindAsync(current, cancellationToken) is null)
+            {
+                solution = await ProgramToModule.EmptyModuleAsync(current, cancellationToken);
+                conversion.Outcome = "converted";
+                conversion.Reason += ": an empty module made, for join to take";
+            }
         }
 
         return solution;
@@ -556,7 +566,7 @@ internal sealed partial class Converter
             }
 
             var reason = Reason(statement, model, built, facts, cancellationToken);
-            if (text.Contains(".Build()", StringComparison.Ordinal))
+            if (BuildsTheApplication(statement, model, cancellationToken))
             {
                 built = true;
             }
@@ -564,6 +574,45 @@ internal sealed partial class Converter
             if (reason is not null)
             {
                 conversion.Remaining.Add(new RemainingStatement(place, Whitespace.Replace(text, " ").Trim(), reason.Text, facts?.Describe(statement), reason.OwnKeptBack));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The statement builds the application: Build() of the host's builder — not any Build(): MultiShop's Basket made an
+    /// AuthorizationPolicyBuilder's policy before its registrations, and they were told as "the pipeline" (round 6, 3.4).
+    /// </summary>
+    internal static bool BuildsTheApplication(StatementSyntax statement, SemanticModel model, CancellationToken cancellationToken) =>
+        statement.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call =>
+            call is { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Build" } access, ArgumentList.Arguments.Count: 0 } &&
+            (model.GetTypeInfo(access.Expression, cancellationToken).Type is { TypeKind: not TypeKind.Error } type
+                ? IsHostBuilder(type) || type.AllInterfaces.Any(IsHostBuilder)
+                : ChainRoot(access.Expression) is IdentifierNameSyntax { Identifier.ValueText: "builder" } ||
+                  access.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(made => made.Expression switch
+                  {
+                      MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText is "CreateBuilder" or "CreateSlimBuilder" or "CreateEmptyBuilder" or "CreateApplicationBuilder" or "CreateDefaultBuilder",
+                      IdentifierNameSyntax function => function.Identifier.ValueText is "CreateHostBuilder" or "CreateWebHostBuilder",
+                      _ => false,
+                  })));
+
+    private static bool IsHostBuilder(ITypeSymbol type) =>
+        type.Name is "WebApplicationBuilder" or "HostApplicationBuilder" or "IHostApplicationBuilder" or "IHostBuilder" or "IWebHostBuilder";
+
+    /// <summary>The start of a chain of calls and member accesses: its first identifier, or what else it starts from.</summary>
+    private static ExpressionSyntax ChainRoot(ExpressionSyntax expression)
+    {
+        while (true)
+        {
+            switch (expression)
+            {
+                case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }:
+                    expression = access.Expression;
+                    break;
+                case MemberAccessExpressionSyntax access:
+                    expression = access.Expression;
+                    break;
+                default:
+                    return expression;
             }
         }
     }
@@ -700,7 +749,8 @@ internal sealed partial class Converter
         var assembly = first.ContainingAssembly?.Identity.Name ?? "?";
         if (SymbolEqualityComparer.Default.Equals(first.ContainingAssembly, model.Compilation.Assembly))
         {
-            return $"{first.Name}: the program's own method — nothing of the service's stays in it once the whole application's calls leave, another program calls it, or it registers someone else's contract after what stays";
+            // join takes it into the module's ConfigureServices, where the service's own code is in reach: the same words in both (run-aspnetcore's AddApiServices).
+            return $"{first.Name}: the program's own method — nothing of the service's stays in it once the whole application's calls leave, another program calls it, or it registers someone else's contract after what stays; join moves it into Module.ConfigureServices, unless it uses a local of the program";
         }
 
         return model.Compilation.References.OfType<CompilationReference>().Any(reference => reference.Compilation.AssemblyName == assembly) ||

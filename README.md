@@ -175,6 +175,32 @@ after.json --compare fusion-modules-inventory.json` checks that each step change
 composes, and `dotnet modules topology fusion-modules-inventory.json <services…>` tells what one
 host composing those services would fail on, and what to do about each, before it exists.
 
+### `dotnet modules join` (preview)
+
+Once convert exits 0, `join` puts the converted services into one host, each as a module: it makes
+the host (or takes the one you name), moves what the services' programs did into its program and
+the modules, takes their settings into its `appsettings*.json`, turns the services into
+libraries, and updates their tests and the AppHost. Then it proves the result in a copy — the
+solution builds, the host starts, and it composes what the services composed after convert —
+and only then writes it, all at once.
+
+```
+dotnet modules join MySolution.slnx --host src/MySolution.Host --keep-contexts
+```
+
+- **0** — joined; the host builds, starts and composes what its modules' services did.
+- **1** — joined and written, with `MODULE-JOIN(join-…)` markers where the host composes something
+  otherwise; or convert left markers and join did nothing. Do what each says, run join again.
+- **2** — nothing written, convert's result neither: each problem is a line with its file, line,
+  fact and one `Do:`. Do it, run join again.
+- **4** — the command line is wrong, or `--keep-contexts` is missing (merging `DbContext`s is not
+  done yet).
+
+join is a preview. Exit 0 is a proof of what it compares, not of everything: a host whose default
+authentication scheme differs from a module's, compose and Kubernetes files, real databases and
+brokers are outside it. Read [docs/join.md](docs/join.md), and its
+[Known limits](docs/join.md#known-limits) before trusting a joined host.
+
 [`skill/`](skill) holds instructions for an AI agent doing the migration: assess, host, modules,
 data, transports, deployment, and a verification loop that runs after every phase rather than at
 the end. The same files are a Claude Code plugin and an [Agent Skills](https://agentskills.io)

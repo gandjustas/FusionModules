@@ -152,9 +152,7 @@ internal static partial class ProgramConversion
 
             _splits[call] = null;
             var split = Split(called, call);
-#pragma warning disable S4143 // The null set above guards a recursion that reaches this call again; this is the split itself.
             _splits[call] = split;
-#pragma warning restore S4143
             return split;
         }
 

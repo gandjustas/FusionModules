@@ -17,7 +17,7 @@ namespace DashboardModule.Areas.Dashboard.Components;
 // The <vc:tiles> element is the exception. It is bound by the Razor compiler, which requires a
 // public type, and when it finds none it says nothing: the element is copied into the page as
 // literal HTML with no error and no warning. Verified, not assumed.
-internal class TilesViewComponent(Tiles tiles) : ViewComponent
+internal sealed class TilesViewComponent(Tiles tiles) : ViewComponent
 {
     // Public, because MVC looks for Invoke with public-only binding flags. A public method on an
     // internal class may still take and return internal types.

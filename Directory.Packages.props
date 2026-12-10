@@ -126,7 +126,6 @@
 
   <ItemGroup>
     <GlobalPackageReference Include="Roslynator.Analyzers" Version="5.0.1" />
-    <GlobalPackageReference Include="SonarAnalyzer.CSharp" Version="10.37.0.15768" />
     <GlobalPackageReference Include="DotNetProjectFile.Analyzers" Version="1.20.0" />
   </ItemGroup>
 

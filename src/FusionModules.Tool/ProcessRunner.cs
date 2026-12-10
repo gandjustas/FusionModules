@@ -104,8 +104,8 @@ internal static class ProcessRunner
         string workingDirectory,
         TimeSpan timeout,
         IReadOnlyDictionary<string, string>? environment = null,
-        CancellationToken cancellationToken = default,
-        bool application = false)
+        bool application = false,
+        CancellationToken cancellationToken = default)
     {
         if (fileName == "dotnet" && arguments.FirstOrDefault() != "exec")
         {

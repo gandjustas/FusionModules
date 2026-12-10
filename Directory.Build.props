@@ -6,9 +6,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <!-- The .NET analyzers at the newest level the SDK has; what overlaps them elsewhere is off in .editorconfig. -->
-    <AnalysisLevel>latest</AnalysisLevel>
+    <!-- The .NET analyzers at the newest level the SDK has, with the rules it recommends on; what overlaps them elsewhere is off in .editorconfig. -->
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!--
+      Known vulnerabilities fail the restore, in transitive packages too: what a package of this
+      repository brings with it is its consumers' as much as what it references directly. A finding
+      is fixed by a newer version, or suppressed below with the reason.
+    -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>
 
   <PropertyGroup>

@@ -106,6 +106,9 @@ internal sealed class ProbeOutput
     /// <summary>The authentication schemes, "name (handler type)": a scheme added twice fails the composed host at startup.</summary>
     public List<string>? AuthenticationSchemes { get; set; }
 
+    /// <summary>The scheme an endpoint that names none authenticates with: in one host, every module's.</summary>
+    public string? DefaultAuthenticateScheme { get; set; }
+
     /// <summary>
     /// What each statement of the program contributed, when the probe ran an instrumented build of
     /// it (<c>--marks</c>): its registrations, hosted services, middleware and endpoints, as indexes
@@ -139,6 +142,14 @@ internal sealed class ProbeService
 
     /// <summary>The assembly of the implementation type, or of the factory's declaring type.</summary>
     public string? Assembly { get; set; }
+
+    /// <summary>
+    /// For a singleton of code that is not the framework's — a factory lambda, a ready object —, the
+    /// simple values it holds, secrets masked: <c>game = coinflip</c>. One method of the solution's
+    /// that each service calls with its own arguments makes the same lambda or type with other values
+    /// (mgms' AddFairRounds(game)); one host keeps the last. Null when it holds none.
+    /// </summary>
+    public string? Values { get; set; }
 
     public string? ServiceAssembly { get; set; }
 

@@ -234,11 +234,24 @@ internal sealed class HostInfo
     public string? BuildError { get; set; }
 
     public ProbeOutput? Runtime { get; set; }
+
+    /// <summary>
+    /// join's, in the baseline beside the host: where the service's code made its default authentication scheme
+    /// (file:line), as the run that joined it read it — a later run, the service's program gone, names that place still.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultSchemeOrigin { get; set; }
 }
 
 internal sealed class CollisionsInfo
 {
     public List<ServiceCollision> Services { get; set; } = [];
+
+    /// <summary>
+    /// What modules register otherwise where no code of the solution's does: the service type and
+    /// every implementation a package's (rule 11) — not a collision, a line of the report.
+    /// </summary>
+    public List<ServiceCollision> PackageServices { get; set; } = [];
 
     public List<RouteCollision> Routes { get; set; } = [];
 
@@ -317,6 +330,22 @@ internal sealed class ServiceCollision
     /// programs do: the composed host registers it once, from one program, so it is reconciled there.
     /// </summary>
     public bool ByModules { get; set; }
+
+    /// <summary>The assembly that declares the service type.</summary>
+    public string? ServiceAssembly { get; set; }
+
+    /// <summary>Some site registers a ready object (an instance): the package's only where no line of the solution registers it.</summary>
+    public bool Instances { get; set; }
+
+    /// <summary>
+    /// Each owner's singleton is the same lambda or type with values of its own (the probe's
+    /// <c>Values</c>): one method of the solution's each calls with its own arguments (mgms'
+    /// AddFairRounds(game)). The sites' implementations carry the values.
+    /// </summary>
+    public bool OwnValues { get; set; }
+
+    /// <summary>For <see cref="OwnValues"/> by a factory lambda: the solution's method it is written in.</summary>
+    public string? Method { get; set; }
 
     public List<ServiceSite> Sites { get; set; } = [];
 }

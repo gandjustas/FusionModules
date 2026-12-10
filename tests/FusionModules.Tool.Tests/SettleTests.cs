@@ -131,4 +131,24 @@ public class SettleTests
         await Assert.That(Settle.Instruction(null)).IsNull();
         await Assert.That(Settle.Instruction(" ")).IsNull();
     }
+
+    [Test]
+    public async Task AnEditConvertMade_SaysWhere_SharedCodeToo()
+    {
+        // mgms: the guard in shared/utils' ConfigureMinigmzServices was in no service's "edited" list, nor in the "made" line.
+        var card = new Card
+        {
+            Kind = "one-per-process",
+            Key = "one-per-process|minigmz.utils.ConfigureMinigmzServices",
+            Title = "ConfigureMinigmzServices starts a hosted service for each caller",
+            Choice = "The method returns at its start when AccessListSubscriber is registered already.",
+            Places =
+            [
+                Place("shared/utils/Platform/Extensions/StartupExtension.cs", 82, "var serviceName = name;", "if (services.Any(d => d.ImplementationType == typeof(AccessListSubscriber))) return services;\nvar serviceName = name;"),
+                new CardPlace { File = "auth/Program.cs", Line = 3, Quote = "builder.Build();", Was = "builder.Build();" },
+            ],
+        };
+
+        await Assert.That(Settle.Line(card) + Settle.EditedAt(card)).EndsWith(" Edited at shared/utils/Platform/Extensions/StartupExtension.cs:82.");
+    }
 }

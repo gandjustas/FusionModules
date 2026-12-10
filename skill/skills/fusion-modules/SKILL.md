@@ -42,7 +42,11 @@ The order that has held up on real solutions, each step leaving everything green
 1. `dotnet modules inventory` before any edit, and its facts frozen into tests.
 2. MOD0015 on every service, each still an executable with its own `Program.cs` —
    `dotnet modules convert` does it for all of them and proves it; its `MODULE-JOIN` markers, until
-   it exits 0, are the edits join needs first ([Modules](references/modules.md)).
+   it exits 0, are the edits join needs first ([Modules](references/modules.md)). Then
+   `dotnet modules join --host <project> --keep-contexts` (preview) puts them in one host and
+   proves it; each problem it prints is a place and one instruction, each `MODULE-JOIN(join-…)`
+   marker the same: do it, build, run join again until 0, then check its known limits
+   ([Modules](references/modules.md)).
 3. `dotnet modules topology` on that inventory: what one host would fail on is the work list.
 4. The services into the host, **still calling each other over the network** — point each
    client's address at the host itself. Removing a hop and moving a service in one step leaves two

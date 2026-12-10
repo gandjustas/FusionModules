@@ -110,6 +110,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         // Collisions compare the real values — two different passwords are a collision — and only
         // then is anything secret masked, everywhere the document repeats configuration.
         document.Collisions = Collisions.Find(document.Hosts);
+        Converter.SplitPackageServices(document);
         Redact(document);
         document.DurationMs = stopwatch.ElapsedMilliseconds;
         document.Sources = SourceFingerprint.Of(document.Root);
@@ -560,11 +561,14 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
             }
 
             deployment.Notes.Add(unreadable is null
-                ? "The AppHost's model could not be read; its services are the projects it references, without environment, references or endpoints."
-                : $"The AppHost {appHost.Path} {unreadable}; its services are the projects it references, without environment, references or endpoints.");
+                ? "The AppHost's model could not be read; its services are the projects it references, each run with its launch profile, without the AppHost's references or endpoints."
+                : $"The AppHost {appHost.Path} {unreadable}; its services are the projects it references, each run with its launch profile, without the AppHost's references or endpoints.");
+
+            // Each with its launch profile's environment: ms-sample's host named its modules there
+            // (ASPNETCORE_HOSTINGSTARTUPASSEMBLIES), and probed without it, it started with none.
             foreach (var reference in appHost.ProjectReferencePaths.Where(projects.ContainsKey).Select(p => projects[p]).Where(p => HostKinds.Contains(p.Kind)))
             {
-                deployment.Services.Add(new DeploymentService { Name = reference.Name, Kind = "project", Type = reference.Kind, Project = reference.Path });
+                deployment.Services.Add(ExecutableService(reference));
             }
 
             return true;
@@ -910,7 +914,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         return first.Hint is null ? reason : $"{reason}\n{first.Hint}";
     }
 
-    private static ProbeError? FirstError(ProbeOutput runtime) =>
+    internal static ProbeError? FirstError(ProbeOutput runtime) =>
         runtime.Errors.FirstOrDefault(e => e.Stage is not ("output" or "endpoints")) ?? runtime.Errors.FirstOrDefault();
 
     /// <summary>One line of progress per host: how far it got, and for one that did not start, why.</summary>
@@ -926,7 +930,12 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         var line = $"  {service}: {runtime.Status}{services}{endpoints}{rolledForward} ({runtime.DurationMs} ms)";
         if (runtime.Status == "started")
         {
-            return line;
+            // Started, but a part not read (simple-store's health checks, MassTransit 9 without its
+            // licence): said here, with the probe's hint, not only in the JSON.
+            var unread = runtime.Errors.Where(error => error.Stage is "health checks" or "authentication" or "dbcontext" or "services" or "pipeline").ToList();
+            return unread.Count == 0
+                ? line
+                : string.Join("\n    ", [line, $"not read: {string.Join(", ", unread.Select(error => error.Stage).Distinct(StringComparer.Ordinal))} — {unread[0].Hint ?? unread[0].Message.Split('\n')[0].Trim()}"]);
         }
 
         // The reason's first line, and the hint, a line each.

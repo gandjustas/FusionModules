@@ -53,6 +53,37 @@ public class MarkerTests
     }
 
     [Test]
+    public async Task ACardWhoseFirstPlaceIsARazorPage_StandsAtItsFirstPlaceInCSharp()
+    {
+        // eShop D1 (round 6, 1.10): route-collision / of two `@page "/"` — Home.razor:1 first, Program.cs:24 next — was
+        // "not written as a marker — no line of C# to stand above", a line of the summary, with exit 0.
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        await File.WriteAllTextAsync(Path.Combine(root, "Home.razor"), "@page \"/\"\n<h1>Home</h1>\n");
+        await File.WriteAllTextAsync(Path.Combine(root, "Program.cs"), "var app = builder.Build();\napp.MapRazorComponents<App>();\napp.Run();\n");
+        var card = new Card
+        {
+            Kind = "route-collision",
+            Key = "route-collision|/",
+            Title = "The route / is served by webapp, webhooksclient",
+            Why = "One host routes it to one endpoint.",
+            Choice = "Give one of them another route.",
+            Places =
+            [
+                new CardPlace { File = "Home.razor", Line = 1, Quote = "@page \"/\"" },
+                new CardPlace { File = "Program.cs", Line = 2, Quote = "app.MapRazorComponents<App>();" },
+            ],
+        };
+
+        Markers.CodeFirst([card]);
+        Markers.Insert(root, [card]);
+
+        var marker = Markers.Read(root).Single();
+        await Assert.That(marker.File).IsEqualTo("Program.cs");
+        await Assert.That(marker.Text).Contains("Home.razor:1");
+    }
+
+    [Test]
     public async Task WithTheSolutionBelowTheRepositorysRoot_PlacesAreNamedFromTheRoot_WhereAReaderStands()
     {
         using var temporary = TemporaryDirectory.Create();
@@ -109,5 +140,41 @@ public class MarkerTests
         await Assert.That(text).Contains("Each registers its own keyed by its service.");
         await Assert.That(text).DoesNotContain("TODO");
         await Assert.That(text).DoesNotContain("Then delete this comment.");
+    }
+
+    [Test]
+    public async Task AMarkersTextOfSeveralLines_IsALineOfTheCommentEach()
+    {
+        // progcoder 1: join-twice quoted the host's health-check block, several lines, in its title; the
+        // comment had "//" on its first only, and Discount.Api, Inventory.Api, … did not compile at exit 1.
+        var card = new Card
+        {
+            Kind = "join-twice",
+            Key = "join-twice|Catalog/Extensions.cs:12",
+            Title = "AddHealthChecks() is called here and in the host's program (builder.Services.AddHealthChecks()\n    .AddSqlServer(connection)\r\n    .AddRedis(redis);): one host makes it twice",
+            Why = "Why.",
+            Places = [new CardPlace { File = "Catalog/Extensions.cs", Line = 12, Quote = "services.AddHealthChecks();" }],
+        };
+
+        var lines = Markers.Lines(card, (_, line) => line, Markers.Last);
+
+        await Assert.That(lines.Any(line => line.Contains('\n', StringComparison.Ordinal) || line.Contains('\r', StringComparison.Ordinal))).IsFalse();
+        await Assert.That(lines).Contains("    .AddSqlServer(connection)");
+    }
+
+    [Test]
+    public async Task WhatTheToolSays_NamesNoRoundOrSessionOfItsOwnMaking()
+    {
+        // simple-store (round 7, 3.1): the MultiBus marker read "(simple-store D5, round 6, 3.4)" — a reference of the tool's
+        // own rounds, nothing to the solution's owner. The tool's string literals hold none; its comments may.
+        var reference = new System.Text.RegularExpressions.Regex(@"\bround \d+\b|\b(?:mgms|eShop|progcoder|run-aspnetcore|simple-store|MultiShop|ms-sample) (?:D|Д)\d+");
+        var found = Directory.EnumerateFiles(Path.Combine(Fixture.RepositoryRoot, "src", "FusionModules.Tool"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(file => Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantTokens()
+                .Where(token => token.Text.Contains('"', StringComparison.Ordinal) && reference.IsMatch(token.Text))
+                .Select(token => $"{Path.GetFileName(file)}:{token.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: {reference.Match(token.Text).Value}"))
+            .ToList();
+
+        await Assert.That(found).IsEmpty().Because(string.Join("\n", found));
     }
 }

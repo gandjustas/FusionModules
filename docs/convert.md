@@ -1,7 +1,8 @@
 # `dotnet modules convert`
 
 Turns every service of a solution into a module of its own project, in one run, and says what is
-left to do before the services can share one host. Each service keeps running alone as it did:
+left to do before the services can share one host — which [`dotnet modules join`](join.md) then
+makes. Each service keeps running alone as it did:
 its project stays an executable, its `Program.cs` keeps what belongs to the application, and
 `Module.cs` gets what is the service's own ([MOD0015](rules/MOD0015.md),
 [MOD0016](rules/MOD0016.md)).
@@ -19,9 +20,17 @@ all.
 1. **Builds the hosts in place**, with restore, as `dotnet build` would, into their own `bin/` and
    `obj/`. These are the services the deployment runs and the projects they reference. A service
    that does not build stops the run: exit 2.
-2. **Takes the inventory** of every host ([inventory.md](inventory.md)), probes in parallel.
+2. **Takes the inventory** of every host ([inventory.md](inventory.md)), probes in parallel. A
+   service that does not start under the probe stops the run: exit 2 — its conversion could not be
+   proved. A project convert does not take (a framework before net8.0, no FusionModules reference)
+   that does not start is a line, not a failure.
 3. **Converts in memory**, on the solution held open in Roslyn for the whole run:
-   - MOD0015 on each program;
+   - MOD0015 on each program; a service whose program has nothing of its own to move, and no
+     module class, gets an empty one — a new `Module.cs` with
+     `[assembly: HostingStartup(typeof(<namespace>.Module))]`, its usings and
+     `internal sealed class Module : ModuleBase { }` — so that join takes it as a module
+     (`<service>: converted — … an empty module made, for join to take`). To keep a service out of
+     join, take its FusionModules reference out;
    - MOD0016 on each project (`--keep-contexts` skips it);
    - convert's own edits for what the services collide on, where an edit can settle it.
 4. **Compiles the changed projects in its own process.** Generators it cannot load, such as Razor
@@ -43,8 +52,8 @@ all.
 
 | Code | Meaning | Written |
 |---|---|---|
-| 0 | Converted. Nothing is left to do before join. | Everything |
-| 1 | Converted, with MODULE-JOIN markers: edits to make before join. A rerun is 1 again until they are made. | Everything |
+| 0 | Converted. Nothing is left to do before [join](join.md). | Everything |
+| 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. | Everything |
 | 2 | Not converted: a host did not build before, the conversion does not compile, or a host composes something else after it. | Nothing |
 | 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
 
@@ -80,6 +89,7 @@ again the ones whose reason is still there. `dotnet modules markers` lists the m
 | `content-root` | A module finds files by `ContentRootPath` or `WebRootPath`. In one host that is the host's folder. | Find them by the module assembly's folder, or ship them with the host. |
 | `route-collision` | Two modules serve one route and method with handlers of their own. | A path of each module's own (a prefix), or keep one. |
 | `endpoint-name` | Two modules name endpoints alike, and convert cannot rename it: the name is an expression it cannot evaluate, or shared code names or links by it. Link generation throws in one host. | A name of each module's own, wherever code links by it. |
+| `one-per-process` | Several services each start a MassTransit bus (`AddMassTransit`, or the solution's method that calls it, such as `AddMessageBroker`). A second `AddMassTransit` stops one host's start. The places are that method's calls, its declaration and, for a bus per module, the code that publishes. | Where a service binds its bus to a `DbContext` of its own (an EF outbox) or a saga: a bus per module, MassTransit's MultiBus (`AddMassTransit<I<Module>Bus>`, `AddEntityFrameworkOutbox<I<Module>Bus, TDb>`, publishing through `Bind<I<Module>Bus, IPublishEndpoint>`). Otherwise one bus: the same statement in each service's `Program.cs`, adding every module's consumers the process has, which join makes once in the host. No service loses its bus: each still starts alone. The same statement in each program already is no marker. |
 | `shared-table` | Two modules' `DbContext`s map one table. | Decide which module owns it ([data](../skill/skills/fusion-modules/references/data.md)). |
 
 ## What convert edits itself
@@ -100,7 +110,7 @@ What neither stops one host's start nor needs code changed before join is a line
 `differs in one host`, and nothing in the code. Examples: a program that keeps a registration of
 its own, or a scheme renamed only where code names it.
 
-**Configuration is join's.** A key the modules value otherwise, and a module's own
+**Configuration is [join's](join.md).** A key the modules value otherwise, and a module's own
 `appsettings*.json` that one host does not read, are not markers. Taking the modules' settings
 into the host is join's work, and a conflict there is join's error. convert reports a key the
 modules value otherwise as a `differs in one host` line, one per key with every settings file in
@@ -122,7 +132,10 @@ probes the run before kept ([the work directory](inventory.md#the-work-directory
 
 - **Compiled in memory.** The tool's Roslyn compiles the changed projects. A changed `.razor` page
   is checked by building a copy of the sources outside the solution, from the solution's folder:
-  a `Directory.Build.props` above that folder is not in the copy.
+  a `Directory.Build.props` above that folder is not in the copy. So is a project the tool's Roslyn
+  cannot compile as it is, with the same errors before conversion (pages of a host that name a
+  Razor class library's components, which only the build generates): its errors are not
+  convert's, the build from the copy proves it, and its own build output is what is probed.
 - **Programs not run are not built.** A program the deployment does not run is held to the
   compile errors it had before conversion.
 - **What it cannot see** it does not mark: a value that only a library or the environment reads,

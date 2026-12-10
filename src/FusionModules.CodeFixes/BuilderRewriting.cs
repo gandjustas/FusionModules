@@ -20,6 +20,8 @@ namespace FusionModules.CodeFixes;
 /// </remarks>
 internal static class BuilderRewriting
 {
+    /// <summary>The names a builder parameter gets, the first one free.</summary>
+    private static readonly string[] BuilderNames = ["builder", "hostBuilder", "applicationBuilder"];
 
     private static readonly SyntaxAnnotation Drop = new(nameof(BuilderRewriting) + ".Drop");
 
@@ -164,7 +166,7 @@ internal static class BuilderRewriting
             bodies.SelectMany(body => body.DescendantTokens()).Where(token => token.IsKind(SyntaxKind.IdentifierToken)).Select(token => token.Text),
             System.StringComparer.Ordinal);
 
-        return new[] { "builder", "hostBuilder", "applicationBuilder" }.FirstOrDefault(name => !used.Contains(name));
+        return BuilderNames.FirstOrDefault(name => !used.Contains(name));
     }
 
     /// <summary>

@@ -274,7 +274,7 @@ internal static class HostProber
         };
 
         var result = await ProcessRunner.RunAsync(
-            "dotnet", arguments, scratch, options.ProbeTimeout + TimeSpan.FromSeconds(30), withContentRoot, cancellationToken, application: true);
+            "dotnet", arguments, scratch, options.ProbeTimeout + TimeSpan.FromSeconds(30), withContentRoot, application: true, cancellationToken: cancellationToken);
 
         // The probe writes its result beside and renames it into place, so a result is whole or not
         // there; a probe killed mid-write leaves only the temporary file.

@@ -30,8 +30,10 @@ internal static partial class Compatibility
             var described = new List<string>();
             foreach (var site in sites)
             {
+                // The line that maps the route — MapGet("/"), @page "/", [HttpGet("/")] — before the
+                // handler's class: mgms's and progcoder's markers stood at class Module, the route below.
                 var handled = HandlerPlace(view, site, files);
-                if ((handled ?? ModuleClass(view, site.Service)) is { } place &&
+                if ((MappingPlace(view, site.Service, collision.Route, files) ?? handled ?? ModuleClass(view, site.Service)) is { } place &&
                     !places.Any(known => known.File == place.File && known.Line == place.Line))
                 {
                     places.Add(place);
@@ -43,6 +45,15 @@ internal static partial class Compatibility
                 described.Add($"{site.Service}: {string.Join(",", site.Methods ?? ["*"])} {(ownLambda ? "a lambda of its own" : site.Handler)}");
             }
 
+            // mgms (round 6, 3.1): /metrics of four services' one OTel handler — one statement in one host — and of the games'
+            // prometheus-net read as seventeen services' collision. The handlers collide; the services that share one are one.
+            var handlers = sites.GroupBy(site => $"{site.Assembly}|{site.Handler}", StringComparer.Ordinal)
+                .Select(group => (Handler: group.First().Handler ?? group.Key, Services: group.Select(site => site.Service).Distinct(StringComparer.OrdinalIgnoreCase).ToList())).ToList();
+            var shared = handlers.Where(handler => handler.Services.Count > 1).ToList();
+            var why = shared.Count == 0
+                ? string.Join("; ", described)
+                : $"{handlers.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} handlers: " + string.Join("; ", handlers.Select(handler => $"{handler.Handler} — {string.Join(", ", handler.Services)}")) +
+                  ". The services that map one handler are one statement in one host, which join makes once: the collision is between the handlers";
             yield return new Card
             {
                 Kind = "route-collision",
@@ -50,13 +61,36 @@ internal static partial class Compatibility
                 BeforeJoin = true,
                 OwnersEdit = true,
                 Title = $"The route {collision.Route} is served by {string.Join(", ", services)}, and one host routes it to one endpoint",
-                Why = string.Join("; ", described) +
-                      ". In one host a request that matches more than one fails: \"The request matched multiple endpoints\".",
-                Choice = "Give each module's endpoint a path of its own (a prefix: MapGroup, [Route], an area or a path base), or keep one module's and delete the others'.",
+                Why = why + ". " + Fails(sites, collision.Route),
+                Choice = shared.Count == 0
+                    ? "Give each module's endpoint a path of its own (a prefix: MapGroup, [Route], an area or a path base), or keep one module's and delete the others'."
+                    : "Give each handler's endpoint a path of its own (a prefix: MapGroup, [Route], an area or a path base; the services of one handler keep one path), or keep one handler and delete the others' mappings.",
                 Services = [with(global::System.StringComparer.Ordinal), .. services],
                 Places = places,
             };
         }
+    }
+
+    /// <summary>
+    /// What one host does with the request (eShop D10, round 6, 3.4): a conventional route — MapDefaultControllerRoute's
+    /// "{controller=Home}/{action=Index}/{id?}" — has a higher Order than an endpoint mapped to the path itself (MapGet,
+    /// @page, [Route]), which wins: identity-api's HomeController.Index lost "/" to the Blazor page without an error. Two
+    /// endpoints of one order fail the request.
+    /// </summary>
+    private static string Fails(List<RouteSite> sites, string? route)
+    {
+        const string Multiple = "In one host a request that matches more than one fails: \"The request matched multiple endpoints\".";
+        var conventional = sites.Where(site => site.Template is not null).ToList();
+        var direct = sites.Where(site => site.Template is null).ToList();
+        if (conventional.Count == 0 || direct.Count == 0)
+        {
+            return Multiple;
+        }
+
+        var losers = string.Join(", ", conventional.Select(site => site.Service).Distinct(StringComparer.OrdinalIgnoreCase));
+        var templates = string.Join(", ", conventional.Select(site => site.Template!).Distinct(StringComparer.Ordinal));
+        return $"{losers}'s conventional route ({templates}) has a higher Order than an endpoint mapped to the path itself, which wins: in one host the request goes to {string.Join(", ", direct.Select(site => site.Service).Distinct(StringComparer.OrdinalIgnoreCase))}, and {losers} loses {route} without an error" +
+               (direct.Select(site => $"{site.Assembly}|{site.Handler}").Distinct(StringComparer.Ordinal).Count() > 1 ? ". Among those, " + char.ToLowerInvariant(Multiple[0]) + Multiple[1..] : ".");
     }
 
     /// <summary>
@@ -110,6 +144,89 @@ internal static partial class Compatibility
 
     [GeneratedRegex(@"^(.+)\.<(\w+)>b__")]
     private static partial Regex LambdaHandler { get; }
+
+    /// <summary>
+    /// The line of a service's own code that maps a route by its literal: a Map…("/route") call, a
+    /// Razor @page "/route", a [Route]/[Http…] attribute. Null where none names it so.
+    /// </summary>
+    private static CardPlace? MappingPlace(ISolutionView view, string service, string route, SourceFiles files)
+    {
+        var path = route.Trim().TrimStart('~').TrimStart('/').TrimEnd('/');
+        var directories = view.OwnDirectories(service);
+        var own = files.Own(service).Concat(SourceTree.Files(directories, "*.razor")).Concat(SourceTree.Files(directories, "*.cshtml")).ToList();
+
+        // By its whole literal; by a mapper's default path (mgms' MapPrometheusScrapingEndpoint() and the shared
+        // GamePipeline's MapMetrics(), /metrics); by its last segments under a group's prefix (MapGroup("/api")
+        // then MapGet("/products")) — the service's own code first, then the shared code it reaches.
+        var segments = path.Split('/');
+        var patterns = new List<Regex> { Mapping(path) };
+        if (DefaultPaths.TryGetValue(path, out var mappers))
+        {
+            patterns.Add(new Regex($@"\.({string.Join('|', mappers)})\s*\(\s*\)"));
+        }
+
+        // A group's last segments in the service's own code only, and never a parameter alone ("{id}").
+        var whole = patterns.Count;
+        patterns.AddRange(Enumerable.Range(1, Math.Max(0, segments.Length - 1)).Select(skip => string.Join('/', segments.Skip(skip)))
+            .Where(rest => !rest.StartsWith('{')).Select(Mapping));
+        // A route by a constant: progcoder's Search ApiRoutes.Base = "search/products" — the marker stood at a handler.
+        var extra = patterns.Count;
+        if (path.Length > 0)
+        {
+            patterns.Add(new Regex($@"\bconst\s+string\s+\w+\s*=\s*""(~?/)?{Regex.Escape(path)}/?"""));
+        }
+
+        // The root by convention: MapDefaultControllerRoute() (eShop's Identity, no place), a Razor Pages Index (run-aspnetcore's Shopping.Web, at class Module).
+        if (path.Length == 0)
+        {
+            patterns.Add(new Regex(@"\.MapDefaultControllerRoute\s*\(|\.MapControllerRoute\s*\([^)]*\{controller=\w+\}"));
+        }
+
+        foreach (var (pattern, index) in patterns.Select((pattern, index) => (pattern, index)))
+        {
+            foreach (var file in (index < whole || index >= extra ? own.Concat(files.Shared) : own).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var lines = files.Lines(file);
+                var text = index < whole ? string.Join("\n", lines) : null;
+                var at = Array.FindIndex(lines, line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && pattern.IsMatch(line) &&
+                                                        (text is null || !InGroup(line, text)));
+                if (at >= 0)
+                {
+                    return Waiting(view, file, at, lines[at]);
+                }
+            }
+        }
+
+        if (path.Length == 0 && own.FirstOrDefault(file => Path.GetFileName(file).Equals("Index.cshtml", StringComparison.OrdinalIgnoreCase) &&
+                                                          Path.GetFileName(Path.GetDirectoryName(file)) == "Pages") is { } razor)
+        {
+            var lines = files.Lines(razor);
+            var at = Array.FindIndex(lines, line => Regex.IsMatch(line, @"^\s*@page\s*$"));
+            if (at >= 0)
+            {
+                return Waiting(view, razor, at, lines[at]);
+            }
+        }
+
+        return null;
+
+        // eShop (round 4, 3.1): api.MapGet("/") of OrdersApi, api a MapGroup("api/orders") — not the route "/".
+        static bool InGroup(string line, string text) =>
+            Regex.Match(line, @"(?<receiver>\w+)\s*\.Map\w*\s*\(") is { Success: true } call &&
+            Regex.IsMatch(text, $@"(\b{call.Groups["receiver"].Value}\s*=[^;]*\.MapGroup\s*\(|RouteGroupBuilder\s+{call.Groups["receiver"].Value}\b)");
+
+        static Regex Mapping(string path)
+        {
+            var literal = $@"""(~?/)?{Regex.Escape(path)}/?""";
+            return new Regex($@"(\.Map\w*\s*\(\s*{literal}|^\s*@page\s+{literal}|\[\s*(Route|Http\w+)\s*\(\s*{literal})");
+        }
+    }
+
+    /// <summary>The path a mapper maps when it is given none.</summary>
+    private static readonly Dictionary<string, string[]> DefaultPaths = new(StringComparer.Ordinal)
+    {
+        ["metrics"] = ["MapPrometheusScrapingEndpoint", "MapMetrics"],
+    };
 
     /// <summary>
     /// An endpoint name several modules give their endpoints: names are unique in one host, and

@@ -107,7 +107,61 @@ public sealed partial class ModuleRecordsGenerator
         // <TService, TImplementation>(factory) is still a factory: the runtime sees a delegate.
         return Record(service, recorded => arguments.Count > rest
             ? Implementation(arguments[rest], recorded, context.SemanticModel.Compilation.AssemblyName)
-            : Named(method.TypeArguments.Length > 1 ? method.TypeArguments[1] : recorded));
+            : Named(method.TypeArguments.Length > 1 ? method.TypeArguments[1] : recorded)) is { } registration
+            ? registration with { Via = EnclosingMethod(context.SemanticModel, context.Node, token) }
+            : null;
+    }
+
+    /// <summary>
+    /// The method a node is written in, by its documentation id: an ordinary method, not the lambda
+    /// or local function inside it. Empty outside one (top-level statements).
+    /// </summary>
+    private static string EnclosingMethod(SemanticModel model, SyntaxNode node, CancellationToken token)
+    {
+        for (var symbol = model.GetEnclosingSymbol(node.SpanStart, token); symbol is not null; symbol = symbol.ContainingSymbol)
+        {
+            if (symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } method && !method.IsImplicitlyDeclared)
+            {
+                return method.OriginalDefinition.GetDocumentationCommentId() ?? "";
+            }
+
+            if (symbol is INamedTypeSymbol)
+            {
+                break;
+            }
+        }
+
+        return "";
+    }
+
+    /// <summary>A call that may lead to registrations: not a registration itself, a member or plain call by name.</summary>
+    private static bool IsCallCandidate(SyntaxNode node) =>
+        node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax or SimpleNameSyntax } invocation &&
+        !IsRegistrationCandidate(invocation);
+
+    /// <summary>
+    /// A call of a static method that takes the service collection or the application builder —
+    /// a library's extension method a module calls, or one library method calling another —, with
+    /// where it is called from. Not the DI package's own methods, which are registrations or nothing.
+    /// </summary>
+    private static Call? ReadCall(GeneratorSyntaxContext context, CancellationToken token)
+    {
+        if (context.SemanticModel.GetSymbolInfo(context.Node, token).Symbol is not IMethodSymbol called)
+        {
+            return null;
+        }
+
+        var method = (called.ReducedFrom ?? called).OriginalDefinition;
+        if (!method.IsStatic ||
+            !method.Parameters.Any(parameter => parameter.Type.Name is "IServiceCollection" or "IHostApplicationBuilder" or "WebApplicationBuilder") ||
+            method.ContainingNamespace?.ToDisplayString() is "Microsoft.Extensions.DependencyInjection" or "Microsoft.Extensions.DependencyInjection.Extensions" ||
+            method.ContainingAssembly is null ||
+            method.GetDocumentationCommentId() is not { } to)
+        {
+            return null;
+        }
+
+        return new Call(EnclosingMethod(context.SemanticModel, context.Node, token), to, method.ContainingAssembly.Name);
     }
 
     /// <summary>

@@ -296,6 +296,33 @@ public class ProgramConversionStage1Tests
     }
 
     /// <summary>
+    /// A program with nothing of its own to move (MultiShop's D1, progcoder's 14): a module all the
+    /// same — a new Module.cs, its hosting startup, the usings and an empty class; none where the
+    /// project has a module class already.
+    /// </summary>
+    [Test]
+    public async Task EmptyModule_IsAModuleClassWithItsHostingStartup_NoneWhereOneIs()
+    {
+        var solution = await FixtureSolution.CreateAsync(
+            OtherProgram(),
+            new("Svc", true, [],
+                ("Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n")));
+        var project = solution.Solution.Projects.Single(candidate => candidate.Name == "Svc");
+
+        var made = await FusionModules.CodeFixes.ProgramToModule.EmptyModuleAsync(project, CancellationToken.None);
+
+        var module = made.GetProject(project.Id)!.Documents.Single(document => document.Name == "Module.cs");
+        var text = (await module.GetTextAsync()).ToString();
+        await Assert.That(Flat(text)).IsEqualTo(Flat("using FusionModules;\n\n[assembly: HostingStartup(typeof(Svc.Module))]\n\nnamespace Svc;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"));
+        await Assert.That(text).Contains("internal sealed class Module : ModuleBase\n{\n}\n");
+        var diagnostics = (await made.GetProject(project.Id)!.GetCompilationAsync())!.GetDiagnostics().Where(diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error && diagnostic.Location.SourceTree?.FilePath.EndsWith("Module.cs", StringComparison.Ordinal) == true).ToList();
+        await Assert.That(diagnostics).IsEmpty();
+
+        var again = await FusionModules.CodeFixes.ProgramToModule.EmptyModuleAsync(made.GetProject(project.Id)!, CancellationToken.None);
+        await Assert.That(again).IsSameReferenceAs(made);
+    }
+
+    /// <summary>
     /// Decision 14, the fix's existing-module path: a project with a module of its own gets the
     /// program's startup work added to it — the class nested, its registration in the override.
     /// </summary>

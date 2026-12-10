@@ -19,12 +19,17 @@
     <PackageReleaseNotes>https://github.com/gandjustas/FusionModules/releases</PackageReleaseNotes>
 
     <!--
-      Cross-framework validation: the net8.0 and net10.0 surfaces have to agree, so a member added
-      under one target framework and not the other fails the pack instead of the consumer's build.
-      Once 1.0 is on nuget.org, add PackageValidationBaselineVersion here and the same check starts
-      catching breaking changes against the released package.
+      Package validation: the target frameworks' surfaces have to agree, so a member added under one
+      and not the other fails the pack instead of the consumer's build; and against the baseline, the
+      last release on nuget.org, a removed or changed member or a dropped target framework fails it
+      too. Raise the baseline after each release. Strict mode compares the frameworks of the package
+      member for member, and an attribute or a parameter's name is part of the contract.
     -->
     <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>0.4.3</PackageValidationBaselineVersion>
+    <EnableStrictModeForCompatibleFrameworksInPackage>true</EnableStrictModeForCompatibleFrameworksInPackage>
+    <ApiCompatEnableRuleAttributesMustMatch>true</ApiCompatEnableRuleAttributesMustMatch>
+    <ApiCompatEnableRuleCannotChangeParameterName>true</ApiCompatEnableRuleCannotChangeParameterName>
   </PropertyGroup>
 
   <ItemGroup>

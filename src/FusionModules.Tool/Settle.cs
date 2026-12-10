@@ -163,6 +163,14 @@ internal static class Settle
         return main is null ? $"{card.Kind}: {what}." : card.OwnersEdit ? $"{card.Kind}: {what}. Not made by convert; recommended: {main}" : $"{card.Kind}: {what}. {main}";
     }
 
+    /// <summary>Where convert edited for a card: " Edited at file:line, …", each place it changed; empty where it changed none.</summary>
+    public static string EditedAt(Card card)
+    {
+        var places = card.Places.Where(place => place.Removed || (place.Became is { } became && became != place.Quote))
+            .Select(place => $"{place.File}:{place.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}").Distinct(StringComparer.Ordinal).ToList();
+        return places.Count == 0 ? string.Empty : $" Edited at {string.Join(", ", places)}.";
+    }
+
     /// <summary>A card's choice as one instruction on one line; null where it has none.</summary>
     public static string? Instruction(string? choice) =>
         string.IsNullOrWhiteSpace(choice)

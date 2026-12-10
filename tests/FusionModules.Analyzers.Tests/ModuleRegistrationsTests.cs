@@ -60,7 +60,7 @@ public class ModuleRegistrationsTests
             }
             """, Contracts);
 
-        await Assert.That(generated).Contains("""("Shop.IChecker", "Shop.IChecker, Contracts", "Shop.OrdersChecker", "Shop.OrdersChecker, Orders", "IChecker|Shop.IChecker")]""");
+        await Assert.That(generated).Contains("""("Shop.IChecker", "Shop.IChecker, Contracts", "Shop.OrdersChecker", "Shop.OrdersChecker, Orders", "IChecker|Shop.IChecker", "M:Shop.Registrations.Register(Microsoft.Extensions.DependencyInjection.IServiceCollection)")]""");
         await Assert.That(generated).Contains("internal sealed class ModuleRegistrationAttribute");
         await Assert.That(generated).Contains("namespace FusionModules.Generated.Orders");
     }
@@ -109,7 +109,7 @@ public class ModuleRegistrationsTests
 
         // The type itself, a generic definition, a factory, an instance.
         await Assert.That(generated).Contains("""("Shop.Cache", "Shop.Cache, Orders", "Shop.Cache", "Shop.Cache, Orders", """);
-        await Assert.That(generated).Contains("""("Shop.IRepository<>", "Shop.IRepository`1, Contracts", "Shop.Repository<>", "Shop.Repository`1, Orders", "IRepository<>|Shop.IRepository<>|Shop.IRepository`1")""");
+        await Assert.That(generated).Contains("""("Shop.IRepository<>", "Shop.IRepository`1, Contracts", "Shop.Repository<>", "Shop.Repository`1, Orders", "IRepository<>|Shop.IRepository<>|Shop.IRepository`1", "M:Shop.Registrations.Register(Microsoft.Extensions.DependencyInjection.IServiceCollection)")""");
         await Assert.That(generated).Contains("""(factory in Orders returning Shop.OrdersChecker)""");
         await Assert.That(generated).Contains("""("Shop.IChecker", "Shop.IChecker, Contracts", "Shop.OrdersChecker", "Shop.OrdersChecker, Orders", """);
     }
@@ -145,7 +145,7 @@ public class ModuleRegistrationsTests
     }
 
     [Test]
-    public async Task GeneratesNothingOutsideAModule()
+    public async Task OutsideAModule_ALibraryRecordsWhatItsMethodsRegister_AHostNothing()
     {
         const string source = """
             namespace Shop
@@ -160,7 +160,8 @@ public class ModuleRegistrationsTests
             }
             """;
 
-        await Assert.That(await GenerateAsync(source, Contracts, registered: false)).IsNull();
+        // A library: what a module's call may reach, by the method it is written in (MOD0014).
+        await Assert.That(await GenerateAsync(source, Contracts, registered: false)).Contains("M:Shop.Registrations.Register(Microsoft.Extensions.DependencyInjection.IServiceCollection)");
         await Assert.That(await GenerateAsync(source, Contracts, projectKind: "Host")).IsNull();
     }
 
@@ -223,6 +224,40 @@ public class ModuleRegistrationsTests
         await Assert.That(diagnostics).HasSingleItem();
         await Assert.That(diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture))
             .Contains("Local: Shop.LocalChecker; Rest: Shop.RestChecker");
+    }
+
+    [Test]
+    public async Task ARegistrationInASolutionLibrarysExtensionMethod_CountsForTheModuleThatCallsIt()
+    {
+        // eShop's AddIntegrationEventLog in a shared project: the module calls it, the library's method
+        // registers — through another of its methods —, and the host's build follows the call.
+        var shared = new Module("Shared", """
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Shop
+            {
+                public sealed class LogChecker : IChecker { }
+
+                public static class SharedRegistrations
+                {
+                    public static IServiceCollection AddEventLog(this IServiceCollection services) => services.AddChecker();
+
+                    private static IServiceCollection AddChecker(this IServiceCollection services) => services.AddSingleton<IChecker, LogChecker>();
+                }
+            }
+            """) { Registered = false };
+
+        var diagnostics = await HostAsync(
+            [
+                shared,
+                Registering("Orders", "services.AddEventLog();") with { References = ["Shared"] },
+                Registering("Billing", "services.AddSingleton<IChecker, BillingChecker>();", "sealed class BillingChecker : IChecker { }"),
+            ],
+            Contracts,
+            metadataOnly: true);
+
+        await Assert.That(diagnostics).HasSingleItem();
+        await Assert.That(diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Contains("Billing: Shop.BillingChecker; Orders: Shop.LogChecker");
     }
 
     [Test]

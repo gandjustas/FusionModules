@@ -111,6 +111,44 @@ Read its exit code before anything else:
 
 Commit after a 0 or a 1, before making the markers' edits, so each edit is its own diff.
 
+## Then into one host: `dotnet modules join` (preview)
+
+After convert exits 0 and is committed, join puts the services into one host, each as a module,
+and proves it in a copy before it writes anything
+([join.md](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/join.md)).
+
+```bash
+dotnet modules join Shop.slnx --host src/Shop.Host --keep-contexts
+```
+
+- **0** — joined: the solution builds, the host starts under the probe, and it composes what the
+  services composed after convert. Commit, with `<host>/Properties/modules-before-join.json`.
+- **1** — joined and written, with `MODULE-JOIN(join-…)` markers where the host composes
+  something otherwise (or convert left markers, and join did nothing). Commit before the edits.
+- **2** — nothing written, convert's result neither; `git status` is as before. Each problem is
+  one line: `file(line,col): join <stage>: <fact> Do: <one sentence>`.
+- **4** — the command line is wrong, or `--keep-contexts` is missing.
+
+The work, problem by problem and marker by marker:
+
+1. Do what the "Do" (or the marker's "Make …") says, at the places it names, and nothing else.
+   join writes no fix of its own: the sentence says what must become true, and where. Where it
+   offers two outcomes, or the place is a decision of the owners' — which module's scheme, which
+   value of a key —, ask the user.
+2. A marker: make the edit, then delete the comment. Each command takes out its own markers only.
+3. Build the solution (`dotnet build`) after the edits and before the next join: a build error is
+   cheaper to read from the compiler than from join's `build` stage.
+4. Run join again. Problems come in portions — a module's build error hides the host program's —
+   so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written".
+
+join bounds its own build (no more builds than the solution has projects; then `build-limit`),
+so it needs no time limit of yours. What exit 0 does not prove — authentication where the host's
+default scheme is not a module's, the host's own middleware before `UseModuleRouting()`,
+`UseMiddleware<T>` moved into `Configure`, compose and Kubernetes files, real databases and
+brokers — is listed in its
+[known limits](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/join.md#known-limits):
+check those yourself, and tell the user which you did not.
+
 ## Let MOD0015 write the first draft
 
 Do not do that move by hand for a whole service. MOD0015 (Info) marks a program whose own
@@ -167,7 +205,8 @@ and run the service once.
 
 When the service joins the host, the rest is a project-file change: `Microsoft.NET.Sdk.Web` becomes
 `Microsoft.NET.Sdk`, `OutputType` goes, `Program.cs` is deleted after the host has taken what it
-needs of it once, and the host references the project. Running the fix again is safe; it adds to
+needs of it once, and the host references the project. `dotnet modules join --host <project>
+--keep-contexts` makes all of it and proves it ([above](#then-into-one-host-dotnet-modules-join-preview)). Running the fix again is safe; it adds to
 the module the project already has. Once done, `dotnet_diagnostic.MOD0015.severity = none` in the
 project's `.editorconfig` silences a diagnostic that stays because a shared project's methods cannot
 be read from a build.

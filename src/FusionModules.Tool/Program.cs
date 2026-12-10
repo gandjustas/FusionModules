@@ -92,6 +92,7 @@ internal static class Program
                dotnet modules compare <before.json> <after.json> [--merged <host> <service>...]
                dotnet modules topology <inventory.json> [<service>...] [--pairs]
                dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
+               dotnet modules join [solution] --host <project> --keep-contexts [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
 
         inventory: what a solution deploys and what each host composes, as JSON.
@@ -160,6 +161,28 @@ internal static class Program
         2 not converted, nothing written: a service did not build, the conversion does not compile,
         or a host composes something else; 4 the command line or its input is wrong.
 
+        join: the services of a solution, each converted into a module, joined in one host. convert runs
+        first, in this process; then the host is made (or given) and references each module, and the
+        result is built and its host probed in a copy of the sources, and compared with what the
+        services composed after convert. join's own files are written only when that held, all at once.
+        Each problem is a line "file(line,column): join <stage>: message".
+          --host <project>         The host: a project file, or a directory to make one in; relative to the
+                                   current directory, as every path of the command line.
+          --keep-contexts          Required for now: the services' DbContexts stay as they are (join does
+                                   not merge them yet).
+          --dry-run                Everything but the writing.
+          --report <file>          The report as JSON too.
+        What the host composes otherwise is a MODULE-JOIN(join-…) comment at its cause; compose files,
+        Dockerfiles, gateways' addresses that point at a joined service are lines, not edits. The
+        services' inventory after convert is kept in <host>/Properties/modules-before-join.json:
+        commit it with the host; a later run compares with it. See docs/join.md.
+        Exit code 0 joined, the host composes what its modules did; 1 joined and written with join's
+        markers, or convert left markers and join did nothing (do what each says, run join again);
+        2 nothing written, convert's result neither (held with join's, written only with it): the
+        solution does not build, convert did not convert, a key has two values, a program cannot
+        move, the joined solution does not build or its host does not start; 4 the command line or
+        its input is wrong, or --keep-contexts is missing.
+
         markers: the MODULE-JOIN markers of a solution as they are on disk, one a line; nothing built.
           --json                   Each in full: file, lines, kind, text.
 
@@ -171,6 +194,10 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        // A crash past every catch — a thread of a library's — says so in a line, not only by its exit code
+        // (run-aspnetcore's and ms-sample's runs ended -1 with one line of output and no report).
+        AppDomain.CurrentDomain.UnhandledException += (_, unhandled) =>
+            Console.Error.WriteLine($"dotnet-modules: the process stops on an exception nothing caught: {unhandled.ExceptionObject}");
         try
         {
             return await RunAsync(args);
@@ -212,6 +239,7 @@ internal static class Program
                 "compare" => await CompareAsync(ParseCompare(args[1..])),
                 "topology" => await TopologyAsync(ParseTopology(args[1..])),
                 "convert" => await ConvertAsync(ParseConvert(args[1..])),
+                "join" => await JoinAsync(ParseJoin(args[1..])),
                 "markers" => MarkersCommand(args[1..]),
                 _ => throw new UsageException($"Unknown command '{args[0]}'."),
             };
@@ -235,7 +263,7 @@ internal static class Program
     }
 
     /// <summary>An input error's exit code: convert's 1 says markers are left, so its input errors are 4; the other commands' are 1.</summary>
-    private static int InputError(string[] args) => args.Length > 0 && args[0] == "convert" ? 4 : 1;
+    private static int InputError(string[] args) => args.Length > 0 && args[0] is "convert" or "join" ? 4 : 1;
 
     internal static string Version =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
@@ -282,12 +310,77 @@ internal static class Program
         }
 
         Action<string> log = options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message);
-        var (report, exitCode) = await new Converter(options, log).RunAsync();
-        await Converter.WriteAsync(report, Console.Out, options.Report);
+        ConvertReport report;
+        int exitCode;
+        try
+        {
+            (report, exitCode) = await new Converter(options, log).RunAsync();
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or InventoryInputException))
+        {
+            // Whatever it was, nothing of convert's is on disk: the overlay is written last. Said, and the report written.
+            report = new ConvertReport { Solution = options.Inventory.Path };
+            report.Failures.Add($"internal: {exception.GetType().Name}: {exception.Message} — nothing written. Run convert again with --report <file>; if it fails the same way, report the exception with that file to FusionModules.");
+            report.Notes.Add(exception.ToString());
+            exitCode = 2;
+        }
 
-        // Where the time went, -q or not: on standard error, beside the report's own copy.
+        await Converter.WriteAsync(report, new ShownPaths.Writer(Console.Out, report.Root), options.Report);
+
+        // Where the time went, -q or not: on standard error, beside the report's own copy — after the report, not in it
+        // (run-aspnetcore, mgms: "convert phases" between two services' sections, round 6, 3.3).
+        await Console.Out.FlushAsync();
         await Console.Error.WriteLineAsync("convert phases: " + string.Join("; ", report.Phases.Select(phase => $"{phase.Name} {phase.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s")));
         return exitCode;
+    }
+
+    private static async Task<int> JoinAsync(JoinOptions options)
+    {
+        if (!options.KeepContexts)
+        {
+            await Console.Error.WriteLineAsync("join needs --keep-contexts: merging the services' DbContexts into one is not done yet. Run it with --keep-contexts; each module keeps its own DbContext.");
+            return 4;
+        }
+
+        if (!Microsoft.Build.Locator.MSBuildLocator.IsRegistered)
+        {
+            Microsoft.Build.Locator.MSBuildLocator.RegisterDefaults();
+        }
+
+        Action<string> log = options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message);
+        var report = await new Joiner(options, log).RunAsync();
+        var root = report.Solution.Length > 0 && File.Exists(report.Solution) ? Path.GetDirectoryName(Path.GetFullPath(report.Solution))! : report.Convert?.Root ?? string.Empty;
+        await Joiner.WriteAsync(report, new ShownPaths.Writer(Console.Out, root), options.Report);
+        return report.ExitCode;
+    }
+
+    /// <summary><c>join</c>'s command line: its own options, the rest the inventory's.</summary>
+    internal static JoinOptions ParseJoin(string[] args)
+    {
+        var options = new JoinOptions();
+        var rest = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--host" when i + 1 < args.Length: options.Host = args[++i]; break;
+                case "--host": throw new UsageException("--host takes the host's project, or a directory to make it in.");
+                case "--report" when i + 1 < args.Length: options.Report = args[++i]; break;
+                case "--dry-run": options.DryRun = true; break;
+                case "--keep-contexts": options.KeepContexts = true; break;
+                case "-o" or "--output" or "--compare" or "--statements" or "--static" or "--before" or "--verify":
+                    throw new UsageException($"join does not take {args[i]}: it takes its inventories itself, and writes its report with --report.");
+                default: rest.Add(args[i]); break;
+            }
+        }
+
+        if (options.Host.Length == 0)
+        {
+            throw new UsageException("join needs --host <project>: the project the modules run in, made when it is not there.");
+        }
+
+        options.Inventory = Parse([.. rest]);
+        return options;
     }
 
     /// <summary><c>dotnet modules markers</c>: read from disk, nothing built.</summary>
@@ -304,7 +397,7 @@ internal static class Program
         {
             foreach (var marker in markers)
             {
-                Console.WriteLine(marker.OneLine);
+                Console.WriteLine(ShownPaths.Line(marker.OneLine, input.Root, Environment.CurrentDirectory));
             }
 
             Console.WriteLine(markers.Count == 0 ? "No MODULE-JOIN marker." : $"{markers.Count} MODULE-JOIN marker(s): in each file, at each line, a comment says what to do; do it, and delete the comment.");

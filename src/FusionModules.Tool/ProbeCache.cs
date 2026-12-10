@@ -39,10 +39,10 @@ internal sealed class ProbeCache(string directory)
     {
         var text = new StringBuilder()
             .Append(Tool).Append('\n')
-            .Append($"{options.Configuration}|{options.Framework}|{options.EnvironmentName}|{options.LaunchProfile}|{options.ProbeTimeout}").Append('\n')
+            .Append(System.Globalization.CultureInfo.InvariantCulture, $"{options.Configuration}|{options.Framework}|{options.EnvironmentName}|{options.LaunchProfile}|{options.ProbeTimeout}").Append('\n')
             // The root as it is: a probe's statements name their files by full path.
             .Append(Path.GetFullPath(root)).Append('\n')
-            .Append($"{host.Service}|{project.Path}|{host.TargetFramework}").Append('\n')
+            .Append(System.Globalization.CultureInfo.InvariantCulture, $"{host.Service}|{project.Path}|{host.TargetFramework}").Append('\n')
             .Append(evaluationInputs).Append('\n');
         foreach (var (name, value) in host.Environment ?? [with(global::System.StringComparer.Ordinal)])
         {

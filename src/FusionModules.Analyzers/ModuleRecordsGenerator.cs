@@ -35,6 +35,9 @@ public sealed partial class ModuleRecordsGenerator : IIncrementalGenerator
     /// <summary>The attribute that records a registered service.</summary>
     internal const string RegistrationAttributeName = "ModuleRegistrationAttribute";
 
+    /// <summary>The attribute that records a call into a method that registers services (MOD0014).</summary>
+    internal const string CallAttributeName = "ModuleCallAttribute";
+
     /// <summary>The attribute that records a table the module maps.</summary>
     internal const string TableAttributeName = "ModuleTableAttribute";
 
@@ -72,17 +75,54 @@ public sealed partial class ModuleRecordsGenerator : IIncrementalGenerator
                 .ThenBy(registration => registration.ImplementationIdentity, StringComparer.Ordinal)))
             .WithTrackingName(TrackingNames.Registrations);
 
+        var calls = context.SyntaxProvider
+            .CreateSyntaxProvider(
+                static (node, _) => IsCallCandidate(node),
+                static (syntax, token) => ReadCall(syntax, token))
+            .Where(static call => call is not null)
+            .Select(static (call, _) => call!.Value)
+            .Collect()
+            .Select(static (found, _) => new EquatableArray<Call>(found
+                .Distinct()
+                .OrderBy(call => call.From, StringComparer.Ordinal)
+                .ThenBy(call => call.To, StringComparer.Ordinal)
+                .ThenBy(call => call.ToAssembly, StringComparer.Ordinal)))
+            .WithTrackingName(TrackingNames.Calls);
+
+        // A library of the solution's — kind Module, no module of its own — records what its methods
+        // register and call, for a module's call to lead the host's build there (MOD0014).
+        var library = context.CompilationProvider
+            .Combine(kind)
+            .Select(static (input, token) => LibraryName(input.Left, input.Right, token))
+            .WithTrackingName(TrackingNames.Library);
+
         var tables = TablesOf(context);
 
-        context.RegisterSourceOutput(registrations.Combine(tables).Combine(module), static (production, input) =>
+        context.RegisterSourceOutput(registrations.Combine(tables).Combine(calls).Combine(module).Combine(library), static (production, input) =>
         {
-            var ((registered, mapped), assemblyName) = input;
-            if (assemblyName is null || (registered.IsEmpty && mapped.IsEmpty))
+            var ((((registered, mapped), called), moduleName), libraryName) = input;
+            if (moduleName is not null)
+            {
+                if (!registered.IsEmpty || !mapped.IsEmpty || !called.IsEmpty)
+                {
+                    production.AddSource(HintName, SourceText.From(Render(moduleName, registered, mapped, called), Encoding.UTF8));
+                }
+
+                return;
+            }
+
+            if (libraryName is null)
             {
                 return;
             }
 
-            production.AddSource(HintName, SourceText.From(Render(assemblyName, registered, mapped), Encoding.UTF8));
+            // Only what a caller reaches: registrations and calls written in a method.
+            var reached = new EquatableArray<Registration>([.. registered.Where(registration => registration.Via.Length > 0)]);
+            var onward = new EquatableArray<Call>([.. called.Where(call => call.From.Length > 0)]);
+            if (!reached.IsEmpty || !onward.IsEmpty)
+            {
+                production.AddSource(HintName, SourceText.From(Render(libraryName, reached, new EquatableArray<OwnedTable>([]), onward), Encoding.UTF8));
+            }
         });
     }
 
@@ -103,11 +143,29 @@ public sealed partial class ModuleRecordsGenerator : IIncrementalGenerator
         return ModuleFacts.IsModuleAssembly(compilation.Assembly, hostingStartup, moduleBase) ? compilation.AssemblyName : null;
     }
 
-    private static string Render(string assemblyName, EquatableArray<Registration> registrations, EquatableArray<OwnedTable> tables)
+    /// <summary>
+    /// The assembly's name when it is a library that may hold the solution's extension methods: a
+    /// project of kind Module — the package's targets say so for any project that is not a host or a
+    /// test — with no module of its own. Null otherwise.
+    /// </summary>
+    private static string? LibraryName(Compilation compilation, ProjectKind kind, CancellationToken token)
+    {
+        if (kind != ProjectKind.Module || ModuleFacts.IsHost(kind, compilation, token))
+        {
+            return null;
+        }
+
+        var hostingStartup = compilation.GetTypeByMetadataName(ModuleFacts.HostingStartupAttributeMetadataName);
+        var moduleBase = ModuleFacts.GetModuleBaseType(compilation);
+        return ModuleFacts.IsModuleAssembly(compilation.Assembly, hostingStartup, moduleBase) ? null : compilation.AssemblyName;
+    }
+
+    private static string Render(string assemblyName, EquatableArray<Registration> registrations, EquatableArray<OwnedTable> tables, EquatableArray<Call> calls)
     {
         var ns = $"global::{AttributeNamespace}.{Identifier(assemblyName)}";
         var lines = registrations.Select(registration => $"[assembly: {ns}.{RegistrationAttributeName}({registration.Arguments()})]")
-            .Concat(tables.Select(table => $"[assembly: {ns}.{TableAttributeName}({table.Arguments()})]"));
+            .Concat(tables.Select(table => $"[assembly: {ns}.{TableAttributeName}({table.Arguments()})]"))
+            .Concat(calls.Select(call => $"[assembly: {ns}.{CallAttributeName}({call.Arguments()})]"));
 
         var declarations = new List<string>();
         if (!registrations.IsEmpty)
@@ -121,6 +179,23 @@ public sealed partial class ModuleRecordsGenerator : IIncrementalGenerator
                     internal sealed class {{RegistrationAttributeName}} : global::System.Attribute
                     {
                         public {{RegistrationAttributeName}}({{Registration.Parameters}})
+                        {
+                        }
+                    }
+                """);
+        }
+
+        if (!calls.IsEmpty)
+        {
+            declarations.Add($$"""
+                    /// <summary>
+                    /// A call of this assembly's code into a method that may register services, recorded by
+                    /// FusionModules so that the host's build can follow it into a library's records (MOD0014).
+                    /// </summary>
+                    [global::System.AttributeUsage(global::System.AttributeTargets.Assembly, AllowMultiple = true)]
+                    internal sealed class {{CallAttributeName}} : global::System.Attribute
+                    {
+                        public {{CallAttributeName}}({{Call.Parameters}})
                         {
                         }
                     }

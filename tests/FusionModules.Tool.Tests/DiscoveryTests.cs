@@ -8,6 +8,18 @@ namespace FusionModules.Tool.Tests;
 public class DiscoveryTests
 {
     [Test]
+    public async Task TheSourceTree_IsWalkedFolderByFolder_EachByName_OnEveryFileSystem()
+    {
+        // CI's Linux read Order.Infrastructure before Basket.Infrastructure: "the first line that names it" was another line.
+        using var fixture = new Fixture(
+            ("b/z.cs", ""), ("B.cs", ""), ("a/c/x.cs", ""), ("a/y.cs", ""), ("a.cs", ""), ("bin/w.cs", ""), ("c.txt", ""));
+
+        var files = SourceTree.Files(fixture.Root).Select(file => Path.GetRelativePath(fixture.Root, file).Replace('\\', '/')).ToList();
+
+        await Assert.That(files).IsEquivalentTo(["a.cs", "B.cs", "a/y.cs", "b/z.cs", "a/c/x.cs"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task ADirectory_WithOneSolution_IsThatSolution()
     {
         using var fixture = new Fixture(("Shop.slnx", Fixture.Solution()), ("Api/Api.csproj", Fixture.Executable()));
@@ -195,6 +207,38 @@ public class DiscoveryTests
         await Assert.That(document.Deployment.ReadBy).IsEqualTo("project-references");
         await Assert.That(document.Deployment.Services.Select(s => s.Project!)).IsEquivalentTo(["Api/Api.csproj"]);
         await Assert.That(document.Projects.Single(p => p.Name == "Api.Tests").Kind).IsEqualTo("test");
+    }
+
+    [Test]
+    public async Task AnAppHostReadByItsReferences_RunsEachServiceWithItsLaunchProfile()
+    {
+        // ms-sample: the AppHost did not build; the host it referenced was probed without its launch
+        // profile — no ASPNETCORE_HOSTINGSTARTUPASSEMBLIES —, started with no module, and 41 markers followed.
+        using var fixture = new Fixture(
+            ("Shop.slnx", Fixture.Solution("AppHost/AppHost.csproj", "ModulesHost/ModulesHost.csproj")),
+            ("AppHost/AppHost.csproj", Fixture.Executable("Microsoft.NET.Sdk", """
+              <PropertyGroup><IsAspireHost>true</IsAspireHost></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../ModulesHost/ModulesHost.csproj" /></ItemGroup>
+            """)),
+            ("ModulesHost/ModulesHost.csproj", Fixture.Executable()),
+            ("ModulesHost/Properties/launchSettings.json", """
+              {
+                "profiles": {
+                  "http": {
+                    "commandName": "Project",
+                    "applicationUrl": "http://localhost:5080",
+                    "environmentVariables": { "ASPNETCORE_HOSTINGSTARTUPASSEMBLIES": "BasketService;OrderService" }
+                  }
+                }
+              }
+              """));
+
+        var document = await Fixture.StaticInventoryAsync(fixture["Shop.slnx"]);
+
+        await Assert.That(document.Deployment.ReadBy).IsEqualTo("project-references");
+        var service = document.Deployment.Services.Single();
+        await Assert.That(service.LaunchProfile).IsEqualTo("http");
+        await Assert.That(service.Environment!["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"]).IsEqualTo("BasketService;OrderService");
     }
 
     [Test]

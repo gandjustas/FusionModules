@@ -3,7 +3,11 @@ using System.Xml.Linq;
 
 namespace FusionModules.Tool;
 
-internal sealed class InventoryInputException(string message) : Exception(message);
+internal sealed class InventoryInputException(string message, string? place = null) : Exception(message)
+{
+    /// <summary>The path the input names that is wrong, where it is not the solution: join's --host.</summary>
+    public string? Place { get; } = place;
+}
 
 internal sealed record ResolvedInput(string Root, string? Solution, string? Project);
 

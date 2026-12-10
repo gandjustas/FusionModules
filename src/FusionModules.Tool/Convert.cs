@@ -31,6 +31,18 @@ internal sealed class ConvertOptions
 
     /// <summary>--keep-contexts: leave the services' DbContexts as they are — no MOD0016.</summary>
     public bool KeepContexts { get; set; }
+
+    /// <summary>
+    /// Projects that are not services, whatever they build — relative to the solution, as the
+    /// inventory names them: join's host, which composes the modules and is not one.
+    /// </summary>
+    public HashSet<string> Excluded { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// join's overlay: convert's result held there, not written — join writes it with its own, or,
+    /// when join does not hold, nothing (progcoder 19: convert's 30 files on disk after join's 2).
+    /// </summary>
+    public Overlay? Into { get; set; }
 }
 
 /// <summary>What convert did with one service, and what it left, statement by statement.</summary>
@@ -156,6 +168,14 @@ internal sealed class ConvertReport
     [System.Text.Json.Serialization.JsonIgnore]
     public bool SchemesRenamed { get; set; }
 
+    /// <summary>
+    /// The service types a package's own call registers in each module, with the package's own
+    /// implementations — a sequence the package reads (rule 11: simple-store's MassTransit agents,
+    /// outbox and inbox registrations, one per bus): no marker; join allows them in the host's
+    /// FusionModules:AllowedServiceCollisions.
+    /// </summary>
+    public List<string> PackageSequences { get; set; } = [];
+
     /// <summary>What behaves otherwise once the modules are one host and does not stop its start: each, a line — nothing in the code.</summary>
     public List<string> Behaviour { get; set; } = [];
 
@@ -182,6 +202,13 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
     /// <summary>The solution as MSBuild loads it, open for the whole run: what convert compiles is the solution it converted.</summary>
     private MSBuildWorkspace? workspace;
+
+    /// <summary>
+    /// The inventory after: each host as convert leaves it, the changed ones probed from what was
+    /// compiled. Null when the run stopped before it — a service that did not build, a conversion that
+    /// does not compile. What join compares the host it puts together with.
+    /// </summary>
+    public InventoryDocument? InventoryAfter { get; private set; }
 
     /// <summary>The time since the last phase ended, recorded under this name.</summary>
     private void Phase(ConvertReport report, string name)
@@ -211,15 +238,57 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     public async Task<(ConvertReport Report, int ExitCode)> RunAsync(CancellationToken cancellationToken = default)
     {
         clock.Restart();
-        var overlay = new Overlay();
+        var overlay = options.Into ?? new Overlay();
         Files.Overlay = overlay;
+        var directory = BuildLeftovers.DirectoryOf(options.Inventory.Path);
+        var changedBefore = await BuildLeftovers.ChangedAsync(directory, cancellationToken);
+        ConvertReport? done = null;
         try
         {
             var (before, report) = await InventoryBeforeAsync(cancellationToken);
+            done = report;
+            Joiner.Fault("convert");
             report.Root = before.Root;
+
+            // The host join made or took — its program routes the modules — is no service: convert after
+            // join converted progcoder's src/Monolith and could not compile it (UseModuleRouting, CS1061).
+            foreach (var host in HostsOfModules(before).Where(host => !options.Excluded.Contains(host)))
+            {
+                options.Excluded.Add(host);
+                report.Notes.Add($"{host}: the host of the modules (its program calls UseModuleRouting) — not a service; convert leaves it as it is");
+            }
+
             if (NotBuilt(before) is { Count: > 0 } broken)
             {
                 report.Failures.AddRange(broken);
+                return (report, ExitCode(report));
+            }
+
+            // A service that does not start under the probe, before convert: its failure compared with
+            // its failure after is no proof — run-aspnetcore's and simple-store's 0 with services failed.
+            // One convert does not take is no service of its, and its start proves nothing of a conversion:
+            // a line (ms-sample's net6.0 gateway stopped convert with exit 2, round 4, 1.5).
+            var services = Services(before);
+            foreach (var line in NotStarted(services.Where(host => !Takes(before, host))))
+            {
+                report.Notes.Add(line.Split(". Make it start", 2)[0].Replace("does not start as it is, before convert", "does not start under the probe", StringComparison.Ordinal) +
+                                 " — not taken by convert (" + WhyNotTaken(before, services.First(host => line.StartsWith(host.Service + " ", StringComparison.Ordinal))) + "), so not a failure");
+            }
+
+            // simple-store 3 (round 4, 3.3): Checkout.API left out of the .slnx's Debug build — convert took it
+            // with 0, and join stopped on it at input, a run later. Said now, a line.
+            report.Notes.AddRange(NotBuiltBySolution(before, services.Where(host => Takes(before, host))));
+            // eShop 4 (round 7, 2.5): the line came among the notes after the run, the service converted by then — said as the run
+            // starts too, before convert writes.
+            foreach (var line in BlazorApps(before.Root, services.Where(host => Takes(before, host))))
+            {
+                log("note: " + line);
+                report.Notes.Add(line);
+            }
+
+            if (NotStarted(services.Where(host => Takes(before, host))) is { Count: > 0 } failed)
+            {
+                report.Failures.AddRange(failed);
                 return (report, ExitCode(report));
             }
 
@@ -231,12 +300,17 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
             var settling = EditsAndMarkers(before, plan.ProcessWide, report);
             await VerifyAsync(before, plan, overlay, settling, report, cancellationToken);
-            report.Markers = Markers.Read(before.Root);
+            report.Markers = [.. Markers.Read(before.Root).Where(marker => Markers.IsConverts(marker.Kind))];
             report.Changed = [.. overlay.Changed().Select(change => ProcessFacts.Relative(before.Root, change.Path))];
-            if (report.Failures.Count == 0 && !options.DryRun)
+            if (report.Failures.Count == 0 && !options.DryRun && options.Into is null)
             {
-                report.Written = overlay.WriteToDisk().Count > 0;
-                log($"Wrote {report.Changed.Count} files.");
+                // ms-sample D10, simple-store: "Wrote 0 files." beside "(nothing written)".
+                var written = overlay.WriteToDisk().Count;
+                report.Written = written > 0;
+                if (written > 0)
+                {
+                    log($"Wrote {written} files.");
+                }
             }
 
             Phase(report, "write");
@@ -246,6 +320,12 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         {
             Files.Overlay = null;
             workspace?.Dispose();
+
+            // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was.
+            foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()), CancellationToken.None))
+            {
+                done?.Notes.Add($"{(done.Root.Length > 0 ? ProcessFacts.Relative(done.Root, file) : file)}: rewritten by a build with other line endings only — restored from git");
+            }
         }
     }
 
@@ -256,9 +336,78 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// The services that did not build before convert — their own projects or what they reference,
     /// restore included; a test project of the solution that does not is not theirs.
     /// </summary>
-    private static List<string> NotBuilt(InventoryDocument before) =>
+    private List<string> NotBuilt(InventoryDocument before) =>
         [.. Services(before).Where(host => host.BuildError is not null)
-            .Select(host => $"{host.Service} does not build as it is, before convert: {host.BuildError!.Split('\n')[0]}")];
+            // As the tree is now, edits after convert's last run included: eShop's CS9113 came of convert's own content-root
+            // marker done to the letter, and "before convert" read as the solution's own fault (round 6, 1.11).
+            .Select(host => $"{host.Service} does not build as the tree is now — before this run of convert, with what was edited since its last (a marker done, say): {host.BuildError!.Split('\n')[0]}")];
+
+    /// <summary>
+    /// Services that each map a Blazor application (MapRazorComponents&lt;App&gt;): one host runs one, and join leaves the
+    /// others out — eShop D2 (round 6, 1.6): convert made WebhookClient a module with markers, and join then said to
+    /// leave it out of the join, the work done for nothing. Said by convert, before it converts: a line.
+    /// </summary>
+    internal static List<string> BlazorApps(string root, IEnumerable<HostInfo> services)
+    {
+        var apps = new List<string>();
+        foreach (var service in services)
+        {
+            var directory = Path.GetDirectoryName(Path.Combine(root, service.Project ?? string.Empty));
+            if (directory is null || !Directory.Exists(directory))
+            {
+                continue;
+            }
+
+            var place = SourceTree.Files(directory, "*.cs")
+                .Select(file => (File: file, Line: Array.FindIndex(Files.ReadAllLines(file), line => line.Contains("MapRazorComponents<", StringComparison.Ordinal) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal)) + 1))
+                .FirstOrDefault(found => found.Line > 0);
+            if (place.File is not null)
+            {
+                apps.Add($"{service.Service} ({ProcessFacts.Relative(root, place.File)}:{place.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
+            }
+        }
+
+        return apps.Count < 2
+            ? []
+            : [$"{string.Join(", ", apps)} each map a Blazor application (MapRazorComponents<App>): one host runs one, and join leaves the others out of the join — the one that stays apart, keep it out of convert too: remove its FusionModules reference before convert, or after it what convert wrote it with the reference — its Module.cs, the statements it moved, an authentication scheme it renamed (`git diff` of its project shows them all)"];
+    }
+
+    /// <summary>
+    /// The services convert takes that the solution's Debug configuration does not build — join stops on
+    /// each at input (simple-store 3: Checkout.API left out of the .slnx's Debug build, convert said nothing).
+    /// </summary>
+    internal static List<string> NotBuiltBySolution(InventoryDocument before, IEnumerable<HostInfo> taken)
+    {
+        if (before.Input.Solution is not { Length: > 0 } solution || Path.Combine(before.Root, solution) is var path && !Files.Exists(path))
+        {
+            return [];
+        }
+
+        var services = taken.ToList();
+        return [.. SolutionFile.NotBuiltInDebug(path).SelectMany(entry => services
+            .Where(host => string.Equals(Path.GetFullPath(Path.Combine(before.Root, host.Project)), entry.Project, StringComparison.OrdinalIgnoreCase))
+            .Select(host => $"{host.Service}: not built in the solution's configuration {entry.Configuration} ({solution}:{entry.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — convert converts it, and join stops on it: let the solution build it, or leave the service out of the join"))];
+    }
+
+    /// <summary>The executable projects whose program calls UseModuleRouting: a host of modules, join's.</summary>
+    internal static List<string> HostsOfModules(InventoryDocument before) =>
+        [.. before.Projects.Where(IsService)
+            .Where(project => Path.Combine(before.Root, Path.GetDirectoryName(project.Path) ?? "", "Program.cs") is var program && Files.Exists(program) &&
+                              Files.ReadAllText(program).Contains("UseModuleRouting(", StringComparison.Ordinal) &&
+                              // A converted service routes its own module too: the host has none of its own.
+                              !ProcessFacts.HasModule(Path.Combine(before.Root, project.Path)))
+            .Select(project => project.Path)];
+
+    /// <summary>
+    /// The services the probe could not start before convert: what convert compares them by is
+    /// their failure, which the conversion cannot be proved against — and join leaves such a module
+    /// uncompared. Each with the exception's first line and the probe's hint.
+    /// </summary>
+    internal static List<string> NotStarted(IEnumerable<HostInfo> services) =>
+        [.. services.Where(host => host.Runtime is { Status: "failed" })
+            .Select(host => Inventory.FirstError(host.Runtime!) is { } error
+                ? $"{host.Service} does not start as it is, before convert: {(error.Type is null ? "" : error.Type + ": ")}{error.Message.Split('\n')[0].Trim()}{(error.Hint is null ? "" : " — " + error.Hint)}. Make it start on its own under the probe — what it needs at its start reachable or optional —, then run convert again; convert proves a conversion by what each service composes when it starts."
+                : $"{host.Service} does not start as it is, before convert. Make it start on its own under the probe, then run convert again.")];
 
     /// <summary>
     /// The inventory of the solution as it is, taken now — its hosts built in place — or read from
@@ -305,7 +454,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// </summary>
     private async Task<ConvertPlan> PlanAsync(InventoryDocument before, ConvertReport report, CancellationToken cancellationToken)
     {
-        log($"Opening {before.Input.Path}");
+        log($"Opening {Converter.FromHere(before.Input.Path)}");
         workspace = MSBuildWorkspace.Create(new Workspace(options.Inventory.WorkDirectory ?? Workspace.DefaultFor(before.Input.Path), options.Inventory.Configuration).GlobalProperties
             .Select(property => property.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1], StringComparer.OrdinalIgnoreCase));
         var original = before.Input.Kind == "project"
@@ -318,7 +467,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
         Phase(report, "load the solution");
         var solution = await WithoutMarkersAsync(original, cancellationToken);
-        foreach (var info in before.Projects.Where(IsService))
+        foreach (var info in before.Projects.Where(IsTaken))
         {
             var conversion = new ServiceConversion
             {
@@ -339,6 +488,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             .ToDictionary(conversion => conversion.Service!, StringComparer.OrdinalIgnoreCase);
         before.Collisions.Services = Collisions.Services(before.Hosts, (host, index) =>
             kept.TryGetValue(host.Service, out var conversion) && conversion.KeptRegistrations.ContainsKey(index));
+        SplitPackageServices(before);
         report.Collisions = CollisionPlaces(before, (service, index) =>
             kept.TryGetValue(service, out var conversion) && conversion.KeptRegistrations.TryGetValue(index, out var place)
                 ? $"{ProcessFacts.Relative(before.Root, place.File)}:{place.Line}"
@@ -371,7 +521,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         foreach (var document in solution.Projects.SelectMany(project => project.Documents).ToList())
         {
             var text = await document.GetTextAsync(cancellationToken);
-            if (text.ToString() is var content && content.Contains(Markers.Tag, StringComparison.Ordinal) && Markers.Strip(content) is { Removed: > 0 } stripped)
+            if (text.ToString() is var content && content.Contains(Markers.Tag, StringComparison.Ordinal) && Markers.Strip(content, Markers.IsConverts) is { Removed: > 0 } stripped)
             {
                 solution = solution.WithDocumentText(document.Id, Microsoft.CodeAnalysis.Text.SourceText.From(stripped.Text, text.Encoding));
             }
@@ -381,8 +531,42 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     }
 
     /// <summary>The hosts of the solution that are services: executables, not tests or AppHosts.</summary>
-    private static List<HostInfo> Services(InventoryDocument before) =>
-        [.. before.Hosts.Where(host => before.Projects.FirstOrDefault(project => project.Path == host.Project) is { } info && IsService(info))];
+    private List<HostInfo> Services(InventoryDocument before) =>
+        [.. before.Hosts.Where(host => before.Projects.FirstOrDefault(project => project.Path == host.Project) is { } info && IsTaken(info))];
+
+    /// <summary>
+    /// Whether convert would make this service a module: a framework FusionModules runs on, and
+    /// FusionModules referenced — by its project file, or by a Directory.Build.props above it.
+    /// </summary>
+    private static bool Takes(InventoryDocument before, HostInfo host) => WhyNotTaken(before, host) is null;
+
+    private static string? WhyNotTaken(InventoryDocument before, HostInfo host)
+    {
+        if (before.Projects.FirstOrDefault(project => project.Path == host.Project) is not { } info)
+        {
+            return null;
+        }
+
+        if (!Frameworks.CanBeModule(info.TargetFrameworks))
+        {
+            return $"targets {string.Join(", ", info.TargetFrameworks)}";
+        }
+
+        var file = System.IO.Path.GetFullPath(System.IO.Path.Combine(before.Root, info.Path));
+        for (var directory = System.IO.Path.GetDirectoryName(file); directory is not null; directory = System.IO.Path.GetDirectoryName(directory))
+        {
+            var props = System.IO.Path.Combine(directory, "Directory.Build.props");
+            if (Files.Exists(props) && Files.ReadAllText(props).Contains("FusionModules", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+        }
+
+        return Files.Exists(file) && !Files.ReadAllText(file).Contains("FusionModules", StringComparison.OrdinalIgnoreCase) ? "it does not reference FusionModules" : null;
+    }
+
+    /// <summary>A service convert takes: an executable that is not a test, an AppHost, or a project it was told is none.</summary>
+    private bool IsTaken(ProjectInfo project) => IsService(project) && !options.Excluded.Contains(project.Path);
 
     /// <summary>Convert's own edits made, each with the files as they were; and the cards left a marker.</summary>
     private sealed class Settling
@@ -400,7 +584,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// makes, proved by the compilation that follows; what does not stop one host's start is a line of
     /// the report; a MODULE-JOIN marker only for what is left (29.11.2026).
     /// </summary>
-    private static Settling EditsAndMarkers(InventoryDocument before, ProcessWideFacts processWide, ConvertReport report)
+    private Settling EditsAndMarkers(InventoryDocument before, ProcessWideFacts processWide, ConvertReport report)
     {
         var settling = new Settling();
         var modules = Services(before).Where(host => ProcessFacts.HasModule(System.IO.Path.Combine(before.Root, host.Project))).ToList();
@@ -484,11 +668,16 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             }
         }
 
-        report.Settled.AddRange(settling.Applied.Select(item => Settle.Line(item.Card)));
+        // Every edit with its place: mgms's guard in shared code (one-per-process) and its settings value
+        // (settings-key) were made in files no service's block names.
+        report.Settled.AddRange(settling.Applied.Select(item => Settle.Line(item.Card) + Settle.EditedAt(item.Card)));
         report.SchemesRenamed = settling.Applied.Any(item => item.Card.Kind == "auth-scheme");
         report.KeyedTypes.UnionWith(settling.Applied.Where(item => item.Card.Kind == "service-collision").Select(item => item.Card.Key["service-collision|".Length..]));
         Phase(report, "compile");
 
+        // A card whose first place is no C# — eShop's route-collision of two `@page "/"`, Home.razor:1 first — stands at its
+        // first place in C# (Program.cs:24), naming the others: a real collision was a line of the summary (round 6, 1.10).
+        Markers.CodeFirst(settling.Marked);
         Markers.Insert(before.Root, settling.Marked, settling.Found);
         foreach (var card in settling.Marked.Where(card => card.Places.FirstOrDefault() is not { Line: > 0 } place || !place.File.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
         {
@@ -504,6 +693,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             await emitter.HostAsync(project, token) is { } assembly ? new ProbeTarget(assembly, ContentRoot(project, overlay, directory)) : null;
         var inventoryPhases = new List<ConvertPhase>();
         var after = await InventoryAsync(inventory, inventoryPhases, "inventory after", cancellationToken);
+        InventoryAfter = after;
         Phase(report, "inventory after");
         report.Phases.AddRange(inventoryPhases);
 
@@ -609,6 +799,45 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// one database. What one process has one of, a registration a program keeps back, a key, a
     /// store of secrets: convert's edit or a line.
     /// </summary>
+    /// <summary>
+    /// The service collisions only a package makes, apart (rule 11): the service type and every
+    /// implementation from assemblies not the solution's — unless a line of the solution's code
+    /// registers the type itself (AddSingleton&lt;IMongoClient&gt;(…), typeof(…)): that is the solution's
+    /// registration, and collides.
+    /// </summary>
+    internal static void SplitPackageServices(InventoryDocument before) =>
+        Collisions.Split(before.Collisions, Collisions.SolutionAssemblies(before), WrittenBySolution(before.Root));
+
+    /// <summary>
+    /// Whether a line of the solution's code registers a collision's service itself — by its type
+    /// argument, typeof, or a ready object of its own type (AddSingleton(new MongoClient(…))): what the
+    /// modules' records say at startup, read from the source. A package's method that makes a ready
+    /// object in each module (MassTransit's IAgentRegistration under AddEntityFrameworkOutbox) writes none.
+    /// </summary>
+    internal static Func<ServiceCollision, bool> WrittenBySolution(string root)
+    {
+        var sources = root.Length > 0 ? Markers.Sources(root).Select(Files.ReadAllText).ToList() : [];
+        return collision =>
+        {
+            var shortName = collision.ServiceType.Split(" [")[0].Split('<')[0].Split('.')[^1];
+            var explicitly = new Regex($@"\b(Try)?Add(Keyed)?(Singleton|Scoped|Transient)\s*(<\s*([\w.]+\.)?{Regex.Escape(shortName)}\b|\(\s*new\s+([\w.]+\.)?{Regex.Escape(shortName)}\b)|typeof\s*\(\s*([\w.]+\.)?{Regex.Escape(shortName)}\s*\)");
+            return sources.Any(text => explicitly.IsMatch(text));
+        };
+    }
+
+    /// <summary>The types the services' own settings allow several modules to register: FusionModules:AllowedServiceCollisions, any of their files.</summary>
+    internal static HashSet<string> AllowedCollisions(List<HostInfo> services) =>
+        services.SelectMany(service => service.Configuration?.Values.AsEnumerable() ?? [])
+            .SelectMany(file => file.Where(entry => entry.Key.Equals(TopologyConventions.AllowedServiceCollisionsKey, StringComparison.OrdinalIgnoreCase) ||
+                                                    entry.Key.StartsWith(TopologyConventions.AllowedServiceCollisionsKey + ":", StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(entry => (entry.Value ?? string.Empty).Split(ListSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .ToHashSet(StringComparer.Ordinal);
+
+    private static readonly char[] ListSeparators = [';', ','];
+
+    [GeneratedRegex(@"^.*\.")]
+    private static partial Regex Qualifier();
+
     private static List<Card> FindCards(InventoryDocument before, List<HostInfo> converted, ProcessWideFacts processWide, ConvertReport report)
     {
         var view = new SolutionView(before, converted);
@@ -629,6 +858,14 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             if (sites.All(site => site.Implementations.Count > 1))
             {
                 unplaced.Add((collision, sites));
+                continue;
+            }
+
+            // One method of the solution's, each service calling it with its own values: at its
+            // declaration and at each service's call, words only — the owner picks the fix.
+            if (collision.OwnValues)
+            {
+                cards.Add(Cards.OwnValuesCollision(view, collision, sites, before.Root));
                 continue;
             }
 
@@ -665,17 +902,46 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             var sites = all.Where(site => names.Contains(site.Service)).ToList();
             if (sites.Count > 1)
             {
-                once.Add(Cards.OnePerProcess(view, type, sites, before.Root));
+                if (Cards.OnePerProcess(view, type, sites, before.Root, names) is { } card)
+                {
+                    once.Add(card);
+                }
+                else
+                {
+                    report.Behaviour.Add($"{type}: {string.Join(", ", sites.Select(site => site.Service))} each start one with the same statement of its program — join makes it once in the host's program, and each service alone keeps its own");
+                }
             }
         }
 
         // A startup collision no line of the services' own code registers: a marker in each module's
         // class — unless it is the package's own registrations of a bus one process has one of: then
         // that card is the marker, the collisions its reason (simple-store's MassTransit).
+        // Rule 11: what a package registers in each module, no code of the solution's making it — a
+        // line, not a marker; the startup check and MOD0014 leave it alone too.
+        foreach (var collision in before.Collisions.PackageServices)
+        {
+            var type = collision.ServiceType.Split(" [")[0];
+            var sites = collision.Sites.Where(site => names.Contains(site.Service)).ToList();
+            if (sites.Count > 1)
+            {
+                report.PackageSequences.Add(type);
+                report.Behaviour.Add($"{type}: a package registers its own in each module ({string.Join(", ", sites.Select(site => site.Service))}) — no code of the solution's registers it, and one host's checks leave it alone (rule 11)");
+            }
+        }
+
+        var allowed = AllowedCollisions(converted);
         foreach (var (collision, sites) in unplaced)
         {
             var type = collision.ServiceType.Split(" [")[0];
             var package = type.Split('.')[0];
+
+            // Allowed by the services' own settings (FusionModules:AllowedServiceCollisions): the owner's answer, as the host's check takes it.
+            if (allowed.Contains(type) || allowed.Contains(Qualifier().Replace(type, string.Empty)))
+            {
+                report.Notes.Add($"{type}: each module registers its own — allowed by FusionModules:AllowedServiceCollisions in the services' settings, as one host's check allows it there");
+                continue;
+            }
+
             if (once.FirstOrDefault(card => card.Key["one-per-process|".Length..].StartsWith(package + ".", StringComparison.Ordinal) && sites.All(site => card.Services.Contains(site.Service))) is { } bus)
             {
                 bus.StopsStart = true;
@@ -700,6 +966,24 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         cards.AddRange(Cards.ConvertStatements(report));
         cards.AddRange(Compatibility.Find(before, converted, view, before.Root));
 
+        // mgms (round 7, 2.6): "keep it so only where that one scheme is right" read as a way out — the guard kept, the comment
+        // deleted, and the next run wrote the marker again. It says it is none.
+        // mgms (round 4, 2.6): convert's own guard in ConfigureMinigmzServices returns before its AddJwtBearer for
+        // every caller after the first, while the auth-scheme marker in that file said "a guard … is not seen".
+        foreach (var guard in cards.Where(card => card.Kind == "one-per-process" && card.Places.Count == 1 && card.Places[0].Became is not null).ToList())
+        {
+            var at = guard.Places[0];
+            foreach (var scheme in cards.Where(card => card.Kind == "auth-scheme" && card.Places.Any(place => place.File == at.File && place.Line > at.Line)))
+            {
+                scheme.Choice = scheme.Choice?.Replace(
+                    "A guard that registers it once at run time is not seen: until join, each service runs alone.",
+                    $"convert's one-per-process guard at {at.File}:{at.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)} returns before this registration for every module after the first in one host: the first caller's scheme, with its options, serves every module. That keeps one host starting, and is no way out of this marker: convert writes it again while the calls differ — only one of the two ways above takes it away.",
+                    StringComparison.Ordinal);
+            }
+        }
+
+        GuardsWritten(cards, before.Root);
+
         // A card that may be a marker stands above a line of C#: where its first place is none, the
         // module classes of its services come first.
         foreach (var card in cards.Where(card => card.StopsStart && !(card.Places.FirstOrDefault() is { Line: > 0 } first && first.File.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))))
@@ -708,6 +992,61 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         }
 
         return cards;
+    }
+
+    /// <summary>
+    /// An auth-scheme marker below a one-per-process guard convert wrote a run before — in the file now, no card —
+    /// says that guard, as the run that wrote it did (mgms 7, round 6, 2.9: "a guard … is not seen" the next run).
+    /// </summary>
+    internal static void GuardsWritten(List<Card> cards, string root)
+    {
+        foreach (var scheme in cards.Where(card => card.Kind == "auth-scheme" && card.Choice is not null))
+        {
+            foreach (var place in scheme.Places.Where(place => place.Line > 0 && place.File.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (WrittenGuard(Path.Combine(root, place.File), place.Line) is { } guarded)
+                {
+                    scheme.Choice = scheme.Choice!.Replace(
+                        "A guard that registers it once at run time is not seen: until join, each service runs alone.",
+                        $"convert's one-per-process guard at {place.File}:{guarded.ToString(System.Globalization.CultureInfo.InvariantCulture)}, written a run before, returns before this registration for every module after the first in one host: the first caller's scheme, with its options, serves every module. That keeps one host starting, and is no way out of this marker: convert writes it again while the calls differ — only one of the two ways above takes it away.",
+                        StringComparison.Ordinal);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The line of a one-per-process guard ahead of a line in its method — `if (services.Any(d => d.ImplementationType ==
+    /// typeof(T))) { return …; }`, the method's first statement, as convert writes it —; null without one.
+    /// </summary>
+    internal static int? WrittenGuard(string file, int line)
+    {
+        if (!Files.Exists(file))
+        {
+            return null;
+        }
+
+        var text = Files.ReadAllText(file);
+        var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text);
+        var root = tree.GetRoot();
+        var lines = tree.GetText().Lines;
+        if (line < 1 || line > lines.Count)
+        {
+            return null;
+        }
+
+        var position = lines[line - 1].Start;
+        var method = root.FindToken(position).Parent?.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
+        if (method?.Body is not { Statements: [IfStatementSyntax first, ..] } ||
+            first.SpanStart >= position ||
+            !System.Text.RegularExpressions.Regex.IsMatch(first.Condition.ToString(), @"\.Any\(\s*\w+\s*=>\s*\w+\.(ImplementationType|ServiceType)\s*==\s*typeof\(") ||
+            !first.Statement.DescendantNodesAndSelf().OfType<ReturnStatementSyntax>().Any())
+        {
+            return null;
+        }
+
+        return first.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
     }
 
     /// <summary>The solution as convert sees it for markers: paths relative to it, a service's own directories.</summary>

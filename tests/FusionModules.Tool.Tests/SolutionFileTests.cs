@@ -1,0 +1,90 @@
+namespace FusionModules.Tool.Tests;
+
+/// <summary>The host join makes, added to the solution's text: a .slnx line, or a .sln block built in each configuration.</summary>
+public class SolutionFileTests
+{
+    private const string Sln = """
+        Microsoft Visual Studio Solution File, Format Version 12.00
+        Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Alpha", "Services\Alpha\Alpha.csproj", "{11111111-1111-1111-1111-111111111111}"
+        EndProject
+        Global
+        	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+        		Debug|Any CPU = Debug|Any CPU
+        		Release|Any CPU = Release|Any CPU
+        	EndGlobalSection
+        	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+        		{11111111-1111-1111-1111-111111111111}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        	EndGlobalSection
+        EndGlobal
+
+        """;
+
+    [Test]
+    public async Task ConvertSaysOfAServiceTheSolutionsDebugBuildLeavesOut()
+    {
+        // simple-store 3 (round 4, 3.3): convert took Checkout with 0; join stopped on it at input, a run later.
+        using var fixture = new Fixture(("Shop.slnx", "<Solution>\n  <Project Path=\"src/Catalog/Catalog.csproj\" />\n  <Project Path=\"src/Checkout/Checkout.csproj\">\n    <Build Solution=\"Debug|*\" Project=\"false\" />\n  </Project>\n</Solution>\n"));
+        var before = new InventoryDocument { Root = fixture.Root, Input = new InputInfo { Solution = "Shop.slnx" } };
+
+        var notes = Converter.NotBuiltBySolution(before, [new HostInfo { Service = "catalog", Project = "src/Catalog/Catalog.csproj" }, new HostInfo { Service = "checkout", Project = "src/Checkout/Checkout.csproj" }]);
+
+        await Assert.That(notes).IsEquivalentTo(["checkout: not built in the solution's configuration Debug|* (Shop.slnx:4) — convert converts it, and join stops on it: let the solution build it, or leave the service out of the join"]);
+    }
+
+    [Test]
+    public async Task AProjectAConfigurationDoesNotBuild_IsFound_InASlnxAndASln()
+    {
+        // simple-store: Checkout excluded from Debug in SimpleStore.slnx; the host started without it.
+        const string Slnx = """
+            <Solution>
+              <Folder Name="/src/">
+                <Project Path="src/Catalog/Catalog.csproj" />
+                <Project Path="src/Checkout/Checkout.csproj">
+                  <Build Solution="Debug|*" Project="false" />
+                </Project>
+              </Folder>
+            </Solution>
+            """;
+        var slnx = SolutionFile.NotBuilt(Slnx.ReplaceLineEndings("\n"), Path.GetFullPath("Shop.slnx"));
+        await Assert.That(slnx).IsEquivalentTo([(Path.GetFullPath("src/Checkout/Checkout.csproj"), 5, "Debug|*")]);
+
+        const string Excluding = """
+            Microsoft Visual Studio Solution File, Format Version 12.00
+            Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Catalog", "src\Catalog\Catalog.csproj", "{11111111-1111-1111-1111-111111111111}"
+            EndProject
+            Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Checkout", "src\Checkout\Checkout.csproj", "{22222222-2222-2222-2222-222222222222}"
+            EndProject
+            Global
+            	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+            		{11111111-1111-1111-1111-111111111111}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+            		{11111111-1111-1111-1111-111111111111}.Debug|Any CPU.Build.0 = Debug|Any CPU
+            		{22222222-2222-2222-2222-222222222222}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+            	EndGlobalSection
+            EndGlobal
+            """;
+        var sln = SolutionFile.NotBuilt(Excluding.ReplaceLineEndings("\n"), Path.GetFullPath("Shop.sln"));
+        await Assert.That(sln).IsEquivalentTo([(Path.GetFullPath("src/Checkout/Checkout.csproj"), 10, "Debug|Any CPU")]);
+    }
+
+    [Test]
+    public async Task ASln_GetsTheProjectBeforeGlobal_BuiltInEachConfiguration()
+    {
+        var root = Path.GetFullPath("/solution");
+        var text = SolutionFile.WithProject(Sln, Path.Combine(root, "Shop.sln"), Path.Combine(root, "Host", "Host.csproj"));
+
+        await Assert.That(text).Contains("= \"Host\", \"Host\\Host.csproj\", \"{");
+        await Assert.That(text.IndexOf("\"Host\"", StringComparison.Ordinal)).IsLessThan(text.IndexOf("\nGlobal", StringComparison.Ordinal));
+        await Assert.That(text.Split('\n').Count(line => line.Contains(".Debug|Any CPU.Build.0 = Debug|Any CPU", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(text.Split('\n').Count(line => line.Contains(".Release|Any CPU.ActiveCfg = Release|Any CPU", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(SolutionFile.WithProject(text, Path.Combine(root, "Shop.sln"), Path.Combine(root, "Host", "Host.csproj"))).IsEqualTo(text);
+    }
+
+    [Test]
+    public async Task ASlnx_GetsAProjectLine()
+    {
+        var root = Path.GetFullPath("/solution");
+        var text = SolutionFile.WithProject("<Solution>\n  <Project Path=\"Alpha/Alpha.csproj\" />\n</Solution>\n", Path.Combine(root, "Fx.slnx"), Path.Combine(root, "Host", "Host.csproj"));
+
+        await Assert.That(text).IsEqualTo("<Solution>\n  <Project Path=\"Alpha/Alpha.csproj\" />\n  <Project Path=\"Host/Host.csproj\" />\n</Solution>\n");
+    }
+}

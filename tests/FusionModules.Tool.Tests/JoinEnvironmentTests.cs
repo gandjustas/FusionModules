@@ -1,0 +1,638 @@
+namespace FusionModules.Tool.Tests;
+
+/// <summary>
+/// join's step 7 over files, nothing built or run: the AppHost runs the host (run-aspnetcore's and
+/// eShop's AppHosts), and what join only names — a compose file's service, a gateway's address.
+/// </summary>
+public class JoinEnvironmentTests
+{
+    private static (HostInfo, ProjectInfo) Module(string service, string name) =>
+        (new HostInfo { Service = service, Project = $"{name}/{name}.csproj" }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name });
+
+    [Test]
+    public async Task TheAppHost_RunsTheHost_WithWhatTheServicesResourcesHad_AndTheirResourcesGo()
+    {
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Basket.API/Basket.API.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var cache = builder.AddRedis("cache");
+                var basket = builder.AddProject<Projects.Basket_API>("basket-api")
+                    .WithReference(cache)
+                    .WaitFor(cache);
+                var catalog = builder.AddProject<Projects.Catalog_API>("catalog-api");
+                builder.AddProject<Projects.Web>("web")
+                    .WithReference(basket)
+                    .WithReference(catalog);
+                builder.Build().Run();
+
+                """),
+            ("ModulesHost/ModulesHost.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        bool held;
+        try
+        {
+            held = joiner.Surroundings(fixture["ModulesHost/ModulesHost.csproj"], [Module("basket-api", "Basket.API"), Module("catalog-api", "Catalog.API")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
+        await Assert.That(held).IsTrue().Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(text).Contains("AddProject<Projects.ModulesHost>(\"moduleshost\")");
+        await Assert.That(text).Contains("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES").And.Contains("Basket.API;Catalog.API");
+        await Assert.That(text).DoesNotContain("AddProject<Projects.Basket_API>").And.DoesNotContain("AddProject<Projects.Catalog_API>");
+        await Assert.That(text).Contains("WaitFor(cache)");
+        await Assert.That(overlay.Text(fixture["AppHost/AppHost.csproj"]) ?? "").Contains("../ModulesHost/ModulesHost.csproj");
+    }
+
+    [Test]
+    public async Task AGrpcModulesName_AnswersAtTheHostsHttp2Endpoint_TheOthersAtHttp()
+    {
+        // eShop (round 4, 1.3): join pointed services__basket-api__http__0 at the host's "http" endpoint,
+        // HTTP/1.1, and the storefront's gRPC client of http://basket-api reached no Http2. Aspire makes the
+        // host's resource an endpoint of each Kestrel:Endpoints entry — "grpc", Http2 — and that is where it goes.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var basket = builder.AddProject<Projects.Basket_API>("basket-api");
+                var catalog = builder.AddProject<Projects.Catalog_API>("catalog-api");
+                var webApp = builder.AddProject<Projects.WebApp>("webapp")
+                    .WithReference(basket)
+                    .WithReference(catalog);
+                builder.Build().Run();
+
+                """),
+            ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        joiner.GrpcEndpointOf["basket-api"] = "grpc";
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["WebApp/WebApp.csproj"], [Module("basket-api", "Basket.API"), Module("catalog-api", "Catalog.API")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
+        await Assert.That(text).Contains(".WithEnvironment(\"services__basket-api__http__0\", webApp.GetEndpoint(\"grpc\"))").Because(text)
+            .And.Contains(".WithEnvironment(\"services__catalog-api__http__0\", webApp.GetEndpoint(\"http\"))");
+        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("services__basket-api__http__0 is the host's endpoint \"grpc\" — HTTP/2 for basket-api's gRPC", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task TheModulesResourcesOwnCalls_AreTheHostsOnce_TheirEndpointsNot_AndANameTheyCalled_AnswersAtTheHost()
+    {
+        // mgms (round 6, 1.3, question 1): WithRelaxedLimits()/WithFastTimeouts() — environment, by the AppHost's own
+        // extensions — went as "endpoints and checks"; the games' auth address was services__mgms-auth__http__0 alone,
+        // no grpc; dice called auth by its name, and the host had no variable of it.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var auth = builder.AddProject<Projects.Auth>("mgms-auth")
+                    .WithRelaxedLimits()
+                    .WithMinigmzEndpoints()
+                    .WithHttpHealthCheck("/health");
+                var dice = builder.AddProject<Projects.Dice>("mgms-game-dice")
+                    .WithRelaxedLimits()
+                    .WithFastTimeouts()
+                    .WithReference(auth);
+                var monolith = builder.AddProject<Projects.Monolith>("monolith");
+                var slots = builder.AddProject<Projects.Slots>("mgms-game-slots")
+                    .WithReference(auth);
+                builder.Build().Run();
+
+                """),
+            ("Monolith/Monolith.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        joiner.GrpcEndpointOf["mgms-auth"] = "grpc";
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["Monolith/Monolith.csproj"], [Module("mgms-auth", "Auth"), Module("mgms-game-dice", "Dice")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
+        await Assert.That(joiner.Report.Problems).IsEmpty().Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"\.WithRelaxedLimits\(\)")).IsEqualTo(1).Because(text);
+        await Assert.That(text).Contains(".WithFastTimeouts()").And.DoesNotContain("WithMinigmzEndpoints").And.DoesNotContain("WithHttpHealthCheck");
+        await Assert.That(text).Contains(".WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"grpc\")).WithEnvironment(\"services__mgms-auth__grpc__0\", monolith.GetEndpoint(\"grpc\"))");
+        await Assert.That(text).Contains("monolith.WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"grpc\"))");
+        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("mgms-auth's resource removed; not given the host's resource: .WithMinigmzEndpoints() (endpoints and health checks are the host's own); .WithHttpHealthCheck(\"/health\") (endpoints and health checks are the host's own)", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("mgms-game-dice's resource removed; not given the host's resource: .WithReference(auth) (a module's of the host now: one process)", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("the host's resource monolith calls mgms-auth by name", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task AServiceTheAppHostGaveANamedGrpcEndpoint_ItsHttpAddressIsTheHostsHttp_AndAReferenceToItselfIsSaid()
+    {
+        // Round 7, 1.5 (mgms): WithMinigmzEndpoints(grpc: true) gave mgms-auth an endpoint "grpc" of its own beside http —
+        // services__mgms-auth__http__0, JWT's authority, went to the host's Http2 endpoint "grpc"; and dice.WithReference(dice),
+        // a statement of its own, was taken out without a line.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Extensions/MinigmzResourceExtensions.cs", """
+                public static class MinigmzResourceExtensions
+                {
+                    public static IResourceBuilder<ProjectResource> WithMinigmzEndpoints(this IResourceBuilder<ProjectResource> svc, bool grpc = false)
+                    {
+                        if (grpc) svc.WithHttpEndpoint(name: "grpc");
+                        return svc;
+                    }
+                }
+
+                """),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var auth = builder.AddProject<Projects.Auth>("mgms-auth")
+                    .WithMinigmzEndpoints(grpc: true);
+                var dice = builder.AddProject<Projects.Dice>("mgms-game-dice")
+                    .WithReference(auth);
+                dice.WithReference(dice);
+                var monolith = builder.AddProject<Projects.Monolith>("monolith");
+                var slots = builder.AddProject<Projects.Slots>("mgms-game-slots")
+                    .WithReference(auth);
+                builder.Build().Run();
+
+                """),
+            ("Monolith/Monolith.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        joiner.GrpcEndpointOf["mgms-auth"] = "grpc";
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["Monolith/Monolith.csproj"], [Module("mgms-auth", "Auth"), Module("mgms-game-dice", "Dice")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
+        await Assert.That(joiner.Report.Problems).IsEmpty().Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(text).Contains(".WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"http\")).WithEnvironment(\"services__mgms-auth__grpc__0\", monolith.GetEndpoint(\"grpc\"))").Because(text);
+        await Assert.That(text).DoesNotContain("monolith.WithReference(monolith)");
+        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("services__mgms-auth__http__0 is the host's endpoint \"http\", services__mgms-auth__grpc__0 its \"grpc\"", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("WithReference(monolith) on the host's resource taken out: a reference or wait of its own", StringComparison.Ordinal));
+        await Assert.That(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text).GetDiagnostics().Any()).IsFalse().Because(text);
+    }
+
+    [Test]
+    public async Task GetEndpointOfTheHostsResource_ByANameItsKestrelEndpointsHaveNot_IsALine()
+    {
+        // eShop (round 6, 2.12): GetEndpoint("http") and GetEndpoint(launchProfileName) of webApp, whose Kestrel:Endpoints
+        // are Http and Grpc — with them Aspire makes the resource's endpoints of the entries, the launch profile's go.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var launchProfileName = "https";
+                var basket = builder.AddProject<Projects.Basket_API>("basket-api");
+                var webApp = builder.AddProject<Projects.WebApp>("webapp", launchProfileName)
+                    .WithReference(basket);
+                var identity = builder.AddProject<Projects.Identity_API>("identity-api")
+                    .WithEnvironment("WebAppClient", webApp.GetEndpoint(launchProfileName))
+                    .WithEnvironment("Grpc", webApp.GetEndpoint("grpc"))
+                    .WithEnvironment("Plain", webApp.GetEndpoint("http2"))
+                    .WithEnvironment("Rest", webApp.GetEndpoint(Names.RestEndpoint))
+                    .WithEnvironment("Admin", webApp.GetEndpoint(Names.AdminEndpoint));
+                builder.Build().Run();
+
+                """),
+            // mgms (round 7, 2.1): GetEndpoint(MinigmzResourceExtensions.RestEndpoint), a constant "http": the line said "a name
+            // of a variable may be none of them" — its value is read where the AppHost's code declares it.
+            ("AppHost/Names.cs", "internal static class Names\n{\n    public const string RestEndpoint = \"http\";\n    public const string AdminEndpoint = \"admin\";\n}\n"),
+            ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("WebApp/appsettings.json", "{\n  \"Kestrel\": { \"Endpoints\": { \"Http\": { \"Url\": \"http://localhost:5045\" }, \"Grpc\": { \"Url\": \"http://localhost:5081\", \"Protocols\": \"Http2\" } } }\n}\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["WebApp/WebApp.csproj"], [Module("basket-api", "Basket.API")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var lines = joiner.Report.Notes.Where(note => note.Contains("GetEndpoint(", StringComparison.Ordinal) && note.Contains("of the host's resource", StringComparison.Ordinal)).ToList();
+        await Assert.That(lines).Count().IsEqualTo(3).Because(string.Join("\n", joiner.Report.Notes));
+        await Assert.That(lines).DoesNotContain(note => note.Contains("Names.RestEndpoint", StringComparison.Ordinal));
+        await Assert.That(lines).Contains(note => note.Contains("GetEndpoint(Names.AdminEndpoint)", StringComparison.Ordinal) && note.Contains("it has no \"admin\"", StringComparison.Ordinal));
+        await Assert.That(lines).Contains(note => note.Contains("GetEndpoint(launchProfileName) of the host's resource — with Kestrel:Endpoints in WebApp/appsettings.json its endpoints are those entries, Http, Grpc", StringComparison.Ordinal));
+        await Assert.That(lines).Contains(note => note.Contains("GetEndpoint(\"http2\")", StringComparison.Ordinal) && note.Contains("it has no \"http2\"", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task TwoModulesResources_GivenOneOwnCallOfOtherArguments_IsAProblemAtEach()
+    {
+        // Round 6, question 1: one process gets one — which is the owner's.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var auth = builder.AddProject<Projects.Auth>("mgms-auth")
+                    .WithLimits(10);
+                var dice = builder.AddProject<Projects.Dice>("mgms-game-dice")
+                    .WithLimits(20);
+                var monolith = builder.AddProject<Projects.Monolith>("monolith");
+                builder.Build().Run();
+
+                """),
+            ("Monolith/Monolith.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["Monolith/Monolith.csproj"], [Module("mgms-auth", "Auth"), Module("mgms-game-dice", "Dice")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var problems = joiner.Report.Problems.Where(problem => problem.Stage == "apphost").Select(problem => $"{problem.File}:{problem.Line}").ToList();
+        await Assert.That(problems).IsEquivalentTo(["AppHost/Program.cs:2", "AppHost/Program.cs:4"]);
+        await Assert.That(joiner.Report.Problems[0].Message).Contains("mgms-game-dice's resource is given .WithLimits(20), and mgms-auth's resource .WithLimits(10)");
+    }
+
+    [Test]
+    public async Task TheModulesList_IsWrittenOnce_WhereTheHostsResourceHasItAlready()
+    {
+        // eShop: the host's resource had the list in its declaration's chain; a run that joined one more
+        // service wrote a second .WithEnvironment("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", …).
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\">\n  <ItemGroup>\n    <ProjectReference Include=\"../WebApp/WebApp.csproj\" />\n    <ProjectReference Include=\"../WebhookClient/WebhookClient.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var identityEndpoint = "http://localhost:5223";
+                var webApp = builder.AddProject<Projects.WebApp>("webapp")
+                    .WithEnvironment("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", "Basket.API");
+                builder.AddProject<Projects.WebhookClient>("webhooksclient")
+                    .WithEnvironment("IdentityUrl", identityEndpoint);
+                webApp
+                    .WithExternalHttpEndpoints()
+                    .WithEnvironment("IdentityUrl", identityEndpoint);
+                builder.Build().Run();
+
+                """),
+            ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["WebApp/WebApp.csproj"], [Module("basket-api", "Basket.API"), Module("webhooksclient", "WebhookClient")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, "ASPNETCORE_HOSTINGSTARTUPASSEMBLIES")).IsEqualTo(1).Because(text + "\n" + string.Join("\n", joiner.Report.Notes.Concat(joiner.Report.Problems.Select(problem => problem.OneLine))));
+        await Assert.That(text).Contains("\"Basket.API;WebhookClient\"");
+    }
+
+    [Test]
+    public async Task TheAppHost_ReferencesTheHostOnlyWhereItNamesItsType_AndNoLongerTheModules()
+    {
+        // eShop: its AppHost names projects by path (AddDotnetProject("webapp", "../WebApp")); join's reference
+        // to WebApp brought WebApp's Extensions into it — CS0117. simple-store: the references to the seven
+        // modules stayed, libraries now — ASPIRE004 seven times.
+        using var fixture = new Fixture(
+            ("ByPath/ByPath.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"Aspire.Hosting.AppHost\" />\n  </ItemGroup>\n</Project>\n"),
+            ("ByPath/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var webApp = builder.AddDotnetProject("webapp", "../WebApp");
+                builder.AddDotnetProject("basket-api", "../Basket.API");
+                builder.Build().Run();
+
+                """),
+            ("ByType/ByType.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Basket.API/Basket.API.csproj\" />\n    <ProjectReference Include=\"../Catalog.API/Catalog.API.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("ByType/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                builder.AddProject<Projects.Basket_API>("basket-api");
+                builder.AddProject<Projects.Catalog_API>("catalog-api");
+                builder.Build().Run();
+
+                """),
+            ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument
+        {
+            Projects =
+            [
+                new ProjectInfo { Path = "ByPath/ByPath.csproj", Name = "ByPath", Kind = "aspire-host" },
+                new ProjectInfo { Path = "ByType/ByType.csproj", Name = "ByType", Kind = "aspire-host" },
+            ],
+        };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["WebApp/WebApp.csproj"], [Module("basket-api", "Basket.API"), Module("catalog-api", "Catalog.API")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var notes = string.Join("\n", joiner.Report.Notes.Concat(joiner.Report.Problems.Select(problem => problem.OneLine)));
+        var byPath = overlay.Text(fixture["ByPath/ByPath.csproj"]) ?? await File.ReadAllTextAsync(fixture["ByPath/ByPath.csproj"]);
+        var byType = overlay.Text(fixture["ByType/ByType.csproj"]) ?? await File.ReadAllTextAsync(fixture["ByType/ByType.csproj"]);
+        await Assert.That(overlay.Text(fixture["ByPath/Program.cs"])).IsNotNull().Because(notes);
+        await Assert.That(byPath).DoesNotContain("ProjectReference").Because(byPath);
+        await Assert.That(overlay.Text(fixture["ByType/Program.cs"])).Contains("Projects.WebApp").Because(notes);
+        await Assert.That(byType).Contains("<ProjectReference Include=\"../WebApp/WebApp.csproj\" />").And.DoesNotContain("Basket.API").And.DoesNotContain("Catalog.API").Because(byType);
+        await Assert.That(notes).Contains("its references to Basket.API, Catalog.API removed");
+    }
+
+    [Test]
+    public async Task AModulesResource_TheEditLeft_ByTheAppHostsOwnHelper_IsAProblemAtItsLine()
+    {
+        // mgms 5 (round 5, 1.8): join made auth's resource the host's; admin's — Service<Projects.minigmz_admin>, a
+        // helper of the AppHost's own — stayed a resource of a library, its references the host's had not: exit 1,
+        // no apphost problem. Now a problem at each such resource, nothing written.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Auth/Auth.csproj\" />\n    <ProjectReference Include=\"../Admin/Admin.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var auth = builder.AddProject<Projects.Auth>("auth");
+                var admin = Service<Projects.Admin>("admin").WithEnvironment("AdminApi__Secret", "s");
+                builder.Build().Run();
+
+                IResourceBuilder<ProjectResource> Service<TProject>(string name) where TProject : IProjectMetadata, new()
+                    => builder.AddProject<TProject>(name).WithReference(auth);
+
+                """),
+            ("Monolith/Monolith.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        bool held;
+        try
+        {
+            held = joiner.Surroundings(fixture["Monolith/Monolith.csproj"], [Module("auth", "Auth"), Module("admin", "Admin")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(held).IsFalse();
+        var problem = joiner.Report.Problems.Single(problem => problem.Stage == "apphost");
+        await Assert.That($"{problem.File}:{problem.Line}").IsEqualTo("AppHost/Program.cs:3");
+        await Assert.That(problem.Message).Contains("the AppHost runs Projects.Admin still — Admin is a library of Monolith now");
+        await Assert.That(problem.Do).IsEqualTo("Make the resource of Projects.Admin one chain on the AppHost's builder, so that join gives what it had to monolith; then run join again.");
+        await Assert.That(overlay.Text(fixture["AppHost/Program.cs"])).IsNull();
+    }
+
+    [Test]
+    public async Task TheHostsResource_DoesNotWaitForAResourceThatWaitsForIt_ThroughAForeachOverItsGames()
+    {
+        // mgms 14 (round 6, 1.3): the seed waits for every game — dice among them, the host now — and admin waited for the
+        // seed's completion; join wrote monolith.WaitForCompletion(seed) and seed.WaitFor(monolith): Aspire starts neither.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var auth = builder.AddProject<Projects.Auth>("auth");
+                var dice = builder.AddProject<Projects.Dice>("dice")
+                    .WithReference(auth);
+                var mines = builder.AddProject<Projects.Mines>("mines");
+                var games = new Dictionary<string, IResourceBuilder<ProjectResource>> { ["dice"] = dice, ["mines"] = mines };
+                var seed = builder.AddContainer("seed", "seed");
+                foreach (var (code, game) in games)
+                {
+                    seed.WaitFor(game);
+                }
+
+                var admin = builder.AddProject<Projects.Admin>("admin")
+                    .WithReference(auth);
+                admin.WaitForCompletion(seed);
+                WithGenerator(dice, waitFor: false).WaitForCompletion(seed);
+                builder.Build().Run();
+
+                IResourceBuilder<ProjectResource> WithGenerator(IResourceBuilder<ProjectResource> service, bool waitFor)
+                {
+                    service.WithEnvironment("GENERATOR", "mock");
+                    return waitFor ? service.WaitFor(auth) : service;
+                }
+
+                """),
+            ("Monolith/Monolith.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["Monolith/Monolith.csproj"], [Module("admin", "Admin"), Module("auth", "Auth"), Module("dice", "Dice")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var notes = string.Join("\n", joiner.Report.Notes.Concat(joiner.Report.Problems.Select(problem => problem.OneLine)));
+        var written = overlay.Text(fixture["AppHost/Program.cs"]);
+        await Assert.That(written).IsNotNull().Because(notes);
+        await Assert.That(written).DoesNotContain("WaitForCompletion(seed)").Because(written!);
+        await Assert.That(written).Contains("seed.WaitFor(game);");
+
+        // mgms on a copy (round 6, 1.3): admin.WaitForCompletion(seed) without its wait was "monolith;", which does not
+        // build (CS0201) — the statement goes; and a local function given the host's resource and returning it waits as it.
+        await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(written!, @"(?m)^\s*monolith;\s*$")).IsFalse().Because(written!);
+        await Assert.That(written).Contains("WithGenerator(monolith, waitFor: false);").Because(written!);
+        await Assert.That(notes).Contains("the host's resource does not WaitForCompletion(seed): seed waits for the host's resource — a module's now — and each would wait for the other");
+    }
+
+    [Test]
+    public async Task AResourceTheEditRefuses_IsAProblemAtThatResourcesLine_NotTheFirstModules()
+    {
+        // mgms 9 (round 6, 1.2): "mgms-level-generator-mock's resource is not made by one Add…Project call" stood at
+        // apphost/AppHost.cs(72,1), auth's resource; the mock's, assigned in an if, was at line 110.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var auth = builder.AddProject<Projects.Auth>("auth");
+                IResourceBuilder<ProjectResource>? mock = null;
+                if (args.Length == 0)
+                {
+                    mock = builder.AddProject<Projects.Mock>("mock")
+                        .WithHttpHealthCheck("/health");
+                }
+
+                builder.Build().Run();
+
+                """),
+            ("Monolith/Monolith.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        Files.Overlay = new Overlay();
+        try
+        {
+            joiner.Surroundings(fixture["Monolith/Monolith.csproj"], [Module("auth", "Auth"), Module("mock", "Mock")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var problem = joiner.Report.Problems.Single(problem => problem.Stage == "apphost");
+        await Assert.That(problem.Message).Contains("mock's resource is not made by one Add…Project call");
+        await Assert.That($"{problem.File}:{problem.Line}").IsEqualTo("AppHost/Program.cs:6");
+    }
+
+    [Test]
+    public async Task ComposeAndGatewayAddresses_ThatPointAtAService_AreNamed_NotEdited()
+    {
+        using var fixture = new Fixture(
+            ("docker-compose.yml", "services:\n  basket-api:\n    image: basket\n  web:\n    environment:\n      - Basket__Url=http://basket-api:8080\n"),
+            ("Gateway/ocelot.json", "{ \"Routes\": [ { \"DownstreamHostAndPorts\": [ { \"Host\": \"basket-api\" } ], \"DownstreamScheme\": \"http\", \"Url\": \"http://basket-api/basket\" } ] }\n"),
+            ("ModulesHost/ModulesHost.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["ModulesHost/ModulesHost.csproj"], [Module("basket-api", "Basket.API")], new InventoryDocument());
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("docker-compose.yml:2 — points at basket-api, which is a module of ModulesHost now", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("docker-compose.yml:6 — points at basket-api", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Gateway/ocelot.json:1 — points at basket-api", StringComparison.Ordinal));
+        await Assert.That(overlay.All()).IsEmpty();
+    }
+
+    [Test]
+    public async Task AddressesByTheServicesPorts_AreNamed_TheirOwnProfileNot()
+    {
+        // MultiShop: ocelot.json routes to localhost:7070 ("Host": "localhost", "Port": 7070), WebUI's settings to https://localhost:7070.
+        using var fixture = new Fixture(
+            ("Catalog/Properties/launchSettings.json", "{ \"profiles\": { \"https\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:7070;http://localhost:5070\" } } }\n"),
+            ("Gateway/ocelot.json", "{\n  \"Routes\": [\n    {\n      \"DownstreamHostAndPorts\": [\n        {\n          \"Host\": \"localhost\",\n          \"Port\": 7070\n        }\n      ]\n    }\n  ]\n}\n"),
+            ("WebUI/appsettings.json", "{\n  \"ServiceApiSettings\": { \"CatalogUrl\": \"https://localhost:7070\", \"Other\": \"https://localhost:17070\" }\n}\n"),
+            ("ModulesHost/ModulesHost.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("ModulesHost/appsettings.json", "{\n  \"Kestrel\": {\n    \"Endpoints\": {\n      \"grpc\": { \"Url\": \"http://localhost:5070\", \"Protocols\": \"Http2\" }\n    }\n  },\n  \"CatalogUrl\": \"http://localhost:5070\"\n}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        Files.Overlay = new Overlay();
+        try
+        {
+            joiner.Surroundings(fixture["ModulesHost/ModulesHost.csproj"], [Module("catalog", "Catalog")], new InventoryDocument());
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Gateway/ocelot.json:7 — points at catalog", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("WebUI/appsettings.json:2 — points at catalog", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).DoesNotContain(note => note.StartsWith("Catalog/Properties/launchSettings.json", StringComparison.Ordinal));
+
+        // progcoder 12 (round 5, 3.4): the host's own Kestrel endpoint — join's, at the module's address — points at no
+        // service; progcoder 6 (round 6, 2.11): nor does another key of the host's files at that address — the host serves it.
+        await Assert.That(joiner.Report.Notes).DoesNotContain(note => note.StartsWith("ModulesHost/appsettings.json:4", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).DoesNotContain(note => note.StartsWith("ModulesHost/appsettings.json:7", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task CSharpAddresses_AreNamedOncePerFile_CommentsAndTheModulesOwnDockerfileNot()
+    {
+        // Round 4, 3.4: MultiShop's WebUI C# (https://localhost:7070/api/… in 25 files), eShop's MapForwarder to
+        // https+http://catalog-api, ms-sample's commented-out "Uri", the modules' own Dockerfiles.
+        using var fixture = new Fixture(
+            ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Catalog/Properties/launchSettings.json", "{ \"profiles\": { \"https\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:7070\" } } }\n"),
+            ("Catalog/Dockerfile", "FROM base\nENTRYPOINT [\"dotnet\", \"Catalog.dll\"]\n"),
+            ("Catalog/Products.cs", "var self = \"https://localhost:7070\";\n"),
+            ("WebUI/Services/CatalogService.cs", "class CatalogService\n{\n    // var old = \"https://localhost:7070/old\";\n    string a = \"https://localhost:7070/api/products\";\n    string b = \"https://localhost:7070/api/categories\";\n}\n"),
+            ("WebUI/appsettings.json", "{\n  //  \"Uri\": \"https://localhost:7070\"\n}\n"),
+            ("ModulesHost/Program.cs", "app.MapForwarder(\"/product-images/{id}\", \"https+http://catalog\", \"/api/items/{id}/pic\");\n"),
+            ("ModulesHost/ModulesHost.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        Files.Overlay = new Overlay();
+        try
+        {
+            joiner.Surroundings(fixture["ModulesHost/ModulesHost.csproj"], [Module("catalog", "Catalog")], new InventoryDocument());
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var points = joiner.Report.Notes.Where(note => note.Contains("— points at", StringComparison.Ordinal)).Select(note => note.Split(" — ")[0]).ToList();
+        await Assert.That(points).IsEquivalentTo(["WebUI/Services/CatalogService.cs:4", "ModulesHost/Program.cs:1"]);
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("WebUI/Services/CatalogService.cs:4", StringComparison.Ordinal) && note.Contains("1 more line(s) of the file too", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task TheHostsResource_HasANameAspireTakes()
+    {
+        // simple-store: the host's project SimpleStore.Host made the resource "simplestore.host" (ASPIRE006).
+        await Assert.That(AppHostEdit.ResourceName("SimpleStore.Host")).IsEqualTo("simplestore-host");
+        await Assert.That(AppHostEdit.ResourceName("ModulesHost")).IsEqualTo("moduleshost");
+        await Assert.That(AppHostEdit.ResourceName("1st_Host")).IsEqualTo("host-1st-host");
+    }
+
+    [Test]
+    public async Task UnderCentralPackageManagement_TheTestingPackagesVersion_IsBesideFusionModules()
+    {
+        // eShop: join referenced FusionModules.Testing from the functional tests, without its PackageVersion (NU1010).
+        using var fixture = new Fixture(
+            ("Directory.Packages.props", "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"FusionModules\" Version=\"0.5.0-join.c1\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Basket.API/Basket.API.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"FusionModules\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Basket.FunctionalTests/Basket.FunctionalTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Basket.API/Basket.API.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Basket.FunctionalTests/BasketApiFixture.cs", "using Microsoft.AspNetCore.Mvc.Testing;\n\npublic sealed class BasketApiFixture : WebApplicationFactory<Program>\n{\n}\n"),
+            ("ModulesHost/ModulesHost.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument
+        {
+            Projects = [new ProjectInfo { Path = "Basket.FunctionalTests/Basket.FunctionalTests.csproj", Name = "Basket.FunctionalTests", IsTestProject = true, ProjectReferences = ["Basket.API/Basket.API.csproj"] }],
+        };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["ModulesHost/ModulesHost.csproj"], [Module("basket-api", "Basket.API")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(overlay.Text(fixture["Basket.FunctionalTests/Basket.FunctionalTests.csproj"]) ?? "").Contains("<PackageReference Include=\"FusionModules.Testing\" />").Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(overlay.Text(fixture["Directory.Packages.props"]) ?? "").Contains("<PackageVersion Include=\"FusionModules.Testing\" Version=\"0.5.0-join.c1\" />");
+    }
+}

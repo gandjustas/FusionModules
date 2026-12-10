@@ -251,14 +251,69 @@ public sealed class ModuleAnalyzer : DiagnosticAnalyzer
         private readonly INamedTypeSymbol? _viewComponentAttribute = compilation.GetTypeByMetadataName(ModuleFacts.ViewComponentAttributeMetadataName);
         private readonly INamedTypeSymbol? _tagHelper = compilation.GetTypeByMetadataName(ModuleFacts.TagHelperMetadataName);
 
+        private HashSet<ITypeSymbol>? _shownByHubClients;
+
         public bool IsExempt(INamedTypeSymbol type) =>
             declared.EntityTypes.Contains(type) ||
             // A hub's client interface is one MOD0010 may require to be public, and two rules must
             // not argue over the same line. The hub itself is not exempt: MapHub names it, and its
             // constructor and methods are public members of an internal class, as a controller's are.
             declared.HubClients.ContainsKey(type) ||
+            // And what a public one shows in its signatures: internal, it would not compile (CS0051 —
+            // mgms' RoundClosedPush of IBigFishClient.RoundClosed, made internal by this rule's fix).
+            ShownByHubClients().Contains(type) ||
             (_tagHelper is not null && ModuleFacts.Implements(type, _tagHelper)) ||
             ModuleFacts.HasAttribute(type, _viewComponentAttribute) ||
             type.Name.EndsWith("ViewComponent", StringComparison.Ordinal);
+
+        /// <summary>
+        /// The assembly's own types a public hub client interface shows — its members' parameter and
+        /// return types, their type arguments and elements — and, in turn, what those show in their
+        /// public members: each must be as accessible as the signature it is in.
+        /// </summary>
+        private HashSet<ITypeSymbol> ShownByHubClients()
+        {
+            if (_shownByHubClients is not null)
+            {
+                return _shownByHubClients;
+            }
+
+            var shown = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            var pending = new Stack<ITypeSymbol>(declared.HubClients.Keys.Where(client => client.DeclaredAccessibility == Accessibility.Public));
+            var seen = new HashSet<ITypeSymbol>(pending, SymbolEqualityComparer.Default);
+            while (pending.Count > 0)
+            {
+                foreach (var member in pending.Pop().GetMembers().Where(member => member.DeclaredAccessibility == Accessibility.Public && !member.IsImplicitlyDeclared))
+                {
+                    var types = member switch
+                    {
+                        IMethodSymbol method => method.Parameters.Select(parameter => parameter.Type).Append(method.ReturnType),
+                        IPropertySymbol property => property.Parameters.Select(parameter => parameter.Type).Append(property.Type),
+                        IFieldSymbol field => [field.Type],
+                        IEventSymbol @event => [@event.Type],
+                        _ => [],
+                    };
+                    foreach (var type in types.SelectMany(Parts))
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly) && seen.Add(type))
+                        {
+                            shown.Add(type);
+                            pending.Push(type);
+                        }
+                    }
+                }
+            }
+
+            return _shownByHubClients = shown;
+        }
+
+        /// <summary>A type and what it is made of: type arguments, an array's or a pointer's element.</summary>
+        private static IEnumerable<ITypeSymbol> Parts(ITypeSymbol type) => type switch
+        {
+            IArrayTypeSymbol array => Parts(array.ElementType),
+            IPointerTypeSymbol pointer => Parts(pointer.PointedAtType),
+            INamedTypeSymbol { IsGenericType: true } generic => generic.TypeArguments.SelectMany(Parts).Prepend(generic.OriginalDefinition),
+            _ => [type],
+        };
     }
 }

@@ -171,6 +171,105 @@ internal static partial class Cards
     }
 
     /// <summary>
+    /// A singleton one method of the solution's makes in each service with that service's own values
+    /// (mgms' AddFairRounds(configuration, "coinflip"): IDataProtector, FairGame, IGameHealthChecker):
+    /// the same lambda or type, so no implementation differs, but one host keeps the last. A marker at
+    /// each service's call and at the method, words only.
+    /// </summary>
+    public static Card OwnValuesCollision(ISolutionView view, ServiceCollision collision, List<ServiceSite> sites, string root)
+    {
+        var type = collision.ServiceType.Split(" [")[0];
+        var shortName = Qualifier.Replace(type, "").Split('<')[0];
+        var sources = root.Length > 0 ? SourceTree.Files(root, "*.cs").ToList() : [];
+        var registered = collision.Method is { } method
+            ? CallSites.Declaration(sources, method, view.Relative)
+            : sources.SelectMany(file => FindAll(view, file, new Regex($@"\bAdd(Singleton|Scoped|Transient)\s*(<\s*{Regex.Escape(shortName)}\b|\(\s*new\s+([\w.]+\.)?{Regex.Escape(shortName)}\b)"), line => line)).FirstOrDefault();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (collision.Method is { } written)
+        {
+            names.Add(written);
+        }
+        else if (registered is not null && CallSites.Enclosing(Path.Combine(root, registered.File), registered.Line) is { } enclosing)
+        {
+            names.Add(enclosing);
+        }
+
+        var places = new List<CardPlace>();
+        string? called = null;
+        foreach (var site in sites)
+        {
+            if (CallSites.CallerIn([.. view.OwnDirectories(site.Service)], sources, new HashSet<string>(names, StringComparer.Ordinal), view.Relative, out var name) is { } call)
+            {
+                places.Add(call);
+                called ??= name;
+            }
+        }
+
+        if (registered is not null)
+        {
+            places.Add(new CardPlace { File = registered.File, Line = registered.Line, Quote = registered.Quote });
+        }
+
+        var maker = collision.Method ?? called ?? "the method that registers it";
+
+        // The shared code reads the type itself (mgms' FairRoundService<,> takes FairGame): made for one
+        // value per process, not keyable by a module. One marker names every call and every registration
+        // of the callers' values, and no key (round 4, 2.6).
+        if (registered is not null && (collision.Method ?? called) is { } makerName && root.Length > 0 &&
+            PerProcessValues.ReadByTheSharedCode(root, registered, shortName, view.Relative) is { } reader)
+        {
+            return OnePerProcessCard(view, sites, root, sources, registered, reader, makerName, type, shortName);
+        }
+
+        return new Card
+        {
+            Kind = "service-collision",
+            Key = $"service-collision|{type}",
+            OwnersEdit = true,
+            StopsStart = true,
+            Title = $"{type}: each module's singleton, made by {maker} with the module's own values, and one host keeps one",
+            Why = $"{string.Join(" and ", sites.Select(site => $"{site.Service} ({string.Join(", ", site.Implementations)})"))} each register it through {maker}, with values of their own. Together, the last one wins for everyone, and FusionModules' startup check stops the host to say so.",
+            Choice = $"Register {shortName} keyed by the module in {maker} and resolve it by that key in each module's own code; or give each module a type of its own; or call {called ?? maker} in one module only.",
+            Services = [with(global::System.StringComparer.Ordinal), .. sites.Select(site => site.Service)],
+            Places = [.. places.DistinctBy(place => $"{place.File}:{place.Line}", StringComparer.Ordinal)],
+        };
+    }
+
+    /// <summary>
+    /// Shared code made for one value per process (mgms: "one game per process"): every call of the
+    /// method and of the others its callers give values of their own, every registration those values
+    /// make — nested methods' singletons, SetApplicationName —, and the line where the shared code
+    /// reads the type. No key by module: that is the shared code's rewrite.
+    /// </summary>
+    private static Card OnePerProcessCard(ISolutionView view, List<ServiceSite> sites, string root, List<string> sources,
+        CardPlace registered, CardPlace reader, string maker, string type, string shortName)
+    {
+        var (calls, registrations, methods) = PerProcessValues.Places(sources, maker, view.Relative);
+        var registration = registrations.FirstOrDefault(place => place.Quote.Contains(shortName, StringComparison.Ordinal)) ?? registered;
+        var value = PerProcessValues.Value(root, registration) ?? "value";
+        var services = sites.Select(site => site.Service).ToList();
+        var others = methods.Skip(1).ToList();
+        var places = new List<CardPlace> { registration };
+        places.AddRange(calls);
+        places.AddRange(registrations);
+        places.Add(reader);
+        var count = calls.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return new Card
+        {
+            Kind = "service-collision",
+            Key = $"service-collision|{type}",
+            OwnersEdit = true,
+            StopsStart = true,
+            Title = $"{type}: the services are made for one {value} per process — {maker} registers what serves one {value}, and the shared code reads it; one host keeps one",
+            Why = $"{string.Join(", ", services)} and the other callers — {count} call(s) of {string.Join(", ", methods)} — each give their own {value}, and the singletons made of it ({string.Join("; ", registrations.Select(place => $"{place.File}:{place.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))}) serve that {value} alone: the shared code reads {shortName} itself ({reader.File}:{reader.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}). In one host the last call wins for every module: FusionModules' startup check stops the host at {shortName}; the others — a protector's purpose, an application name — do not stop it, and are wrong for every module but one." +
+                  (others.Count > 0 ? $" {string.Join(", ", others)} make such singletons of the callers' values too." : string.Empty),
+            Choice = $"join cannot take these services into one host as they are, and convert does not key them: the shared code reads one {value}. Either leave all but one of them out of the join — take FusionModules' reference out of the others' projects, and with it what convert wrote them: their Module.cs and the statements it moved out of their programs (their projects as before convert); the reference alone out, Module.cs no longer builds —, or make the shared code serve several {value}s in one process, each of the places below. Then run convert again.",
+            Services = [with(global::System.StringComparer.Ordinal), .. services],
+            Places = [.. places.DistinctBy(place => $"{place.File}:{place.Line}", StringComparer.Ordinal)],
+        };
+    }
+
+    /// <summary>
     /// A type the modules register with implementations of their own where no line of the services'
     /// own code does — a shared library's method, a package's call: a marker in each service's module
     /// class, which says who registers it and what to do, in words; no line has an edit.
@@ -182,6 +281,10 @@ internal static partial class Cards
         var where = sites.All(site => site.Implementations.Count > 1)
             ? "each a set of its own, which convert does not key: whether the host reads one sequence of them all or each module its own is the owner's choice"
             : "not in a line of the services' own code: a shared library's method or a package's call does, for each";
+
+        var byLibrary = ByLibrary(sites);
+        // Before join there is no host: the services' own settings, which join carries into the host's (progcoder 6).
+        var allowedIn = $"in the appsettings.json of {string.Join(", ", sites.Select(site => site.Service))} — `\"FusionModules\": {{ \"AllowedServiceCollisions\": [ \"{type.Split('.')[^1]}\" ] }}`, which join carries into the host's settings —";
         return new Card
         {
             Kind = "service-collision",
@@ -190,12 +293,38 @@ internal static partial class Cards
             StopsStart = true,
             Title = $"{type}: each module registers its own, and one host resolves one",
             Why = $"{string.Join(" and ", sites.Select(site => $"{site.Service} ({string.Join(", ", site.Implementations)})"))} each register it — {where}. Together, the last registered wins for everyone, and FusionModules' startup check stops the host to say so.",
-            Choice = several
-                ? "Where each module's registrations are meant to be read together, as a sequence, the type goes under FusionModules:AllowedServiceCollisions in the host's settings (or is marked [MultipleImplementations] where it is the solution's). Otherwise the call that registers it registers it keyed by the module's service, and each module takes its own with [FromKeyedServices(\"<service>\")]."
-                : "The call that registers it registers it keyed by the module's service — in the shared method, with the key each module passes — and each module's code takes its own with [FromKeyedServices(\"<service>\")].",
+            Choice = (several
+                ? $"Where each module's registrations are meant to be read together, as a sequence, mark the type [MultipleImplementations] where it is the solution's, or list it under FusionModules:AllowedServiceCollisions {allowedIn} where it is a package's type that the solution's code registers. Otherwise the call that registers it registers it keyed by the module's service, and each module takes its own with [FromKeyedServices(\"<service>\")]."
+                : "The call that registers it registers it keyed by the module's service — in the shared method, with the key each module passes — and each module's code takes its own with [FromKeyedServices(\"<service>\")].") + byLibrary,
             Services = [with(global::System.StringComparer.Ordinal), .. sites.Select(site => site.Service)],
             Places = [.. sites.Select(site => Compatibility.ModuleClass(view, site.Service)).OfType<CardPlace>()],
         };
+    }
+
+    /// <summary>The library whose code registers a site's implementation, where another site's is the same library's: null where none is shared.</summary>
+    internal static string? SharedLibrary(ServiceSite site, IEnumerable<ServiceSite> sites)
+    {
+        string? Library(ServiceSite one) => one.Implementations.Select(implementation => LibraryOf().Match(implementation)).FirstOrDefault(match => match.Success)?.Groups["library"].Value;
+        return Library(site) is { } library && sites.Any(other => other.Service != site.Service && Library(other) == library) ? library : null;
+    }
+
+    /// <summary>
+    /// progcoder 5 (round 4, 2.5): Notification.Infrastructure registers IMongoClient for two modules — its code
+    /// does not know which module it serves, so a key "of the module" is no edit; one key of the library is,
+    /// and the two modules' one registration is a repeat, not a collision. Empty where no library serves two.
+    /// </summary>
+    internal static string ByLibrary(IEnumerable<ServiceSite> sites)
+    {
+        var shared = sites
+            .SelectMany(site => site.Implementations.Select(implementation => (site.Service, Library: LibraryOf().Match(implementation) is { Success: true } match ? match.Groups["library"].Value : null)))
+            .Where(item => item.Library is not null).Distinct()
+            .GroupBy(item => item.Library!, StringComparer.Ordinal)
+            .Where(group => group.Select(item => item.Service).Distinct(StringComparer.Ordinal).Skip(1).Any())
+            .Select(group => $"{string.Join(" and ", group.Select(item => item.Service).Distinct(StringComparer.Ordinal))} by {group.Key}")
+            .ToList();
+        return shared.Count == 0
+            ? string.Empty
+            : $" Modules that register it by one library's code — {string.Join("; ", shared)} — share that library's registration: its code does not know which of them it serves, so key it there by the library (one key, such as the library's name) and take it with [FromKeyedServices(that key)] in the library's own code; the modules' one registration of it is a repeat, not a collision.";
     }
 
     /// <summary>
@@ -268,7 +397,7 @@ internal static partial class Cards
     /// share in the solution's sources (MassTransit behind AddMessageBroker); every call of it is a
     /// place, the host's kept with every module's assembly, the others removed.
     /// </summary>
-    public static Card OnePerProcess(ISolutionView view, string type, List<(string Service, string Statement)> sites, string root)
+    public static Card? OnePerProcess(ISolutionView view, string type, List<(string Service, string Statement)> sites, string root, IReadOnlyCollection<string>? services = null)
     {
         var sources = SourceTree.Files(root).ToList();
         var texts = sources.ToDictionary(file => file, Files.ReadAllText, StringComparer.OrdinalIgnoreCase);
@@ -276,7 +405,7 @@ internal static partial class Cards
         // .AddMessageBroker(…)) — not a call inside its arguments: TimeSpan.FromSeconds is everywhere.
         var names = sites.SelectMany(site => ChainNames(site.Statement)).Distinct(StringComparer.Ordinal).ToList();
         var name = names
-            .Select(candidate => (Name: candidate, Calls: texts.Values.Sum(text => Regex.Matches(text, $@"\.\s*{candidate}\s*\(").Count)))
+            .Select(candidate => (Name: candidate, Calls: texts.Values.Sum(text => Regex.Count(text, $@"\.\s*{candidate}\s*\("))))
             .Where(candidate => candidate.Calls >= 2)
             .OrderByDescending(candidate => candidate.Calls)
             .Select(candidate => candidate.Name)
@@ -287,10 +416,19 @@ internal static partial class Cards
             Kind = "one-per-process",
             Key = $"one-per-process|{type}",
             OwnersEdit = true,
+
+            // The second registration fails one host's start (MassTransit: "AddMassTransit() was already
+            // called"): a marker where convert does not make the edit, not a line and exit 0 (run-aspnetcore's D1).
+            StopsStart = true,
             Title = $"{shortName}: {string.Join(" and ", sites.Select(site => site.Service))} each start one, and one process has one",
             Why = $"Each service registered it for itself. In one host the second registration fails the start ({shortName} is configured once per process) or runs it twice.",
             Services = [with(global::System.StringComparer.Ordinal), .. sites.Select(site => site.Service)],
         };
+        if (type.StartsWith("MassTransit.", StringComparison.Ordinal))
+        {
+            return Bus(view, card, sites, texts, services);
+        }
+
         if (name is null)
         {
             card.Choice = "Keep one registration, in the host's program, and give it what each module's registered; remove the modules' own.";
@@ -377,6 +515,157 @@ internal static partial class Cards
     }
 
     /// <summary>
+    /// MassTransit's bus, which each service starts: the user's rule. Where a service binds its bus
+    /// to a DbContext of its own (an EF outbox) or a saga, a bus per module (MultiBus); else one bus,
+    /// its registration the same statement in each program — which join makes once in the host — adding
+    /// every module's consumers the process has. Either way each service still starts alone, so join's
+    /// comparison asks nothing back (run-aspnetcore D2, progcoder 3–5). The places are the calls of the
+    /// method that calls AddMassTransit itself — AddMessageBroker, not the layer's AddInfrastructureServices
+    /// around it —, not an overload's forwarding return; null where the programs make it one already.
+    /// </summary>
+    private static Card? Bus(ISolutionView view, Card card, List<(string Service, string Statement)> sites, Dictionary<string, string> texts, IReadOnlyCollection<string>? services)
+    {
+        // The method that calls AddMassTransit itself: a static method of the solution's, or none —
+        // a program's or a module's own call.
+        var registrars = new HashSet<string>(StringComparer.Ordinal);
+        var declarations = new List<(string File, MethodDeclarationSyntax Method)>();
+        var direct = new List<(string File, InvocationExpressionSyntax Call)>();
+        var trees = texts.ToDictionary(pair => pair.Key, pair => CSharpSyntaxTree.ParseText(pair.Value).GetRoot(), StringComparer.OrdinalIgnoreCase);
+        foreach (var (file, root) in trees)
+        {
+            foreach (var call in root.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(call => CalledName(call) == "AddMassTransit"))
+            {
+                if (call.FirstAncestorOrSelf<MethodDeclarationSyntax>() is { } method && method.Modifiers.Any(modifier => modifier.ValueText == "static"))
+                {
+                    registrars.Add(method.Identifier.ValueText);
+                    declarations.Add((file, method));
+                }
+                else
+                {
+                    direct.Add((file, call));
+                }
+            }
+        }
+
+        var calls = new List<(string File, InvocationExpressionSyntax Call)>(direct);
+        foreach (var (file, root) in trees)
+        {
+            calls.AddRange(root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(call => CalledName(call) is { } called && registrars.Contains(called) && call.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText != called)
+                .Select(call => (file, call)));
+        }
+
+        string? ServiceOf(string file) => (services ?? []).Concat(sites.Select(site => site.Service)).Distinct(StringComparer.Ordinal)
+            .FirstOrDefault(service => view.OwnDirectories(service).Any(directory => file.StartsWith(directory.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || file.StartsWith(directory.TrimEnd('\\', '/') + '/', StringComparison.OrdinalIgnoreCase)));
+        var placed = calls.Select(call => (call.File, call.Call, Statement: call.Call.FirstAncestorOrSelf<StatementSyntax>() ?? (SyntaxNode)call.Call, Service: ServiceOf(call.File))).ToList();
+        var starting = sites.Select(site => site.Service).Concat(placed.Select(call => call.Service).OfType<string>()).Distinct(StringComparer.Ordinal).ToList();
+        card.Services = [with(global::System.StringComparer.Ordinal), .. starting];
+        card.Title = $"MassTransit's bus: {string.Join(", ", starting)} each start one, and one process has one";
+
+        // One statement of each program, the same text, naming no assembly by where it runs: join
+        // makes it once in the host's program, and each service alone keeps its bus. Nothing to do.
+        static string Flat(SyntaxNode node) => Whitespace.Replace(node.ToString(), " ").Trim();
+        if (placed.Count > 1 && placed.All(call => Path.GetFileName(call.File) == "Program.cs" && call.Call.FirstAncestorOrSelf<MemberDeclarationSyntax>() is null or GlobalStatementSyntax) &&
+            placed.Select(call => Flat(call.Statement)).Distinct(StringComparer.Ordinal).Count() == 1 &&
+            !SelfAssembly.IsMatch(placed[0].Statement.ToString()))
+        {
+            return null;
+        }
+
+        var configured = placed.Where(call => call.Service is not null).Select(call => (call.Service!, call.Statement.ToString()))
+            .Concat(declarations.Select(declaration => (ServiceOf(declaration.File) ?? Path.GetFileNameWithoutExtension(declaration.File), declaration.Method.ToString())))
+            .Concat(sites.Select(site => (site.Service, site.Statement)))
+            .ToList();
+        var extras = BusExtras(configured).Distinct(StringComparer.Ordinal).ToList();
+        var own = extras.Any(extra => extra.Contains("outbox", StringComparison.Ordinal) || extra.Contains("saga", StringComparison.Ordinal));
+        var shared = declarations.Where(declaration => ServiceOf(declaration.File) is null).Select(declaration => declaration.Method.Identifier.ValueText).Distinct(StringComparer.Ordinal).ToList();
+        var registration = registrars.Count > 0 ? string.Join(" / ", registrars.Order(StringComparer.Ordinal)) : "AddMassTransit";
+        card.Why = $"Each of {string.Join(", ", starting)} starts a MassTransit bus of its own ({registration}). In one host the second AddMassTransit fails the start: \"AddMassTransit() was already called\".";
+        if (own)
+        {
+            card.Choice = $"A bus per module — MassTransit's MultiBus —, as a service binds its bus to a DbContext of its own or a saga: in each module an interface of its own, `public interface I<Module>Bus : IBus` — declared in the service's own project, in the namespace of its Module class, beside it, where its Module.cs sees it as it stands and its Program.cs with that namespace's using —, and its call AddMassTransit<I<Module>Bus>(…) with its configuration as it was" +
+                          (shared.Count > 0 ? $" ({string.Join(", ", shared)} is shared code: make it generic in the bus, {shared[0]}<TBus>(…) where TBus : class, IBus, calling AddMassTransit<TBus>(…), and each module passes its own interface)" : "") +
+                          "; an EF outbox on such a bus is AddEntityFrameworkOutbox<I<Module>Bus, TDb>(…); and the code that publishes takes its own bus's publisher, Bind<I<Module>Bus, IPublishEndpoint> (namespace MassTransit.DependencyInjection) and its .Value, not IPublishEndpoint or IBus, which are one bus's — at the places below. Each service alone keeps its bus; the host runs one per module. What the calls configure besides consumers:\n" +
+                          string.Join("\n", extras.Select(extra => $"  - {extra}"));
+        }
+        else
+        {
+            card.Choice = $"One bus for the process, with every module's consumers: register it in each service's Program.cs with the same text — join puts that statement in the host's program once —, naming every module's consumer assembly by its name and adding those the process has (a service alone has its own: Assembly.Load of a name it does not reference throws, so look the names up in AppDomain.CurrentDomain.GetAssemblies()). Take the calls below that are not in a program out of the modules' code. Each service alone keeps its bus with its consumers; the host has one with all of them.";
+        }
+
+        foreach (var call in placed.OrderBy(call => view.Relative(call.File), StringComparer.Ordinal))
+        {
+            var line = call.Call.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            var quote = texts[call.File].Split((char)10)[line - 1].Trim();
+            card.Places.Add(new CardPlace { File = view.Relative(call.File), Line = line, Quote = quote, Was = quote });
+        }
+
+        foreach (var (file, method) in declarations)
+        {
+            var line = method.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            var quote = texts[file].Split((char)10)[line - 1].Trim();
+            card.Places.Add(new CardPlace { File = view.Relative(file), Line = line, Quote = quote, Was = quote });
+        }
+
+        // Where a module publishes through the one bus's IPublishEndpoint or IBus: each takes its own bus's.
+        if (own)
+        {
+            foreach (var service in starting)
+            {
+                foreach (var (file, text) in texts.Where(pair => ServiceOf(pair.Key) == service).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    if (!Publisher.IsMatch(text))
+                    {
+                        continue;
+                    }
+
+                    // Where the publisher is taken — a parameter (a constructor's, a primary constructor's, a method's) or
+                    // GetRequiredService<IPublishEndpoint>() —, not the field it is kept in: simple-store D4 (round 7, 3.3),
+                    // "At …CatalogService.cs:16, now: private readonly IPublishEndpoint _publishEndpoint;" beside the
+                    // constructors, and alone on the rerun, the constructors done: the field may stay IPublishEndpoint.
+                    var lines = text.Split((char)10);
+                    var taken = CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes()
+                        .Where(node => node is ParameterSyntax { Type: { } type } && IsPublisher(type) ||
+                                       node is GenericNameSyntax { Identifier.ValueText: "GetRequiredService" or "GetService", TypeArgumentList.Arguments: [var argument] } && IsPublisher(argument))
+                        .Select(node => node.GetLocation().GetLineSpan().StartLinePosition.Line)
+                        .Distinct()
+                        .Order();
+                    foreach (var i in taken)
+                    {
+                        card.Places.Add(new CardPlace { File = view.Relative(file), Line = i + 1, Quote = lines[i].Trim(), Was = lines[i].Trim() });
+                    }
+                }
+            }
+        }
+
+        return card;
+    }
+
+    private static string? CalledName(InvocationExpressionSyntax call) => call.Expression switch
+    {
+        MemberAccessExpressionSyntax { Name: var name } => name.Identifier.ValueText,
+        SimpleNameSyntax name => name.Identifier.ValueText,
+        _ => null,
+    };
+
+    /// <summary>A file that names IPublishEndpoint or IBus: one bus's publisher.</summary>
+    [GeneratedRegex(@"\bI(?:PublishEndpoint|Bus)\b")]
+    private static partial Regex Publisher { get; }
+
+    /// <summary>IPublishEndpoint or IBus, as written or qualified (MassTransit.IBus).</summary>
+    private static bool IsPublisher(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax name => name.Identifier.ValueText is "IPublishEndpoint" or "IBus",
+        QualifiedNameSyntax qualified => IsPublisher(qualified.Right),
+        AliasQualifiedNameSyntax alias => IsPublisher(alias.Name),
+        _ => false,
+    };
+
+    /// <summary>An expression whose assembly is wherever the statement runs: the host's, once in its program.</summary>
+    [GeneratedRegex(@"GetExecutingAssembly|GetEntryAssembly|GetCallingAssembly|typeof\s*\(")]
+    private static partial Regex SelfAssembly { get; }
+
+    /// <summary>
     /// A hosted service a shared project's method registers — every caller gets one — which the
     /// host and its modules each call: in one process it starts once per caller. The method itself
     /// is shared code, so the edit is made there: return at its start when what the hosted service
@@ -436,6 +725,16 @@ internal static partial class Cards
             var quote = lines[line - 1].Trim();
             var indent = lines[line - 1][..(lines[line - 1].Length - lines[line - 1].TrimStart().Length)];
             var guard = $"if ({collection}.Any(d => d.{test}))\n{indent}{{\n{indent}    return{(returned is null ? "" : " " + returned)};\n{indent}}}\n{indent}";
+
+            // mgms (round 4, 2.6): the guard decided for every module what the first caller passed — its
+            // serviceName, its isGame — and AccessListSubscriber is registered only with two connection strings.
+            var others = declaration.ParameterList.Parameters.Skip(1).Select(item => item.Identifier.ValueText).ToList();
+            var firstDecides = others.Count == 0 ? string.Empty
+                : $" What the method makes of its other parameters ({string.Join(", ", others)}) is the first caller's for every module: the others' values go unused in one host — where they must not, give the method's per-caller part a method of its own that each module calls.";
+            var registration = body.DescendantNodes().OfType<InvocationExpressionSyntax>().FirstOrDefault(call => call.ToString().Contains(resolved, StringComparison.Ordinal));
+            var condition = registration?.Ancestors().TakeWhile(node => node != body).OfType<IfStatementSyntax>().FirstOrDefault()?.Condition.ToString();
+            var conditional = condition is null ? string.Empty
+                : $" {resolved} is registered only when {condition}: where it is not, the guard does not return, and the method runs whole for each caller.";
             return new Card
             {
                 Kind = "one-per-process",
@@ -444,7 +743,7 @@ internal static partial class Cards
                 Why = byImplementation
                     ? $"{method} ({assembly}, shared code) registers the hosted service {resolved} and what it needs. Each of {string.Join(", ", services)} calls it once in its own process; in one host every module calls it. AddHostedService adds {resolved} once however often it is called, but the method's other registrations run again for each caller — a second authentication scheme of one name fails the start."
                     : $"{method} ({assembly}, shared code) registers a hosted service that runs {resolved}. Each of {string.Join(", ", services)} calls it once in its own process; in one host every module calls it, so the host starts it {services.Count} times — {services.Count} consumers of one queue, say.",
-                Choice = $"The method returns at its start when {resolved} is registered already — the first caller's registration serves every module — with what it returns at its end. Every module's own subscriptions chained on the result still go to the one registration.",
+                Choice = $"The method returns at its start when {resolved} is registered already — the first caller's registration serves every module — with what it returns at its end. Every module's own subscriptions chained on the result still go to the one registration.{firstDecides}{conditional}",
                 Services = [with(global::System.StringComparer.Ordinal), .. services],
                 Places = [new CardPlace { File = view.Relative(file), Line = line, Quote = quote, Was = quote, Became = guard + quote }],
             };
@@ -524,6 +823,10 @@ internal static partial class Cards
 
     [GeneratedRegex(@"^.*\.")]
     private static partial Regex Qualifier { get; }
+
+    /// <summary>An implementation's library, as the collision names it: "factory lambda (Notification.Infrastructure)".</summary>
+    [GeneratedRegex(@"\((?<library>[\w.]+)\)(?:\s*\[[^\]]*\])?\s*$")]
+    private static partial Regex LibraryOf();
 
     [GeneratedRegex(@"using\s+Microsoft\.Extensions\.DependencyInjection\s*;")]
     private static partial Regex UsingDependencyInjection { get; }

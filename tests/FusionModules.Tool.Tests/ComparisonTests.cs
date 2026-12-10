@@ -64,7 +64,7 @@ public class ComparisonTests
         var host = Comparison.Compare(before, after).Hosts.Single();
 
         await Assert.That(host.Differences).IsEquivalentTo(["+ error services: error — broken"]);
-        await Assert.That(host.Notes).IsEquivalentTo(["- error endpoints: error — could not read"]);
+        await Assert.That(host.Notes).IsEquivalentTo(["endpoint not compared: not read in catalog (could not read)", "registration not compared: not read in catalog (broken)", "- error endpoints: error — could not read"]);
     }
 
     [Test]
@@ -98,6 +98,11 @@ public class ComparisonTests
         await Assert.That(host.Service).IsEqualTo("webapp = catalog-api + basket-api");
         await Assert.That(host.Differences).IsEquivalentTo(["- endpoint GET /basket (minimal, Basket; no authorization)"]);
         await Assert.That(() => Comparison.CompareMerged(before, ["basket"], after, "webapp")).Throws<InventoryInputException>();
+
+        // One a service composed, the host twice: said so — not "which no service composed" (round 5, 2.5: /alive, /health).
+        after.Hosts[0].Runtime!.Endpoints = [.. before.Hosts[1].Runtime!.Endpoints!, .. before.Hosts[1].Runtime!.Endpoints!];
+        var twice = Comparison.CompareMerged(before, ["catalog-api", "basket-api"], after, "webapp").Hosts.Single();
+        await Assert.That(twice.Differences).IsEquivalentTo(["+ endpoint GET /basket (minimal, Basket; no authorization)" + Comparison.MoreOften]);
     }
 
     [Test]
@@ -116,6 +121,38 @@ public class ComparisonTests
         var after = Document(Converted("Catalog.Extensions.<AddApplicationServices>b__2_0", module: null));
 
         await Assert.That(Comparison.Compare(before, after).Same).IsTrue();
+    }
+
+    [Test]
+    public async Task AServicesLambdaJoinMovedIntoTheHostsProgram_IsTheSameRegistration_ANote()
+    {
+        // simple-store: convert left AddSingleton<KurrentDBClient>(sp => …) in Inventory's program, join moved
+        // it into the host's — the lambda the host's assembly's now — and marked it as the host's and as gone.
+        static ProbeService Kurrent(string assembly) => new() { ServiceType = "KurrentDB.Client.KurrentDBClient", Factory = "Program.<Main>$b__0_3", Assembly = assembly, Lifetime = "Singleton" };
+        var before = Document(Host("inventory-api", [], Kurrent("SimpleStore.Inventory.API")), Host("catalog-api", []));
+        var after = Document(Host("host", ["SimpleStore.Inventory.API", "SimpleStore.Catalog.API"], Kurrent("SimpleStore.Host")));
+
+        var host = Comparison.CompareMerged(before, ["inventory-api", "catalog-api"], after, "host", "SimpleStore.Host").Hosts.Single();
+        var unknown = Comparison.CompareMerged(before, ["inventory-api", "catalog-api"], after, "host").Hosts.Single();
+
+        await Assert.That(host.Differences).IsEmpty();
+        await Assert.That(host.Notes).Contains(note => note.StartsWith("registration Singleton KurrentDB.Client.KurrentDBClient -> factory lambda (SimpleStore.Inventory.API): the host's program makes it now", StringComparison.Ordinal));
+        await Assert.That(unknown.Differences).Count().IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task AServicesLambdaJoinMovedIntoTheHostsProgram_OnALaterRun_TheHostComposedItBefore_IsNoDifference()
+    {
+        // simple-store D2: the second join on an unchanged tree compared the host with Inventory as the
+        // first run found it and with the host as it is — the host's KurrentDBClient was expected, and
+        // Inventory's was gone: exit 1 and a marker on KurrentEventStore's constructor.
+        static ProbeService Kurrent(string assembly) => new() { ServiceType = "KurrentDB.Client.KurrentDBClient", Factory = "Program.<Main>$b__0_3", Assembly = assembly, Lifetime = "Singleton" };
+        var before = Document(Host("inventory-api", [], Kurrent("SimpleStore.Inventory.API")), Host("simplestore-host", ["SimpleStore.Inventory.API"], Kurrent("SimpleStore.Host")));
+        var after = Document(Host("host", ["SimpleStore.Inventory.API"], Kurrent("SimpleStore.Host")));
+
+        var host = Comparison.CompareMerged(before, ["inventory-api", "simplestore-host"], after, "host", "SimpleStore.Host").Hosts.Single();
+
+        await Assert.That(host.Differences).IsEmpty();
     }
 
     [Test]
@@ -204,6 +241,34 @@ public class ComparisonTests
         await Assert.That(host.Differences).IsEmpty();
         await Assert.That(host.Notes).Contains("response GET /api/v1/dice/state: timed out before, not compared");
         await Assert.That(Comparison.Compare(before, changed).Hosts.Single().Differences).IsEquivalentTo(["- response GET /health 200", "+ response GET /health 500"]);
+    }
+
+    [Test]
+    public async Task ASectionASideCouldNotRead_IsNotCompared_ButANote()
+    {
+        // simple-store: catalog and the host failed to read their health checks (MassTransit 9 wanted its
+        // licence); identity's two were compared with the host's none — "- health check self", false markers.
+        static HostInfo WithChecks(string service, string[] checks, bool unread)
+        {
+            var host = Host(service, []);
+            host.Runtime!.HealthChecks = [.. checks];
+            if (unread)
+            {
+                host.Runtime.Errors.Add(new() { Stage = "health checks", Message = "The bus configuration is invalid:\n[Failure] License must be specified", Hint = "MassTransit 9 needs a license before its bus can be created: pass --env MT_LICENSE=<license> (or MT_LICENSE_PATH)." });
+            }
+
+            return host;
+        }
+
+        var before = Document(WithChecks("identity", ["self", "IdentityDbContext"], unread: false), WithChecks("catalog", [], unread: true));
+        var after = Document(WithChecks("host", [], unread: true));
+
+        var host = Comparison.CompareMerged(before, ["identity", "catalog"], after, "host").Hosts.Single();
+
+        await Assert.That(host.Differences).IsEmpty();
+        await Assert.That(host.Notes).Contains(note => note.StartsWith("health check not compared: not read in catalog, host (MassTransit 9 needs a license", StringComparison.Ordinal));
+        await Assert.That(Comparison.CompareMerged(before, ["identity"], Document(WithChecks("host", [], unread: false)), "host").Hosts.Single().Differences)
+            .IsEquivalentTo(["- health check IdentityDbContext", "- health check self"]);
     }
 
     private static HostInfo WithContext(string service, ProbeDbModel? model)

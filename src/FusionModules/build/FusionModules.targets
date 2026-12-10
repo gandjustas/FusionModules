@@ -70,6 +70,26 @@
   </Target>
 
   <!--
+    The startup check counts only what the solution's code registers (rule 11): a service type and
+    implementations all from packages are a package's own registrations, which each module makes and
+    the package reads as a sequence. It knows the solution's assemblies from this attribute on the
+    host's assembly: the host's project references, transitively, and the host itself. A host built
+    without these targets has no attribute, and the check counts every registration as before.
+  -->
+  <Target Name="FusionModulesListSolutionAssemblies"
+          BeforeTargets="GetAssemblyAttributes"
+          Condition="'$(FusionModulesProjectKind)' == 'Host' and '$(GenerateAssemblyInfo)' != 'false'">
+    <ItemGroup>
+      <_FusionModulesSolutionAssembly Include="@(ReferencePath->'%(Filename)')" Condition="'%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference'" />
+      <_FusionModulesSolutionAssembly Include="$(AssemblyName)" />
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>FusionModules.SolutionAssemblies</_Parameter1>
+        <_Parameter2>@(_FusionModulesSolutionAssembly->Distinct())</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
+  <!--
     The package's library targets net8.0 and net10.0, but its analyzers and these targets carry no
     framework, so NuGet may restore it into an older project without complaint: no library, no
     ModuleBase, and every analyzer silently off. Say so instead — in a build, not in the design-time

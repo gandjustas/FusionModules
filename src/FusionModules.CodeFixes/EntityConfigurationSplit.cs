@@ -31,6 +31,9 @@ namespace FusionModules.CodeFixes;
 /// </remarks>
 internal static class EntityConfigurationSplit
 {
+    /// <summary>The names a configuration's builder parameter gets, the first one free.</summary>
+    private static readonly string[] BuilderNames = ["builder", "entity", "entityBuilder"];
+
     private const string EntityFrameworkCore = "Microsoft.EntityFrameworkCore";
     private const string Builders = "Microsoft.EntityFrameworkCore.Metadata.Builders";
 
@@ -132,7 +135,7 @@ internal static class EntityConfigurationSplit
             move.Table = null;
         }
 
-        if (sets.Properties.Count == 0 && !plan.Moves.Any())
+        if (sets.Properties.Count == 0 && plan.Moves.Count == 0)
         {
             // Only properties, and the solution's code keeps every one: nothing is written.
             return null;
@@ -528,7 +531,7 @@ internal static class EntityConfigurationSplit
             return null;
         }
 
-        var candidates = new[] { "builder", "entity", "entityBuilder" }
+        var candidates = BuilderNames
             .Concat(Enumerable.Range(2, 100).Select(i => "builder" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         return candidates.FirstOrDefault(Fits);
     }
@@ -724,7 +727,7 @@ internal static class EntityConfigurationSplit
     /// <summary>The block of a class's <c>Configure</c> with the statements after its own.</summary>
     private static BlockSyntax Append(BlockSyntax body, string statements, string lineBreak, string methodIndent)
     {
-        var indent = body.Statements.FirstOrDefault() is { } first && first.GetLeadingTrivia().LastOrDefault() is { RawKind: (int)SyntaxKind.WhitespaceTrivia } whitespace
+        var indent = body.Statements.FirstOrDefault() is { } first && first.GetLeadingTrivia() is { Count: > 0 } leading && leading[leading.Count - 1] is { RawKind: (int)SyntaxKind.WhitespaceTrivia } whitespace
             ? whitespace.ToString()
             : methodIndent + "    ";
         var parsed = (BlockSyntax)SyntaxFactory.ParseStatement(("{\n" + ModuleEditing.Indent(statements, indent, "\n") + "\n}").Replace("\n", lineBreak));

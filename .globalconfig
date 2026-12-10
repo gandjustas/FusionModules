@@ -12,8 +12,7 @@ dotnet_diagnostic.Proj0039.severity = none
 dotnet_diagnostic.Proj0003.severity = none
 # LangVersion latest: the libraries multi-target and use what the newest compiler accepts.
 dotnet_diagnostic.Proj0048.severity = none
-# NuGet audit, lock files and a NuGet.config are not used: the feeds are nuget.org's defaults and CI restores fresh.
-dotnet_diagnostic.Proj0040.severity = none
+# Lock files and a NuGet.config are not used: the feed is nuget.org's default and CI restores fresh.
 dotnet_diagnostic.Proj0043.severity = none
 dotnet_diagnostic.Proj0300.severity = none
 # The SDK's defaults for OutputType and IsPublishable are the intended ones; only test projects say otherwise.
@@ -26,12 +25,11 @@ dotnet_diagnostic.Proj0027.severity = none
 # The tool is not a library: no XML documentation and no package validation (it sets both off itself).
 dotnet_diagnostic.Proj0240.severity = none
 dotnet_diagnostic.Proj0244.severity = none
-# Package validation runs with its defaults and no baseline yet; the stricter ApiCompat switches are not adopted.
-dotnet_diagnostic.Proj0241.severity = none
-dotnet_diagnostic.Proj0249.severity = none
+# A suppression file written on every pack would accept each break as it comes: breaks are fixed, or
+# suppressed by hand with a reason.
 dotnet_diagnostic.Proj0250.severity = none
-dotnet_diagnostic.Proj0251.severity = none
-dotnet_diagnostic.Proj0252.severity = none
+# Strict mode against the baseline fails on what a release adds as well as on what it breaks.
+dotnet_diagnostic.Proj0247.severity = none
 # No package icon, product name or SBOM: the packages carry a readme and repository metadata only.
 dotnet_diagnostic.Proj0212.severity = none
 dotnet_diagnostic.Proj0213.severity = none
@@ -41,10 +39,10 @@ dotnet_diagnostic.Proj0243.severity = none
 dotnet_diagnostic.Proj6014.severity = none
 # EF Core's own analyzers are not added: the EF projects are thin and covered by the rest.
 dotnet_diagnostic.Proj1001.severity = none
+# SonarAnalyzer.CSharp is not added: its license does not allow an AI to analyze what it reports.
+dotnet_diagnostic.Proj1003.severity = none
 # A transitive package of the analyzer-testing library, not referenced by the repository.
 dotnet_diagnostic.Proj0501.severity = none
-# The analyzer's license acknowledgment for SonarAnalyzer.CSharp: the owner's decision, not the build's.
-dotnet_diagnostic.Proj0503.severity = none
 
 # --- What the analyzer cannot see or gets wrong ---
 
