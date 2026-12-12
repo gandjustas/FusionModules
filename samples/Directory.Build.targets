@@ -21,4 +21,9 @@
     <PackageReference Include="FusionModules.Testing" VersionOverride="$(FusionModulesVersion)" />
   </ItemGroup>
 
+  <!-- TUnit brings 10.0.10 to net8.0, which has a known vulnerability: see Directory.Packages.props. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0' and @(PackageReference->AnyHaveMetadataValue('Identity', 'TUnit'))">
+    <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+
 </Project>
