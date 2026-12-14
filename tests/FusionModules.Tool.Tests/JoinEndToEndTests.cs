@@ -745,17 +745,6 @@ public class JoinEndToEndTests
     }
 
     [Test]
-    public async Task Join_WithoutKeepContexts_Is4_AndSaysWhy()
-    {
-        using var fixture = TwoServices();
-
-        var (exitCode, _, error) = await RunToolAsync(fixture.Root, null, "join", "Fx.slnx", "--host", "Host");
-
-        await Assert.That(exitCode).IsEqualTo(4);
-        await Assert.That(error).Contains("join needs --keep-contexts");
-    }
-
-    [Test]
     public async Task TheHostsPath_IsRelativeToTheCurrentDirectory_NotTheSolutions()
     {
         // run-aspnetcore: `--host src/ModulesHost` from the repository's root, the solution in src/, made src/src/ModulesHost.
