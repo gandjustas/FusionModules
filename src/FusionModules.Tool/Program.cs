@@ -134,6 +134,7 @@ internal static class Program
                                    them is taken from that probe (in the work directory).
           --compare <file>         Compare with an inventory taken before, as `compare` does, and exit
                                    with 2 when they differ.
+          -?, -h, --help           Show this help; every command takes it.
 
         compare: whether a step changed what a host composes — its endpoints, registrations, hosted
         services, DbContexts with their models, and errors — host by host. Exit code 0 the same,
@@ -218,7 +219,7 @@ internal static class Program
             System.Environment.SetEnvironmentVariable(name, value);
         }
 
-        if (args.Length == 0 || args[0] is "-h" or "--help" or "-?")
+        if (args.Length == 0 || IsHelp(args[0]))
         {
             Console.WriteLine(Usage);
             return args.Length == 0 ? 1 : 0;
@@ -363,6 +364,7 @@ internal static class Program
         {
             switch (args[i])
             {
+                case var help when IsHelp(help): throw new HelpRequested();
                 case "--host" when i + 1 < args.Length: options.Host = args[++i]; break;
                 case "--host": throw new UsageException("--host takes the host's project, or a directory to make it in.");
                 case "--report" when i + 1 < args.Length: options.Report = args[++i]; break;
@@ -409,7 +411,7 @@ internal static class Program
     /// <summary><c>markers</c>' command line: one path at most, and --json.</summary>
     internal static (string? Path, bool Json) ParseMarkers(string[] args)
     {
-        if (args.Any(arg => arg is "-h" or "--help" or "-?"))
+        if (args.Any(IsHelp))
         {
             throw new HelpRequested();
         }
@@ -530,7 +532,7 @@ internal static class Program
         var current = positionals;
         foreach (var argument in args)
         {
-            if (argument is "-h" or "--help")
+            if (IsHelp(argument))
             {
                 throw new HelpRequested();
             }
@@ -569,7 +571,7 @@ internal static class Program
 
             switch (argument)
             {
-                case "-h" or "--help": throw new HelpRequested();
+                case var help when IsHelp(help): throw new HelpRequested();
                 case "-o" or "--output": options.Output = Value(); break;
                 case "--static": options.Static = true; break;
                 case "--timeout":
@@ -633,6 +635,9 @@ internal static class Program
     }
 
     private sealed class HelpRequested : Exception;
+
+    /// <summary>The three ways to ask for help, as <c>dotnet</c> takes them: at the top and in every command.</summary>
+    private static bool IsHelp(string argument) => argument is "-?" or "-h" or "--help";
 
     /// <summary>A command line the tool does not take: its message, and where the usage is. Never an error of the run itself.</summary>
     internal sealed class UsageException(string message) : Exception(message);
