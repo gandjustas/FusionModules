@@ -24,11 +24,14 @@ the source, the other an inventory.
 `evaluate` takes [an inventory](inventory.md) first — the same path and the same options: a
 solution, a project, or a directory that holds one — and then reads the source.
 
-**The projects it reads** are the solution's startup projects — its hosts, and its other
-executables — with the projects they reference, transitively. A solution with no startup project
-(libraries only) is read whole. Left out, and each one said in the report's notes:
+**The projects it reads** are the solution's startup projects — its hosts, its console programs
+and its client applications (WPF, Windows Forms, MAUI, Blazor WebAssembly) — with the projects they
+reference, transitively, and the libraries nothing else in the solution references (below). A
+solution with no startup project (libraries only) is read whole. A project in another language
+(F#, Visual Basic) is not read, and a note says so. Left out, and each one said in the report's notes:
 
-- test projects (`--include-tests` reads them);
+- test projects (`--include-tests` reads them; a solution of nothing but tests is exit 4, and the
+  message names the option);
 - benchmarks and load tests: executables that reference BenchmarkDotNet or NBomber;
 - Aspire app hosts.
 
@@ -45,6 +48,10 @@ container registers for the service, rather than to every implementation in the 
 | `built` or `timeout`, with the registrations | Uses it, and says the inventory is *partial*: the registrations were captured when the host was built, and the endpoints are those mapped by then. |
 | `skipped`: a program with no host | Enters the program at `Main`. So it does a console program that built its host and returned — a migration, a seeder. |
 | did not build, `failed`, not probed | Stops, and says which host and why. |
+| can not be probed for its platform: .NET Framework, or `netcoreapp3.1` to `net7.0` that did not start on the newer runtime | Is not an error and does not make the inventory partial: state `platform`, a note says why, and the entries are what the source says. |
+
+A library or a client application has no host in the inventory, and an `--inventory` file without
+one for it is not an error. `--no-inventory` takes none for any project.
 
 When nothing in the code is an entry at all, every program is entered at `Main`.
 
@@ -102,7 +109,25 @@ From the inventory:
   component;
 - the application's hosted services.
 
-From the source:
+From the source, whatever the project kind:
+
+- **`main`** — the `Main` of every console program and client application in the solution, whatever
+  else is an entry; a host that runs is entered at what it maps and starts, and its `Main` is
+  wiring;
+- **`public-api`** — the open members that have code, of the open types, of each library that no
+  other project of the solution references (tests do not count): what a library offers to whoever
+  uses it, in a solution that has no program for it. A type with no such member (a contract, a
+  record) is an entry itself. The report names those libraries;
+- **`ui-handler`** — in a client application, an instance method `(object, <EventArgs>)` that
+  returns nothing or a `Task`: what a control's event calls. What XAML or a designer file wires to
+  a control, and the generated `InitializeComponent`, are not in the code that was read;
+- **`function`** — a method with `[Function]` (isolated worker) or `[FunctionName]` (in-process),
+  static or not: the Functions host calls it from its trigger.
+
+When a rule other than the inventory's gives entries, the report's Entries section says which, and
+counts the entries by project.
+
+Besides:
 
 - minimal API handlers: a lambda passed to `MapX` is a node of its own, apart from the method that
   maps it — `Main` is wiring, the lambda is a feature;
@@ -500,7 +525,8 @@ dotnet modules evaluate samples/03-modular-data/Host/Host.csproj --no-inventory 
 What `evaluate` does not see, and what its numbers do not prove.
 
 **What is measured**
-- **C# only.** A project in another language is not read; what it declares is unknown to the walk.
+- **C# only.** A project in another language is not read, and a note says so; what it declares is
+  unknown to the walk.
 - **Calls only.** What reflection calls is not a link. A type the container builds from a
   registration is reached when something asks for its service; a handler found by scanning an
   assembly is reached when it is an entry (above) or an inventory says so; anything else found by

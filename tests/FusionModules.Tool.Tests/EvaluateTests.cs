@@ -332,12 +332,14 @@ public class EvaluateTests
             Tool = "test",
             Projects =
             [
-                new ProjectInfo { Path = "Web/Web.csproj", Name = "Web", Kind = "web", InSolution = true, OutputType = "Exe", TransitiveProjectReferences = ["Core/Core.csproj"] },
+                new ProjectInfo { Path = "Web/Web.csproj", Name = "Web", Kind = "web", InSolution = true, OutputType = "Exe", ProjectReferences = ["Core/Core.csproj"], TransitiveProjectReferences = ["Core/Core.csproj"] },
                 new ProjectInfo { Path = "Core/Core.csproj", Name = "Core", Kind = "library", InSolution = true },
                 new ProjectInfo { Path = "Orphan/Orphan.csproj", Name = "Orphan", Kind = "library", InSolution = true },
                 new ProjectInfo { Path = "Web.Tests/Web.Tests.csproj", Name = "Web.Tests", Kind = "test", InSolution = true, OutputType = "Exe", TransitiveProjectReferences = ["Web/Web.csproj", "Core/Core.csproj"] },
-                new ProjectInfo { Path = "Bench/Bench.csproj", Name = "Bench", Kind = "console", InSolution = true, OutputType = "Exe", PackageReferences = [new PackageInfo { Id = "BenchmarkDotNet" }] },
+                new ProjectInfo { Path = "Bench/Bench.csproj", Name = "Bench", Kind = "console", InSolution = true, OutputType = "Exe", ProjectReferences = ["Offered/Offered.csproj"], PackageReferences = [new PackageInfo { Id = "BenchmarkDotNet" }] },
                 new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host", InSolution = true, OutputType = "Exe" },
+                new ProjectInfo { Path = "Offered/Offered.csproj", Name = "Offered", Kind = "library", InSolution = true, ProjectReferences = ["Base/Base.csproj"], TransitiveProjectReferences = ["Base/Base.csproj"] },
+                new ProjectInfo { Path = "Base/Base.csproj", Name = "Base", Kind = "library", InSolution = true },
                 new ProjectInfo { Path = "Legacy/Legacy.vbproj", Name = "Legacy", Kind = "library", InSolution = true },
             ],
         };
@@ -345,17 +347,19 @@ public class EvaluateTests
 
         var read = Analyzer.Scope(inventory, new AnalysisOptions(), notes).Select(p => p.Name).ToList();
 
-        await Assert.That(read).IsEquivalentTo(["Core", "Web"]);
+        // Orphan is a library nothing references, and Offered one that only a benchmark (left out) references: read, for what they offer.
+        await Assert.That(read).IsEquivalentTo(["Base", "Core", "Offered", "Orphan", "Web"]);
+        await Assert.That(notes).Contains("Legacy is not read: its language is Visual Basic, and only C# is read.");
         await Assert.That(notes).Contains("Web.Tests is left out: a test project (--include-tests reads it).");
         await Assert.That(notes).Contains("Bench is left out: it references BenchmarkDotNet.");
         await Assert.That(notes).Contains("AppHost is left out: an Aspire app host.");
 
-        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions { IncludeTests = true }, []).Select(p => p.Name)).IsEquivalentTo(["Core", "Web", "Web.Tests"]);
-        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions { Exclude = ["Co*"] }, []).Select(p => p.Name)).IsEquivalentTo(["Web"]);
+        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions { IncludeTests = true }, []).Select(p => p.Name)).IsEquivalentTo(["Base", "Core", "Offered", "Orphan", "Web", "Web.Tests"]);
+        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions { Exclude = ["Co*"] }, []).Select(p => p.Name)).IsEquivalentTo(["Base", "Offered", "Orphan", "Web"]);
         await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions { Include = ["Core/*"] }, []).Select(p => p.Name)).IsEquivalentTo(["Core"]);
 
         // No startup project: the solution is read whole.
         inventory.Projects.RemoveAll(p => p.Kind is not "library");
-        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions(), []).Select(p => p.Name)).IsEquivalentTo(["Core", "Orphan"]);
+        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions(), []).Select(p => p.Name)).IsEquivalentTo(["Base", "Core", "Offered", "Orphan"]);
     }
 }

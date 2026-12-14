@@ -52,7 +52,7 @@ internal sealed class EvaluateOptions : AnalysisOptions
 }
 
 /// <summary>How a host's inventory went, as the analysis needs it.</summary>
-/// <param name="State">complete | partial | program | static | incomplete</param>
+/// <param name="State">complete | partial | program | static | platform | incomplete</param>
 internal sealed record HostState(string Service, string Project, string State, string? Why);
 
 /// <summary>Everything <c>evaluate</c> measures.</summary>
@@ -92,6 +92,15 @@ internal sealed class Analysis
     /// <summary>Programs entered at Main.</summary>
     public required List<int> Mains { get; init; }
 
+    /// <summary>The programs among them entered at Main whatever else is an entry: console and client programs.</summary>
+    public List<int> MainsAlways { get; init; } = [];
+
+    /// <summary>The open members of the libraries nothing in the solution references, as entries.</summary>
+    public List<int> PublicApi { get; init; } = [];
+
+    /// <summary>Those libraries, by name: the surface that <see cref="PublicApi"/> is of.</summary>
+    public List<string> Surface { get; init; } = [];
+
     /// <summary>What was left out or went wrong without stopping the analysis.</summary>
     public required List<string> Notes { get; init; }
 
@@ -120,7 +129,7 @@ internal sealed class AnalysisException(string message) : Exception(message);
 /// </summary>
 internal static class Analyzer
 {
-    private static readonly string[] StartupKinds = ["web", "worker", "console"];
+    private static readonly string[] StartupKinds = ["web", "worker", "console", "client"];
 
     /// <summary>Executables that are not the application: they would bring their own entries and their test doubles.</summary>
     private static readonly string[] NotApplications = ["BenchmarkDotNet", "NBomber"];
@@ -143,6 +152,8 @@ internal static class Analyzer
             verbose($"Inventory of {host.Service} ({host.Project}): {host.State}{(host.Why is null ? "" : " — " + host.Why)}");
         }
 
+        notes.AddRange(PlatformNotes(hosts));
+
         var incomplete = hosts.Where(h => h.State == "incomplete").ToList();
         if (incomplete.Count > 0 && !options.AllowPartialInventory)
         {
@@ -156,7 +167,8 @@ internal static class Analyzer
         var scope = Scope(inventory, options, notes);
         if (scope.Count == 0)
         {
-            throw new AnalysisException("No C# project to read: the solution's projects are all tests, app hosts or left out by --exclude.");
+            throw new AnalysisException(
+                "No C# project to read: the solution's projects are all tests" + (options.IncludeTests ? "" : " (--include-tests reads them)") + ", app hosts or left out by --exclude.");
         }
 
         var target = inventory.Input.Path.Length > 0 && File.Exists(inventory.Input.Path) ? inventory.Input.Path : scope[0].FullPath;
@@ -197,7 +209,8 @@ internal static class Analyzer
             throw new AnalysisException("No project could be read:\n" + string.Join("\n", errors.Select(e => "  " + e)));
         }
 
-        var analysis = Measure(inventory, hosts, sources, objective, notes, await CommitAsync(root, cancellationToken), verbose, testSources, cancellationToken);
+        var analysis = Measure(
+            inventory, hosts, sources, objective, notes, await CommitAsync(root, cancellationToken), verbose, testSources, SurfaceOf(inventory, scope), cancellationToken);
         analysis.TestNotes = testNotes;
         if (NothingMeasured(analysis.Forest.LeafOf.Count, errors) is { } nothing)
         {
@@ -221,10 +234,10 @@ internal static class Analyzer
     /// <summary>The analysis proper, once the inventory is taken and the source is read.</summary>
     internal static Analysis Measure(
         InventoryDocument inventory, List<HostState> hosts, IReadOnlyList<SourceProject> sources, string objective, List<string> notes, string? commit, Action<string> verbose,
-        IReadOnlyList<SourceProject>? testSources = null, CancellationToken cancellationToken = default)
+        IReadOnlyList<SourceProject>? testSources = null, IReadOnlySet<string>? surface = null, CancellationToken cancellationToken = default)
     {
         var graph = new CodeGraph();
-        var builder = new CodeGraphBuilder(graph);
+        var builder = new CodeGraphBuilder(graph) { ClientProjects = ProjectsOfKind(inventory, "client") };
         foreach (var source in sources)
         {
             builder.Add(source, cancellationToken);
@@ -236,7 +249,8 @@ internal static class Analyzer
         var runtime = RuntimeFacts.From(inventory);
         var unmatched = Entries.Apply(graph, runtime);
         var programs = hosts.Where(h => h.State == "program").Select(h => Path.GetFileNameWithoutExtension(h.Project)).ToHashSet(StringComparer.Ordinal);
-        var mains = Entries.EnterAtMain(graph, programs);
+        var (mains, mainsAlways) = Entries.EnterAtMain(graph, programs, ProjectsOfKind(inventory, "console", "client"));
+        var publicApi = Entries.EnterAtPublicApi(graph, surface ?? new HashSet<string>(StringComparer.Ordinal));
         foreach (var node in graph.Nodes.Where(n => n.Entry is not null))
         {
             verbose($"  entry {node.Entry}: {node.Name}");
@@ -279,6 +293,9 @@ internal static class Analyzer
             Cut = cut,
             Unmatched = unmatched,
             Mains = mains,
+            MainsAlways = mainsAlways,
+            PublicApi = publicApi,
+            Surface = [.. (surface ?? new HashSet<string>(StringComparer.Ordinal)).Order(StringComparer.Ordinal)],
             Notes = notes,
             Commit = commit,
             Sources = sources,
@@ -320,6 +337,15 @@ internal static class Analyzer
                 (_, null) => ("incomplete", "it was not probed"),
                 _ => ("incomplete", $"{runtime!.Status} — {why ?? "the host did not start"}"),
             };
+            // A host the probe cannot run because of its platform is no incomplete inventory: its entries are what the source says.
+            var framework = project is null || project.TargetFrameworks.Count == 0 ? null : Frameworks.Choose(project.TargetFrameworks, options.Inventory.Framework);
+            if (framework is not null && (HostProber.IsNetFramework(framework) || (state.Item1 is "incomplete" && Frameworks.IsBeforeTheProbe(framework))))
+            {
+                state = ("platform", HostProber.IsNetFramework(framework)
+                    ? $"it targets {framework}, .NET Framework: the probe runs in .NET's runtime, which cannot load it"
+                    : $"it targets {framework}, older than the runtime the probe runs in, and {state.Item2 ?? "it did not start"}");
+            }
+
             states.Add(new HostState(host.Service, host.Project, state.Item1, state.Item2));
         }
 
@@ -351,7 +377,7 @@ internal static class Analyzer
 
         var hostProjects = inventory.Hosts.Select(h => h.Project).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var startup = inventory.Projects
-            .Where(p => IsCSharp(p) && (hostProjects.Contains(p.Path) || (p.InSolution && StartupKinds.Contains(p.Kind)) || (options.IncludeTests && p.Kind == "test")))
+            .Where(p => IsCSharp(p) && (hostProjects.Contains(p.Path) || (p.InSolution && StartupKinds.Contains(KindOf(inventory, p))) || (options.IncludeTests && p.Kind == "test")))
             .ToList();
         // Said by what a project is, not by its OutputType alone: a test project's Exe comes from the test SDK's props, which
         // exist once the project is restored — the same solution said fewer tests before its restore than after.
@@ -386,7 +412,25 @@ internal static class Analyzer
             }
         }
 
-        foreach (var project in inventory.Projects.Where(p => p.Error is not null))
+        // A library no project of the solution references is read too, for what it offers: the solution has no program that uses it.
+        foreach (var project in Surface(inventory).Where(p => LeftOut(p) is null))
+        {
+            scope.TryAdd(project.Path, project);
+            foreach (var reference in project.TransitiveProjectReferences)
+            {
+                if (byPath.TryGetValue(reference, out var referenced) && IsCSharp(referenced) && LeftOut(referenced) is null)
+                {
+                    scope.TryAdd(referenced.Path, referenced);
+                }
+            }
+        }
+
+        foreach (var project in inventory.Projects.Where(p => p.InSolution && !p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
+        {
+            notes.Add($"{project.Name} is not read: {LanguageOf(project.Path)}.");
+        }
+
+        foreach (var project in inventory.Projects.Where(p => p.Error is not null && p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
         {
             notes.Add($"{project.Name} could not be evaluated and is not read: {project.Error!.Split('\n')[0]}");
         }
@@ -396,6 +440,73 @@ internal static class Analyzer
             .Where(p => options.Include.Count == 0 || options.Include.Any(g => Matches(p, g)))
             .Where(p => !options.Exclude.Any(g => Matches(p, g)))
             .OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>A line for each host that was not probed because of its platform: its entries are what the source says.</summary>
+    internal static IEnumerable<string> PlatformNotes(IEnumerable<HostState> hosts) =>
+        hosts.Where(h => h.State == "platform").Select(h => $"{h.Service} was not probed: {h.Why}; its entries are what the source says.");
+
+    /// <summary>Why a project that is not a .csproj is not read.</summary>
+    private static string LanguageOf(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".fsproj" => "its language is F#, and only C# is read",
+            ".vbproj" => "its language is Visual Basic, and only C# is read",
+            var extension => $"it is a {extension} project, and only C# (.csproj) is read",
+        };
+
+    /// <summary>
+    /// The project's kind as the inventory gives it, except for a client application the inventory calls a library: a MAUI, WPF or
+    /// Windows Forms project whose <c>OutputType</c> is <c>Exe</c> for some of its target frameworks only is evaluated, for the
+    /// inventory, with the one that is not (eShop's ClientApp). The project file says what it is.
+    /// </summary>
+    internal static string KindOf(InventoryDocument inventory, ProjectInfo project)
+    {
+        if (project.Kind != "library" || !project.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+        {
+            return project.Kind;
+        }
+
+        try
+        {
+            var root = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(inventory.Root, project.Path)).Root;
+            bool Is(string name, Func<string, bool> value) => root!.Descendants(name).Any(e => value(e.Value.Trim()));
+            return Is("UseMaui", v => v.Equals("true", StringComparison.OrdinalIgnoreCase))
+                   || Is("UseWPF", v => v.Equals("true", StringComparison.OrdinalIgnoreCase))
+                   || Is("UseWindowsForms", v => v.Equals("true", StringComparison.OrdinalIgnoreCase))
+                ? Is("OutputType", v => v.Equals("Exe", StringComparison.OrdinalIgnoreCase) || v.Equals("WinExe", StringComparison.OrdinalIgnoreCase)) ? "client" : project.Kind
+                : project.Kind;
+        }
+        catch (Exception e) when (e is IOException or System.Xml.XmlException or UnauthorizedAccessException or ArgumentException)
+        {
+            return project.Kind;
+        }
+    }
+
+    private static HashSet<string> ProjectsOfKind(InventoryDocument inventory, params string[] kinds) =>
+        inventory.Projects.Where(p => kinds.Contains(KindOf(inventory, p), StringComparer.Ordinal)).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The libraries of the solution nothing else in it references: the vertices of the graph of project references, tests apart
+    /// (a test project references what it tests, and that does not make it used; nor does a benchmark or an Aspire app host, which
+    /// are left out of the reading). Their open members are what they offer.
+    /// </summary>
+    internal static List<ProjectInfo> Surface(InventoryDocument inventory)
+    {
+        var referenced = inventory.Projects
+            .Where(p => p.InSolution && p.Kind is not ("test" or "aspire-host") && !p.PackageReferences.Any(r => NotApplications.Contains(r.Id, StringComparer.OrdinalIgnoreCase)))
+            .SelectMany(p => p.ProjectReferences)
+            .Select(reference => reference.Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. inventory.Projects
+            .Where(p => p.InSolution && KindOf(inventory, p) == "library" && p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && p.Error is null && !referenced.Contains(p.Path.Replace('\\', '/')))
+            .OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>The names of the libraries in <paramref name="scope"/> that are the surface of the solution.</summary>
+    internal static HashSet<string> SurfaceOf(InventoryDocument inventory, IReadOnlyList<ProjectInfo> scope)
+    {
+        var read = scope.Select(p => p.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Surface(inventory).Where(p => read.Contains(p.Path)).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>The solution's test projects that <see cref="Scope"/> leaves out and that can be read: C#, in the solution, not a benchmark.</summary>

@@ -178,19 +178,72 @@ internal static class Entries
 
     /// <summary>
     /// Main as the entry of a program without a host, of one that builds its host only to use its
-    /// services and returns (a migration, a seeder), and of every program when nothing at all is an
-    /// entry. Not of a host that runs: its Main is wiring, its entries are what it maps and starts.
+    /// services and returns (a migration, a seeder), of every program when nothing at all is an
+    /// entry, and of each <paramref name="always"/> — the console and client programs: a program is
+    /// entered at its Main whatever else the solution has. Not of a host that runs: its Main is wiring,
+    /// its entries are what it maps and starts. Returns the programs marked, and those of them marked
+    /// only because they are always entered.
     /// </summary>
-    public static List<int> EnterAtMain(CodeGraph graph, IReadOnlySet<string> programs)
+    public static (List<int> Marked, List<int> Always) EnterAtMain(CodeGraph graph, IReadOnlySet<string> programs, IReadOnlySet<string>? always = null)
     {
         var marked = new List<int>();
+        var onlyAlways = new List<int>();
         var none = !graph.Nodes.Any(n => n.Entry is not null);
         foreach (var (project, main) in graph.Mains.OrderBy(m => m.Key, StringComparer.Ordinal))
         {
-            if (graph[main].Entry is null && (none || programs.Contains(project)))
+            if (graph[main].Entry is not null)
+            {
+                continue;
+            }
+
+            var byHost = none || programs.Contains(project);
+            if (byHost || always?.Contains(project) == true)
             {
                 graph[main].Entry = "main";
                 marked.Add(main);
+                if (!byHost)
+                {
+                    onlyAlways.Add(main);
+                }
+            }
+        }
+
+        return (marked, onlyAlways);
+    }
+
+    /// <summary>
+    /// What a library offers whoever references it, as the entries of a solution that has no program for it: the open members
+    /// of the open types of <paramref name="libraries"/> — the libraries nothing in the solution references — that have code,
+    /// and a type with no such member itself (a contract, a record, an enumeration). Returns the nodes marked.
+    /// </summary>
+    public static List<int> EnterAtPublicApi(CodeGraph graph, IReadOnlySet<string> libraries)
+    {
+        var marked = new List<int>();
+        var typesWithMembers = new HashSet<int>();
+        for (var node = 0; node < graph.Count; node++)
+        {
+            var member = graph[node];
+            if (member is not { IsPublicApi: true, Kind: NodeKind.Method or NodeKind.Constructor or NodeKind.Property, IsEmpty: false } || !libraries.Contains(member.Project) ||
+                graph[member.Type].IsContract || (member.Kind == NodeKind.Property && member.Role != CohesionRole.Method))
+            {
+                continue;
+            }
+
+            typesWithMembers.Add(member.Type);
+            if (member.Entry is null)
+            {
+                member.Entry = "public-api";
+                marked.Add(node);
+            }
+        }
+
+        for (var node = 0; node < graph.Count; node++)
+        {
+            var type = graph[node];
+            if (type is { Kind: NodeKind.Type, IsPublicApi: true, Entry: null } && libraries.Contains(type.Project) && !typesWithMembers.Contains(node))
+            {
+                type.Entry = "public-api";
+                marked.Add(node);
             }
         }
 

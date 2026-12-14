@@ -17,6 +17,9 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
     private readonly CodeGraph graph = graph;
     private readonly Dictionary<ISymbol, int> known = new(SymbolEqualityComparer.Default);
 
+    /// <summary>The client applications among the projects (WPF, WinForms, MAUI, Blazor WebAssembly), by name: a method of theirs that a control's event calls is an entry.</summary>
+    public IReadOnlySet<string> ClientProjects { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
     public void Add(SourceProject project, CancellationToken cancellationToken)
     {
         var compilation = project.Compilation;
@@ -148,6 +151,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             IsStatic = type.IsStatic,
             IsContract = type.TypeKind == TypeKind.Interface || (type.IsAbstract && !type.IsStatic),
             IsVisible = type.DeclaredAccessibility != Accessibility.Private,
+            IsPublicApi = IsPublic(type),
         });
         known[type] = node;
         return node;
@@ -185,13 +189,28 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             DeclaredIn = DeclaredIn(member, project) ?? owner.DeclaredIn,
             Line = LineOf(member),
             IsStatic = member.IsStatic,
-            Entry = member is IMethodSymbol method ? CodeFacts.EntryOf(method) : null,
+            Entry = member is IMethodSymbol method ? CodeFacts.EntryOf(method) ?? (ClientProjects.Contains(project.Name) ? CodeFacts.UiHandlerOf(method) : null) : null,
             Role = RoleOf(member),
             IsEmpty = IsEmpty(member),
             IsVisible = member.DeclaredAccessibility != Accessibility.Private,
+            IsPublicApi = member.DeclaredAccessibility == Accessibility.Public && IsPublic(member.ContainingType),
         });
         known[member] = node;
         return node;
+    }
+
+    /// <summary>Public, and nested in nothing but public types.</summary>
+    private static bool IsPublic(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            if (current.DeclaredAccessibility != Accessibility.Public)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static string? DeclaredIn(ISymbol symbol, SourceProject project) =>

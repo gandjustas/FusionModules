@@ -79,6 +79,20 @@ internal static class EvaluateWriter
             writer.WriteLine($"Entered at Main: {string.Join(", ", document.Entries.Mains)}.");
         }
 
+        if (document.Entries.Sources is { Count: > 0 } sources)
+        {
+            writer.WriteLine();
+            writer.WriteLine("Where the entries come from besides the inventory and the framework's conventions:");
+            writer.WriteLine();
+            foreach (var source in sources)
+            {
+                writer.WriteLine($"- {source}");
+            }
+
+            writer.WriteLine();
+            writer.WriteLine($"By project: {string.Join(", ", document.Entries.ByProject!.Select(p => $"{p.Key} {p.Value}"))}.");
+        }
+
         writer.WriteLine();
         writer.WriteLine(document.Inventory.Source == "none"
             ? "No inventory: the entries are what the source says, and a call to an interface goes to every implementation."

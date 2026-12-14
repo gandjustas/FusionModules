@@ -64,7 +64,18 @@ internal static class CodeFacts
     public static string? EntryOf(IMethodSymbol method)
     {
         var type = method.ContainingType;
-        if (method.MethodKind != MethodKind.Ordinary || method.IsStatic || type is null)
+        if (method.MethodKind != MethodKind.Ordinary || type is null)
+        {
+            return null;
+        }
+
+        // An Azure Function is called by the Functions host, from its trigger: the in-process model's methods are static as often as not.
+        if (IsFunction(method))
+        {
+            return "function";
+        }
+
+        if (method.IsStatic)
         {
             return null;
         }
@@ -103,6 +114,22 @@ internal static class CodeFacts
 
         return null;
     }
+
+    /// <summary>A method of the Functions SDKs' <c>[Function]</c> (isolated worker) or <c>[FunctionName]</c> (in-process).</summary>
+    public static bool IsFunction(IMethodSymbol method) =>
+        method.GetAttributes().Any(a => a.AttributeClass is { Name: "FunctionAttribute" or "FunctionNameAttribute" } attribute
+            && attribute.ContainingNamespace?.ToDisplayString() is "Microsoft.Azure.Functions.Worker" or "Microsoft.Azure.WebJobs");
+
+    /// <summary>
+    /// A method the event of a control calls: <c>(object sender, SomeEventArgs e)</c>, instance, with nothing to return. Of a client
+    /// application's types only: elsewhere a method of this shape is a method like any other.
+    /// </summary>
+    public static string? UiHandlerOf(IMethodSymbol method) =>
+        method is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAbstract: false, Parameters: [{ Type.SpecialType: SpecialType.System_Object }, { Type: INamedTypeSymbol arguments }] }
+            && (method.ReturnsVoid || method.ReturnType.Name == "Task")
+            && (HasMetadataName(arguments, "System.EventArgs") || DerivesFrom(arguments, "System.EventArgs"))
+            ? "ui-handler"
+            : null;
 
     public static bool IsController(INamedTypeSymbol type) =>
         DerivesFrom(type, "Microsoft.AspNetCore.Mvc.ControllerBase") ||

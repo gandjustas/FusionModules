@@ -65,6 +65,9 @@ internal sealed class CodeNode
     /// <summary>Not private; or it implements an interface's member or overrides one.</summary>
     public bool IsVisible { get; set; }
 
+    /// <summary>Public, in a type that is public itself and in everything it is nested in: what another assembly can name.</summary>
+    public bool IsPublicApi { get; init; }
+
     /// <summary>For a type: an interface or an abstract class.</summary>
     public bool IsContract { get; init; }
 

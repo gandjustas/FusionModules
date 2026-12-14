@@ -42,6 +42,7 @@ internal static class Evaluate
         }
 
         document.Entries.Mains = [.. analysis.Mains.Select(m => graph[m].Project).Order(StringComparer.Ordinal)];
+        EntrySources(analysis, document.Entries);
         document.Entries.Unmatched = analysis.Unmatched;
         var propagation = Propagation.Of(graph, reach);
         document.Totals = new EvaluateTotals
@@ -107,6 +108,47 @@ internal static class Evaluate
         document.Underused = ReferenceMeasures.Underused(analysis, options.UnderusedBelow);
         document.LevelMeasures = CutMeasures.Of(analysis);
         return document;
+    }
+
+    /// <summary>
+    /// What the entries of a solution come from, when some come from a source that is not the host's — a program's Main whatever else
+    /// there is, a library's open members, a client's handlers, a function's trigger — and how they divide among the projects.
+    /// </summary>
+    private static void EntrySources(Analysis analysis, EvaluateEntries entries)
+    {
+        var graph = analysis.Graph;
+        var sources = new List<string>();
+        if (analysis.MainsAlways.Count > 0)
+        {
+            sources.Add($"main: {string.Join(", ", analysis.MainsAlways.Select(m => graph[m].Project).Order(StringComparer.Ordinal))} — a console or client program is entered at its Main, whatever else the solution has.");
+        }
+
+        if (analysis.PublicApi.Count > 0)
+        {
+            sources.Add($"public-api: the open members of the open types of {string.Join(", ", analysis.Surface)} — the surface of a library that nothing in the solution references, which no program here uses.");
+        }
+
+        if (entries.ByKind.ContainsKey("ui-handler"))
+        {
+            sources.Add("ui-handler: methods taking (object, EventArgs) in the types of a client application; what XAML or a designer file wires to a control is not in the code that was read.");
+        }
+
+        if (entries.ByKind.ContainsKey("function"))
+        {
+            sources.Add("function: methods with [Function] or [FunctionName], which the Functions host calls from their triggers.");
+        }
+
+        if (sources.Count == 0)
+        {
+            return;
+        }
+
+        entries.Sources = sources;
+        entries.ByProject = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var entry in entries.List)
+        {
+            entries.ByProject[entry.Project] = entries.ByProject.GetValueOrDefault(entry.Project) + 1;
+        }
     }
 
     /// <summary>A cut's profile with the footprint of the entries in it.</summary>

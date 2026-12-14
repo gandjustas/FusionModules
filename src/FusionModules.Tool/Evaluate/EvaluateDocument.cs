@@ -89,6 +89,12 @@ internal sealed class EvaluateEntries
     /// <summary>Programs entered at Main.</summary>
     public List<string> Mains { get; set; } = [];
 
+    /// <summary>Where the entries come from, for each kind that does not come from a host: absent when every entry is one the inventory or the framework's own conventions give.</summary>
+    public List<string>? Sources { get; set; }
+
+    /// <summary>With <see cref="Sources"/>: the entries of each project.</summary>
+    public SortedDictionary<string, int>? ByProject { get; set; }
+
     /// <summary>Inventory entries the source has no node for: the framework's own, mostly.</summary>
     public List<string> Unmatched { get; set; } = [];
 }

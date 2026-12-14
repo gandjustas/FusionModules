@@ -1,0 +1,378 @@
+using System.Text.Json;
+using FusionModules.Tool.Probe;
+
+namespace FusionModules.Tool.Tests;
+
+/// <summary>
+/// evaluate over every kind of project: a solution of libraries only, a console program beside a web host, a client
+/// application, Azure Functions, a language that is not C#, a host the probe cannot run, a solution of tests only.
+/// What is entered and where that is said, never an empty report and never a project dropped without a word.
+/// </summary>
+[NotInParallel("end-to-end")]
+public class AnyProjectTests
+{
+    private const string Library = """
+        namespace Offer;
+
+        public class Greeter
+        {
+            public string Greet(string name) => Format(name);
+
+            private static string Format(string name) => $"Hello, {name}";
+        }
+
+        public record Greeting(string Text);
+
+        internal class Unseen
+        {
+            public void Hidden() { }
+        }
+        """;
+
+    private static async Task<(Analysis Analysis, EvaluateOptions Options)> AnalyseAsync(Fixture fixture, string solution, params string[] more)
+    {
+        var options = Program.ParseEvaluate([fixture[solution], .. more.Contains("--inventory") ? [] : (string[])["--no-inventory"], "-q", "--work-dir", TestSupport.WorkDirectory("any-" + Path.GetFileName(fixture.Root)), .. more]);
+        options.KeepTestSources = true;
+        return (await Analyzer.RunAsync(options, options.Objective, _ => { }, _ => { }), options);
+    }
+
+    private static (string Markdown, string Json) Written(Analysis analysis, EvaluateOptions options)
+    {
+        var document = Evaluate.Report(analysis, options);
+        document.GeneratedAtUtc = default;
+        using var writer = new StringWriter { NewLine = "\n" };
+        EvaluateWriter.Write(writer, document, options.Detail);
+        return (writer.ToString(), JsonSerializer.Serialize(document, JsonFormat.Options));
+    }
+
+    private static IEnumerable<string> EntriesOf(Analysis analysis, string kind) =>
+        analysis.Reach.Entries.Select(e => analysis.Graph[e]).Where(n => n.Entry == kind).Select(n => n.Name).Order(StringComparer.Ordinal);
+
+    [Test]
+    public async Task LibrariesOnly_TheOpenMembersOfTheLibrariesNothingReferences_AreTheEntries_AndTheReportSaysSo()
+    {
+        using var fixture = new Fixture(
+            ("Libs.slnx", Fixture.Solution("Offer/Offer.csproj", "Core/Core.csproj", "Offer.Tests/Offer.Tests.csproj")),
+            ("Offer/Offer.csproj", Fixture.Project(body: """<ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""")),
+            ("Offer/Greeter.cs", Library),
+            ("Core/Core.csproj", Fixture.Project()),
+            ("Core/Words.cs", "namespace Core; public static class Words { public static string Join(string a, string b) => a + b; public static void Unused() { } }"),
+            ("Offer.Tests/Offer.Tests.csproj", Fixture.Project(body: """<PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include="../Offer/Offer.csproj" /></ItemGroup>""")),
+            ("Offer.Tests/Tests.cs", "public class Tests { }"));
+
+        var (analysis, options) = await AnalyseAsync(fixture, "Libs.slnx");
+
+        // Offer is the surface: nothing but its own test references it. Core is referenced by Offer, and is not.
+        await Assert.That(analysis.Surface).IsEquivalentTo(["Offer"]);
+        await Assert.That(EntriesOf(analysis, "public-api")).IsEquivalentTo(["Offer.Greeter.Greet", "Offer.Greeting.ctor"]);
+        await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["Core", "Offer"]);
+        // What the open member reaches is measured; what nobody reaches is not.
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Offer.Greeter.Format")]).IsTrue();
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Core.Words.Unused")]).IsFalse();
+        await Assert.That(analysis.Forest.LeafOf.Count).IsGreaterThan(0);
+
+        var (markdown, json) = Written(analysis, options);
+        await Assert.That(markdown).Contains("public-api: the open members of the open types of Offer");
+        await Assert.That(markdown).Contains("By project: Offer 2.");
+        await Assert.That(json).Contains("\"public-api\"");
+    }
+
+    [Test]
+    public async Task SeveralKindsAtOnce_ADatabaseHostAConsoleToolAndALibraryNobodyUses_AreEntriesOfOneGraph_ByKindAndByProject_AndTwoRunsAreTheSame()
+    {
+        using var fixture = new Fixture(
+            ("Mixed.slnx", Fixture.Solution("Web/Web.csproj", "Tool/Tool.csproj", "Offer/Offer.csproj", "Core/Core.csproj")),
+            ("Core/Core.csproj", Fixture.Project()),
+            ("Core/Prices.cs", "namespace Core; public class Prices { public decimal Of(string item) => 1m; }"),
+            ("Web/Web.csproj", Fixture.Executable(body: """<ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""")),
+            ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build(); app.MapGet(\"/\", (Core.Prices prices) => prices.Of(\"a\").ToString()); app.Run();"),
+            ("Tool/Tool.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""")),
+            ("Tool/Program.cs", "var prices = new Core.Prices(); Console.WriteLine(Report.Of(prices));\npublic static class Report { public static string Of(Core.Prices prices) => prices.Of(\"b\").ToString(); }"),
+            ("Offer/Offer.csproj", Fixture.Project()),
+            ("Offer/Greeter.cs", Library));
+
+        var (analysis, options) = await AnalyseAsync(fixture, "Mixed.slnx");
+
+        await Assert.That(EntriesOf(analysis, "endpoint")).IsEquivalentTo(["Program.<Main>$ → MapGet /"]);
+        // The tool's Main is an entry beside the host's endpoint; the host's own Main is wiring and is not.
+        await Assert.That(analysis.Mains.Select(m => analysis.Graph[m].Project)).IsEquivalentTo(["Tool"]);
+        await Assert.That(analysis.MainsAlways.Select(m => analysis.Graph[m].Project)).IsEquivalentTo(["Tool"]);
+        await Assert.That(analysis.Surface).IsEquivalentTo(["Offer"]);
+        await Assert.That(EntriesOf(analysis, "public-api")).IsNotEmpty();
+        await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["Core", "Offer", "Tool", "Web"]);
+
+        var (markdown, json) = Written(analysis, options);
+        await Assert.That(markdown).Contains("main: Tool — a console or client program is entered at its Main");
+        await Assert.That(markdown).Contains("public-api: the open members of the open types of Offer");
+        await Assert.That(markdown).Contains("By project: Offer 2, Tool 1, Web 1.");
+
+        // The inventory taken before, as a file: it has no host for the library, and that is not an error.
+        var inventory = await Fixture.StaticInventoryAsync(fixture["Mixed.slnx"]);
+        fixture.Write("inventory.json", JsonSerializer.Serialize(inventory, JsonFormat.Options));
+        var (fromFile, fileOptions) = await AnalyseAsync(fixture, "Mixed.slnx", "--inventory", fixture["inventory.json"]);
+        await Assert.That(fromFile.Hosts.Select(h => h.Project)).IsEquivalentTo(inventory.Hosts.Select(h => h.Project));
+        await Assert.That(EntriesOf(fromFile, "public-api")).IsEquivalentTo(EntriesOf(analysis, "public-api"));
+
+        // Two runs give the same report.
+        var (again, againOptions) = await AnalyseAsync(fixture, "Mixed.slnx");
+        await Assert.That(Written(again, againOptions)).IsEqualTo((markdown, json));
+    }
+
+    [Test]
+    public async Task AConsoleProgramBesideAWebHost_IsEnteredAtItsMain_AndASolutionOfOneProgramStillSaysSo()
+    {
+        using var fixture = new Fixture(
+            ("Tool.slnx", Fixture.Solution("Tool/Tool.csproj")),
+            ("Tool/Tool.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk")),
+            ("Tool/Program.cs", "Console.WriteLine(Work.Run());\npublic static class Work { public static int Run() => 1; }"));
+
+        var (analysis, options) = await AnalyseAsync(fixture, "Tool.slnx");
+
+        await Assert.That(analysis.Mains.Select(m => analysis.Graph[m].Project)).IsEquivalentTo(["Tool"]);
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Work.Run")]).IsTrue();
+        await Assert.That(Written(analysis, options).Markdown).Contains("Entered at Main: Tool.");
+    }
+
+    [Test]
+    public async Task AClientApplication_IsAStartupProject_ItsMainTheRoutedComponentsAndTheHandlersOfItsEventsAreEntries()
+    {
+        using var fixture = new Fixture(
+            ("Client.slnx", Fixture.Solution("Desk/Desk.csproj")),
+            ("Desk/Desk.csproj", Fixture.Project(body: "<PropertyGroup><OutputType>WinExe</OutputType></PropertyGroup>")),
+            ("Desk/Program.cs", """
+                namespace Desk;
+
+                internal static class Program
+                {
+                    [STAThread]
+                    private static void Main() => new MainForm().Show();
+                }
+                """),
+            ("Desk/MainForm.cs", """
+                namespace Desk;
+
+                internal class MainForm
+                {
+                    private readonly Store store = new();
+
+                    public void Show() { }
+
+                    private void SaveButton_Click(object sender, EventArgs e) => store.Save("a");
+
+                    protected async Task OnLoaded(object? sender, EventArgs e) => await Task.Run(store.Load);
+
+                    private void NotAnEvent(object sender, string text) => store.Save(text);
+
+                    private void Helper() { }
+                }
+
+                internal class Store
+                {
+                    public void Save(string text) { }
+
+                    public void Load() { }
+                }
+                """));
+
+        var (analysis, options) = await AnalyseAsync(fixture, "Client.slnx");
+
+        await Assert.That(EntriesOf(analysis, "ui-handler")).IsEquivalentTo(["Desk.MainForm.OnLoaded", "Desk.MainForm.SaveButton_Click"]);
+        await Assert.That(analysis.Mains.Select(m => analysis.Graph[m].Project)).IsEquivalentTo(["Desk"]);
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Desk.Store.Save")]).IsTrue();
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Desk.MainForm.Helper")]).IsFalse();
+        await Assert.That(Written(analysis, options).Markdown).Contains("ui-handler: methods taking (object, EventArgs) in the types of a client application");
+    }
+
+    [Test]
+    public async Task OnlyAClientProjectsMethodsShapedLikeAnEventHandler_AreEntries()
+    {
+        using var fixture = new Fixture(
+            ("Web.slnx", Fixture.Solution("Web/Web.csproj")),
+            ("Web/Web.csproj", Fixture.Executable()),
+            ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build(); app.MapGet(\"/\", () => \"ok\"); app.Run();\npublic class Handlers { public void OnChanged(object sender, EventArgs e) { } }"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "Web.slnx");
+
+        await Assert.That(EntriesOf(analysis, "ui-handler")).IsEmpty();
+    }
+
+    [Test]
+    public async Task AzureFunctions_TheMethodsWithFunctionOrFunctionName_AreEntries_StaticOnesToo()
+    {
+        using var fixture = new Fixture(
+            ("Functions.slnx", Fixture.Solution("Fn/Fn.csproj")),
+            ("Fn/Fn.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk")),
+            ("Fn/Program.cs", "Console.WriteLine(\"host\");"),
+            ("Fn/Stubs.cs", """
+                namespace Microsoft.Azure.Functions.Worker
+                {
+                    [AttributeUsage(AttributeTargets.Method)]
+                    public sealed class FunctionAttribute(string name) : Attribute { }
+                }
+
+                namespace Microsoft.Azure.WebJobs
+                {
+                    [AttributeUsage(AttributeTargets.Method)]
+                    public sealed class FunctionNameAttribute(string name) : Attribute { }
+                }
+                """),
+            ("Fn/Orders.cs", """
+                using Microsoft.Azure.Functions.Worker;
+                using Microsoft.Azure.WebJobs;
+
+                namespace Fn;
+
+                public class Orders
+                {
+                    [Function("Receive")]
+                    public Task Receive(string message) => Save(message);
+
+                    [FunctionName("Timer")]
+                    public static void Timer(string schedule) => Cleanup();
+
+                    public void NotAFunction() { }
+
+                    private static Task Save(string message) => Task.CompletedTask;
+
+                    private static void Cleanup() { }
+                }
+                """));
+
+        var (analysis, options) = await AnalyseAsync(fixture, "Functions.slnx");
+
+        await Assert.That(EntriesOf(analysis, "function")).IsEquivalentTo(["Fn.Orders.Receive", "Fn.Orders.Timer"]);
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Fn.Orders.Save")]).IsTrue();
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Fn.Orders.Cleanup")]).IsTrue();
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Fn.Orders.NotAFunction")]).IsFalse();
+        await Assert.That(Written(analysis, options).Markdown).Contains("function: methods with [Function] or [FunctionName]");
+    }
+
+    [Test]
+    public async Task AProjectInAnotherLanguage_IsSaidNotToBeRead_AndNeverDroppedInSilence()
+    {
+        using var fixture = new Fixture(
+            ("Mixed.slnx", Fixture.Solution("Web/Web.csproj", "Calc/Calc.fsproj", "Old/Old.vbproj")),
+            ("Web/Web.csproj", Fixture.Executable()),
+            ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build(); app.MapGet(\"/\", () => \"ok\"); app.Run();"),
+            ("Calc/Calc.fsproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Calc.fs" /></ItemGroup></Project>"""),
+            ("Calc/Calc.fs", "module Calc\nlet add a b = a + b\n"),
+            ("Old/Old.vbproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""),
+            ("Old/Class1.vb", "Public Class Class1\nEnd Class\n"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "Mixed.slnx", "--no-restore");
+
+        await Assert.That(analysis.Notes).Contains("Calc is not read: its language is F#, and only C# is read.");
+        await Assert.That(analysis.Notes).Contains("Old is not read: its language is Visual Basic, and only C# is read.");
+        await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["Web"]);
+    }
+
+    [Test]
+    public async Task ASolutionOfTestsOnly_IsExit4_AndTheMessageNamesIncludeTests_WhichReadsThem()
+    {
+        using var fixture = new Fixture(
+            ("Tests.slnx", Fixture.Solution("Only.Tests/Only.Tests.csproj")),
+            ("Only.Tests/Only.Tests.csproj", Fixture.Project(body: "<PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>")),
+            ("Only.Tests/Tests.cs", "public class Tests { public void Runs() { } }"));
+
+        var thrown = await Assert.That(async () => await AnalyseAsync(fixture, "Tests.slnx")).Throws<AnalysisException>();
+
+        await Assert.That(thrown!.Message).Contains("--include-tests");
+
+        // With the flag the tests are the code to read.
+        var (analysis, _) = await AnalyseAsync(fixture, "Tests.slnx", "--include-tests");
+        await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["Only.Tests"]);
+    }
+
+    [Test]
+    public async Task AClientApplicationTheInventoryCallsALibrary_BecauseItsOutputTypeIsExeForSomeFrameworksOnly_IsStillAClient()
+    {
+        // eShop's ClientApp: evaluated for the framework that is not a platform's, it has no OutputType Exe, and the inventory says library.
+        using var fixture = new Fixture(
+            ("Phone/Phone.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><UseMaui>true</UseMaui><OutputType Condition="'$(TargetFramework)' != 'net10.0'">Exe</OutputType></PropertyGroup></Project>"""),
+            ("Lib/Lib.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""));
+        var inventory = new InventoryDocument
+        {
+            Tool = "test",
+            Root = fixture.Root,
+            Projects =
+            [
+                new ProjectInfo { Path = "Phone/Phone.csproj", Name = "Phone", Kind = "library", InSolution = true },
+                new ProjectInfo { Path = "Lib/Lib.csproj", Name = "Lib", Kind = "library", InSolution = true },
+            ],
+        };
+
+        await Assert.That(Analyzer.KindOf(inventory, inventory.Projects[0])).IsEqualTo("client");
+        await Assert.That(Analyzer.KindOf(inventory, inventory.Projects[1])).IsEqualTo("library");
+        await Assert.That(Analyzer.Surface(inventory).Select(p => p.Name)).IsEquivalentTo(["Lib"]);
+        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions(), []).Select(p => p.Name)).IsEquivalentTo(["Lib", "Phone"]);
+    }
+
+    [Test]
+    [Arguments("net472", "skipped", null, "platform")]
+    [Arguments("net48", "failed", null, "platform")]
+    [Arguments("net462", null, "it did not build", "platform")]
+    [Arguments("netcoreapp3.1", "failed", null, "platform")]
+    [Arguments("net6.0", "timeout", null, "platform")]
+    [Arguments("net7.0", null, "it did not build", "platform")]
+    [Arguments("net6.0", "started", null, "complete")]
+    [Arguments("net10.0", "failed", null, "incomplete")]
+    [Arguments("net8.0", "timeout", null, "incomplete")]
+    [Arguments("net10.0", "skipped", null, "program")]
+    public async Task AHostTheProbeCannotRunForItsPlatform_IsNoIncompleteInventory_ButOneThatFailsOnTheProbesOwnRuntimeIs(string framework, string? status, string? buildError, string expected)
+    {
+        var inventory = new InventoryDocument
+        {
+            Tool = "test",
+            Projects = [new ProjectInfo { Path = "Host/Host.csproj", Name = "Host", Kind = "web", InSolution = true, OutputType = "Exe", TargetFrameworks = [framework] }],
+            Hosts =
+            [
+                new HostInfo
+                {
+                    Service = "host",
+                    Project = "Host/Host.csproj",
+                    BuildError = buildError,
+                    Runtime = status is null ? null : new ProbeOutput { Status = status, Errors = status == "started" ? [] : [ProbeError.Of("probe", "no go")] },
+                },
+            ],
+        };
+
+        var state = Analyzer.HostStates(inventory, new AnalysisOptions()).Single();
+
+        await Assert.That(state.State).IsEqualTo(expected);
+        if (expected == "platform")
+        {
+            await Assert.That(state.Why).Contains(framework);
+            await Assert.That(Analyzer.PlatformNotes([state])).IsEquivalentTo([$"host was not probed: {state.Why}; its entries are what the source says."]);
+        }
+    }
+
+    [Test]
+    public async Task TheInventoryOfEveryKind_IsTakenWithoutError_AndLosesNoProject()
+    {
+        using var fixture = new Fixture(
+            ("All.slnx", Fixture.Solution("Web/Web.csproj", "Tool/Tool.csproj", "Offer/Offer.csproj", "Desk/Desk.csproj", "Fn/Fn.csproj", "Calc/Calc.fsproj", "Offer.Tests/Offer.Tests.csproj")),
+            ("Web/Web.csproj", Fixture.Executable()),
+            ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build(); app.MapGet(\"/\", () => \"ok\"); app.Run();"),
+            ("Tool/Tool.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk")),
+            ("Tool/Program.cs", "Console.WriteLine(1);"),
+            ("Offer/Offer.csproj", Fixture.Project()),
+            ("Offer/Greeter.cs", Library),
+            ("Desk/Desk.csproj", Fixture.Project(body: "<PropertyGroup><OutputType>WinExe</OutputType></PropertyGroup>")),
+            ("Desk/Program.cs", "internal static class Program { private static void Main() { } }"),
+            ("Fn/Fn.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk")),
+            ("Fn/Program.cs", "Console.WriteLine(2);"),
+            ("Calc/Calc.fsproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Calc.fs" /></ItemGroup></Project>"""),
+            ("Calc/Calc.fs", "module Calc\nlet add a b = a + b\n"),
+            ("Offer.Tests/Offer.Tests.csproj", Fixture.Project(body: "<PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>")),
+            ("Offer.Tests/Tests.cs", "public class Tests { }"));
+
+        var inventory = await Fixture.StaticInventoryAsync(fixture["All.slnx"]);
+
+        await Assert.That(inventory.Projects.Select(p => (p.Name, p.Kind))).IsEquivalentTo(
+            [("Web", "web"), ("Tool", "console"), ("Offer", "library"), ("Desk", "client"), ("Fn", "console"), ("Calc", "library"), ("Offer.Tests", "test")]);
+        await Assert.That(inventory.Errors).IsEmpty();
+        await Assert.That(inventory.Hosts.Select(h => h.Project).Order(StringComparer.Ordinal))
+            .IsEquivalentTo(["Fn/Fn.csproj", "Tool/Tool.csproj", "Web/Web.csproj"]);
+        await Assert.That(inventory.Deployment.Notes).Contains("Client applications, not services: Desk.");
+    }
+}
