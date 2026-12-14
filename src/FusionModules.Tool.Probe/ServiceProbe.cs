@@ -31,6 +31,7 @@ internal static class ServiceProbe
         string? environmentName = null;
         var isWeb = false;
         var buildingThread = -1;
+        var buildStarted = false;
         var entryPointCompleted = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         // HostBuilt, seen on the entry point's own thread before Build() returns — before the
@@ -50,6 +51,8 @@ internal static class ServiceProbe
             stopApplication: false,
             configureHostBuilder: builder =>
             {
+                // HostBuilding: Build() has been called and began.
+                buildStarted = true;
                 if (builder is not IHostBuilder hostBuilder)
                 {
                     result.Errors.Add(ProbeError.Of("build", $"HostBuilding passed a {builder.GetType().FullName}, not an IHostBuilder."));
@@ -88,7 +91,9 @@ internal static class ServiceProbe
         }
         catch (Exception exception)
         {
-            result.Errors.Add(ProbeError.From("build", exception));
+            // An exception out of the entry point before Build() was called is the program's own code failing — the
+            // host was never built, so it did not fail to build; one after HostBuilding is the build's.
+            result.Errors.Add(ProbeError.From(buildStarted ? "build" : "program", exception));
         }
 
         result.EnvironmentName = environmentName;

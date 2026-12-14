@@ -167,6 +167,56 @@ public class EndToEndTests
         await Assert.That(runtime.Errors.Single(e => e.Stage == "output").Detail!).Contains("Не удалось подключиться к серверу — ошибка сокета");
     }
 
+    /// <summary>A program that throws in its own code before it calls Build() did not fail to build: the error is the program's, and says so.</summary>
+    [Test]
+    public async Task AProgramThatThrowsBeforeBuild_IsAnErrorOfTheProgram_NotOfTheBuild()
+    {
+        using var fixture = new Fixture(
+            ("Api/Api.csproj", Fixture.Executable()),
+            ("Api/Program.cs", """
+                var builder = WebApplication.CreateBuilder(args);
+                var key = builder.Configuration["Jwt:Key"];
+                builder.Services.AddSingleton(Convert.FromBase64String(key!));
+                var app = builder.Build();
+                app.Run();
+                """));
+
+        var document = await RunAsync(fixture["Api/Api.csproj"], $"before-build-{Path.GetFileName(fixture.Root)}");
+
+        var runtime = document.Hosts.Single().Runtime!;
+        await Assert.That(runtime.Status).IsEqualTo("failed");
+        var error = runtime.Errors.Single(e => e.Stage is "program" or "build");
+        await Assert.That(error.Stage).IsEqualTo("program");
+        await Assert.That(error.Type).IsEqualTo("System.ArgumentNullException");
+    }
+
+    /// <summary>Build() itself throwing is the build's error.</summary>
+    [Test]
+    public async Task AHostWhoseBuildThrows_IsAnErrorOfTheBuild()
+    {
+        using var fixture = new Fixture(
+            ("Api/Api.csproj", Fixture.Executable()),
+            ("Api/Program.cs", """
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Host.UseDefaultServiceProvider(options => options.ValidateOnBuild = true);
+                builder.Services.AddSingleton<Api.Needs>();
+                var app = builder.Build();
+                app.Run();
+
+                namespace Api
+                {
+                    public interface IMissing;
+                    public sealed class Needs(IMissing missing) { public IMissing Missing => missing; }
+                }
+                """));
+
+        var document = await RunAsync(fixture["Api/Api.csproj"], $"build-throws-{Path.GetFileName(fixture.Root)}");
+
+        var runtime = document.Hosts.Single().Runtime!;
+        await Assert.That(runtime.Status).IsEqualTo("failed");
+        await Assert.That(runtime.Errors.Single(e => e.Stage is "program" or "build").Stage).IsEqualTo("build");
+    }
+
     /// <summary>The inventory of a fixture's host twice, in one work directory: the progress lines of each run.</summary>
     private static async Task<(InventoryDocument First, List<string> FirstLog, InventoryDocument Second, List<string> SecondLog)> TwiceAsync(Fixture fixture, string workName)
     {

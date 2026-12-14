@@ -233,6 +233,11 @@ writing leaves no half a result; one that cannot be read anyway is that host's e
 
 ### What it does when the application does not cooperate
 
+- **Code before `Build()` throws** — a setting read as if it were there (`Convert.FromBase64String`
+  of a key the configuration does not have), a registration extension that binds options. The host
+  was never built: `status` is `failed`, there are no registrations to report, and the exception is
+  in `errors` with stage `program` — the application's own code, not the build. A `build` error is
+  `Build()` itself throwing (a container that does not validate).
 - **Code between `Build()` and `Run()` throws** — a migration with no database, a seed with no
   broker, a bus without its license. The registrations were captured at HostBuilding and are
   reported; `status` is `built` and the exception is in `errors` with stage `startup`. The
