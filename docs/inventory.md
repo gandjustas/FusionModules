@@ -696,3 +696,10 @@ probes there (`convert/`). The solution itself builds in place; delete the folde
 A host with the same key is not probed again, in `inventory` and in `convert` alike. A probe kept
 without the statements' facts that `convert` needs runs only the instrumented probe. `--no-cache`
 probes every host anew.
+
+Only a probe that reached its own result is kept. One whose process was cut off — killed by the
+tool's timeout, by the tool's own end or from outside, or exited without writing its result — is no
+finding about the host and is taken again by the next run. A host that failed in the probe's own
+words (it threw after `Build()`, or did not start in time) is a finding and is kept like any other
+probe: when what it failed on lies outside the key (a database that was not running), `--no-cache`
+takes it anew.

@@ -131,6 +131,12 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
             Link(Path.GetDirectoryName(targetPath)!, directory, [name, Path.ChangeExtension(name, ".pdb")]);
 
             var marked = await HostProber.ProbeAsync(project, host.Service, "service", host.Environment ?? new SortedDictionary<string, string>(StringComparer.Ordinal), workspace, options, cancellationToken, instrumented: output);
+            // The instrumented run was cut off: neither probe of this host is a finding to keep.
+            if (marked.Interrupted)
+            {
+                ordinary.Interrupted = true;
+            }
+
             if (marked.StatementsNote is { } note)
             {
                 return note;
