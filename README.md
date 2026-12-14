@@ -175,6 +175,37 @@ after.json --compare fusion-modules-inventory.json` checks that each step change
 composes, and `dotnet modules topology fusion-modules-inventory.json <services…>` tells what one
 host composing those services would fail on, and what to do about each, before it exists.
 
+### `dotnet modules evaluate` (preview)
+
+A system that is to be split is measured first, and the boundaries are drawn from the measures
+rather than guessed. `evaluate` walks the calls from where the application is entered and says how
+coupled and how cohesive the code is by project, folder, file and type, and which cut of that tree
+keeps the most links inside its modules. It works on any kind of solution: a web or worker host is
+entered at what it maps and starts; a console program and a client application (WPF, Windows
+Forms, MAUI, Blazor WebAssembly) at their `Main`, and a client at the handlers of its events too;
+Azure Functions at their `[Function]` methods; and a solution of libraries at the open members of
+the libraries nothing else in it references. The inventory is taken first and decides where an
+interface call goes; `--no-inventory` reads the source alone, and a host that cannot be probed
+(.NET Framework, an old `netcoreapp`) is read that way and said to be. Where the entries come from
+is in the report's Entries section. After a step, `--compare` against the step before says what it
+changed. `evaluate` only reads: it changes no file of the solution. (`evaluate` measures the
+structure of the code; [`topology`](docs/inventory.md#previewing-a-topology) checks whether hosts
+can merge.)
+
+```
+dotnet modules evaluate MySolution.slnx -o fusion-modules/steps/00-main --label main
+dotnet modules evaluate MySolution.slnx -o fusion-modules/steps/01-orders --label orders --compare fusion-modules/steps/00-main
+```
+
+- **0** — the report is written (a project that could not be read, in another language than C#,
+  or not probed because of its platform is a line in its notes).
+- **4** — nothing written: a wrong command line, an inventory that is not complete, or no project
+  that could be read (a solution of tests only: `--include-tests`).
+
+These are previews. The numbers are the numbers for the inventory they were taken with, and what
+they do not promise is in the Known limits of [docs/evaluate.md](docs/evaluate.md#known-limits);
+read them before you move code.
+
 ### `dotnet modules join` (preview)
 
 Once convert exits 0, `join` puts the converted services into one host, each as a module: it makes

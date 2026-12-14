@@ -447,7 +447,7 @@ Every [inventory option](inventory.md#usage) applies as well — `-c`, `-f`, `--
 | Code | Meaning |
 |---|---|
 | 0 | The report is written. Projects that could not be read are lines in its Notes (`Not read — …`); a solution that was read in part is still a result. |
-| 4 | Nothing is written: the command line is wrong (`--objective` not one of three, `--inventory` with `--no-inventory`); the path or the inventory file cannot be read; a host's inventory is not complete and `--allow-partial-inventory` or `--no-inventory` is not given; **no project could be read**; or some could not and **no entry reaches any code of the rest** — the report would say the solution is empty, and the error lines (the first three) are what is printed instead. |
+| 4 | Nothing is written: the command line is wrong (`--objective` not one of three, `--inventory` with `--no-inventory`); the path or the inventory file cannot be read; a host's inventory is not complete and `--allow-partial-inventory` or `--no-inventory` is not given; **no project could be read** (a solution of test projects only says so and names `--include-tests`); or some could not and **no entry reaches any code of the rest** — the report would say the solution is empty, and the error lines (the first three) are what is printed instead. |
 
 ## The report
 
@@ -457,8 +457,8 @@ Markdown follows:
 | Section | |
 |---|---|
 | `step` | `label`, and `commit`: the solution's, with `-dirty` for changes not committed. |
-| `inventory` | `source` (`probe`, `file`, `none`), `partial`, each host with how its inventory went, and how many abstract calls were resolved to what the container registers and how many to every implementation. |
-| `entries` | By kind; each entry with its file and line; the programs entered at `Main`; the inventory entries the source has no node for. |
+| `inventory` | `source` (`probe`, `file`, `none`), `partial`, each host with how its inventory went (`complete`, `partial`, `program`, `static`, `platform`, `incomplete`), and how many abstract calls were resolved to what the container registers and how many to every implementation. |
+| `entries` | By kind; each entry with its file and line; the programs entered at `Main`; the inventory entries the source has no node for. When a program's `Main` (always), a library's open members, a client's handlers or a function is among the entries: `sources`, a sentence for each kind, and `byProject`, the entries of each project. Absent otherwise. |
 | `totals` | Projects, types and members reached, links; the propagation cost and the types it is over. |
 | `levels` | Each level's profile — with the entries' footprint and the share of links through abstraction — and, where its modules use each other in a cycle, the links that hold it. |
 | `front` | The front's cuts — modules, coupling, cohesive links — with the knee among them. |
@@ -541,6 +541,34 @@ What `evaluate` does not see, and what its numbers do not prove.
 - **A generator compiled against a newer Roslyn than the tool's** does not load; the project is
   read without what it generates, and the notes say so.
 
+**What an entry is, for each kind of project** ([Entries](#entries))
+- **A library's entries are its open members, and only the surface's.** In a solution with no
+  program for a library, what a library offers is what its open members run; the libraries
+  measured that way are those nothing else in the solution references. A library that another
+  project of the solution references (a facade over a core library, say) is measured through the
+  code its dependents' entries reach, so the core's own open members that nothing in the surface
+  calls are "not reached". FusionMapper is the example: its `Testing` project references the core,
+  so the surface is `Testing`. Which libraries are the surface is a rule of the tool, not a fact
+  about the solution; the report names them.
+- **An open member is not a use.** A member that the library's callers never call is an entry like
+  the rest: this measures the code behind what could be called, not what is called.
+- **A client application is entered at what the source shows.** The entry point, the routable
+  components, and the methods with the shape of an event handler. What XAML, `.axaml`, `.razor`
+  markup or a designer file wires to a control, a page a shell navigates to by name, commands bound
+  in markup, and the generated `InitializeComponent` are not in the code that was read, so most of
+  a client's code is "not reached" (eShop's `ClientApp`: 1 of its types). A method that has the
+  shape of a handler but is called by nothing is still an entry. Code of a platform other than the
+  one the project is evaluated for (`Platforms/Android/…` in a MAUI project) is not compiled in.
+- **A function is an entry by its attribute.** Triggers, bindings and the isolated worker's
+  middleware are not read; a function that the Functions host runs by a name in configuration
+  (`function.json`) and not by an attribute is not an entry.
+- **A host that cannot be probed is read from its source alone.** .NET Framework, and
+  `netcoreapp3.1` to `net7.0` that did not start on the newer runtime, are state `platform`: the
+  report says so, and what only the container knows (the registrations, the endpoints a startup
+  maps) is missing, as with `--no-inventory`.
+- **Only C# is read.** An F# or Visual Basic project is a line in the notes, and what it declares is
+  unknown to the walk; a C# project's calls into it resolve to nothing.
+
 **What the inventory changes**
 - **The numbers depend on the inventory** — complete, partial or none (the example above). With
   none, entries the source cannot see are missed, an interface call goes to every implementation,
@@ -591,6 +619,9 @@ What `evaluate` does not see, and what its numbers do not prove.
 **Where it was tried**
 - **On Windows only.** `evaluate` has been run there and nowhere else.
 - **On open solutions**, from their sources, with and without an inventory, among them
-  MyWarehouse, VerticalSliceArchitecture, eShop, and chapters of evolutionary-architecture-by-example.
+  MyWarehouse, VerticalSliceArchitecture, eShop, FusionMapper (libraries and a console program),
+  and chapters of evolutionary-architecture-by-example. Client applications and Azure Functions
+  were tried on small projects written for the tests, and on eShop's MAUI project; not on a WPF,
+  Windows Forms or Functions application of its own.
   Where a solution needs a package feed that is not public (two of Fitnet's chapters), no project
   is read and the command stops with exit 4 and the first errors.
