@@ -8,6 +8,45 @@ namespace FusionModules.Tool.Tests;
 /// </summary>
 public class JoinLibraryTests
 {
+    /// <summary>
+    /// The analyzers report a round's diagnostics as their threads finish, another order each run; the fixes are applied, and the note
+    /// of them lists them, in the order of file and place — whatever order they came in.
+    /// </summary>
+    [Test]
+    public async Task TheDiagnosticsOfARound_AreFixedInTheOrderOfFileAndPlace_WhateverOrderTheyComeIn()
+    {
+        var descriptor = new Microsoft.CodeAnalysis.DiagnosticDescriptor("MOD0001", "t", "Type '{0}' is public", "c", Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, true);
+        var b = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("class B1 { } class B2 { }", path: "/p/B.cs");
+        var a = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("class A1 { } class A2 { }", path: "/p/A.cs");
+        Microsoft.CodeAnalysis.Diagnostic At(Microsoft.CodeAnalysis.SyntaxTree tree, int start, string name) =>
+            Microsoft.CodeAnalysis.Diagnostic.Create(descriptor, Microsoft.CodeAnalysis.Location.Create(tree, new Microsoft.CodeAnalysis.Text.TextSpan(start, 2)), name);
+        var expected = new[] { At(a, 0, "A1"), At(a, 12, "A2"), At(b, 0, "B1"), At(b, 12, "B2") };
+
+        foreach (var permutation in Permutations(expected))
+        {
+            var ordered = Joiner.InFixOrder(permutation);
+            await Assert.That(ordered.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)))
+                .IsEquivalentTo(expected.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        }
+    }
+
+    private static IEnumerable<T[]> Permutations<T>(T[] items)
+    {
+        if (items.Length <= 1)
+        {
+            yield return items;
+            yield break;
+        }
+
+        for (var i = 0; i < items.Length; i++)
+        {
+            foreach (var rest in Permutations([.. items.Where((_, index) => index != i)]))
+            {
+                yield return [items[i], .. rest];
+            }
+        }
+    }
+
     private static ProjectInfo Service(string name) => new() { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name, OutputType = "Exe" };
 
     [Test]
