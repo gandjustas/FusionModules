@@ -1,0 +1,188 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace FusionModules.Tool;
+
+/// <summary>
+/// What the source says about a symbol, by the framework's own names: where requests, messages and
+/// timers come in, and what a generator or dotnet ef wrote.
+/// </summary>
+internal static class CodeFacts
+{
+    private static readonly HashSet<string> FilterInterfaces = new(StringComparer.Ordinal)
+    {
+        "IActionFilter", "IAsyncActionFilter", "IResultFilter", "IAsyncResultFilter", "IAlwaysRunResultFilter", "IAsyncAlwaysRunResultFilter",
+        "IExceptionFilter", "IAsyncExceptionFilter", "IAuthorizationFilter", "IAsyncAuthorizationFilter", "IResourceFilter", "IAsyncResourceFilter",
+        "IPageFilter", "IAsyncPageFilter", "IEndpointFilter",
+    };
+
+    /// <summary>The same for the symbol in source and the one another compilation sees: the assembly, because two programs' top-level <c>Program</c> would otherwise be one.</summary>
+    public static string Id(ISymbol symbol) =>
+        $"{symbol.ContainingAssembly?.Name}|{symbol.GetDocumentationCommentId() ?? $"{symbol.Kind}:{symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}"}";
+
+    /// <summary>Whether the type's namespace and metadata name are <paramref name="metadataName"/>, compared from the end, so that no name is built for each type asked.</summary>
+    public static bool HasMetadataName(ITypeSymbol type, string metadataName)
+    {
+        var name = type.MetadataName;
+        if (!metadataName.EndsWith(name, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var end = metadataName.Length - name.Length;
+        for (var ns = type.ContainingNamespace; ns is { IsGlobalNamespace: false }; ns = ns.ContainingNamespace)
+        {
+            // A dot, and then the namespace's own name.
+            if (end == 0 || metadataName[end - 1] != '.' || end - 1 < ns.Name.Length || !metadataName.AsSpan(end - 1 - ns.Name.Length, ns.Name.Length).SequenceEqual(ns.Name))
+            {
+                return false;
+            }
+
+            end -= 1 + ns.Name.Length;
+        }
+
+        return end == 0;
+    }
+
+    public static bool DerivesFrom(INamedTypeSymbol type, string metadataName)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (HasMetadataName(current.OriginalDefinition, metadataName))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool Implements(INamedTypeSymbol type, string metadataName) =>
+        type.AllInterfaces.Any(i => HasMetadataName(i.OriginalDefinition, metadataName));
+
+    /// <summary>What kind of entry a declared method is, if any.</summary>
+    public static string? EntryOf(IMethodSymbol method)
+    {
+        var type = method.ContainingType;
+        if (method.MethodKind != MethodKind.Ordinary || method.IsStatic || type is null)
+        {
+            return null;
+        }
+
+        var isPublic = method.DeclaredAccessibility == Accessibility.Public;
+        if (isPublic && IsController(type) && !method.GetAttributes().Any(a => a.AttributeClass?.Name == "NonActionAttribute"))
+        {
+            return "endpoint";
+        }
+
+        if (isPublic && (DerivesFrom(type, "Microsoft.AspNetCore.SignalR.Hub") || DerivesFrom(type, "Microsoft.AspNetCore.SignalR.Hub`1")))
+        {
+            return "hub";
+        }
+
+        if (DerivesFrom(type, "Microsoft.AspNetCore.Mvc.RazorPages.PageModel") && method.Name.StartsWith("On", StringComparison.Ordinal))
+        {
+            return "page";
+        }
+
+        // A gRPC service overrides the methods of the base the proto compiler generated.
+        if (method.IsOverride && type.BaseType?.GetAttributes().Any(a => a.AttributeClass?.Name == "BindServiceMethodAttribute") == true)
+        {
+            return "grpc";
+        }
+
+        if (method.Name is "ExecuteAsync" or "StartAsync" && Implements(type, "Microsoft.Extensions.Hosting.IHostedService"))
+        {
+            return "hosted";
+        }
+
+        if (method.Name is "Handle" or "HandleAsync" or "Consume" or "ConsumeAsync" && type.AllInterfaces.Any(IsEventHandler))
+        {
+            return "event";
+        }
+
+        return null;
+    }
+
+    public static bool IsController(INamedTypeSymbol type) =>
+        DerivesFrom(type, "Microsoft.AspNetCore.Mvc.ControllerBase") ||
+        type.GetAttributes().Any(a => a.AttributeClass?.Name is "ApiControllerAttribute" or "ControllerAttribute");
+
+    /// <summary>
+    /// A message handler's interface: MediatR's notifications, MassTransit's consumers, NServiceBus,
+    /// and the usual hand-written <c>I…EventHandler&lt;T&gt;</c>. An event is an entry of its own:
+    /// the code that publishes it does not reach its handlers, which is what lets two modules talk
+    /// through it.
+    /// </summary>
+    public static bool IsEventHandler(INamedTypeSymbol @interface) =>
+        @interface.IsGenericType && (@interface.Name is "INotificationHandler" or "IConsumer" or "IHandleMessages" ||
+                                     @interface.Name.EndsWith("EventHandler", StringComparison.Ordinal));
+
+    /// <summary>The request a mediator's handler serves: a request belongs to the use case that sends it.</summary>
+    public static ITypeSymbol? RequestOf(IMethodSymbol method)
+    {
+        if (method.Name is not ("Handle" or "HandleAsync" or "Execute" or "ExecuteAsync") || method.ContainingType is null)
+        {
+            return null;
+        }
+
+        return method.ContainingType.AllInterfaces
+            .FirstOrDefault(i => i.IsGenericType && !IsEventHandler(i) && i.Name is "IRequestHandler" or "ICommandHandler" or "IQueryHandler")
+            ?.TypeArguments[0];
+    }
+
+    /// <summary>A type the pipeline constructs and calls: its construction is the entry.</summary>
+    public static string? TypeEntry(INamedTypeSymbol type)
+    {
+        if (type.IsAbstract || type.TypeKind != TypeKind.Class)
+        {
+            return null;
+        }
+
+        if (DerivesFrom(type, "Microsoft.AspNetCore.Authentication.AuthenticationHandler`1"))
+        {
+            return "authentication";
+        }
+
+        if (Implements(type, "Microsoft.AspNetCore.Diagnostics.IExceptionHandler"))
+        {
+            return "exception-handler";
+        }
+
+        if (Implements(type, "Microsoft.AspNetCore.Http.IMiddleware") || IsConventionalMiddleware(type))
+        {
+            return "middleware";
+        }
+
+        if (type.AllInterfaces.Any(i => FilterInterfaces.Contains(i.Name) && i.ContainingNamespace?.ToDisplayString() is "Microsoft.AspNetCore.Mvc.Filters" or "Microsoft.AspNetCore.Http"))
+        {
+            return "filter";
+        }
+
+        if (DerivesFrom(type, "System.Net.Http.DelegatingHandler"))
+        {
+            return "http-handler";
+        }
+
+        if (DerivesFrom(type, "Microsoft.AspNetCore.Components.ComponentBase") && type.GetAttributes().Any(a => a.AttributeClass?.Name == "RouteAttribute"))
+        {
+            return "component";
+        }
+
+        return Implements(type, "Microsoft.Extensions.Hosting.IHostedService") ? "hosted" : null;
+    }
+
+    /// <summary>A middleware by convention: a constructor taking the next RequestDelegate, and Invoke(HttpContext).</summary>
+    public static bool IsConventionalMiddleware(INamedTypeSymbol type) =>
+        type.InstanceConstructors.Any(c => c.Parameters.Any(p => p.Type.Name == "RequestDelegate")) &&
+        type.GetMembers().OfType<IMethodSymbol>().Any(IsMiddlewareInvoke);
+
+    public static bool IsMiddlewareInvoke(IMethodSymbol method) =>
+        method is { Name: "Invoke" or "InvokeAsync", IsStatic: false } && method.Parameters.FirstOrDefault()?.Type.Name == "HttpContext";
+
+    /// <summary>Types that are not the application's code: what a generator or dotnet ef wrote.</summary>
+    public static bool IsExcluded(INamedTypeSymbol type) =>
+        type.GetAttributes().Any(a => a.AttributeClass?.Name is "GeneratedCodeAttribute" or "CompilerGeneratedAttribute") ||
+        DerivesFrom(type, "Microsoft.EntityFrameworkCore.Migrations.Migration") ||
+        DerivesFrom(type, "Microsoft.EntityFrameworkCore.Infrastructure.ModelSnapshot");
+}

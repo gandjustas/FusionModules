@@ -91,6 +91,7 @@ internal static class Program
         Usage: dotnet modules inventory [path] [options]
                dotnet modules compare <before.json> <after.json> [--merged <host> <service>...]
                dotnet modules topology <inventory.json> [<service>...] [--pairs]
+               dotnet modules evaluate [path] [options]
                dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
                dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
@@ -192,6 +193,35 @@ internal static class Program
         what fails requests, what to reconcile — before anyone builds it. All hosts when none is
         named. Exit code 2 when it would fail startup.
           --pairs                  One line per pair of hosts instead: which ones merge cleanly.
+
+        evaluate: how coupled and how cohesive the code is as it is laid out now — by project, folder,
+        file and type, along the calls that run from where requests, messages and timers come in — and
+        the cut of that tree with the most cohesive links. Takes an inventory first (every inventory
+        option above applies, but -o and --compare), then reads the source. Exit code 0 the report is
+        written, with the projects it could not read in its notes; 4 the command line or its input is
+        wrong, an inventory is not complete, or no project could be read and nothing was measured.
+          --inventory <file>       Use an inventory taken before instead of taking one.
+          --no-inventory           No build and no probe: the entries are what the source says.
+          --allow-partial-inventory  Measure though a host did not build or start.
+          --no-restore             Do not restore before reading the source.
+          --include-tests          Read the test projects too.
+          --include <glob>         Read only the projects whose name or path matches. Repeatable.
+          --exclude <glob>         Leave these projects out. Repeatable.
+          --objective <o>          pareto (default): the cut with the most cohesive links; modularity
+                                   or mq: the best acyclic cut by that measure.
+          --format <md|json>       What to write. Repeatable. Default: md to standard output; both
+                                   into a directory.
+          -o, --output <file|dir>  A file for one format, or a directory for evaluate.md and
+                                   evaluate.json.
+          --detail <d>             How far down the Markdown shows the forest: folders (default),
+                                   files or types.
+          --label <text>           Name this evaluation: a step of a migration.
+          --compare <file|dir>     An earlier evaluate.json, or its directory: what changed since.
+          --underused-below <s>    A reference is thin when the dependent names less than this share
+                                   of the types of the dependency it can see: 0.1 (default) or 10%.
+          -v, --verbose            What the analysis does as it does it, on standard error.
+
+        evaluate measures the structure of the code; topology checks whether hosts can merge.
         """;
 
     private static async Task<int> Main(string[] args)
@@ -243,6 +273,7 @@ internal static class Program
                 "convert" => await ConvertAsync(ParseConvert(args[1..])),
                 "join" => await JoinAsync(ParseJoin(args[1..])),
                 "markers" => MarkersCommand(args[1..]),
+                "evaluate" => await EvaluateAsync(ParseEvaluate(args[1..])),
                 _ => throw new UsageException($"Unknown command '{args[0]}'."),
             };
         }
@@ -262,10 +293,15 @@ internal static class Program
             await Console.Error.WriteLineAsync(exception.Message);
             return InputError(args);
         }
+        catch (AnalysisException exception)
+        {
+            await Console.Error.WriteLineAsync(exception.Message);
+            return InputError(args);
+        }
     }
 
-    /// <summary>An input error's exit code: convert's 1 says markers are left, so its input errors are 4; the other commands' are 1.</summary>
-    private static int InputError(string[] args) => args.Length > 0 && args[0] is "convert" or "join" ? 4 : 1;
+    /// <summary>An input error's exit code: convert's 1 says markers are left, so its input errors are 4, and those of join and evaluate with them; the other commands' are 1.</summary>
+    private static int InputError(string[] args) => args.Length > 0 && args[0] is "convert" or "join" or "evaluate" ? 4 : 1;
 
     internal static string Version =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
@@ -457,6 +493,24 @@ internal static class Program
         return comparison.Same ? 0 : 2;
     }
 
+    private static async Task<int> EvaluateAsync(EvaluateOptions options)
+    {
+        // Read first: a wrong path should not cost the analysis.
+        var earlier = options.Compare is null ? null : await Evaluate.ReadAsync(options.Compare);
+        var (log, verbose) = Logs(options);
+        // The test projects are read for the references they make (the radius of a change), and are not measured.
+        options.KeepTestSources = true;
+        var analysis = await Analyzer.RunAsync(options, options.Objective, log, verbose);
+        var document = Evaluate.Report(analysis, options);
+        document.Comparison = earlier is null ? null : Evaluate.Compare(earlier, document);
+        await Reports.WriteAsync(options.Formats, options.Output, Evaluate.FileName, document, writer => EvaluateWriter.Write(writer, document, options.Detail), log);
+        return 0;
+    }
+
+    private static (Action<string> Log, Action<string> Verbose) Logs(AnalysisOptions options) =>
+        (options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message),
+         options.Verbose ? message => Console.Error.WriteLine(message) : _ => { });
+
     private static async Task<int> TopologyAsync(TopologyOptions options)
     {
         var inventory = await ReadAsync(options.Inventory);
@@ -495,6 +549,80 @@ internal static class Program
             throw new InventoryInputException($"{path} is not an inventory: {exception.Message}");
         }
     }
+
+    internal static EvaluateOptions ParseEvaluate(string[] args)
+    {
+        var options = new EvaluateOptions();
+        ParseAnalysis(args, options, (argument, value) =>
+        {
+            switch (argument)
+            {
+                case "--objective": options.Objective = OneOf(argument, value(), "pareto", "modularity", "mq"); return true;
+                case "--detail": options.Detail = OneOf(argument, value(), "folders", "files", "types"); return true;
+                case "--label": options.Label = value(); return true;
+                case "--compare": options.Compare = value(); return true;
+                case "--underused-below": options.UnderusedBelow = Share(argument, value()); return true;
+                default: return false;
+            }
+        });
+        return options;
+    }
+
+    /// <summary>A share, as a fraction (0.1) or in percent (10%): above 0 and at most 1.</summary>
+    private static double Share(string argument, string value)
+    {
+        var percent = value.EndsWith('%');
+        return double.TryParse(percent ? value[..^1] : value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) &&
+            (percent ? number / 100 : number) is > 0 and <= 1 and var share
+            ? share
+            : throw new UsageException($"{argument} expects a share above 0 and at most 1 (0.1, or 10%), not '{value}'.");
+    }
+
+    /// <summary>
+    /// What evaluate's options are: its own first, then the analysis', and what is left is the
+    /// inventory's — its path and how its hosts are built and probed.
+    /// </summary>
+    private static void ParseAnalysis(string[] args, AnalysisOptions options, Func<string, Func<string>, bool> own)
+    {
+        var inventory = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            var argument = args[i];
+            string Value() => NextValue(args, ref i);
+            if (own(argument, Value))
+            {
+                continue;
+            }
+
+            switch (argument)
+            {
+                case "--inventory": options.InventoryFile = Value(); break;
+                case "--no-inventory": options.NoInventory = true; break;
+                case "--allow-partial-inventory": options.AllowPartialInventory = true; break;
+                case "--no-restore": options.NoRestore = true; break;
+                case "--include-tests": options.IncludeTests = true; break;
+                case "--include": options.Include.Add(Value()); break;
+                case "--exclude": options.Exclude.Add(Value()); break;
+                case "--format": options.Formats.Add(OneOf(argument, Value(), "md", "json")); break;
+                case "-o" or "--output": options.Output = Value(); break;
+                case "-v" or "--verbose": options.Verbose = true; break;
+                default: inventory.Add(argument); break;
+            }
+        }
+
+        options.Inventory = Parse([.. inventory]);
+        if (options.InventoryFile is not null && options.NoInventory)
+        {
+            throw new UsageException("--inventory and --no-inventory exclude each other.");
+        }
+    }
+
+    /// <summary>The value of the option at <paramref name="i"/>: the argument after it, which the index moves to.</summary>
+    private static string NextValue(string[] args, ref int i) =>
+        i + 1 < args.Length ? args[++i] : throw new UsageException($"{args[i]} needs a value.");
+
+    private static string OneOf(string argument, string value, params string[] allowed) =>
+        allowed.Contains(value, StringComparer.Ordinal) ? value : throw new UsageException($"{argument} expects {string.Join(", ", allowed[..^1])} or {allowed[^1]}, not '{value}'.");
 
     internal static CompareOptions ParseCompare(string[] args)
     {

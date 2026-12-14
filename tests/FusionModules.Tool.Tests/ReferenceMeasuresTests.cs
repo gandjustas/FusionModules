@@ -1,0 +1,417 @@
+using System.Text.Json;
+using FusionModules.Tool.Probe;
+
+namespace FusionModules.Tool.Tests;
+
+/// <summary>The radius of a change and the use of each project reference: fixtures with a known answer.</summary>
+public class ReferenceMeasuresTests
+{
+    private const string CoreSource = """
+        namespace Core;
+        public class Thing { public static int Value() => 1; }
+        public class Other { public static int Value() => 2; }
+        """;
+
+    private static Code.Project Core() => Code.Library("Core", [], ("Core.cs", CoreSource));
+
+    /// <summary>App → Mid → Core: Mid calls Core, App calls Mid.</summary>
+    private static Code.Project[] Chain() =>
+    [
+        Core(),
+        Code.Library("Mid", ["Core"], ("Wrapper.cs", "namespace Mid; public static class Wrapper { public static int Run() => Core.Thing.Value(); }")),
+        Code.Program("App", ["Mid"], ("Program.cs", "Mid.Wrapper.Run();")),
+    ];
+
+    private static Code.Project[] Diamond() =>
+    [
+        Core(),
+        Code.Library("Left", ["Core"], ("L.cs", "namespace Left; public static class L { public static int Run() => Core.Thing.Value(); }")),
+        Code.Library("Right", ["Core"], ("R.cs", "namespace Right; public static class R { public static int Run() => Core.Other.Value(); }")),
+        Code.Program("App", ["Left", "Right"], ("Program.cs", "Left.L.Run(); Right.R.Run();")),
+    ];
+
+    private static RadiusReport Radius(params Code.Project[] projects) => ReferenceMeasures.Radius(Code.Analyze(projects));
+
+    private static UnderusedReport Usage(double threshold, params Code.Project[] projects) => ReferenceMeasures.Underused(Code.Analyze(projects), threshold);
+
+    private static string Distances(List<int> counts) => string.Join("/", counts);
+
+    private static string Markdown(EvaluateDocument document, string detail = "folders")
+    {
+        using var writer = new StringWriter();
+        EvaluateWriter.Write(writer, document, detail);
+        return writer.ToString();
+    }
+
+    private static EvaluateDocument Evaluation(Code.Project[] projects, double below = 0.1) =>
+        Evaluate.Report(Code.Analyze(projects), new EvaluateOptions { NoInventory = true, UnderusedBelow = below });
+
+    // ---- The radius of a change ----
+
+    [Test]
+    public async Task ChainOfProjects_EachProjectIsReachedByThoseAbove_AtTheirDistance()
+    {
+        var radius = Radius(Chain());
+
+        await Assert.That(radius.Projects.Select(p => p.Project)).IsEquivalentTo(["Core", "Mid", "App"]);
+        var core = radius.Projects.Single(p => p.Project == "Core");
+        await Assert.That(Distances(core.Dependents)).IsEqualTo("1/1");
+        await Assert.That(core.DependentsTotal).IsEqualTo(2);
+        await Assert.That(core.Farthest).IsEqualTo(2);
+        await Assert.That(Distances(radius.Projects.Single(p => p.Project == "Mid").Dependents)).IsEqualTo("1");
+        await Assert.That(radius.Projects.Single(p => p.Project == "App").DependentsTotal).IsEqualTo(0);
+
+        // The widest radius first.
+        await Assert.That(radius.Projects[0].Project).IsEqualTo("Core");
+
+        var totals = radius.Totals;
+        await Assert.That(totals.Projects).IsEqualTo(3);
+        await Assert.That(totals.References).IsEqualTo(2);
+        await Assert.That(totals.Depth).IsEqualTo(2);
+        await Assert.That(totals.MeanRadius).IsEqualTo(1.0);
+        await Assert.That(totals.MeanRadiusShare).IsEqualTo(0.5);
+        await Assert.That(totals.LargestRadius).IsEqualTo(2);
+        await Assert.That(totals.LargestRadiusProject).IsEqualTo("Core");
+        await Assert.That(totals.MedianDistance).IsEqualTo(1.0);
+        await Assert.That(totals.LargestDistance).IsEqualTo(2);
+        await Assert.That(totals.TestProjects).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Diamond_TheShortestWayCounts_AndAProjectIsCountedOnce()
+    {
+        var radius = Radius(Diamond());
+
+        var core = radius.Projects.Single(p => p.Project == "Core");
+        await Assert.That(Distances(core.Dependents)).IsEqualTo("2/1");
+        await Assert.That(core.DependentsTotal).IsEqualTo(3);
+        await Assert.That(radius.Totals.Depth).IsEqualTo(2);
+        await Assert.That(radius.Totals.MeanRadius).IsEqualTo((3 + 1 + 1 + 0) / 4.0);
+    }
+
+    [Test]
+    public async Task ADirectReferenceAndALongerWay_TheDistanceIsTheShorter()
+    {
+        // App references Core as well as Mid: Core's dependents are Mid and App at 1, and nobody at 2.
+        var radius = Radius(
+            Core(),
+            Code.Library("Mid", ["Core"], ("Wrapper.cs", "namespace Mid; public static class Wrapper { public static int Run() => Core.Thing.Value(); }")),
+            Code.Program("App", ["Core", "Mid"], ("Program.cs", "Mid.Wrapper.Run(); Core.Other.Value();")));
+
+        await Assert.That(Distances(radius.Projects.Single(p => p.Project == "Core").Dependents)).IsEqualTo("2");
+        await Assert.That(radius.Totals.Depth).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task TestProjects_AreReadForTheirReferences_AndAreLeftOutOfTheMeans()
+    {
+        var radius = Radius([
+            .. Chain(),
+            Code.Library("Core.Tests", ["Core"], ("T.cs", "namespace T1; public class A { public int V() => Core.Thing.Value(); }")),
+            Code.Library("App.Tests", ["App"], ("T.cs", "namespace T2; public class A { }")),
+        ]);
+
+        // Still three projects with code, and the radius of the chain.
+        await Assert.That(radius.Totals.Projects).IsEqualTo(3);
+        await Assert.That(radius.Totals.MeanRadius).IsEqualTo(1.0);
+        await Assert.That(radius.Totals.TestProjects).IsEqualTo(2);
+        await Assert.That(radius.Totals.WithoutTests).IsEqualTo(0);
+
+        var core = radius.Projects.Single(p => p.Project == "Core");
+        await Assert.That(Distances(core.Tests)).IsEqualTo("1/0/1");
+        await Assert.That(core.TestsTotal).IsEqualTo(2);
+        await Assert.That(core.NearestTest).IsEqualTo(1);
+        var mid = radius.Projects.Single(p => p.Project == "Mid");
+        await Assert.That(Distances(mid.Tests)).IsEqualTo("0/1");
+        await Assert.That(mid.NearestTest).IsEqualTo(2);
+        await Assert.That(radius.Projects.Single(p => p.Project == "App").NearestTest).IsEqualTo(1);
+        await Assert.That(radius.Totals.MedianNearestTest).IsEqualTo(1.0);
+    }
+
+    [Test]
+    public async Task WithoutTestProjects_NoProjectIsReachedByATest()
+    {
+        var radius = Radius(Chain());
+
+        await Assert.That(radius.Totals.WithoutTests).IsEqualTo(3);
+        await Assert.That(radius.Totals.MedianNearestTest).IsNull();
+        await Assert.That(radius.Projects.All(p => p.NearestTest is null)).IsTrue();
+    }
+
+    // ---- The use of each reference ----
+
+    [Test]
+    public async Task Chain_TheShareIsTheTypesNamedOverTheTypesVisible()
+    {
+        var usage = Usage(0.1, Chain());
+
+        var midToCore = usage.References.Single(r => r is { From: "Mid", To: "Core" });
+        await Assert.That(midToCore.Used).IsEqualTo(1);
+        await Assert.That(midToCore.Visible).IsEqualTo(2);
+        await Assert.That(midToCore.Share).IsEqualTo(0.5);
+        await Assert.That(midToCore.Status).IsEqualTo("used");
+        await Assert.That(usage.References.Single(r => r is { From: "App", To: "Mid" }).Share).IsEqualTo(1.0);
+
+        await Assert.That(usage.Totals.References).IsEqualTo(2);
+        await Assert.That(usage.Totals.MedianShare).IsEqualTo(0.75);
+        await Assert.That(usage.Totals.Below).IsEqualTo(0);
+        await Assert.That(usage.Totals.Unused).IsEqualTo(0);
+
+        // The least used first; Core shows Other, which nobody names.
+        await Assert.That(usage.References[0].From).IsEqualTo("Mid");
+        var core = usage.Exposure.Single(e => e.Project == "Core");
+        await Assert.That((core.Visible, core.Unnamed)).IsEqualTo((2, 1));
+        await Assert.That(usage.Exposure.Any(e => e.Project == "Mid")).IsTrue();
+        await Assert.That(usage.Exposure.Single(e => e.Project == "Mid").Unnamed).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AReferenceThatNamesNoTypeOfItsDependency_IsUnused()
+    {
+        var usage = Usage(0.1,
+            Code.Library("Used", [], ("A.cs", "namespace Used; public class A { public static int V() => 1; }")),
+            Code.Library("Extra", [], ("B.cs", "namespace Extra; public class B1 { } public class B2 { }")),
+            Code.Program("App", ["Used", "Extra"], ("Program.cs", "Used.A.V();")));
+
+        var extra = usage.References.Single(r => r is { From: "App", To: "Extra" });
+        await Assert.That((extra.Used, extra.Visible, extra.Share)).IsEqualTo((0, 2, 0.0));
+        await Assert.That(extra.Status).IsEqualTo("unused");
+        await Assert.That(usage.References[0]).IsEqualTo(extra);
+
+        await Assert.That(usage.Totals.References).IsEqualTo(2);
+        await Assert.That(usage.Totals.Unused).IsEqualTo(1);
+        await Assert.That(usage.Totals.Below).IsEqualTo(1);
+        await Assert.That(usage.Totals.MedianShare).IsEqualTo(0.5);
+        var exposure = usage.Exposure.Single(e => e.Project == "Extra");
+        await Assert.That((exposure.Visible, exposure.Unnamed, exposure.Share)).IsEqualTo((2, 2, 1.0));
+    }
+
+    [Test]
+    public async Task AReferenceForOneType_IsThinByTheThreshold_AndTheThresholdIsAnOption()
+    {
+        Code.Project[] projects =
+        [
+            Code.Library("Lib", [], ("L.cs", "namespace Lib; public class A { public static int V() => 1; } public class B { } public class C { } public class D { }")),
+            Code.Program("App", ["Lib"], ("Program.cs", "Lib.A.V();")),
+        ];
+
+        var usage = Usage(0.1, projects);
+        var row = usage.References.Single();
+        await Assert.That((row.Used, row.Visible, row.Share)).IsEqualTo((1, 4, 0.25));
+        await Assert.That(usage.Totals.Below).IsEqualTo(0);
+        await Assert.That(usage.Totals.Unused).IsEqualTo(0);
+
+        var stricter = Usage(0.3, projects);
+        await Assert.That(stricter.Totals.Threshold).IsEqualTo(0.3);
+        await Assert.That(stricter.Totals.Below).IsEqualTo(1);
+        await Assert.That(stricter.Totals.Unused).IsEqualTo(0);
+        await Assert.That(usage.Exposure.Single().Unnamed).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task InternalTypes_AreVisibleOnlyToAProjectTheDependencyLetsSeeThem()
+    {
+        string Lib(string friend) => $$"""
+            [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("{{friend}}")]
+            namespace Lib;
+            public class A { public static int V() => 1; }
+            internal class I { }
+            """;
+        Code.Project App() => Code.Program("App", ["Lib"], ("Program.cs", "Lib.A.V();"));
+
+        var seen = Usage(0.1, Code.Library("Lib", [], ("L.cs", Lib("App"))), App()).References.Single();
+        await Assert.That((seen.Used, seen.Visible, seen.InternalsVisible)).IsEqualTo((1, 2, true));
+
+        var hidden = Usage(0.1, Code.Library("Lib", [], ("L.cs", Lib("Somebody.Else"))), App()).References.Single();
+        await Assert.That((hidden.Used, hidden.Visible, hidden.InternalsVisible)).IsEqualTo((1, 1, false));
+    }
+
+    [Test]
+    public async Task ABaseType_AnInterface_AndAnAttribute_AreNamesToo()
+    {
+        // No member of App uses anything of Lib, and App names three of its four types: it derives, implements and is marked.
+        var usage = Usage(0.1,
+            Code.Library("Lib", [], ("L.cs", """
+                namespace Lib;
+                public class Base { }
+                public interface IShape { }
+                public sealed class MarkAttribute : System.Attribute { }
+                public class Unrelated { }
+                """)),
+            Code.Program("App", ["Lib"], ("Program.cs", "return;"), ("Types.cs", """
+                public class Derived : Lib.Base, Lib.IShape { }
+                [Lib.Mark] public class Tagged { }
+                """)));
+
+        var row = usage.References.Single();
+        await Assert.That((row.Used, row.Visible, row.Status)).IsEqualTo((3, 4, "used"));
+    }
+
+    [Test]
+    public async Task AProgramsReferenceToAModuleItComposes_IsByDesign_AndNotCounted()
+    {
+        var module = Code.Library("Sales", [], ("S.cs", """
+            [assembly: Microsoft.AspNetCore.Hosting.HostingStartup(typeof(Sales.SalesModule))]
+            namespace Sales;
+            public sealed class SalesModule { }
+            """));
+        var usage = Usage(0.1, module, Code.Program("Host", ["Sales"], ("Program.cs", "return;")));
+
+        await Assert.That(usage.References.Single().Status).IsEqualTo("module");
+        await Assert.That(usage.Totals.ByDesign).IsEqualTo(1);
+        await Assert.That(usage.Totals.Unused).IsEqualTo(0);
+        await Assert.That(usage.Totals.Below).IsEqualTo(0);
+        await Assert.That(usage.Totals.MedianShare).IsNull();
+    }
+
+    [Test]
+    public async Task AReferenceThatBringsInAProjectTheDependentNames_IsNeededOnlyTransitively()
+    {
+        // App names Core's type and none of Mid's: the build flows Core to App through Mid, which is the only reference.
+        var projects = new[]
+        {
+            Core(),
+            Code.Library("Mid", ["Core"], ("Wrapper.cs", "namespace Mid; public static class Wrapper { public static int Run() => 1; }")),
+            Code.Program("App", ["Mid", "Core"], ("Program.cs", "Core.Thing.Value();")),
+        };
+        var compiled = Code.Compile(projects);
+        var app = compiled.Single(c => c.Name == "App");
+        var trimmed = new SourceProject
+        {
+            Name = app.Name, Path = app.Path, Directory = app.Directory, AssemblyName = app.AssemblyName, Compilation = app.Compilation, Files = app.Files,
+            References = ["Mid"],
+        };
+        var inventory = Code.Inventory(projects);
+        var analysis = Analyzer.Measure(
+            inventory, Analyzer.HostStates(inventory, new AnalysisOptions { NoInventory = true }), [.. compiled.Where(c => c.Name != "App"), trimmed], "pareto", [], "abc1234", _ => { });
+        var usage = ReferenceMeasures.Underused(analysis, 0.1);
+
+        var row = usage.References.Single(r => r is { From: "App", To: "Mid" });
+        await Assert.That(row.Used).IsEqualTo(0);
+        await Assert.That(row.Status).IsEqualTo("transitive");
+        await Assert.That(usage.Totals.TransitiveOnly).IsEqualTo(1);
+        await Assert.That(usage.Totals.Unused).IsEqualTo(1); // Mid → Core names nothing either.
+    }
+
+    [Test]
+    public async Task TestProjects_DoNotEnterTheUseOfTheReferences()
+    {
+        var usage = Usage(0.1, [
+            .. Chain(),
+            Code.Library("Core.Tests", ["Core"], ("T.cs", "namespace T1; public class A { public int V() => Core.Other.Value(); }")),
+        ]);
+
+        await Assert.That(usage.References.Count).IsEqualTo(2);
+        await Assert.That(usage.References.Any(r => r.From.EndsWith("Tests", StringComparison.Ordinal))).IsFalse();
+        // The test names Core.Other, but it is no project's use of it.
+        await Assert.That(usage.Exposure.Single(e => e.Project == "Core").Unnamed).IsEqualTo(1);
+    }
+
+    // ---- In the report ----
+
+    [Test]
+    public async Task TheReport_ShowsBothMeasures_AndTheOldSectionsAreUntouched()
+    {
+        var document = Evaluation(Chain());
+        var markdown = Markdown(document);
+
+        await Assert.That(markdown).Contains("## Radius of a change");
+        await Assert.That(markdown).Contains("## Use of the project references");
+        await Assert.That(markdown).Contains("| Core | 2 | 1 / 1 | 2 |");
+        await Assert.That(markdown).Contains("| Mid | Core | 1 | 2 | 50.0 % |  |");
+
+        // Without them the report is what it was: every other line is in place, and the new ones are whole sections.
+        var (radius, underused) = (document.Radius, document.Underused);
+        document.Radius = null;
+        document.Underused = null;
+        var old = Markdown(document);
+        document.Radius = radius;
+        document.Underused = underused;
+        var rest = markdown.Split('\n').ToList();
+        foreach (var line in old.Split('\n'))
+        {
+            var at = rest.IndexOf(line);
+            await Assert.That(at).IsGreaterThanOrEqualTo(0);
+            rest.RemoveRange(0, at + 1);
+        }
+
+        await Assert.That(markdown.Length).IsGreaterThan(old.Length);
+    }
+
+    [Test]
+    public async Task TwoRuns_GiveTheSameMarkdownAndJson_WithTheNewMeasures()
+    {
+        Code.Project[] projects = [.. Diamond(), Code.Library("App.Tests", ["App"], ("T.cs", "namespace T; public class A { }"))];
+        var first = Evaluation(projects);
+        var second = Evaluation(projects);
+        second.GeneratedAtUtc = first.GeneratedAtUtc;
+
+        await Assert.That(Markdown(second)).IsEqualTo(Markdown(first));
+        await Assert.That(JsonSerializer.Serialize(second, JsonFormat.Options)).IsEqualTo(JsonSerializer.Serialize(first, JsonFormat.Options));
+    }
+
+    [Test]
+    public async Task TheJson_HoldsTheNewFields_AndAnOldEvaluationWithoutThemIsStillRead()
+    {
+        var document = Evaluation(Chain());
+        var json = JsonSerializer.Serialize(document, JsonFormat.Options);
+
+        await Assert.That(json).Contains("\"radius\"");
+        await Assert.That(json).Contains("\"underused\"");
+        var read = JsonSerializer.Deserialize<EvaluateDocument>(json, JsonFormat.Options)!;
+        await Assert.That(read.Radius!.Totals.LargestRadius).IsEqualTo(2);
+        await Assert.That(read.Underused!.References.Count).IsEqualTo(2);
+
+        // One taken before: the fields are absent, the sections are not written, and nothing else changes.
+        document.Radius = null;
+        document.Underused = null;
+        var old = JsonSerializer.Deserialize<EvaluateDocument>(JsonSerializer.Serialize(document, JsonFormat.Options), JsonFormat.Options)!;
+        await Assert.That(old.Radius).IsNull();
+        await Assert.That(Markdown(old)).DoesNotContain("## Radius of a change");
+        await Assert.That(Markdown(old)).DoesNotContain("## Use of the project references");
+    }
+
+    [Test]
+    public async Task TheDetail_LimitsTheRowsOfTheTables_AndTypesShowsAll()
+    {
+        var libraries = Enumerable.Range(1, 22).Select(i => Code.Library($"L{i:00}", [], ("L.cs", $"namespace N{i:00}; public class A {{ public static int V() => 1; }} public class B {{ }}"))).ToList();
+        var program = Code.Program("App", [.. libraries.Select(l => l.Name)], ("Program.cs", string.Join(" ", Enumerable.Range(1, 22).Select(i => $"N{i:00}.A.V();"))));
+        var document = Evaluation([.. libraries, program]);
+
+        await Assert.That(document.Underused!.References.Count).IsEqualTo(22);
+        await Assert.That(Markdown(document)).Contains("and 2 more, in the JSON");
+        await Assert.That(Markdown(document, "types")).DoesNotContain("more, in the JSON");
+        await Assert.That(Markdown(document, "files")).DoesNotContain("more, in the JSON");
+    }
+
+    [Test]
+    public async Task Compare_ShowsTheNewNumbers_WhenBothEvaluationsHaveThem()
+    {
+        var before = Evaluation(Chain());
+        var after = Evaluation(Diamond());
+        var comparison = Evaluate.Compare(before, after);
+
+        await Assert.That(comparison.RadiusBefore!.MeanRadius).IsEqualTo(1.0);
+        await Assert.That(comparison.RadiusAfter!.LargestRadius).IsEqualTo(3);
+        await Assert.That(comparison.UsageAfter!.References).IsEqualTo(4);
+        after.Comparison = comparison;
+        await Assert.That(Markdown(after)).Contains("Radius of a change: mean 1 → 1.3");
+
+        // An evaluation taken before the measures has none: nothing is compared.
+        before.Radius = null;
+        before.Underused = null;
+        var without = Evaluate.Compare(before, after);
+        await Assert.That(without.RadiusBefore).IsNull();
+        await Assert.That(without.UsageAfter).IsNull();
+    }
+
+    [Test]
+    public async Task UnderusedBelow_TakesAShareAsAFractionOrAPercent()
+    {
+        await Assert.That(Program.ParseEvaluate(["--underused-below", "0.25"]).UnderusedBelow).IsEqualTo(0.25);
+        await Assert.That(Program.ParseEvaluate(["--underused-below", "5%"]).UnderusedBelow).IsEqualTo(0.05);
+        await Assert.That(Program.ParseEvaluate([]).UnderusedBelow).IsEqualTo(0.1);
+        await Assert.That(() => Program.ParseEvaluate(["--underused-below", "0"])).Throws<Program.UsageException>();
+        await Assert.That(() => Program.ParseEvaluate(["--underused-below", "2"])).Throws<Program.UsageException>();
+    }
+}

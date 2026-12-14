@@ -1,0 +1,449 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
+
+namespace FusionModules.Tool;
+
+/// <summary>A source file of a project: where the project shows it, and where it really is when that is elsewhere.</summary>
+/// <param name="Display">Relative to the project's directory, with <c>/</c>; for a linked file, its link.</param>
+/// <param name="LinkedFrom">The full path of a file the project compiles from outside its directory.</param>
+/// <param name="Generated">Written by the build or a generator: read for what it declares to the compiler, not measured.</param>
+internal sealed record SourceFile(string Display, string? LinkedFrom, bool Generated);
+
+/// <summary>One project's source as the compiler would see it.</summary>
+internal sealed class SourceProject
+{
+    public required string Name { get; init; }
+
+    public required string Path { get; init; }
+
+    public required string Directory { get; init; }
+
+    public required string AssemblyName { get; init; }
+
+    public required CSharpCompilation Compilation { get; init; }
+
+    public required Dictionary<SyntaxTree, SourceFile> Files { get; init; }
+
+    /// <summary>The solution's projects it references directly, by name.</summary>
+    public required List<string> References { get; init; }
+
+    /// <summary>The project's .editorconfig and global configs, as its analyzers are given them.</summary>
+    public AnalyzerConfigOptionsProvider Options { get; init; } = Generators.NoOptions;
+}
+
+/// <summary>
+/// Reads projects into compilations without compiling them. MSBuild runs each project's Compile
+/// target with the compiler switched off and hands back the command line it would have given csc
+/// (<c>ProvideCommandLineArgs</c>, the way an IDE's design-time build asks); Roslyn's own parser
+/// turns that into source files, references and options. A reference to another project of the set
+/// becomes a reference to that project's compilation, so nothing has to have been built — only
+/// restored, for the packages.
+/// </summary>
+internal static class SourceLoader
+{
+    private sealed record Arguments(ProjectInfo Project, List<string> Csc, Dictionary<string, string> Links, string? Error);
+
+    public static async Task<(List<SourceProject> Projects, List<string> Errors)> LoadAsync(
+        IReadOnlyList<ProjectInfo> projects, Workspace workspace, string? framework, Action<string> log, CancellationToken cancellationToken)
+    {
+        var errors = new List<string>();
+        using var gate = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 2, 2, 8));
+        var read = await Task.WhenAll(projects.Select(async project =>
+        {
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                return await ArgumentsAsync(project, workspace, framework, cancellationToken);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+
+        var byPath = read.ToDictionary(a => a.Project.FullPath, StringComparer.OrdinalIgnoreCase);
+        var loaded = new Dictionary<string, SourceProject>(StringComparer.OrdinalIgnoreCase);
+        var metadata = new ConcurrentDictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
+        foreach (var project in InDependencyOrder(projects))
+        {
+            var arguments = byPath[project.FullPath];
+            if (arguments.Error is not null)
+            {
+                errors.Add($"{project.Name}: {arguments.Error}");
+                continue;
+            }
+
+            loaded[project.FullPath] = Compile(arguments, loaded, metadata, errors, cancellationToken);
+            log($"  {project.Name}: {loaded[project.FullPath].Files.Count(f => !f.Value.Generated)} source file(s)");
+        }
+
+        return ([.. loaded.Values], errors);
+    }
+
+    /// <summary>Referenced projects first; by path among those that do not depend on each other, so every run reads them in one order.</summary>
+    internal static List<ProjectInfo> InDependencyOrder(IReadOnlyList<ProjectInfo> projects)
+    {
+        var byPath = projects.ToDictionary(p => p.FullPath, StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<ProjectInfo>();
+        var state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        void Visit(ProjectInfo project)
+        {
+            if (state.TryGetValue(project.FullPath, out _))
+            {
+                return; // Done, or on the path already: project references cannot form a cycle, and a broken file is not ours to fail on.
+            }
+
+            state[project.FullPath] = 1;
+            foreach (var reference in project.ProjectReferencePaths.Order(StringComparer.OrdinalIgnoreCase))
+            {
+                if (byPath.TryGetValue(reference, out var referenced))
+                {
+                    Visit(referenced);
+                }
+            }
+
+            ordered.Add(project);
+        }
+
+        foreach (var project in projects.OrderBy(p => p.FullPath, StringComparer.OrdinalIgnoreCase))
+        {
+            Visit(project);
+        }
+
+        return ordered;
+    }
+
+    private static async Task<Arguments> ArgumentsAsync(ProjectInfo project, Workspace workspace, string? framework, CancellationToken cancellationToken)
+    {
+        var arguments = ArgumentsOf(project, workspace, framework);
+
+        ProcessResult result;
+        try
+        {
+            result = await ProcessRunner.RunAsync("dotnet", arguments, Path.GetDirectoryName(project.FullPath)!, TimeSpan.FromMinutes(5), cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return new Arguments(project, [], new Dictionary<string, string>(StringComparer.Ordinal), exception.Message);
+        }
+
+        return Parse(project, result);
+    }
+
+    /// <summary>The command line that has MSBuild give a project's compiler arguments without running the compiler.</summary>
+    internal static List<string> ArgumentsOf(ProjectInfo project, Workspace workspace, string? framework)
+    {
+        var arguments = new List<string> { "msbuild", project.FullPath, "-nologo", "-t:Compile" };
+        arguments.AddRange(workspace.GlobalProperties.Select(p => $"-p:{p}"));
+        if (project.TargetFrameworks.Count > 1)
+        {
+            arguments.Add($"-p:TargetFramework={Frameworks.Choose(project.TargetFrameworks, framework)}");
+        }
+
+        arguments.AddRange(
+        [
+            // The compiler is asked for its command line and not run; referenced projects are not built.
+            "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:BuildProjectReferences=false", "-p:DesignTimeBuild=true",
+            // One of CoreCompile's declared outputs, there for this: naming a file that does not exist
+            // makes the target run though the project is built and up to date.
+            @"-p:NonExistentFile=__NonExistentSubDir__\__NonExistentFile__",
+            "-getItem:CscCommandLineArgs", "-getItem:Compile",
+        ]);
+
+        return arguments;
+    }
+
+    private static Arguments Parse(ProjectInfo project, ProcessResult result)
+    {
+        var json = result.StandardOutput.Trim();
+        var start = json.IndexOf('{');
+        var end = json.LastIndexOf('}');
+        if (!result.Succeeded || start < 0 || end < start)
+        {
+            return new Arguments(project, [], new Dictionary<string, string>(StringComparer.Ordinal), $"its compiler arguments could not be read: {ReadFailure(result.Output)}");
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json[start..(end + 1)]);
+            var items = document.RootElement.GetProperty("Items");
+            var csc = items.TryGetProperty("CscCommandLineArgs", out var args)
+                ? args.EnumerateArray().Select(a => a.GetProperty("Identity").GetString()!).ToList()
+                : [];
+            var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (items.TryGetProperty("Compile", out var compile))
+            {
+                foreach (var item in compile.EnumerateArray())
+                {
+                    if (item.TryGetProperty("Link", out var link) && link.GetString() is { Length: > 0 } shown &&
+                        item.TryGetProperty("FullPath", out var full) && full.GetString() is { Length: > 0 } path)
+                    {
+                        links[System.IO.Path.GetFullPath(path)] = shown;
+                    }
+                }
+            }
+
+            return csc.Count == 0
+                ? new Arguments(project, [], new Dictionary<string, string>(StringComparer.Ordinal), "MSBuild gave no compiler arguments: is it a C# project, and restored?")
+                : new Arguments(project, csc, links, null);
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return new Arguments(project, [], new Dictionary<string, string>(StringComparer.Ordinal), $"its compiler arguments could not be read: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Why MSBuild gave no compiler arguments: its error lines, distinct and in ordinal order, the first three — and, where it
+    /// reports none, the last lines of its output. MSBuild prints its errors and the JSON it was asked for as it goes, so the
+    /// last lines of the output are not the same ones twice.
+    /// </summary>
+    internal static string ReadFailure(string output)
+    {
+        var errors = HostBuilder.ErrorLines(output).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(3).ToList();
+        return errors.Count > 0 ? string.Join("\n", errors) : ProcessRunner.Tail(output, 6);
+    }
+
+    private static SourceProject Compile(
+        Arguments arguments, Dictionary<string, SourceProject> loaded, ConcurrentDictionary<string, MetadataReference> metadata, List<string> errors, CancellationToken cancellationToken)
+    {
+        var project = arguments.Project;
+        var directory = Path.GetDirectoryName(project.FullPath)!;
+        var parsed = CSharpCommandLineParser.Default.Parse(arguments.Csc, directory, sdkDirectory: null);
+        var byAssembly = loaded.Values.GroupBy(p => p.AssemblyName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var files = new Dictionary<SyntaxTree, SourceFile>();
+        foreach (var source in parsed.SourceFiles)
+        {
+            // As MSBuild names it in full: the compiler is given ..\Shared\X.cs as written.
+            var path = Path.GetFullPath(source.Path);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            using var stream = File.OpenRead(path);
+            var tree = CSharpSyntaxTree.ParseText(SourceText.From(stream), parsed.ParseOptions, path, cancellationToken);
+            files[tree] = Describe(path, directory, arguments.Links, tree, cancellationToken);
+        }
+
+        var references = new List<MetadataReference>();
+        var projectReferences = new List<string>();
+        foreach (var reference in parsed.MetadataReferences)
+        {
+            var path = reference.Reference;
+            // A project of the set, whatever its output is called and whether it exists: its compilation.
+            if (byAssembly.TryGetValue(Path.GetFileNameWithoutExtension(path), out var referenced) && !string.Equals(referenced.Path, project.FullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                references.Add(referenced.Compilation.ToMetadataReference(reference.Properties.Aliases, reference.Properties.EmbedInteropTypes));
+                continue;
+            }
+
+            if (File.Exists(path))
+            {
+                references.Add(reference.Properties.Aliases.IsDefaultOrEmpty
+                    ? metadata.GetOrAdd(path, static p => MetadataReference.CreateFromFile(p))
+                    : MetadataReference.CreateFromFile(path, reference.Properties));
+            }
+        }
+
+        foreach (var path in project.ProjectReferencePaths)
+        {
+            if (loaded.TryGetValue(path, out var referenced))
+            {
+                projectReferences.Add(referenced.Name);
+            }
+        }
+
+        var assemblyName = parsed.CompilationName ?? project.AssemblyName ?? project.Name;
+        var compilation = CSharpCompilation.Create(assemblyName, files.Keys, references, parsed.CompilationOptions);
+        try
+        {
+            compilation = Generators.Run(compilation, parsed, cancellationToken);
+            foreach (var tree in compilation.SyntaxTrees.Where(t => !files.ContainsKey(t)))
+            {
+                files[tree] = new SourceFile(tree.FilePath, null, Generated: true);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // What a generator would have declared is unknown to the analysis; the rest is read.
+            errors.Add($"{project.Name}: its source generators did not run ({exception.GetType().Name}: {exception.Message.Split('\n')[0]}); it is read without what they generate");
+        }
+
+        return new SourceProject
+        {
+            Name = project.Name,
+            Path = project.FullPath,
+            Directory = directory,
+            AssemblyName = assemblyName,
+            Compilation = compilation,
+            Files = files,
+            References = [.. projectReferences.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            Options = Generators.OptionsOf(parsed),
+        };
+    }
+
+    /// <summary>
+    /// A file's place in its project: its path under the project's directory, or — for a file compiled
+    /// from elsewhere (<c>Compile Include="..\Shared\X.cs" Link="Shared\X.cs"</c>) — where the
+    /// project shows it; never a path that climbs out with <c>..</c>.
+    /// </summary>
+    internal static SourceFile Describe(string path, string directory, IReadOnlyDictionary<string, string> links, SyntaxTree tree, CancellationToken cancellationToken)
+    {
+        var relative = System.IO.Path.GetRelativePath(directory, path).Replace('\\', '/');
+        var outside = relative.StartsWith("../", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative);
+        var generated = IsGenerated(path, tree, cancellationToken);
+        if (!outside)
+        {
+            return new SourceFile(relative, null, generated);
+        }
+
+        var shown = links.TryGetValue(path, out var link) ? link.Replace('\\', '/') : System.IO.Path.GetFileName(path);
+        return new SourceFile(shown, generated ? null : System.IO.Path.GetFullPath(path), generated);
+    }
+
+    internal static bool IsGenerated(string path, SyntaxTree tree, CancellationToken cancellationToken)
+    {
+        var file = System.IO.Path.GetFileName(path);
+        if (file.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".g.i.cs", StringComparison.OrdinalIgnoreCase) ||
+            file.EndsWith(".designer.cs", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase) ||
+            file.Equals("AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".AssemblyAttributes.cs", StringComparison.OrdinalIgnoreCase) ||
+            file.EndsWith(".AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase) ||
+            path.Replace('\\', '/').Contains("/obj/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return tree.GetRoot(cancellationToken).GetLeadingTrivia().ToString().Contains("<auto-generated", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>
+/// Runs a project's source generators, as the compiler would have: what they declare — a Razor
+/// component's class, FusionModules' <c>ValidateModules</c>, a logger's methods — is code the
+/// project's own source calls, and without it those calls resolve to nothing. A generator that is
+/// not built yet (a project of the solution, when nothing was built) or does not load is skipped.
+/// </summary>
+internal static class Generators
+{
+    private static readonly Loader AssemblyLoader = new();
+    private static readonly ConcurrentDictionary<string, ImmutableArray<ISourceGenerator>> Loaded = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>No .editorconfig at all.</summary>
+    public static AnalyzerConfigOptionsProvider NoOptions { get; } = new ConfigOptions(AnalyzerConfigSet.Create(new List<AnalyzerConfig>()));
+
+    /// <summary>What the analyzers and generators of a project read of its .editorconfig files.</summary>
+    public static AnalyzerConfigOptionsProvider OptionsOf(CSharpCommandLineArguments arguments)
+    {
+        var configs = arguments.AnalyzerConfigPaths.Where(File.Exists).Select(path => AnalyzerConfig.Parse(File.ReadAllText(path), path)).ToList();
+        return new ConfigOptions(AnalyzerConfigSet.Create(configs));
+    }
+
+    public static CSharpCompilation Run(CSharpCompilation compilation, CSharpCommandLineArguments arguments, CancellationToken cancellationToken)
+    {
+        var generators = arguments.AnalyzerReferences
+            .Select(r => r.FilePath)
+            .Where(File.Exists)
+            .SelectMany(path => Loaded.GetOrAdd(path, static p =>
+            {
+                try
+                {
+                    return new AnalyzerFileReference(p, AssemblyLoader).GetGenerators(LanguageNames.CSharp);
+                }
+                catch (Exception exception) when (exception is IOException or BadImageFormatException or ReflectionTypeLoadException or TypeLoadException)
+                {
+                    return [];
+                }
+            }))
+            .ToList();
+        if (generators.Count == 0)
+        {
+            return compilation;
+        }
+
+        var driver = CSharpGeneratorDriver.Create(
+            generators,
+            arguments.AdditionalFiles.Where(f => File.Exists(f.Path)).Select(f => (AdditionalText)new FileText(f.Path)),
+            arguments.ParseOptions,
+            OptionsOf(arguments));
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var updated, out _, cancellationToken);
+        return (CSharpCompilation)updated;
+    }
+
+    /// <summary>
+    /// Loads a generator's assembly from its bytes, not from its file: a generator the solution
+    /// builds itself would otherwise stay locked for as long as the tool runs, and the next build
+    /// of it — the inventory's, in this very run — could not write it. What a generator depends on
+    /// comes from beside it, the same way; Roslyn and the framework are the tool's own.
+    /// </summary>
+    private sealed class Loader : IAnalyzerAssemblyLoader
+    {
+        private readonly ConcurrentDictionary<string, Beside> contexts = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, Assembly> assemblies = new(StringComparer.OrdinalIgnoreCase);
+
+        public void AddDependencyLocation(string fullPath)
+        {
+        }
+
+        public Assembly LoadFromPath(string fullPath) =>
+            assemblies.GetOrAdd(fullPath, path => contexts.GetOrAdd(System.IO.Path.GetDirectoryName(path)!, directory => new Beside(directory)).LoadBytes(path));
+
+        private sealed class Beside(string directory) : System.Runtime.Loader.AssemblyLoadContext($"generators in {directory}")
+        {
+            public Assembly LoadBytes(string path)
+            {
+                using var stream = new MemoryStream(File.ReadAllBytes(path));
+                return LoadFromStream(stream);
+            }
+
+            protected override Assembly? Load(AssemblyName assemblyName)
+            {
+                // The compiler's own assemblies must be the ones the tool runs on: a generator handed
+                // another copy of Roslyn would not be a generator to this one.
+                if (assemblyName.Name is null || assemblyName.Name.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal) || assemblyName.Name.StartsWith("System.", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                var path = System.IO.Path.Combine(directory, assemblyName.Name + ".dll");
+                return File.Exists(path) ? LoadBytes(path) : null;
+            }
+        }
+    }
+
+    private sealed class FileText(string path) : AdditionalText
+    {
+        public override string Path => path;
+
+        public override SourceText? GetText(CancellationToken cancellationToken = default)
+        {
+            using var stream = File.OpenRead(path);
+            return SourceText.From(stream);
+        }
+    }
+
+    /// <summary>The build's properties and items as generators read them: the project's generated .editorconfig, and the user's.</summary>
+    private sealed class ConfigOptions(AnalyzerConfigSet set) : AnalyzerConfigOptionsProvider
+    {
+        public override AnalyzerConfigOptions GlobalOptions { get; } = new Options(set.GlobalConfigOptions.AnalyzerOptions);
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => new Options(set.GetOptionsForSourcePath(tree.FilePath).AnalyzerOptions);
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => new Options(set.GetOptionsForSourcePath(textFile.Path).AnalyzerOptions);
+
+        private sealed class Options(ImmutableDictionary<string, string> values) : AnalyzerConfigOptions
+        {
+            public override bool TryGetValue(string key, [NotNullWhen(true)] out string? value) => values.TryGetValue(key, out value);
+
+            public override IEnumerable<string> Keys => values.Keys;
+        }
+    }
+}
