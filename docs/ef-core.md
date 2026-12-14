@@ -39,6 +39,11 @@ The modules keep their entities and `IEntityTypeConfiguration<T>` classes in the
 and reach them with `Set<T>()` on a `DbContext` the host registers
 (`services.AddTransient<DbContext>(sp => sp.GetRequiredService<AppContext>())`).
 
+[`dotnet modules join`](join.md#dbcontexts) writes this form from services that each had a context of
+their own: the contexts of one database that can be proved to be one become the host's, registered
+with `UseModules` over the modules of that database; the host's context has no migrations until you add
+a baseline one.
+
 A context that still configures its entities in `OnModelCreating` has nothing a module could take
 with it, and one with `DbSet<T>` properties names every entity's type. [MOD0016](rules/MOD0016.md)
 marks such a context, and its fix writes each entity's configuration as an

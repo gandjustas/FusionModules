@@ -688,8 +688,18 @@ internal sealed partial class Joiner
     private static Dictionary<string, string> Surface(Compilation compilation, IReadOnlySet<string> keep, CancellationToken cancellationToken)
     {
         var own = compilation.Assembly;
+
+        // An entity type MOD0001 leaves public because an IEntityTypeConfiguration<T> of this assembly configures it — what MOD0016 makes
+        // of a context's configuration — shows its members like any type kept public: an enum of its property is public with it.
+        var configured = compilation.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.IEntityTypeConfiguration`1") is { } configuration
+            ? compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type, cancellationToken).OfType<INamedTypeSymbol>()
+                .Where(type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, own))
+                .SelectMany(type => type.AllInterfaces.Where(item => SymbolEqualityComparer.Default.Equals(item.OriginalDefinition, configuration)))
+                .Select(item => item.TypeArguments[0]).OfType<INamedTypeSymbol>()
+                .Where(entity => SymbolEqualityComparer.Default.Equals(entity.ContainingAssembly, own) && entity.DeclaredAccessibility == Accessibility.Public)
+            : [];
         var queue = new Queue<INamedTypeSymbol>(keep.SelectMany(name => compilation.GetSymbolsWithName(name, SymbolFilter.Type, cancellationToken)).OfType<INamedTypeSymbol>()
-            .Where(type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, own)));
+            .Where(type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, own)).Concat(configured).Distinct(SymbolEqualityComparer.Default).OfType<INamedTypeSymbol>());
         var seen = new HashSet<INamedTypeSymbol>(queue, SymbolEqualityComparer.Default);
         var added = new Dictionary<string, string>(StringComparer.Ordinal);
         while (queue.Count > 0)

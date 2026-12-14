@@ -43,7 +43,7 @@ The order that has held up on real solutions, each step leaving everything green
 2. MOD0015 on every service, each still an executable with its own `Program.cs` —
    `dotnet modules convert` does it for all of them and proves it; its `MODULE-JOIN` markers, until
    it exits 0, are the edits join needs first ([Modules](references/modules.md)). Then
-   `dotnet modules join --host <project> --keep-contexts` (preview) puts them in one host and
+   `dotnet modules join --host <project>` (preview) puts them in one host and
    proves it; each problem it prints is a place and one instruction, each `MODULE-JOIN(join-…)`
    marker the same: do it, build, run join again until 0, then check its known limits
    ([Modules](references/modules.md)).

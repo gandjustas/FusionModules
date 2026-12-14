@@ -185,7 +185,7 @@ solution builds, the host starts, and it composes what the services composed aft
 and only then writes it, all at once.
 
 ```
-dotnet modules join MySolution.slnx --host src/MySolution.Host --keep-contexts
+dotnet modules join MySolution.slnx --host src/MySolution.Host
 ```
 
 - **0** — joined; the host builds, starts and composes what its modules' services did.
@@ -193,8 +193,12 @@ dotnet modules join MySolution.slnx --host src/MySolution.Host --keep-contexts
   otherwise; or convert left markers and join did nothing. Do what each says, run join again.
 - **2** — nothing written, convert's result neither: each problem is a line with its file, line,
   fact and one `Do:`. Do it, run join again.
-- **4** — the command line is wrong, or `--keep-contexts` is missing (merging `DbContext`s is not
-  done yet).
+- **4** — the command line is wrong.
+
+Without `--keep-contexts`, convert takes the services' `DbContext`s apart and join merges those of
+one database it can prove are one into one context of the host (a line for each that stays, and
+why); `--keep-contexts` leaves every context with its module. Migrations are not made or moved: the
+report says what to add ([docs/join.md](docs/join.md#dbcontexts)).
 
 join is a preview. Exit 0 is a proof of what it compares, not of everything: a host whose default
 authentication scheme differs from a module's, compose and Kubernetes files, real databases and

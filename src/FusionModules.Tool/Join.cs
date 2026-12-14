@@ -16,7 +16,7 @@ internal sealed class JoinOptions
     /// <summary>--host: the project the modules are joined in; made when it is not there.</summary>
     public string Host { get; set; } = "";
 
-    /// <summary>--keep-contexts: the services' DbContexts as they are. Required: join does not merge them yet.</summary>
+    /// <summary>--keep-contexts: the services' DbContexts as they are — no MOD0016, no merge.</summary>
     public bool KeepContexts { get; set; }
 
     /// <summary>--dry-run: everything but the writing.</summary>
@@ -186,7 +186,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         // 2. convert, in this process: what it leaves to do is its report, its exit code join's.
         // Its result held in join's overlay: written with join's, or not at all — on join's 2 the tree is as it was.
-        var convertOptions = new ConvertOptions { Inventory = options.Inventory, KeepContexts = true, DryRun = options.DryRun, Into = overlay };
+        var convertOptions = new ConvertOptions { Inventory = options.Inventory, KeepContexts = options.KeepContexts, DryRun = options.DryRun, Into = overlay };
         if (hostExists)
         {
             convertOptions.Excluded.Add(Relative(hostPath));
@@ -366,6 +366,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             libraries.Add(Path.GetFullPath(projectPath));
         }
 
+        // The services' contexts of one database, one context of the host (without --keep-contexts: convert took them apart).
+        if (!options.KeepContexts)
+        {
+            MergeContexts(modules, hostPath);
+        }
+
         // 7. What the solution needs to build and run with the host: its tests, its AppHost; the rest named.
         if (!Surroundings(hostPath, all, after))
         {
@@ -417,6 +423,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         Fault("verify");
+        DeclareMerge(expected);
         List<(HostInfo Host, ProjectInfo Project)> compared = [.. modules.Concat(joinedBefore.Where(_ => baseline is not null))];
         if (!await CompareAsync(expected, compared, copiedSolution, copy, hostPath, cancellationToken) || !held)
         {
@@ -426,6 +433,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         HostsOwnSchemes(hostPath);
+        MergeIntoBaseline(baselinePath);
 
         // What the host composes otherwise: a marker at each place, written with the rest — exit code 1.
         // So is a service join did not take, or did not compare: not silently (MultiShop's Images and Payment).
@@ -1067,6 +1075,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             report.Notes.Add($"{own.Service} (the host) did not start under the probe before join: what it composes besides its modules is not compared");
         }
 
+        DeclareInHost(host);
         var comparison = Comparison.CompareMerged(after, [.. started.Select(module => module.Host.Service).Concat(ownCompared ? [own!.Service] : [])], joined, host.Service,
             joined.Projects.FirstOrDefault(project => SameProject(project.Path, hostPath)) is { } hostProject ? hostProject.AssemblyName ?? hostProject.Name : Path.GetFileNameWithoutExtension(hostPath));
         // What a side's probe could not read is not compared, said (simple-store's licence of MassTransit 9).

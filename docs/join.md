@@ -18,13 +18,13 @@ The contract:
    edit is yours.
 
 ```
-dotnet modules join [solution] --host <project> --keep-contexts [--dry-run] [--report <file>] [inventory options]
+dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
 ```
 
 | Option | |
 |---|---|
 | `--host <project>` | The host: a project file, or a directory to make one in — relative to the current directory, as every path of the command line. A host that is not there is made: a web project of the modules' highest framework, its program, and its launch profile. It is added to the solution. |
-| `--keep-contexts` | Required for now: each module keeps its own `DbContext`. join does not merge contexts yet. Without it, join exits 4. |
+| `--keep-contexts` | Each module keeps its own `DbContext`: convert does not take them apart (no MOD0016) and join does not merge them. Without it, convert takes them apart and join merges the contexts of one database it can prove are one ([DbContexts](#dbcontexts)). |
 | `--dry-run` | Everything but the writing; the same output and exit code. When convert would still write its result, join checks nothing: exit 2, "run convert first". |
 | `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, notes, convert's report. |
 
@@ -38,7 +38,65 @@ takes its inventories itself.
 | 0 | Joined. The host builds, starts, and composes what its modules' services composed after convert. | Everything |
 | 1 | Joined and written, with MODULE-JOIN markers. Either the host composes something otherwise (join's markers, kinds `join-…`), or convert left markers (then join did nothing; its report is printed whole). | Everything (with convert's markers: convert's result only) |
 | 2 | Nothing written. The solution does not build; convert did not convert; a key has two values; a program cannot move; the joined solution does not build; the host does not start. | Nothing: convert's result is held in memory with join's and written only with it; `git status` is as before the run. The last line says how many files of convert's were not written: the next run converts again |
-| 4 | The command line or its input is wrong, or `--keep-contexts` is missing. | Nothing |
+| 4 | The command line or its input is wrong. | Nothing |
+
+## DbContexts
+
+Without `--keep-contexts`, convert takes each service's `DbContext` apart first (MOD0016: the
+configuration of each entity a class of its own, each `DbSet` an extension member of `DbContext`),
+and join then looks at the contexts of the services it takes. The contexts of **one database** — one
+provider, and one server, port and database name in the connection string the probe saw, or one
+SQLite file by its full path (a relative path is each service's own file) — become **one context of
+the host**, the form of [samples/03-modular-data](../samples/03-modular-data/): the host's
+`ApplicationDbContext` composes its model from the modules it names, and `DbContext` resolves to it.
+
+A context is merged only when join can prove it is one. It must be:
+- a class deriving from `DbContext` itself, with a constructor that passes its options on and an
+  `OnModelCreating` that holds only what MOD0016 leaves (`ApplyConfiguration(…)`) — no member of its
+  own: no override of `SaveChanges`, no interface, no constructor with services, no `OnConfiguring`,
+  no `DbSet` MOD0016 left in place;
+- registered once, in its module, as `builder.Services.AddDbContext<X>(options => …)`: scoped, not
+  pooled, no `MigrationsAssembly` or history table set apart, the options one expression that uses
+  nothing of the module's code (`builder.Configuration…` may be used) — and the same options in every
+  context of the group;
+- named only where join can retype it to `DbContext` (a constructor or method parameter, a field, a
+  property, a local, `GetRequiredService<X>()`) and in its own migrations;
+- in a project that references the provider's package itself, with its model read by the probe,
+  and with no table or entity type that another context of the group maps too.
+
+One group is merged: the largest, and the first by its database's name when they are as large; the
+host has one `DbContext`, so the other groups stay. A context alone on its database stays, and a
+context whose database the connection string does not say stays. Every context that stays has a line
+— `<service>'s <Context> stays as it is — a context of its service, as with --keep-contexts: <why>` —
+naming the member and its file, or the other fact. Nothing is merged with a loss of behaviour that
+join does not say.
+
+What join writes for the group:
+- `<host>/ApplicationDbContext.cs` (another name if the solution has that one): the context, with
+  `ApplyModuleConfigurations(this)`; and in the host's program, before `builder.Build()`,
+  `AddDbContext<ApplicationDbContext>(options => <the group's options>.UseModules("A", "B"))` — the
+  assemblies of the modules of the group only — and `AddTransient<DbContext>(…)`. The host's project
+  references the provider's package and `FusionModules.EntityFrameworkCore`, as the modules reference
+  FusionModules (a package, a project or an assembly beside it; where it cannot, nothing is merged);
+- in the modules: the `AddDbContext<X>` statement is deleted, `X` becomes `DbContext` where it is a
+  type of a consumer, and the class `X` is deleted when nothing but it names it. A class whose
+  migrations name it stays, and a line says so.
+
+**Migrations.** join makes none and moves none. The host's context has no migrations, and a line
+says which contexts had how many, where; what to do — add a baseline migration to the host's
+context from a design-time factory that calls `UseModules` for the same modules, and mark it
+applied in each existing database's `__EFMigrationsHistory` instead of running it
+([data.md](../skill/skills/fusion-modules/references/data.md), scenario C). Where a module calls
+`Migrate` on a merged context, a line names the call: over the host's context it applies nothing
+until the baseline is there. join does not write the design-time factory: it needs the
+`Microsoft.EntityFrameworkCore.Design` package, which is the owner's to add.
+
+**The proof** is the one of every join: the copy builds, the host starts, and the host's context has
+the entity types of the contexts it stands for — each model line by line, the union of theirs. That
+the services' registrations of `X` and `DbContextOptions<X>` are gone, and the host's own are there,
+is declared by join as its edit, and the baseline (`modules-before-join.json`) is written with it,
+so a later run compares with the same. A model that differs, or any other difference, is a marker or
+a problem as for any join; nothing is written until it holds.
 
 ## What join does
 
@@ -389,7 +447,15 @@ What join does not do, and what exit 0 does not prove. Each of these was met on 
   leaves dead are not named.
 
 **What is not done**
-- `--keep-contexts` only: merging the services' `DbContext`s into one is not done.
+- Contexts: only the form [DbContexts](#dbcontexts) describes is merged. A context with an
+  `OnConfiguring`, an interface (`IUnitOfWork`), a constructor with services, an overridden
+  `SaveChanges`, `IdentityDbContext` as its base, a MassTransit outbox bound to it, Aspire's
+  `AddNpgsqlDbContext<X>("name")`, `AddDbContextPool`, or options that read a service provider
+  stays as it is, with a line. Contexts of different databases are not merged; neither is a second
+  group, because the host has one `DbContext`. Data and migrations are not moved, and the host's
+  context has no migrations until you add the baseline. On the six real solutions of the 0.6 round
+  nothing was merged: the services of each reached a database of its own (or, as in
+  progcoder, a context class two projects share a name with).
 - Programs of top-level statements only. A `Main` is a problem at its line.
   A worker's `Host.CreateApplicationBuilder(args)` is read as `WebApplication.CreateBuilder(args)`;
   with settings of its own it is a problem.

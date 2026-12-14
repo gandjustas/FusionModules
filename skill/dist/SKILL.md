@@ -43,7 +43,7 @@ The order that has held up on real solutions, each step leaving everything green
 2. MOD0015 on every service, each still an executable with its own `Program.cs` —
    `dotnet modules convert` does it for all of them and proves it; its `MODULE-JOIN` markers, until
    it exits 0, are the edits join needs first ([Modules](#phase-2-into-modules)). Then
-   `dotnet modules join --host <project> --keep-contexts` (preview) puts them in one host and
+   `dotnet modules join --host <project>` (preview) puts them in one host and
    proves it; each problem it prints is a place and one instruction, each `MODULE-JOIN(join-…)`
    marker the same: do it, build, run join again until 0, then check its known limits
    ([Modules](#phase-2-into-modules)).
@@ -592,6 +592,15 @@ takes and on the libraries of the solution they reference (a context is often in
 `Infrastructure` library that has no FusionModules reference), and compares the models before and
 after as part of its own check. A project it leaves — a context in a library no taken service
 references — is named in a note; run the fix on it by hand.
+
+`dotnet modules join` without `--keep-contexts` goes on from there: the contexts of the services
+that reach **one database** (one provider, server, port and database name, or one SQLite file by
+its full path) and have nothing of their own (no `OnConfiguring`, no interface, no constructor with
+services, no overridden `SaveChanges`, not `IdentityDbContext`, no outbox bound to them) become one
+context of the host — `ApplicationDbContext` as in the sample, `UseModules` over the modules of that
+database only, `DbContext` resolving to it. Any other context stays with its module, and a line
+says which member of which file keeps it. join makes and moves no migration: the host's context has
+none, so add the baseline (scenario C) and mark it applied in the databases that exist.
 
 Give it the **solution**, as for MOD0015 and for a stronger reason: the properties are read by
 projects that reference the context's, and before C# 14 those uses have to be rewritten.
@@ -1268,7 +1277,7 @@ and proves it in a copy before it writes anything
 ([join.md](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/join.md)).
 
 ```bash
-dotnet modules join Shop.slnx --host src/Shop.Host --keep-contexts
+dotnet modules join Shop.slnx --host src/Shop.Host
 ```
 
 - **0** — joined: the solution builds, the host starts under the probe, and it composes what the
@@ -1277,7 +1286,7 @@ dotnet modules join Shop.slnx --host src/Shop.Host --keep-contexts
   something otherwise (or convert left markers, and join did nothing). Commit before the edits.
 - **2** — nothing written, convert's result neither; `git status` is as before. Each problem is
   one line: `file(line,col): join <stage>: <fact> Do: <one sentence>`.
-- **4** — the command line is wrong, or `--keep-contexts` is missing.
+- **4** — the command line is wrong.
 
 The work, problem by problem and marker by marker:
 
@@ -1355,8 +1364,8 @@ and run the service once.
 
 When the service joins the host, the rest is a project-file change: `Microsoft.NET.Sdk.Web` becomes
 `Microsoft.NET.Sdk`, `OutputType` goes, `Program.cs` is deleted after the host has taken what it
-needs of it once, and the host references the project. `dotnet modules join --host <project>
---keep-contexts` makes all of it and proves it ([above](#then-into-one-host-dotnet-modules-join-preview)). Running the fix again is safe; it adds to
+needs of it once, and the host references the project. `dotnet modules join --host <project>`
+makes all of it and proves it ([above](#then-into-one-host-dotnet-modules-join-preview)). Running the fix again is safe; it adds to
 the module the project already has. Once done, `dotnet_diagnostic.MOD0015.severity = none` in the
 project's `.editorconfig` silences a diagnostic that stays because a shared project's methods cannot
 be read from a build.

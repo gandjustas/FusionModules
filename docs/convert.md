@@ -31,7 +31,7 @@ all.
      `internal sealed class Module : ModuleBase { }` — so that join takes it as a module
      (`<service>: converted — … an empty module made, for join to take`). To keep a service out of
      join, take its FusionModules reference out;
-   - MOD0016 on each project that has a context to take apart (`--keep-contexts` skips it): the
+   - MOD0016 on each project that has a context to take apart (`--keep-contexts` skips it, and with it join's merge of contexts): the
      projects of the services it took, and the libraries of the solution they reference, by project
      references, however far — a context is often kept in a library of its own
      (`Ordering.Infrastructure`), which needs no FusionModules reference for it. A project that is
