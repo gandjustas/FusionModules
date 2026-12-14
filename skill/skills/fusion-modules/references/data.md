@@ -118,6 +118,12 @@ dotnet modules inventory Shop.slnx -o after.json --compare before.json
   `context.Orders()`. Inside an expression tree it is rewritten to `context.Set<Order>()` either
   way.
 
+`dotnet modules convert` runs this fix without `--keep-contexts`: on the projects of the services it
+takes and on the libraries of the solution they reference (a context is often in an
+`Infrastructure` library that has no FusionModules reference), and compares the models before and
+after as part of its own check. A project it leaves — a context in a library no taken service
+references — is named in a note; run the fix on it by hand.
+
 Give it the **solution**, as for MOD0015 and for a stronger reason: the properties are read by
 projects that reference the context's, and before C# 14 those uses have to be rewritten.
 `--severity info` is required here too.

@@ -499,7 +499,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         var withModules = solution;
         if (!options.KeepContexts)
         {
-            solution = await EntityConfigurationsAsync(solution, report, cancellationToken);
+            solution = await EntityConfigurationsAsync(solution, report, before.Root, cancellationToken);
             Phase(report, "MOD0016");
         }
         else

@@ -99,14 +99,55 @@ public class ConvertContextsEndToEndTests
         await Assert.That(File.Exists(fixture["Alpha/ItemConfiguration.cs"])).IsFalse();
     }
 
+    [Test]
+    public async Task Convert_WithoutKeepContexts_AContextInALibraryAServiceReferences_IsTakenApart_OneNoServiceReferences_IsSaid()
+    {
+        using var fixture = TwoServicesWithContexts(partTheFixLeaves: false, inLibraries: true);
+        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-contexts-lib-{Checkout}");
+        var before = fixture["before.json"];
+        var after = fixture["after.json"];
+        var orphan = await File.ReadAllTextAsync(fixture["Orphan.Data/OrphanContext.cs"]);
+
+        var inventoryBefore = await RunToolAsync(fixture.Root, "inventory", "Fx.slnx", "--no-docker", "-q", "--work-dir", work, "-o", before);
+        await Assert.That(inventoryBefore.ExitCode).IsEqualTo(0).Because(inventoryBefore.Error);
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error);
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            await Assert.That(output).Contains($"MOD0016 {service}.Data: '{service}Context': the configuration of 2 entity type(s) can move");
+            var context = await File.ReadAllTextAsync(fixture[$"{service}.Data/{service}Context.cs"]);
+            await Assert.That(context).DoesNotContain("modelBuilder.Entity<").And.DoesNotContain("DbSet<").And.Contains("ApplyConfiguration(new ");
+            await Assert.That(File.Exists(fixture[$"{service}.Data/{service}ContextExtensions.cs"])).IsTrue();
+        }
+
+        // The library no service references is not a service's to take apart: said, not edited.
+        await Assert.That(output).Contains("note: MOD0016 left Orphan.Data as it is: 'OrphanContext'").And.Contains("no project of a service references it");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Orphan.Data/OrphanContext.cs"])).IsEqualTo(orphan);
+
+        var inventoryAfter = await RunToolAsync(fixture.Root, "inventory", "Fx.slnx", "--no-docker", "-q", "--work-dir", work, "-o", after);
+        await Assert.That(inventoryAfter.ExitCode).IsEqualTo(0).Because(inventoryAfter.Error);
+        await Assert.That(await ModelsAsync(before)).IsEquivalentTo(await ModelsAsync(after));
+        await Assert.That((await ModelsAsync(after)).Count).IsEqualTo(2);
+    }
+
     /// <summary>
     /// Alpha and Beta, each a web program with a SQLite context of its own: two entities, the configuration of each in
     /// OnModelCreating, a DbSet each, a consumer that reads them, and a migration; FusionModules as the built assembly.
-    /// With <paramref name="partTheFixLeaves"/> the first entity's configuration reads a field of the context.
+    /// With <paramref name="partTheFixLeaves"/> the first entity's configuration reads a field of the context. With
+    /// <paramref name="inLibraries"/> each context, its entities and its migration are in a library of its own, which the
+    /// service references and which does not reference FusionModules, and the solution has one more such library
+    /// (Orphan.Data) that no service references.
     /// </summary>
-    private static Fixture TwoServicesWithContexts(bool partTheFixLeaves)
+    private static Fixture TwoServicesWithContexts(bool partTheFixLeaves, bool inLibraries = false)
     {
-        var files = new List<(string, string)> { ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj")) };
+        var files = new List<(string, string)>
+        {
+            ("Fx.slnx", inLibraries
+                ? Fixture.Solution("Alpha.Data/Alpha.Data.csproj", "Beta.Data/Beta.Data.csproj", "Orphan.Data/Orphan.Data.csproj", "Alpha/Alpha.csproj", "Beta/Beta.csproj")
+                : Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj")),
+        };
         var services = new[]
         {
             (Name: "Alpha", First: "Item", FirstProperty: "Name", Second: "Tag", SecondProperty: "Label", FirstSet: "Items", SecondSet: "Tags", Route: "items"),
@@ -116,13 +157,31 @@ public class ConvertContextsEndToEndTests
         {
             var field = partTheFixLeaves ? "    private readonly string _tenantId = \"t1\";\n\n" : "";
             var filter = partTheFixLeaves ? "            e.HasQueryFilter(x => x.TenantId == _tenantId);\n" : "";
-            files.Add(($"{name}/{name}.csproj", Fixture.Executable(body: """
+            // Where the context's files are: the service's project, or a library of its own.
+            var data = inLibraries ? $"{name}.Data" : name;
+            files.Add(($"{name}/{name}.csproj", Fixture.Executable(body: inLibraries
+                ? $$"""
+                  <ItemGroup>
+                    <ProjectReference Include="../{{data}}/{{data}}.csproj" />
+                    <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
+                  </ItemGroup>
+                """
+                : """
                   <ItemGroup>
                     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
                     <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
                   </ItemGroup>
                 """)));
-            files.Add(($"{name}/{first}.cs", $$"""
+            if (inLibraries)
+            {
+                files.Add(($"{data}/{data}.csproj", Fixture.Project(body: """
+                      <ItemGroup>
+                        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
+                      </ItemGroup>
+                    """)));
+            }
+
+            files.Add(($"{data}/{first}.cs", $$"""
                 namespace {{name}};
 
                 public class {{first}}
@@ -140,7 +199,7 @@ public class ConvertContextsEndToEndTests
                 }
 
                 """));
-            files.Add(($"{name}/{name}Context.cs", "using Microsoft.EntityFrameworkCore;\n\n" + $$"""
+            files.Add(($"{data}/{name}Context.cs", "using Microsoft.EntityFrameworkCore;\n\n" + $$"""
                 namespace {{name}};
 
                 public class {{name}}Context : DbContext
@@ -170,7 +229,7 @@ public class ConvertContextsEndToEndTests
                 }
 
                 """));
-            files.Add(($"{name}/Migrations/Init.cs", $$"""
+            files.Add(($"{data}/Migrations/Init.cs", $$"""
                 using Microsoft.EntityFrameworkCore.Infrastructure;
                 using Microsoft.EntityFrameworkCore.Migrations;
 
@@ -214,6 +273,33 @@ public class ConvertContextsEndToEndTests
                 internal sealed class {{name}}Reader({{name}}Context db)
                 {
                     public int Count() => db.{{firstSet}}.Count() + db.{{secondSet}}.Count();
+                }
+
+                """));
+        }
+
+        if (inLibraries)
+        {
+            files.Add(("Orphan.Data/Orphan.Data.csproj", Fixture.Project(body: """
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
+                  </ItemGroup>
+                """)));
+            files.Add(("Orphan.Data/OrphanContext.cs", """
+                using Microsoft.EntityFrameworkCore;
+
+                namespace Orphan;
+
+                public class Thing
+                {
+                    public int Id { get; set; }
+                }
+
+                public class OrphanContext(DbContextOptions<OrphanContext> options) : DbContext(options)
+                {
+                    public DbSet<Thing> Things { get; set; } = null!;
+
+                    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().HasKey(x => x.Id);
                 }
 
                 """));
