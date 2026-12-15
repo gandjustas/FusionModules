@@ -419,7 +419,8 @@ internal sealed class Forest
             var children = Nodes[node].Children;
             var local = children.ToPositions();
             var component = Components.Of(children.Count, set.Select(e => (local[e.From], local[e.To])));
-            var cyclic = children.Where(c => component.Count(x => x == component[local[c]]) > 1).ToList();
+            var sizes = component.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+            var cyclic = children.Where(c => sizes[component[local[c]]] > 1).ToList();
             if (cyclic.Count > 0)
             {
                 Splittable[node] = false;

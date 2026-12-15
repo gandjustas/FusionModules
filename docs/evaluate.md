@@ -440,7 +440,7 @@ dotnet modules evaluate [path] [options]
 | `--include <glob>`, `--exclude <glob>` | Read only, or leave out, the projects whose name or path matches. `*` and `?`. Repeatable. |
 | `--objective <pareto\|modularity\|mq>` | What the cut is the best by. Default `pareto`. |
 | `--format <md\|json>` | What to write. Repeatable. |
-| `-o`, `--output <file\|dir>` | A file for one format (`.md` or `.json`), or a directory for `evaluate.md` and `evaluate.json`. Without it, Markdown goes to standard output. |
+| `-o`, `--output <file\|dir>` | A file for one format (`.md` or `.json`), or a directory for `evaluate.md` and `evaluate.json`. Without it, Markdown goes to standard output. A `--format` that is not the file's extension, and several formats without `-o`, are refused before the analysis runs. |
 | `--detail <folders\|files\|types>` | How far down the Markdown shows the forest. Default `folders`. The JSON has every node. |
 | `--label <text>` | Name this evaluation: a step of a migration. |
 | `--compare <file\|dir>` | An earlier `evaluate.json`, or the directory that holds it: what changed since. |
