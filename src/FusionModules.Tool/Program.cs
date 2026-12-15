@@ -288,12 +288,7 @@ internal static class Program
             Console.WriteLine(Usage);
             return 0;
         }
-        catch (InventoryInputException exception)
-        {
-            await Console.Error.WriteLineAsync(exception.Message);
-            return InputError(args);
-        }
-        catch (AnalysisException exception)
+        catch (Exception exception) when (exception is InventoryInputException or AnalysisException)
         {
             await Console.Error.WriteLineAsync(exception.Message);
             return InputError(args);
@@ -498,16 +493,14 @@ internal static class Program
         // Read first: a wrong path should not cost the analysis.
         var earlier = options.Compare is null ? null : await Evaluate.ReadAsync(options.Compare);
         var (log, verbose) = Logs(options);
-        // The test projects are read for the references they make (the radius of a change), and are not measured.
-        options.KeepTestSources = true;
-        var analysis = await Analyzer.RunAsync(options, options.Objective, log, verbose);
+        var analysis = await Analyzer.RunAsync(options, log, verbose);
         var document = Evaluate.Report(analysis, options);
         document.Comparison = earlier is null ? null : Evaluate.Compare(earlier, document);
         await Reports.WriteAsync(options.Formats, options.Output, Evaluate.FileName, document, writer => EvaluateWriter.Write(writer, document, options.Detail), log);
         return 0;
     }
 
-    private static (Action<string> Log, Action<string> Verbose) Logs(AnalysisOptions options) =>
+    private static (Action<string> Log, Action<string> Verbose) Logs(EvaluateOptions options) =>
         (options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message),
          options.Verbose ? message => Console.Error.WriteLine(message) : _ => { });
 
@@ -550,52 +543,22 @@ internal static class Program
         }
     }
 
+    /// <summary>What evaluate's options are: its own, the analysis', and what is left is the inventory's — its path and how its hosts are built and probed.</summary>
     internal static EvaluateOptions ParseEvaluate(string[] args)
     {
         var options = new EvaluateOptions();
-        ParseAnalysis(args, options, (argument, value) =>
-        {
-            switch (argument)
-            {
-                case "--objective": options.Objective = OneOf(argument, value(), "pareto", "modularity", "mq"); return true;
-                case "--detail": options.Detail = OneOf(argument, value(), "folders", "files", "types"); return true;
-                case "--label": options.Label = value(); return true;
-                case "--compare": options.Compare = value(); return true;
-                case "--underused-below": options.UnderusedBelow = Share(argument, value()); return true;
-                default: return false;
-            }
-        });
-        return options;
-    }
-
-    /// <summary>A share, as a fraction (0.1) or in percent (10%): above 0 and at most 1.</summary>
-    private static double Share(string argument, string value)
-    {
-        var percent = value.EndsWith('%');
-        return double.TryParse(percent ? value[..^1] : value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) &&
-            (percent ? number / 100 : number) is > 0 and <= 1 and var share
-            ? share
-            : throw new UsageException($"{argument} expects a share above 0 and at most 1 (0.1, or 10%), not '{value}'.");
-    }
-
-    /// <summary>
-    /// What evaluate's options are: its own first, then the analysis', and what is left is the
-    /// inventory's — its path and how its hosts are built and probed.
-    /// </summary>
-    private static void ParseAnalysis(string[] args, AnalysisOptions options, Func<string, Func<string>, bool> own)
-    {
         var inventory = new List<string>();
         for (var i = 0; i < args.Length; i++)
         {
             var argument = args[i];
             string Value() => NextValue(args, ref i);
-            if (own(argument, Value))
-            {
-                continue;
-            }
-
             switch (argument)
             {
+                case "--objective": options.Objective = OneOf(argument, Value(), "pareto", "modularity", "mq"); break;
+                case "--detail": options.Detail = OneOf(argument, Value(), "folders", "files", "types"); break;
+                case "--label": options.Label = Value(); break;
+                case "--compare": options.Compare = Value(); break;
+                case "--underused-below": options.UnderusedBelow = Share(argument, Value()); break;
                 case "--inventory": options.InventoryFile = Value(); break;
                 case "--no-inventory": options.NoInventory = true; break;
                 case "--allow-partial-inventory": options.AllowPartialInventory = true; break;
@@ -615,6 +578,18 @@ internal static class Program
         {
             throw new UsageException("--inventory and --no-inventory exclude each other.");
         }
+
+        return options;
+    }
+
+    /// <summary>A share, as a fraction (0.1) or in percent (10%): above 0 and at most 1.</summary>
+    private static double Share(string argument, string value)
+    {
+        var percent = value.EndsWith('%');
+        return double.TryParse(percent ? value[..^1] : value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) &&
+            (percent ? number / 100 : number) is > 0 and <= 1 and var share
+            ? share
+            : throw new UsageException($"{argument} expects a share above 0 and at most 1 (0.1, or 10%), not '{value}'.");
     }
 
     /// <summary>The value of the option at <paramref name="i"/>: the argument after it, which the index moves to.</summary>

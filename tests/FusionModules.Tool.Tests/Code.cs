@@ -220,7 +220,7 @@ internal static class Code
     public static Analysis Analyze(Project[] projects, string objective = "pareto", params (string Host, ProbeOutput Runtime)[] runtimes)
     {
         var inventory = Inventory(projects, runtimes);
-        var options = new AnalysisOptions { NoInventory = runtimes.Length == 0 };
+        var options = new EvaluateOptions { NoInventory = runtimes.Length == 0 };
         var compiled = Compile(projects);
         var tests = projects.Where(IsTest).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         return Analyzer.Measure(

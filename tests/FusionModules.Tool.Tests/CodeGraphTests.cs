@@ -263,11 +263,11 @@ public class CodeGraphTests
         var failed = Code.Inventory(projects, ("Shop", new ProbeOutput { Status = "failed", Errors = [new ProbeError { Stage = "build", Message = "No connection string." }] }));
         var built = Code.Inventory(projects, ("Shop", new ProbeOutput { Status = "built", Services = [], Errors = [new ProbeError { Stage = "startup", Message = "No database." }] }));
 
-        await Assert.That(Analyzer.HostStates(failed, new AnalysisOptions()).Single().State).IsEqualTo("incomplete");
-        await Assert.That(Analyzer.HostStates(failed, new AnalysisOptions()).Single().Why).IsEqualTo("failed — build: No connection string.");
+        await Assert.That(Analyzer.HostStates(failed, new EvaluateOptions()).Single().State).IsEqualTo("incomplete");
+        await Assert.That(Analyzer.HostStates(failed, new EvaluateOptions()).Single().Why).IsEqualTo("failed — build: No connection string.");
         // The registrations were captured when the host was built: usable, and said to be partial.
-        await Assert.That(Analyzer.HostStates(built, new AnalysisOptions()).Single().State).IsEqualTo("partial");
-        await Assert.That(Analyzer.HostStates(Code.Inventory(projects), new AnalysisOptions { NoInventory = true }).Single().State).IsEqualTo("static");
+        await Assert.That(Analyzer.HostStates(built, new EvaluateOptions()).Single().State).IsEqualTo("partial");
+        await Assert.That(Analyzer.HostStates(Code.Inventory(projects), new EvaluateOptions { NoInventory = true }).Single().State).IsEqualTo("static");
     }
 
     [Test]
@@ -279,7 +279,7 @@ public class CodeGraphTests
         built.Projects.Single(p => p.Name == "Shop").Kind = "console";
         built.Hosts.Single().Project = built.Hosts.Single().Project.ToUpperInvariant();
 
-        await Assert.That(Analyzer.HostStates(built, new AnalysisOptions()).Single().State).IsEqualTo("program");
+        await Assert.That(Analyzer.HostStates(built, new EvaluateOptions()).Single().State).IsEqualTo("program");
     }
 
     [Test]

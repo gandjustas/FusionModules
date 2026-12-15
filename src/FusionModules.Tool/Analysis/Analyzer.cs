@@ -2,8 +2,8 @@ using System.IO.Enumeration;
 
 namespace FusionModules.Tool;
 
-/// <summary>What <c>evaluate</c> is told: where the inventory comes from, which projects count, how to write the report.</summary>
-internal class AnalysisOptions
+/// <summary>What <c>evaluate</c> is told: where the inventory comes from, which projects count, what is measured and how the report is written.</summary>
+internal sealed class EvaluateOptions
 {
     /// <summary>The solution or project, and how its hosts are built and probed: an inventory's own options.</summary>
     public InventoryOptions Inventory { get; set; } = new();
@@ -20,9 +20,6 @@ internal class AnalysisOptions
 
     public bool IncludeTests { get; set; }
 
-    /// <summary>Read the test projects too, for the references they make (the radius of a change), and keep them out of the measure.</summary>
-    public bool KeepTestSources { get; set; }
-
     public List<string> Include { get; set; } = [];
 
     public List<string> Exclude { get; set; } = [];
@@ -32,10 +29,7 @@ internal class AnalysisOptions
     public string? Output { get; set; }
 
     public bool Verbose { get; set; }
-}
 
-internal sealed class EvaluateOptions : AnalysisOptions
-{
     /// <summary>pareto | modularity | mq</summary>
     public string Objective { get; set; } = "pareto";
 
@@ -106,7 +100,7 @@ internal sealed class Analysis
     /// <summary>The projects as the compiler saw them: what the measures that go back to the source read, and the graph does not keep.</summary>
     public IReadOnlyList<SourceProject> Sources { get; init; } = [];
 
-    /// <summary>The test projects, read but not measured (<see cref="AnalysisOptions.KeepTestSources"/>): what they name, for the text of a step.</summary>
+    /// <summary>The test projects, read but not measured (read for the radius of a change): what they name, for the text of a step.</summary>
     public IReadOnlyList<SourceProject> TestSources { get; init; } = [];
 
     /// <summary>What went wrong reading the test projects: kept apart from the notes, which read as they did before the tests were read at all.</summary>
@@ -130,7 +124,7 @@ internal static class Analyzer
     /// <summary>Executables that are not the application: they would bring their own entries and their test doubles.</summary>
     private static readonly string[] NotApplications = ["BenchmarkDotNet", "NBomber"];
 
-    public static async Task<Analysis> RunAsync(AnalysisOptions options, string objective, Action<string> log, Action<string> verbose, CancellationToken cancellationToken = default)
+    public static async Task<Analysis> RunAsync(EvaluateOptions options, Action<string> log, Action<string> verbose, CancellationToken cancellationToken = default)
     {
         var notes = new List<string>();
         var inventory = await InventoryAsync(options, log, cancellationToken);
@@ -185,7 +179,8 @@ internal static class Analyzer
             }
         }
 
-        var tests = options.KeepTestSources && !options.IncludeTests ? TestScope(inventory, options, scope) : [];
+        // The test projects are read for the references they make (the radius of a change), and are not measured.
+        var tests = options.IncludeTests ? [] : TestScope(inventory, options, scope);
         log($"Reading {scope.Count} project(s)" + (tests.Count == 0 ? "" : $" and {tests.Count} test project(s) for what they name"));
         var (loaded, errors) = await SourceLoader.LoadAsync([.. scope, .. tests], workspace, options.Inventory.Framework, verbose, cancellationToken, emitGeneratorsInto: restores ? workspace.Directory : null);
         var testPaths = tests.Select(t => t.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -206,7 +201,7 @@ internal static class Analyzer
         }
 
         var analysis = Measure(
-            inventory, hosts, sources, objective, notes, await CommitAsync(root, cancellationToken), verbose, testSources, SurfaceOf(inventory, scope), cancellationToken);
+            inventory, hosts, sources, options.Objective, notes, await CommitAsync(root, cancellationToken), verbose, testSources, SurfaceOf(inventory, scope), cancellationToken);
         analysis.TestNotes = testNotes;
         if (NothingMeasured(analysis.Forest.LeafOf.Count, errors) is { } nothing)
         {
@@ -297,7 +292,7 @@ internal static class Analyzer
         };
     }
 
-    private static async Task<InventoryDocument> InventoryAsync(AnalysisOptions options, Action<string> log, CancellationToken cancellationToken)
+    private static async Task<InventoryDocument> InventoryAsync(EvaluateOptions options, Action<string> log, CancellationToken cancellationToken)
     {
         if (options.InventoryFile is not null)
         {
@@ -308,7 +303,7 @@ internal static class Analyzer
         return await new Inventory(options.Inventory, log).RunAsync(cancellationToken);
     }
 
-    internal static List<HostState> HostStates(InventoryDocument inventory, AnalysisOptions options)
+    internal static List<HostState> HostStates(InventoryDocument inventory, EvaluateOptions options)
     {
         var states = new List<HostState>();
         foreach (var host in inventory.Hosts)
@@ -359,7 +354,7 @@ internal static class Analyzer
     /// with no startup project, whole. Tests, load tests, benchmarks and app hosts are left out,
     /// and each one said.
     /// </summary>
-    internal static List<ProjectInfo> Scope(InventoryDocument inventory, AnalysisOptions options, List<string> notes)
+    internal static List<ProjectInfo> Scope(InventoryDocument inventory, EvaluateOptions options, List<string> notes)
     {
         var byPath = inventory.Projects.ToDictionary(p => p.Path, StringComparer.OrdinalIgnoreCase);
         bool IsCSharp(ProjectInfo p) => p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && p.Error is null;
@@ -504,7 +499,7 @@ internal static class Analyzer
     }
 
     /// <summary>The solution's test projects that <see cref="Scope"/> leaves out and that can be read: C#, in the solution, not a benchmark.</summary>
-    internal static List<ProjectInfo> TestScope(InventoryDocument inventory, AnalysisOptions options, List<ProjectInfo> scope) =>
+    internal static List<ProjectInfo> TestScope(InventoryDocument inventory, EvaluateOptions options, List<ProjectInfo> scope) =>
         [.. inventory.Projects
             .Where(p => p.Kind == "test" && p.InSolution && p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && p.Error is null &&
                 !scope.Any(s => string.Equals(s.Path, p.Path, StringComparison.OrdinalIgnoreCase)) &&

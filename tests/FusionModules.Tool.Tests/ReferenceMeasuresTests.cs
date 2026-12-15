@@ -298,7 +298,7 @@ public class ReferenceMeasuresTests
         };
         var inventory = Code.Inventory(projects);
         var analysis = Analyzer.Measure(
-            inventory, Analyzer.HostStates(inventory, new AnalysisOptions { NoInventory = true }), [.. compiled.Where(c => c.Name != "App"), trimmed], "pareto", [], "abc1234", _ => { });
+            inventory, Analyzer.HostStates(inventory, new EvaluateOptions { NoInventory = true }), [.. compiled.Where(c => c.Name != "App"), trimmed], "pareto", [], "abc1234", _ => { });
         var usage = ReferenceMeasures.Underused(analysis, 0.1);
 
         var row = usage.References.Single(r => r is { From: "App", To: "Mid" });

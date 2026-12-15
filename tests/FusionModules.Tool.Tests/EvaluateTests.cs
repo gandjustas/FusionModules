@@ -326,8 +326,8 @@ public class EvaluateTests
         // Before the restore a test project has no OutputType Exe (the test SDK's props are not generated yet); after, it has.
         var before = new List<string>();
         var after = new List<string>();
-        Analyzer.Scope(Inventory(outputType: null), new AnalysisOptions(), before);
-        Analyzer.Scope(Inventory(outputType: "Exe"), new AnalysisOptions(), after);
+        Analyzer.Scope(Inventory(outputType: null), new EvaluateOptions(), before);
+        Analyzer.Scope(Inventory(outputType: "Exe"), new EvaluateOptions(), after);
 
         await Assert.That(before).IsEquivalentTo(after);
         await Assert.That(before).Contains("Web.Tests is left out: a test project (--include-tests reads it).");
@@ -366,7 +366,7 @@ public class EvaluateTests
         };
         var notes = new List<string>();
 
-        var read = Analyzer.Scope(inventory, new AnalysisOptions(), notes).Select(p => p.Name).ToList();
+        var read = Analyzer.Scope(inventory, new EvaluateOptions(), notes).Select(p => p.Name).ToList();
 
         // Orphan is a library nothing references, and Offered one that only a benchmark (left out) references: read, for what they offer.
         await Assert.That(read).IsEquivalentTo(["Base", "Core", "Offered", "Orphan", "Web"]);
@@ -375,12 +375,12 @@ public class EvaluateTests
         await Assert.That(notes).Contains("Bench is left out: it references BenchmarkDotNet.");
         await Assert.That(notes).Contains("AppHost is left out: an Aspire app host.");
 
-        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions { IncludeTests = true }, []).Select(p => p.Name)).IsEquivalentTo(["Base", "Core", "Offered", "Orphan", "Web", "Web.Tests"]);
-        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions { Exclude = ["Co*"] }, []).Select(p => p.Name)).IsEquivalentTo(["Base", "Offered", "Orphan", "Web"]);
-        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions { Include = ["Core/*"] }, []).Select(p => p.Name)).IsEquivalentTo(["Core"]);
+        await Assert.That(Analyzer.Scope(inventory, new EvaluateOptions { IncludeTests = true }, []).Select(p => p.Name)).IsEquivalentTo(["Base", "Core", "Offered", "Orphan", "Web", "Web.Tests"]);
+        await Assert.That(Analyzer.Scope(inventory, new EvaluateOptions { Exclude = ["Co*"] }, []).Select(p => p.Name)).IsEquivalentTo(["Base", "Offered", "Orphan", "Web"]);
+        await Assert.That(Analyzer.Scope(inventory, new EvaluateOptions { Include = ["Core/*"] }, []).Select(p => p.Name)).IsEquivalentTo(["Core"]);
 
         // No startup project: the solution is read whole.
         inventory.Projects.RemoveAll(p => p.Kind is not "library");
-        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions(), []).Select(p => p.Name)).IsEquivalentTo(["Base", "Core", "Offered", "Orphan"]);
+        await Assert.That(Analyzer.Scope(inventory, new EvaluateOptions(), []).Select(p => p.Name)).IsEquivalentTo(["Base", "Core", "Offered", "Orphan"]);
     }
 }

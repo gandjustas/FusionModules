@@ -32,8 +32,7 @@ public class AnyProjectTests
     private static async Task<(Analysis Analysis, EvaluateOptions Options)> AnalyseAsync(Fixture fixture, string solution, params string[] more)
     {
         var options = Program.ParseEvaluate([fixture[solution], .. more.Contains("--inventory") ? [] : (string[])["--no-inventory"], "-q", "--work-dir", TestSupport.WorkDirectory("any-" + Path.GetFileName(fixture.Root)), .. more]);
-        options.KeepTestSources = true;
-        return (await Analyzer.RunAsync(options, options.Objective, _ => { }, _ => { }), options);
+        return (await Analyzer.RunAsync(options, _ => { }, _ => { }), options);
     }
 
     private static (string Markdown, string Json) Written(Analysis analysis, EvaluateOptions options)
@@ -421,7 +420,7 @@ public class AnyProjectTests
         await Assert.That(Analyzer.KindOf(inventory, inventory.Projects[0])).IsEqualTo("client");
         await Assert.That(Analyzer.KindOf(inventory, inventory.Projects[1])).IsEqualTo("library");
         await Assert.That(Analyzer.Surface(inventory).Select(p => p.Name)).IsEquivalentTo(["Lib"]);
-        await Assert.That(Analyzer.Scope(inventory, new AnalysisOptions(), []).Select(p => p.Name)).IsEquivalentTo(["Lib", "Phone"]);
+        await Assert.That(Analyzer.Scope(inventory, new EvaluateOptions(), []).Select(p => p.Name)).IsEquivalentTo(["Lib", "Phone"]);
     }
 
     [Test]
@@ -453,7 +452,7 @@ public class AnyProjectTests
             ],
         };
 
-        var state = Analyzer.HostStates(inventory, new AnalysisOptions()).Single();
+        var state = Analyzer.HostStates(inventory, new EvaluateOptions()).Single();
 
         await Assert.That(state.State).IsEqualTo(expected);
         if (expected == "platform")

@@ -24,7 +24,7 @@ public class ArtifactNamesTests
         var work = TestSupport.WorkDirectory("names-" + Path.GetFileName(fixture.Root));
         var options = Program.ParseEvaluate([fixture["Samples.slnx"], "--no-inventory", "-q", "--work-dir", work]);
 
-        await Analyzer.RunAsync(options, options.Objective, _ => { }, _ => { });
+        await Analyzer.RunAsync(options, _ => { }, _ => { });
 
         // Each project's restore is its own: one assets file per project, and each says whose it is.
         var assets = Directory.EnumerateFiles(Path.Combine(work, Workspace.ArtifactsDirectory, "obj"), "project.assets.json", SearchOption.AllDirectories).ToList();

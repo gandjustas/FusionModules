@@ -11,6 +11,13 @@ public class AnalysisEndToEndTests
 
     private static string Sample06 => Path.Combine(Fixture.RepositoryRoot, "samples", "06-transports", "Host", "Host.csproj");
 
+    /// <summary>
+    /// The notes, but those on the SDK's own generators (Razor, the ASP.NET Core ones): whether the tool's Roslyn loads them
+    /// depends on the SDK the machine has, and what the tests look at is the rest.
+    /// </summary>
+    private static IEnumerable<string> NotesButTheSdksGenerators(Analysis analysis) =>
+        analysis.Notes.Where(note => !note.Contains("the source generator Microsoft.", StringComparison.Ordinal));
+
     [Test]
     public async Task FromTheSourceAlone_NothingIsBuilt_AndAProjectReferenceIsTheOtherProjectsSource()
     {
@@ -63,10 +70,10 @@ public class AnalysisEndToEndTests
             ("Web.Tests/Tests.cs", "public class Tests { }"));
 
         var options = Program.ParseEvaluate([fixture["Shop.slnx"], "--no-inventory", "-q", "--work-dir", fixture["work"]]);
-        var analysis = await Analyzer.RunAsync(options, options.Objective, _ => { }, _ => { });
+        var analysis = await Analyzer.RunAsync(options, _ => { }, _ => { });
 
         // The test project is left out, and said: whether it is an Exe (after its restore) or not (before) makes no difference.
-        await Assert.That(analysis.Notes).IsEquivalentTo(["Web.Tests is left out: a test project (--include-tests reads it)."]);
+        await Assert.That(NotesButTheSdksGenerators(analysis)).IsEquivalentTo(["Web.Tests is left out: a test project (--include-tests reads it)."]);
         await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["Core", "Web"]);
         await Assert.That(analysis.Graph.Projects["Web"].References).IsEquivalentTo(["Core"]);
         await Assert.That(analysis.Hosts.Single().State).IsEqualTo("static");
@@ -106,7 +113,7 @@ public class AnalysisEndToEndTests
         var before = Tree();
         var options = Program.ParseEvaluate([fixture["Shop.slnx"], "--no-inventory", "-q", "--work-dir", WorkDirectory("tree-" + Path.GetFileName(fixture.Root))]);
 
-        var analysis = await Analyzer.RunAsync(options, options.Objective, _ => { }, _ => { });
+        var analysis = await Analyzer.RunAsync(options, _ => { }, _ => { });
 
         await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["Core", "Web"]);
         await Assert.That(Tree()).IsEquivalentTo(before);
@@ -117,11 +124,11 @@ public class AnalysisEndToEndTests
     {
         var options = Program.ParseEvaluate([Sample06, "-q", "--work-dir", WorkDirectory("sample06-evaluate"), "--launch-profile", "Merged", "--timeout", "60"]);
 
-        var analysis = await Analyzer.RunAsync(options, options.Objective, _ => { }, _ => { });
+        var analysis = await Analyzer.RunAsync(options, _ => { }, _ => { });
         var graph = analysis.Graph;
 
         await Assert.That(analysis.Hosts.Single().State).IsEqualTo("complete");
-        await Assert.That(analysis.Notes).IsEmpty();
+        await Assert.That(NotesButTheSdksGenerators(analysis)).IsEmpty();
         // Checkout asks IPricing; with CheckoutModule;PricingModule loaded, the container gives it Pricing, not the HTTP client.
         await Assert.That(analysis.Reach.ResolvedByContainer).IsEqualTo(1);
         await Assert.That(analysis.Reach.Reached[graph.Node("PricingModule.Pricing.QuoteAsync")]).IsTrue();
