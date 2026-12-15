@@ -463,7 +463,7 @@ internal static class Frameworks
     /// <summary>A framework older than the runtime the probe runs in: netcoreapp, or net5.0 to net7.0 — .NET Framework apart, which has its own word.</summary>
     internal static bool IsBeforeTheProbe(string framework) =>
         framework.StartsWith("netcoreapp", StringComparison.OrdinalIgnoreCase)
-        || (framework.StartsWith("net", StringComparison.OrdinalIgnoreCase) && VersionOf(framework).Major is > 0 and < 8);
+        || (framework.StartsWith("net", StringComparison.OrdinalIgnoreCase) && VersionOf(framework).Major is >= 5 and < 8);
 
     /// <summary>Whether a project with these target frameworks can be a module: one of them is net8.0 or later, as FusionModules needs.</summary>
     internal static bool CanBeModule(IEnumerable<string> frameworks) =>

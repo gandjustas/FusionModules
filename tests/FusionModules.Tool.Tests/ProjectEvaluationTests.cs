@@ -122,4 +122,16 @@ public class ProjectEvaluationTests
     [Arguments(new[] { "net10.0-android", "net9.0" }, null, "net9.0")]
     public async Task TheHighestPlainFramework_IsChosen(string[] frameworks, string? requested, string expected) =>
         await Assert.That(Frameworks.Choose(frameworks, requested)).IsEqualTo(expected);
+
+    [Test]
+    [Arguments("netcoreapp3.1", true)]
+    [Arguments("net5.0", true)]
+    [Arguments("net7.0", true)]
+    [Arguments("net8.0", false)]
+    [Arguments("net10.0-windows", false)]
+    [Arguments("net48", false)]
+    [Arguments("net472", false)]
+    [Arguments("netstandard2.0", false)]
+    public async Task OnlyANetCoreFrameworkBeforeNet8_IsBeforeTheProbe_NotNetFrameworkNorNetStandard(string framework, bool before) =>
+        await Assert.That(Frameworks.IsBeforeTheProbe(framework)).IsEqualTo(before);
 }
