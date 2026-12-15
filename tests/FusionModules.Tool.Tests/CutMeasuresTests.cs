@@ -10,18 +10,6 @@ public class CutMeasuresTests
 
     private static ModuleLevelReport Level(ModuleMeasuresReport measures, string name) => measures.Levels.Single(l => l.Level == name);
 
-    private static EvaluateDocument Evaluation(params Code.Project[] projects) =>
-        Evaluate.Report(Code.Analyze(projects), new EvaluateOptions { NoInventory = true });
-
-    private static string Markdown(EvaluateDocument document)
-    {
-        using var writer = new StringWriter();
-        EvaluateWriter.Write(writer, document, "folders");
-        return writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
-    }
-
-    private static string Distances(List<int> counts) => string.Join("/", counts);
-
     /// <summary>App calls Mid, Mid calls Core; App has a type of its own to name.</summary>
     private static Code.Project[] Chain() =>
     [
@@ -138,7 +126,7 @@ public class CutMeasuresTests
     public async Task TheMeanRadiusAtTheLevelOfTypes_IsThePropagationCostOverTheSameLinks_Less_One()
     {
         // Calls only (no base type, interface or attribute): the links are the ones the propagation cost is over.
-        var document = Evaluation(Chain());
+        var document = Code.Evaluation(Chain());
 
         var level = document.LevelMeasures!.Levels.Single(l => l.Level == "types");
         var cost = document.Totals.PropagationCost!.Value;
@@ -172,14 +160,14 @@ public class CutMeasuresTests
     [Test]
     public async Task TwoRuns_GiveTheSameNumbers_AndTheOldLinesAreInPlace()
     {
-        var first = Evaluation(Chain());
-        var second = Evaluation(Chain());
+        var first = Code.Evaluation(Chain());
+        var second = Code.Evaluation(Chain());
         await Assert.That(JsonSerializer.Serialize(first.LevelMeasures, JsonFormat.Options)).IsEqualTo(JsonSerializer.Serialize(second.LevelMeasures, JsonFormat.Options));
 
         // What the section adds is the section: with it taken out the report is what it was.
-        var with = Markdown(first);
+        var with = Code.Markdown(first);
         first.LevelMeasures = null;
-        var without = Markdown(first);
+        var without = Code.Markdown(first);
         var start = with.IndexOf("\n## Radius and contract by level", StringComparison.Ordinal);
         var end = with.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
         await Assert.That(start).IsGreaterThan(0);
@@ -189,8 +177,8 @@ public class CutMeasuresTests
     [Test]
     public async Task TheComparison_ShowsTheCut()
     {
-        var before = Evaluation(Chain());
-        var after = Evaluation(Chain());
+        var before = Code.Evaluation(Chain());
+        var after = Code.Evaluation(Chain());
 
         var comparison = Evaluate.Compare(before, after);
         await Assert.That(comparison.CutMeasuresBefore).IsNotNull();
@@ -206,7 +194,7 @@ public class CutMeasuresTests
     [Test]
     public async Task AnEvaluationWithoutAnyOfIt_HasNoField()
     {
-        var document = Evaluation(Chain());
+        var document = Code.Evaluation(Chain());
         document.LevelMeasures = null;
 
         await Assert.That(JsonSerializer.Serialize(document, JsonFormat.Options)).DoesNotContain("levelMeasures");

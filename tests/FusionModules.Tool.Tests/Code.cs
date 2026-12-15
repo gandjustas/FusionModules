@@ -228,6 +228,21 @@ internal static class Code
             testSources: [.. compiled.Where(c => tests.Contains(c.Name))]);
     }
 
+    /// <summary>The evaluate document of the projects, as <c>evaluate --no-inventory</c> makes it.</summary>
+    public static EvaluateDocument Evaluation(Project[] projects, string? label = null, double below = 0.1) =>
+        Evaluate.Report(Analyze(projects), new EvaluateOptions { NoInventory = true, Label = label, UnderusedBelow = below });
+
+    /// <summary>What the Markdown writer says of a document, with the line ends of any system.</summary>
+    public static string Markdown(EvaluateDocument document, string detail = "folders")
+    {
+        using var writer = new StringWriter();
+        EvaluateWriter.Write(writer, document, detail);
+        return writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
+    }
+
+    /// <summary>Counts as a report writes them: 1/2/3.</summary>
+    public static string Distances(List<int> counts) => string.Join("/", counts);
+
     /// <summary>The profile of a cut, with the links it computes for itself.</summary>
     public static CutProfile ProfileOf(Forest forest, CohesionMetrics[] cohesion, IReadOnlyList<int> modules) =>
         Cuts.Profile(forest, cohesion, modules, Cuts.ModuleLinks(forest, modules));

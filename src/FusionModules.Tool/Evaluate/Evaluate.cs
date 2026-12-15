@@ -252,6 +252,14 @@ internal static class Evaluate
         }
 
         static ModuleLevelReport? CutLevel(EvaluateDocument document) => document.LevelMeasures?.Levels.FirstOrDefault(l => l.Level == "cut");
+
+        // A measure is compared when both documents have it.
+        static (T? Before, T? After) Both<T>(T? before, T? after)
+            where T : class => before is not null && after is not null ? (before, after) : (null, null);
+
+        var radius = Both(before.Radius?.Totals, after.Radius?.Totals);
+        var usage = Both(before.Underused?.Totals, after.Underused?.Totals);
+        var cut = Both(CutLevel(before), CutLevel(after));
         var projects = Difference(before.Projects.Where(p => p.Node is not null).Select(p => p.Name), after.Projects.Where(p => p.Node is not null).Select(p => p.Name));
         var modules = Difference(before.Cut.Modules.Select(m => m.Path), after.Cut.Modules.Select(m => m.Path));
         var cycles = Difference(before.Cut.KeptWhole.Select(k => k.Node), after.Cut.KeptWhole.Select(k => k.Node));
@@ -268,12 +276,12 @@ internal static class Evaluate
             EntriesAfter = after.Entries.ByKind,
             TotalsBefore = before.Totals,
             TotalsAfter = after.Totals,
-            RadiusBefore = before.Radius is not null && after.Radius is not null ? before.Radius.Totals : null,
-            RadiusAfter = before.Radius is not null && after.Radius is not null ? after.Radius.Totals : null,
-            UsageBefore = before.Underused is not null && after.Underused is not null ? before.Underused.Totals : null,
-            UsageAfter = before.Underused is not null && after.Underused is not null ? after.Underused.Totals : null,
-            CutMeasuresBefore = CutLevel(before) is { } cutBefore && CutLevel(after) is not null ? cutBefore : null,
-            CutMeasuresAfter = CutLevel(before) is not null && CutLevel(after) is { } cutAfter ? cutAfter : null,
+            RadiusBefore = radius.Before,
+            RadiusAfter = radius.After,
+            UsageBefore = usage.Before,
+            UsageAfter = usage.After,
+            CutMeasuresBefore = cut.Before,
+            CutMeasuresAfter = cut.After,
             ProjectsAdded = projects.Added,
             ProjectsRemoved = projects.Removed,
             ModulesAdded = modules.Added,

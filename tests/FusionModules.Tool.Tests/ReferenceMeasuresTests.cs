@@ -34,18 +34,6 @@ public class ReferenceMeasuresTests
 
     private static UnderusedReport Usage(double threshold, params Code.Project[] projects) => ReferenceMeasures.Underused(Code.Analyze(projects), threshold);
 
-    private static string Distances(List<int> counts) => string.Join("/", counts);
-
-    private static string Markdown(EvaluateDocument document, string detail = "folders")
-    {
-        using var writer = new StringWriter();
-        EvaluateWriter.Write(writer, document, detail);
-        return writer.ToString();
-    }
-
-    private static EvaluateDocument Evaluation(Code.Project[] projects, double below = 0.1) =>
-        Evaluate.Report(Code.Analyze(projects), new EvaluateOptions { NoInventory = true, UnderusedBelow = below });
-
     // ---- The radius of a change ----
 
     [Test]
@@ -55,10 +43,10 @@ public class ReferenceMeasuresTests
 
         await Assert.That(radius.Projects.Select(p => p.Project)).IsEquivalentTo(["Core", "Mid", "App"]);
         var core = radius.Projects.Single(p => p.Project == "Core");
-        await Assert.That(Distances(core.Dependents)).IsEqualTo("1/1");
+        await Assert.That(Code.Distances(core.Dependents)).IsEqualTo("1/1");
         await Assert.That(core.DependentsTotal).IsEqualTo(2);
         await Assert.That(core.Farthest).IsEqualTo(2);
-        await Assert.That(Distances(radius.Projects.Single(p => p.Project == "Mid").Dependents)).IsEqualTo("1");
+        await Assert.That(Code.Distances(radius.Projects.Single(p => p.Project == "Mid").Dependents)).IsEqualTo("1");
         await Assert.That(radius.Projects.Single(p => p.Project == "App").DependentsTotal).IsEqualTo(0);
 
         // The widest radius first.
@@ -83,7 +71,7 @@ public class ReferenceMeasuresTests
         var radius = Radius(Diamond());
 
         var core = radius.Projects.Single(p => p.Project == "Core");
-        await Assert.That(Distances(core.Dependents)).IsEqualTo("2/1");
+        await Assert.That(Code.Distances(core.Dependents)).IsEqualTo("2/1");
         await Assert.That(core.DependentsTotal).IsEqualTo(3);
         await Assert.That(radius.Totals.Depth).IsEqualTo(2);
         await Assert.That(radius.Totals.MeanRadius).IsEqualTo((3 + 1 + 1 + 0) / 4.0);
@@ -98,7 +86,7 @@ public class ReferenceMeasuresTests
             Code.Library("Mid", ["Core"], ("Wrapper.cs", "namespace Mid; public static class Wrapper { public static int Run() => Core.Thing.Value(); }")),
             Code.Program("App", ["Core", "Mid"], ("Program.cs", "Mid.Wrapper.Run(); Core.Other.Value();")));
 
-        await Assert.That(Distances(radius.Projects.Single(p => p.Project == "Core").Dependents)).IsEqualTo("2");
+        await Assert.That(Code.Distances(radius.Projects.Single(p => p.Project == "Core").Dependents)).IsEqualTo("2");
         await Assert.That(radius.Totals.Depth).IsEqualTo(2);
     }
 
@@ -118,11 +106,11 @@ public class ReferenceMeasuresTests
         await Assert.That(radius.Totals.WithoutTests).IsEqualTo(0);
 
         var core = radius.Projects.Single(p => p.Project == "Core");
-        await Assert.That(Distances(core.Tests)).IsEqualTo("1/0/1");
+        await Assert.That(Code.Distances(core.Tests)).IsEqualTo("1/0/1");
         await Assert.That(core.TestsTotal).IsEqualTo(2);
         await Assert.That(core.NearestTest).IsEqualTo(1);
         var mid = radius.Projects.Single(p => p.Project == "Mid");
-        await Assert.That(Distances(mid.Tests)).IsEqualTo("0/1");
+        await Assert.That(Code.Distances(mid.Tests)).IsEqualTo("0/1");
         await Assert.That(mid.NearestTest).IsEqualTo(2);
         await Assert.That(radius.Projects.Single(p => p.Project == "App").NearestTest).IsEqualTo(1);
         await Assert.That(radius.Totals.MedianNearestTest).IsEqualTo(1.0);
@@ -280,6 +268,26 @@ public class ReferenceMeasuresTests
     }
 
     [Test]
+    public async Task ADeclarationInANestedType_OrInGeneratedCode_NamesWhatItDerivesFrom()
+    {
+        // Mid names Core's Thing in the base type of a nested type, and Other in the base type of a type the build wrote: neither is a top-level type of Mid's own files.
+        var projects = new[]
+        {
+            Core(),
+            Code.Library("Mid", ["Core"],
+                ("Holder.cs", "namespace Mid; public class Holder { public class Inner : Core.Thing { } }"),
+                ("obj/Made.g.cs", "namespace Mid; public class Made : Core.Other { }")),
+            Code.Program("App", ["Mid"], ("Program.cs", "return;")),
+        };
+        var usage = Usage(0.1, projects);
+
+        var row = usage.References.Single(r => r is { From: "Mid", To: "Core" });
+        await Assert.That(row.Used).IsEqualTo(2);
+        // Holder and Made are the top-level types Mid shows; Inner is inside Holder.
+        await Assert.That(usage.Exposure.Single(e => e.Project == "Mid").Visible).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task AReferenceThatBringsInAProjectTheDependentNames_IsNeededOnlyTransitively()
     {
         // App names Core's type and none of Mid's: the build flows Core to App through Mid, which is the only reference.
@@ -327,8 +335,8 @@ public class ReferenceMeasuresTests
     [Test]
     public async Task TheReport_ShowsBothMeasures_AndTheOldSectionsAreUntouched()
     {
-        var document = Evaluation(Chain());
-        var markdown = Markdown(document);
+        var document = Code.Evaluation(Chain());
+        var markdown = Code.Markdown(document);
 
         await Assert.That(markdown).Contains("## Radius of a change");
         await Assert.That(markdown).Contains("## Use of the project references");
@@ -339,7 +347,7 @@ public class ReferenceMeasuresTests
         var (radius, underused) = (document.Radius, document.Underused);
         document.Radius = null;
         document.Underused = null;
-        var old = Markdown(document);
+        var old = Code.Markdown(document);
         document.Radius = radius;
         document.Underused = underused;
         var rest = markdown.Split('\n').ToList();
@@ -357,18 +365,18 @@ public class ReferenceMeasuresTests
     public async Task TwoRuns_GiveTheSameMarkdownAndJson_WithTheNewMeasures()
     {
         Code.Project[] projects = [.. Diamond(), Code.Library("App.Tests", ["App"], ("T.cs", "namespace T; public class A { }"))];
-        var first = Evaluation(projects);
-        var second = Evaluation(projects);
+        var first = Code.Evaluation(projects);
+        var second = Code.Evaluation(projects);
         second.GeneratedAtUtc = first.GeneratedAtUtc;
 
-        await Assert.That(Markdown(second)).IsEqualTo(Markdown(first));
+        await Assert.That(Code.Markdown(second)).IsEqualTo(Code.Markdown(first));
         await Assert.That(JsonSerializer.Serialize(second, JsonFormat.Options)).IsEqualTo(JsonSerializer.Serialize(first, JsonFormat.Options));
     }
 
     [Test]
     public async Task TheJson_HoldsTheNewFields_AndAnOldEvaluationWithoutThemIsStillRead()
     {
-        var document = Evaluation(Chain());
+        var document = Code.Evaluation(Chain());
         var json = JsonSerializer.Serialize(document, JsonFormat.Options);
 
         await Assert.That(json).Contains("\"radius\"");
@@ -382,8 +390,8 @@ public class ReferenceMeasuresTests
         document.Underused = null;
         var old = JsonSerializer.Deserialize<EvaluateDocument>(JsonSerializer.Serialize(document, JsonFormat.Options), JsonFormat.Options)!;
         await Assert.That(old.Radius).IsNull();
-        await Assert.That(Markdown(old)).DoesNotContain("## Radius of a change");
-        await Assert.That(Markdown(old)).DoesNotContain("## Use of the project references");
+        await Assert.That(Code.Markdown(old)).DoesNotContain("## Radius of a change");
+        await Assert.That(Code.Markdown(old)).DoesNotContain("## Use of the project references");
     }
 
     [Test]
@@ -391,26 +399,26 @@ public class ReferenceMeasuresTests
     {
         var libraries = Enumerable.Range(1, 22).Select(i => Code.Library($"L{i:00}", [], ("L.cs", $"namespace N{i:00}; public class A {{ public static int V() => 1; }} public class B {{ }}"))).ToList();
         var program = Code.Program("App", [.. libraries.Select(l => l.Name)], ("Program.cs", string.Join(" ", Enumerable.Range(1, 22).Select(i => $"N{i:00}.A.V();"))));
-        var document = Evaluation([.. libraries, program]);
+        var document = Code.Evaluation([.. libraries, program]);
 
         await Assert.That(document.Underused!.References.Count).IsEqualTo(22);
-        await Assert.That(Markdown(document)).Contains("and 2 more, in the JSON");
-        await Assert.That(Markdown(document, "types")).DoesNotContain("more, in the JSON");
-        await Assert.That(Markdown(document, "files")).DoesNotContain("more, in the JSON");
+        await Assert.That(Code.Markdown(document)).Contains("and 2 more, in the JSON");
+        await Assert.That(Code.Markdown(document, "types")).DoesNotContain("more, in the JSON");
+        await Assert.That(Code.Markdown(document, "files")).DoesNotContain("more, in the JSON");
     }
 
     [Test]
     public async Task Compare_ShowsTheNewNumbers_WhenBothEvaluationsHaveThem()
     {
-        var before = Evaluation(Chain());
-        var after = Evaluation(Diamond());
+        var before = Code.Evaluation(Chain());
+        var after = Code.Evaluation(Diamond());
         var comparison = Evaluate.Compare(before, after);
 
         await Assert.That(comparison.RadiusBefore!.MeanRadius).IsEqualTo(1.0);
         await Assert.That(comparison.RadiusAfter!.LargestRadius).IsEqualTo(3);
         await Assert.That(comparison.UsageAfter!.References).IsEqualTo(4);
         after.Comparison = comparison;
-        await Assert.That(Markdown(after)).Contains("Radius of a change: mean 1 → 1.3");
+        await Assert.That(Code.Markdown(after)).Contains("Radius of a change: mean 1 → 1.3");
 
         // An evaluation taken before the measures has none: nothing is compared.
         before.Radius = null;

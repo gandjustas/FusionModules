@@ -181,26 +181,9 @@ internal static class ReferenceMeasures
 
     // ---- The use of each reference ----
 
-    /// <summary>Every type of the namespace and below, nested ones too, in the order the compilation has them.</summary>
-    internal static IEnumerable<INamedTypeSymbol> DeclaredTypes(INamespaceSymbol ns)
-    {
-        foreach (var type in ns.GetTypeMembers())
-        {
-            yield return type;
-            foreach (var nested in Nested(type))
-            {
-                yield return nested;
-            }
-        }
-
-        foreach (var child in ns.GetNamespaceMembers())
-        {
-            foreach (var type in DeclaredTypes(child))
-            {
-                yield return type;
-            }
-        }
-    }
+    /// <summary>The types the compilation declares in its source, nested ones too.</summary>
+    internal static IEnumerable<INamedTypeSymbol> DeclaredTypes(Compilation compilation) =>
+        compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type).OfType<INamedTypeSymbol>();
 
     /// <summary>
     /// For each type the project declares in source: the types its declaration names — its base type, its interfaces and the
@@ -225,7 +208,7 @@ internal static class ReferenceMeasures
             }
         }
 
-        foreach (var type in DeclaredTypes(compilation.Assembly.GlobalNamespace).Where(t => !t.IsImplicitlyDeclared && t.Locations.Any(l => l.IsInSource) && !CodeFacts.IsExcluded(t)))
+        foreach (var type in DeclaredTypes(compilation).Where(t => !t.IsImplicitlyDeclared && t.Locations.Any(l => l.IsInSource) && !CodeFacts.IsExcluded(t)))
         {
             var names = new List<INamedTypeSymbol>();
             Collect(type.BaseType, names);
@@ -240,18 +223,6 @@ internal static class ReferenceMeasures
             }
 
             yield return (type, names);
-        }
-    }
-
-    private static IEnumerable<INamedTypeSymbol> Nested(INamedTypeSymbol type)
-    {
-        foreach (var nested in type.GetTypeMembers())
-        {
-            yield return nested;
-            foreach (var deeper in Nested(nested))
-            {
-                yield return deeper;
-            }
         }
     }
 
@@ -314,23 +285,14 @@ internal static class ReferenceMeasures
         foreach (var project in projects.Measured)
         {
             var (publicTypes, internalTypes) = (new HashSet<int>(), new HashSet<int>());
-            void Walk(INamespaceSymbol ns)
+            foreach (var type in DeclaredTypes(project.Compilation).Where(t => t.ContainingType is null))
             {
-                foreach (var type in ns.GetTypeMembers())
+                if (graph.Find(CodeFacts.Id(type.OriginalDefinition)) is { } node && graph[node].Top == node && graph[node].Project == project.Name)
                 {
-                    if (graph.Find(CodeFacts.Id(type.OriginalDefinition)) is { } node && graph[node].Top == node && graph[node].Project == project.Name)
-                    {
-                        (type.DeclaredAccessibility == Accessibility.Public ? publicTypes : internalTypes).Add(node);
-                    }
-                }
-
-                foreach (var child in ns.GetNamespaceMembers())
-                {
-                    Walk(child);
+                    (type.DeclaredAccessibility == Accessibility.Public ? publicTypes : internalTypes).Add(node);
                 }
             }
 
-            Walk(project.Compilation.Assembly.GlobalNamespace);
             var friends = project.Compilation.Assembly.GetAttributes()
                 .Where(a => a.AttributeClass?.Name == "InternalsVisibleToAttribute" && a.ConstructorArguments.Length > 0)
                 .Select(a => a.ConstructorArguments[0].Value as string)

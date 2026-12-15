@@ -302,12 +302,7 @@ public class AnyProjectTests
     [Test]
     public async Task OnlyAClientProjectsMethodsShapedLikeAnEventHandler_AreEntries()
     {
-        using var fixture = new Fixture(
-            ("Web.slnx", Fixture.Solution("Web/Web.csproj")),
-            ("Web/Web.csproj", Fixture.Executable()),
-            ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build(); app.MapGet(\"/\", () => \"ok\"); app.Run();\npublic class Handlers { public void OnChanged(object sender, EventArgs e) { } }"));
-
-        var (analysis, _) = await AnalyseAsync(fixture, "Web.slnx");
+        var analysis = Code.Analyze([Code.Program("Web", [], ("Program.cs", "return;"), ("Handlers.cs", "public class Handlers { public void OnChanged(object sender, EventArgs e) { } }"))]);
 
         await Assert.That(EntriesOf(analysis, "ui-handler")).IsEmpty();
     }
@@ -315,11 +310,9 @@ public class AnyProjectTests
     [Test]
     public async Task AzureFunctions_TheMethodsWithFunctionOrFunctionName_AreEntries_StaticOnesToo()
     {
-        using var fixture = new Fixture(
-            ("Functions.slnx", Fixture.Solution("Fn/Fn.csproj")),
-            ("Fn/Fn.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk")),
-            ("Fn/Program.cs", "Console.WriteLine(\"host\");"),
-            ("Fn/Stubs.cs", """
+        var analysis = Code.Analyze([Code.Program("Fn", [],
+            ("Program.cs", "Console.WriteLine(\"host\");"),
+            ("Stubs.cs", """
                 namespace Microsoft.Azure.Functions.Worker
                 {
                     [AttributeUsage(AttributeTargets.Method)]
@@ -332,7 +325,7 @@ public class AnyProjectTests
                     public sealed class FunctionNameAttribute(string name) : Attribute { }
                 }
                 """),
-            ("Fn/Orders.cs", """
+            ("Orders.cs", """
                 using Microsoft.Azure.Functions.Worker;
                 using Microsoft.Azure.WebJobs;
 
@@ -352,15 +345,13 @@ public class AnyProjectTests
 
                     private static void Cleanup() { }
                 }
-                """));
-
-        var (analysis, options) = await AnalyseAsync(fixture, "Functions.slnx");
+                """))]);
 
         await Assert.That(EntriesOf(analysis, "function")).IsEquivalentTo(["Fn.Orders.Receive", "Fn.Orders.Timer"]);
         await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Fn.Orders.Save")]).IsTrue();
         await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Fn.Orders.Cleanup")]).IsTrue();
         await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Fn.Orders.NotAFunction")]).IsFalse();
-        await Assert.That(Written(analysis, options).Markdown).Contains("function: methods with [Function] or [FunctionName]");
+        await Assert.That(Code.Markdown(Evaluate.Report(analysis, new EvaluateOptions { NoInventory = true }))).Contains("function: methods with [Function] or [FunctionName]");
     }
 
     [Test]

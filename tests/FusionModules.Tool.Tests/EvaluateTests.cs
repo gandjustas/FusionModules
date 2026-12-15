@@ -6,16 +6,6 @@ namespace FusionModules.Tool.Tests;
 /// <summary><c>dotnet modules evaluate</c> and <c>history</c>: the report, an evaluation as a step, and a series of them.</summary>
 public class EvaluateTests
 {
-    private static EvaluateDocument Evaluation(Code.Project[] projects, string? label = null) =>
-        Evaluate.Report(Code.Analyze(projects), new EvaluateOptions { NoInventory = true, Label = label });
-
-    private static string Markdown(EvaluateDocument document, string detail = "folders")
-    {
-        using var writer = new StringWriter();
-        EvaluateWriter.Write(writer, document, detail);
-        return writer.ToString();
-    }
-
     [Test]
     public async Task TheCommitOfAStep_IsDirtyForATrackedFileChanged_NotForAFileGitDoesNotTrack()
     {
@@ -40,8 +30,8 @@ public class EvaluateTests
     [Test]
     public async Task TwoRuns_GiveTheSameJsonButForGeneratedAtUtc_AndTheSameMarkdown_WhateverOrderTheProjectsCame()
     {
-        var first = Evaluation(Shop.Projects(), "main");
-        var second = Evaluation([.. Shop.Projects().Reverse()], "main");
+        var first = Code.Evaluation(Shop.Projects(), "main");
+        var second = Code.Evaluation([.. Shop.Projects().Reverse()], "main");
         second.GeneratedAtUtc = first.GeneratedAtUtc.AddMinutes(5);
 
         // The one field that is the run's own: reports are dated.
@@ -54,14 +44,14 @@ public class EvaluateTests
         }
 
         await Assert.That(Json(second)).IsEqualTo(Json(first));
-        await Assert.That(Markdown(second)).IsEqualTo(Markdown(first));
-        await Assert.That(Markdown(second, "types")).IsEqualTo(Markdown(first, "types"));
+        await Assert.That(Code.Markdown(second)).IsEqualTo(Code.Markdown(first));
+        await Assert.That(Code.Markdown(second, "types")).IsEqualTo(Code.Markdown(first, "types"));
     }
 
     [Test]
     public async Task TheReport_SaysWhatIsEntered_WhatIsMeasured_AndWhatNoEntryReaches()
     {
-        var document = Evaluation(Shop.Projects(), "main");
+        var document = Code.Evaluation(Shop.Projects(), "main");
 
         await Assert.That(document.Kind).IsEqualTo("evaluate");
         await Assert.That(document.Step.Label).IsEqualTo("main");
@@ -88,7 +78,7 @@ public class EvaluateTests
     [Test]
     public async Task TheDocument_ReadsBackAsItWasWritten()
     {
-        var document = Evaluation(Shop.Projects(), "main");
+        var document = Code.Evaluation(Shop.Projects(), "main");
 
         var json = JsonSerializer.Serialize(document, JsonFormat.Options);
         var read = JsonSerializer.Deserialize<EvaluateDocument>(json, JsonFormat.Options)!;
@@ -102,10 +92,10 @@ public class EvaluateTests
     [Test]
     public async Task TheMarkdown_GoesAsFarDownTheForestAsAsked()
     {
-        var document = Evaluation(Shop.Projects());
+        var document = Code.Evaluation(Shop.Projects());
 
-        var folders = Markdown(document);
-        var types = Markdown(document, "types");
+        var folders = Code.Markdown(document);
+        var types = Code.Markdown(document, "types");
 
         await Assert.That(folders).Contains("## Levels");
         await Assert.That(folders).Contains("```mermaid");
@@ -118,9 +108,9 @@ public class EvaluateTests
     [Test]
     public async Task ComparedWithAnEarlierEvaluation_TheReportSaysWhatChanged()
     {
-        var before = Evaluation(Shop.Projects(), "before");
+        var before = Code.Evaluation(Shop.Projects(), "before");
         // The step: Billing leaves for a project of its own, with what it needs of the others in contracts.
-        var after = Evaluation(Split(), "billing out");
+        var after = Code.Evaluation(Split(), "billing out");
 
         var comparison = Evaluate.Compare(before, after);
 
@@ -134,7 +124,7 @@ public class EvaluateTests
         await Assert.That(same.ProjectsAdded.Count + same.ProjectsRemoved.Count + same.ModulesAdded.Count + same.ModulesRemoved.Count + same.CyclesAdded.Count + same.CyclesRemoved.Count).IsEqualTo(0);
 
         after.Comparison = comparison;
-        var markdown = Markdown(after);
+        var markdown = Code.Markdown(after);
         await Assert.That(markdown).Contains("## Since before (abc1234)");
         await Assert.That(markdown).Contains("Projects added: `Shop.Billing`, `Shop.Contracts`.");
         await Assert.That(markdown).Contains("| Projects, before | 1 | 0.0 % |");
@@ -201,7 +191,7 @@ public class EvaluateTests
     public async Task AnEvaluationIsTakenByFileOrByTheDirectoryThatHoldsIt_AndAnythingElseSaysWhatToDo()
     {
         using var fixture = new Fixture();
-        fixture.Write("one/evaluate.json", JsonSerializer.Serialize(Evaluation(Shop.Projects(), "one"), JsonFormat.Options));
+        fixture.Write("one/evaluate.json", JsonSerializer.Serialize(Code.Evaluation(Shop.Projects(), "one"), JsonFormat.Options));
         fixture.Write("empty/readme.txt", "");
         fixture.Write("inventory.json", JsonSerializer.Serialize(new InventoryDocument { Tool = "test" }, JsonFormat.Options));
 
