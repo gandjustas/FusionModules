@@ -31,8 +31,13 @@
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
     <!-- `dotnet modules convert`: the solution opened with MSBuild, MOD0015's and MOD0016's fixes run in-process. -->
     <PackageReference Include="Microsoft.Build.Locator" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <!--
+      The compiler the tool reads source with. It must be at least the one the SDK's own source generators (Razor, ASP.NET Core)
+      were built for, or Roslyn refuses to load them (ReferencesNewerCompiler) and evaluate cannot read what they write: SDK 11.0.101's
+      Razor needs 5.12. Not the analyzers' version: those load into whatever compiler the user has, and stay on the oldest.
+    -->
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" VersionOverride="5.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="5.12.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../FusionModules.CodeFixes/FusionModules.CodeFixes.csproj" />
