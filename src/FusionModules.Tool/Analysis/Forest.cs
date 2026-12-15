@@ -108,6 +108,9 @@ internal sealed class ForestNode
 
     public List<int> Children { get; } = [];
 
+    /// <summary>For a type: written by a generator or the build, with no author's file behind it.</summary>
+    public bool Generated { get; set; }
+
     /// <summary>For a type: the types without methods that are part of it.</summary>
     public List<string> Absorbed { get; } = [];
 
@@ -213,6 +216,7 @@ internal sealed class Forest
             }
 
             forest.LeafOf[top] = Node("type", type.Name, path + "#" + type.Name, parent, segments.Length + 1);
+            forest.Nodes[forest.LeafOf[top]].Generated = type.Generated;
         }
 
         foreach (var (absorbed, by) in absorbedBy.OrderBy(a => graph[a.Key].Name, StringComparer.Ordinal))

@@ -12,8 +12,9 @@ namespace FusionModules.Tool;
 
 /// <summary>A source file of a project, as the project shows it.</summary>
 /// <param name="Display">Relative to the project's directory, with <c>/</c>; for a linked file, its link.</param>
-/// <param name="Generated">Written by the build or a generator. It is code like the rest: the analysis measures it, and reports how much of it there was.</param>
-internal sealed record SourceFile(string Display, bool Generated);
+/// <param name="Generated">Written by the build or a generator, with no file of an author behind it. It is code like the rest — in the graph, reached through, measured — but the report sets it apart from what was written by hand.</param>
+/// <param name="Mapped">Not the file the compiler read: a Razor component's class is written by the generator and shown at the <c>.razor</c> file it comes from, so its lines are not the file's.</param>
+internal sealed record SourceFile(string Display, bool Generated, bool Mapped = false);
 
 /// <summary>One project's source as the compiler would see it.</summary>
 internal sealed class SourceProject
@@ -284,7 +285,7 @@ internal static class SourceLoader
             foreach (var tree in compilation.SyntaxTrees.Where(t => !files.ContainsKey(t)))
             {
                 // Not a file on disk: shown under obj/generated/<generator's assembly>/<generator>/<hint name>, the shape of what EmitCompilerGeneratedFiles writes.
-                files[tree] = new SourceFile("obj/generated/" + tree.FilePath.Replace('\\', '/').TrimStart('/'), Generated: true);
+                files[tree] = new SourceFile(GeneratedPlace("obj/generated/" + tree.FilePath.Replace('\\', '/').TrimStart('/')), Generated: true);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -292,6 +293,8 @@ internal static class SourceLoader
             // What a generator would have declared is unknown to the analysis; the rest is read.
             errors.Add($"{project.Name}: its source generators did not run ({exception.GetType().Name}: {exception.Message.Split('\n')[0]}); it is read without what they generate");
         }
+
+        PlaceComponents(files, directory, cancellationToken);
 
         return new SourceProject
         {
@@ -316,7 +319,7 @@ internal static class SourceLoader
         // What the build writes is <project>/obj/<file> wherever its directory is, so that the same project is the same in both of the tool's modes.
         if (intermediate is not null && System.IO.Path.GetRelativePath(intermediate, path).Replace('\\', '/') is var inside && !inside.StartsWith("../", StringComparison.Ordinal) && !System.IO.Path.IsPathRooted(inside))
         {
-            return new SourceFile("obj/" + inside, true);
+            return new SourceFile(GeneratedPlace("obj/" + inside), true);
         }
 
         var relative = System.IO.Path.GetRelativePath(directory, path).Replace('\\', '/');
@@ -329,6 +332,77 @@ internal static class SourceLoader
 
         var shown = links.TryGetValue(path, out var link) ? link.Replace('\\', '/') : System.IO.Path.GetFileName(path);
         return new SourceFile(shown, generated);
+    }
+
+    /// <summary>
+    /// Where what a generator wrote is shown: <c>obj/generated/&lt;assembly&gt;/&lt;generator&gt;/&lt;hint name&gt;</c> is the shape of what the compiler writes with
+    /// <c>EmitCompilerGeneratedFiles</c>, and a hint name may have folders of its own (a Razor page's path), so a generator's output would be
+    /// a forest of folders deeper than the project's own. It is one file name here, <c>obj/generated/&lt;the rest, with dots&gt;</c>.
+    /// </summary>
+    internal static string GeneratedPlace(string display)
+    {
+        const string prefix = "obj/generated/";
+        return display.StartsWith(prefix, StringComparison.Ordinal) ? prefix + display[prefix.Length..].Replace('/', '.') : display;
+    }
+
+    /// <summary>
+    /// The files of a Razor component or view the generator wrote — <c>X_razor.g.cs</c> and its declaration <c>X_razor.decl.g.cs</c> — shown at the
+    /// <c>.razor</c> or <c>.cshtml</c> file in the project they come from, which is what the author wrote and the generator says it read:
+    /// the <c>#pragma checksum "&lt;file&gt;"</c> it puts first in the file. The declaration has none, and goes with the file of the same hint name.
+    /// A file the pragma names outside the project (the views of a package) has no author's file here and stays generated.
+    /// </summary>
+    internal static void PlaceComponents(Dictionary<SyntaxTree, SourceFile> files, string directory, CancellationToken cancellationToken)
+    {
+        var origins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (tree, file) in files)
+        {
+            if (file.Generated && AuthoredFile(tree, directory, cancellationToken) is { } authored)
+            {
+                origins[WithoutDeclaration(tree.FilePath)] = authored;
+            }
+        }
+
+        if (origins.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var (tree, file) in files.ToList())
+        {
+            if (file.Generated && origins.TryGetValue(WithoutDeclaration(tree.FilePath), out var authored))
+            {
+                files[tree] = new SourceFile(authored, Generated: false, Mapped: true);
+            }
+        }
+    }
+
+    private static string WithoutDeclaration(string path) =>
+        path.Replace('\\', '/').Replace(".decl.g.cs", ".g.cs", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The <c>.razor</c> or <c>.cshtml</c> file in the project's directory that the generator's pragma names, relative to it, with <c>/</c>.</summary>
+    internal static string? AuthoredFile(SyntaxTree tree, string directory, CancellationToken cancellationToken)
+    {
+        const string pragma = "#pragma checksum \"";
+        var lines = tree.GetText(cancellationToken).Lines;
+        for (var i = 0; i < Math.Min(lines.Count, 3); i++)
+        {
+            var line = lines[i].ToString().TrimStart('\uFEFF');
+            if (!line.StartsWith(pragma, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var end = line.IndexOf('"', pragma.Length);
+            if (end < 0 || !(line[pragma.Length..end] is var named) || !(named.EndsWith(".razor", StringComparison.OrdinalIgnoreCase) || named.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase)))
+            {
+                return null;
+            }
+
+            var relative = System.IO.Path.GetRelativePath(directory, named).Replace('\\', '/');
+            return relative.StartsWith("../", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative) ? null : relative;
+        }
+
+        return null;
     }
 
     internal static bool IsGenerated(string path, SyntaxTree tree, CancellationToken cancellationToken)

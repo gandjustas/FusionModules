@@ -33,8 +33,13 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
         var types = new List<INamedTypeSymbol>();
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         // Generated code is the project's code as much as the rest: a mapper a generator writes is what runs, and what it calls is reached through it.
-        var sources = project.Files.OrderBy(f => f.Value.Display, StringComparer.Ordinal).ToList();
+        // What the author wrote first: a partial type is in the file of its first part, and one written by hand is not in a generated file.
+        var sources = project.Files.OrderBy(f => f.Value.Generated).ThenBy(f => f.Value.Display, StringComparer.Ordinal).ThenBy(f => f.Key.FilePath, StringComparer.Ordinal).ToList();
         graph.GeneratedFiles += sources.Count(f => f.Value.Generated);
+        foreach (var (tree, file) in sources.Where(f => f.Value.Mapped))
+        {
+            mapped.Add(tree);
+        }
 
         foreach (var (tree, file) in sources)
         {
@@ -48,7 +53,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                 }
 
                 type = type.OriginalDefinition;
-                DeclareType(type, project, file.Display);
+                DeclareType(type, project, file);
                 if (!seen.Add(type))
                 {
                     continue; // Another part of a partial type: its members are declared already.
@@ -60,7 +65,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                     // An implicit constructor stays: new T() and the container reach it.
                     if (!member.IsImplicitlyDeclared || member is IMethodSymbol { MethodKind: MethodKind.Constructor })
                     {
-                        DeclareMember(member, project, file.Display);
+                        DeclareMember(member, project, file);
                     }
                 }
             }
@@ -68,8 +73,8 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             // Top-level statements: the Main the compiler makes of them.
             if (entryPoint is not null && root is CompilationUnitSyntax unit && unit.Members.OfType<GlobalStatementSyntax>().Any())
             {
-                DeclareType(entryPoint.ContainingType, project, file.Display);
-                DeclareMember(entryPoint, project, file.Display);
+                DeclareType(entryPoint.ContainingType, project, file);
+                DeclareMember(entryPoint, project, file);
             }
         }
 
@@ -124,7 +129,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
 
     // ---- Declarations.
 
-    private int DeclareType(INamedTypeSymbol type, SourceProject project, string file)
+    private int DeclareType(INamedTypeSymbol type, SourceProject project, SourceFile file)
     {
         type = type.OriginalDefinition;
         if (Find(type) is { } existing)
@@ -143,8 +148,10 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             Type = self,
             Top = top ?? self,
             Project = top is { } t ? graph[t].Project : project.Name,
-            File = top is { } f ? graph[f].File : file,
-            DeclaredIn = DeclaredIn(type, project) ?? file,
+            File = top is { } f ? graph[f].File : file.Display,
+            // The Razor generator's scaffolding in a component's file (a type for the inference of a generic component's arguments) is written by it, and not by the author of the component.
+            Generated = top is { } g ? graph[g].Generated : file.Generated || type.ContainingNamespace.ToDisplayString().StartsWith("__Blazor", StringComparison.Ordinal),
+            DeclaredIn = DeclaredIn(type, project) ?? file.Display,
             Line = LineOf(type),
             IsStatic = type.IsStatic,
             IsContract = type.TypeKind == TypeKind.Interface || (type.IsAbstract && !type.IsStatic),
@@ -155,7 +162,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
         return node;
     }
 
-    private int? DeclareMember(ISymbol member, SourceProject project, string file)
+    private int? DeclareMember(ISymbol member, SourceProject project, SourceFile file)
     {
         member = member.OriginalDefinition;
         NodeKind? kind = member switch
@@ -184,6 +191,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             Top = owner.Top,
             Project = owner.Project,
             File = owner.File,
+            Generated = owner.Generated,
             DeclaredIn = DeclaredIn(member, project) ?? owner.DeclaredIn,
             Line = LineOf(member),
             IsStatic = member.IsStatic,
@@ -214,8 +222,14 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
     private static string? DeclaredIn(ISymbol symbol, SourceProject project) =>
         symbol.Locations.FirstOrDefault(l => l.IsInSource)?.SourceTree is { } tree && project.Files.TryGetValue(tree, out var file) ? file.Display : null;
 
-    private static int LineOf(ISymbol symbol) =>
-        symbol.Locations.FirstOrDefault(l => l.IsInSource) is { } location ? location.GetLineSpan().StartLinePosition.Line + 1 : 0;
+    /// <summary>The trees whose file is shown as another: a component's class is at its <c>.razor</c> file, and a line of the generated file is not one of that.</summary>
+    private readonly HashSet<SyntaxTree> mapped = [];
+
+    private int LineOf(ISymbol symbol) =>
+        symbol.Locations.FirstOrDefault(l => l.IsInSource) is { } location ? LineOf(location) : 0;
+
+    private int LineOf(Location location) =>
+        location.SourceTree is { } tree && mapped.Contains(tree) ? 0 : location.GetLineSpan().StartLinePosition.Line + 1;
 
     private static CohesionRole RoleOf(ISymbol member) => member switch
     {
@@ -456,7 +470,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                 return;
             }
 
-            graph.Link(from, to, at.GetLocation().GetLineSpan().StartLinePosition.Line + 1);
+            graph.Link(from, to, builder.LineOf(at.GetLocation()));
         }
 
         private void Named(SimpleNameSyntax name)
@@ -537,6 +551,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                 Top = type.Top,
                 Project = type.Project,
                 File = type.File,
+                Generated = type.Generated,
                 DeclaredIn = type.DeclaredIn,
                 Line = type.Line,
                 Role = CohesionRole.State,
@@ -584,8 +599,9 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                     Top = outer.Top,
                     Project = outer.Project,
                     File = outer.File,
+                    Generated = outer.Generated,
                     DeclaredIn = outer.DeclaredIn,
-                    Line = lambda.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                    Line = builder.LineOf(lambda.GetLocation()),
                     IsStatic = true,
                     Entry = "endpoint",
                     Role = CohesionRole.Method,

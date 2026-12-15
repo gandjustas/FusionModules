@@ -219,16 +219,29 @@ internal static class EvaluateWriter
             }
         }
 
-        if (document.SplitTypes.Count > 0)
+        if (document.SplitTypes.Count > 0 || document.SplitTypesGenerated is not null)
         {
             writer.WriteLine();
             writer.WriteLine("## Types whose methods fall into several groups");
             writer.WriteLine();
-            writer.WriteLine("| Type | LCOM4 | Methods | TCC |");
-            writer.WriteLine("|---|---:|---:|---:|");
-            foreach (var type in document.SplitTypes)
+            if (document.SplitTypes.Count > 0)
             {
-                writer.WriteLine($"| {Format.Cell(type.Path)} | {type.Lcom4} | {type.Methods} | {Format.Ratio(type.Tcc)} |");
+                writer.WriteLine("| Type | LCOM4 | Methods | TCC |");
+                writer.WriteLine("|---|---:|---:|---:|");
+                foreach (var type in document.SplitTypes)
+                {
+                    writer.WriteLine($"| {Format.Cell(type.Path)} | {type.Lcom4} | {type.Methods} | {Format.Ratio(type.Tcc)} |");
+                }
+            }
+
+            if (document.SplitTypesGenerated is { } generatedSplit)
+            {
+                if (document.SplitTypes.Count > 0)
+                {
+                    writer.WriteLine();
+                }
+
+                writer.WriteLine($"Not listed: {generatedSplit} generated type(s) with several groups of methods too — what a generator or a tool wrote is not the author's to split.");
             }
         }
 
@@ -244,7 +257,7 @@ internal static class EvaluateWriter
             writer.WriteLine($"No entry reaches anything in: {string.Join(", ", unread)}.");
         }
 
-        if (document.Unreached.Count > 0)
+        if (document.Unreached.Count > 0 || document.UnreachedGenerated is not null)
         {
             writer.WriteLine();
             writer.WriteLine($"## Not reached ({document.Unreached.Count})");
@@ -254,6 +267,16 @@ internal static class EvaluateWriter
             foreach (var type in document.Unreached)
             {
                 writer.WriteLine($"- `{type}`");
+            }
+
+            if (document.UnreachedGenerated is { } generated)
+            {
+                if (document.Unreached.Count > 0)
+                {
+                    writer.WriteLine();
+                }
+
+                writer.WriteLine($"Not listed: {generated.Values.Sum()} generated type(s) — {string.Join(", ", generated.Select(g => $"{g.Key} {g.Value}"))}. What a generator or a tool wrote is in the graph like the rest; it is not wiring or dead code of the author's to read through.");
             }
         }
 

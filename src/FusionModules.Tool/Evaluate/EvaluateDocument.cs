@@ -33,16 +33,22 @@ internal sealed class EvaluateDocument
 
     public CutReport Cut { get; set; } = new();
 
-    /// <summary>Types whose methods fall into several groups (LCOM4 above 1).</summary>
+    /// <summary>Types whose methods fall into several groups (LCOM4 above 1), the ones written by hand.</summary>
     public List<NodeReport> SplitTypes { get; set; } = [];
+
+    /// <summary>How many generated types have several groups of methods too: not listed, they are not the author's to split. Absent when none.</summary>
+    public int? SplitTypesGenerated { get; set; }
 
     public List<ProjectReport> Projects { get; set; } = [];
 
     /// <summary>Every node of the forest, parents before children.</summary>
     public List<NodeReport> Forest { get; set; } = [];
 
-    /// <summary>Types no entry reaches: wiring and dead code. Listed, not measured.</summary>
+    /// <summary>Types no entry reaches: wiring and dead code. Listed, not measured. The generated ones are counted in <see cref="UnreachedGenerated"/>.</summary>
     public List<string> Unreached { get; set; } = [];
+
+    /// <summary>The generated types no entry reaches, by project: counted, not listed. Absent when there are none.</summary>
+    public SortedDictionary<string, int>? UnreachedGenerated { get; set; }
 
     public List<string> Notes { get; set; } = [];
 

@@ -47,6 +47,12 @@ internal sealed class CodeNode
     /// <summary>The file of its top-level type, as the project shows it.</summary>
     public required string File { get; init; }
 
+    /// <summary>
+    /// Written by a generator or the build, with no file of an author behind it: a type's top-level type is declared in generated files only. A Razor component
+    /// is not: it comes from a <c>.razor</c> file, which is where the report shows it.
+    /// </summary>
+    public bool Generated { get; init; }
+
     /// <summary>Where it is itself declared (a partial type's part), and the line.</summary>
     public string? DeclaredIn { get; init; }
 

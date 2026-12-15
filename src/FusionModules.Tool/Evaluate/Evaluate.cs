@@ -90,7 +90,9 @@ internal static class Evaluate
                 })],
         };
 
-        document.SplitTypes = [.. forest.Nodes.Where(n => n.Kind == "type" && cohesion[n.Index].Lcom4 > 1)
+        var splitGenerated = forest.Nodes.Count(n => n.Kind == "type" && n.Generated && cohesion[n.Index].Lcom4 > 1);
+        document.SplitTypesGenerated = splitGenerated > 0 ? splitGenerated : null;
+        document.SplitTypes = [.. forest.Nodes.Where(n => n.Kind == "type" && !n.Generated && cohesion[n.Index].Lcom4 > 1)
             .OrderByDescending(n => cohesion[n.Index].Lcom4).ThenBy(n => n.Path, StringComparer.Ordinal).Select(n => Node(n.Index))];
         document.Forest = [.. forest.Nodes.Select(n => Node(n.Index))];
         document.Projects = [.. graph.Projects.Values.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => new ProjectReport
@@ -100,9 +102,12 @@ internal static class Evaluate
             References = p.References,
             Node = forest.Projects.Select(n => forest.Nodes[n]).FirstOrDefault(n => n.Name == p.Name) is { } node ? Node(node.Index) : null,
         })];
-        document.Unreached = [.. Enumerable.Range(0, graph.Count)
-            .Where(n => graph[n].Kind == NodeKind.Type && graph[n].Top == n && !forest.LeafOf.ContainsKey(n))
-            .Select(n => $"{graph[n].Project}/{graph[n].File}#{graph[n].Name}").Order(StringComparer.Ordinal)];
+        var unreached = Enumerable.Range(0, graph.Count).Where(n => graph[n].Kind == NodeKind.Type && graph[n].Top == n && !forest.LeafOf.ContainsKey(n)).ToList();
+        document.Unreached = [.. unreached.Where(n => !graph[n].Generated).Select(n => $"{graph[n].Project}/{graph[n].File}#{graph[n].Name}").Order(StringComparer.Ordinal)];
+        if (unreached.Any(n => graph[n].Generated))
+        {
+            document.UnreachedGenerated = new SortedDictionary<string, int>(unreached.Where(n => graph[n].Generated).GroupBy(n => graph[n].Project, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal), StringComparer.Ordinal);
+        }
         document.Radius = ReferenceMeasures.Radius(analysis);
         document.Radius.Notes = analysis.TestNotes.Count > 0 ? [.. analysis.TestNotes] : null;
         document.Underused = ReferenceMeasures.Underused(analysis, options.UnderusedBelow);
