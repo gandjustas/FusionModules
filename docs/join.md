@@ -61,11 +61,14 @@ A context is merged only when join can prove it is one. It must be:
   context of the group;
 - named only where join can retype it to `DbContext` (a constructor or method parameter, a field, a
   property, a local, `GetRequiredService<X>()`) and in its own migrations;
-- in a project that references the provider's package itself, with its model read by the probe,
-  and with no table or entity type that another context of the group maps too.
+- declared in the module's own project — a context in a library the module references (an
+  `Infrastructure` project) stays, though convert takes it apart — and that project references the
+  provider's package itself, with its model read by the probe, and with no table or entity type that
+  another context of the group maps too.
 
-One group is merged: the largest, and the first by its database's name when they are as large; the
-host has one `DbContext`, so the other groups stay. A context alone on its database stays, and a
+One group is merged: of the groups, the largest first, and by its database's name when they are as
+large, the first whose contexts can be merged; the host has one `DbContext`, so the other groups stay,
+and none is merged when a module join takes registers `DbContext` itself. A context alone on its database stays, and a
 context whose database the connection string does not say stays. Every context that stays has a line
 — `<service>'s <Context> stays as it is — a context of its service, as with --keep-contexts: <why>` —
 naming the member and its file, or the other fact. Nothing is merged with a loss of behaviour that

@@ -549,7 +549,12 @@ internal sealed partial class Converter
                 if (!eligible)
                 {
                     // Neither a service of this run nor a library one references: not its to edit.
-                    report.Notes.Add($"MOD0016 left {project.Name} as it is: {diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)} — {project.Name} is neither a service convert took nor a library of one: no project of a service references it");
+                    var notTaken = report.Services.FirstOrDefault(conversion => conversion.Outcome == "not taken" &&
+                        string.Equals(System.IO.Path.GetFullPath(System.IO.Path.Combine(root, conversion.Project)), project.FilePath, StringComparison.OrdinalIgnoreCase));
+                    var why = notTaken is null
+                        ? $"{project.Name} is neither a service convert took nor a library of one: no service convert took references it"
+                        : $"{project.Name} is a service convert did not take ({notTaken.Reason})";
+                    report.Notes.Add($"MOD0016 left {project.Name} as it is: {diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)} — {why}");
                     break;
                 }
 

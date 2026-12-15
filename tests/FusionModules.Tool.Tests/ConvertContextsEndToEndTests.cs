@@ -107,6 +107,7 @@ public class ConvertContextsEndToEndTests
         var before = fixture["before.json"];
         var after = fixture["after.json"];
         var orphan = await File.ReadAllTextAsync(fixture["Orphan.Data/OrphanContext.cs"]);
+        var legacy = await File.ReadAllTextAsync(fixture["Legacy/LegacyContext.cs"]);
 
         var inventoryBefore = await RunToolAsync(fixture.Root, "inventory", "Fx.slnx", "--no-docker", "-q", "--work-dir", work, "-o", before);
         await Assert.That(inventoryBefore.ExitCode).IsEqualTo(0).Because(inventoryBefore.Error);
@@ -122,14 +123,16 @@ public class ConvertContextsEndToEndTests
             await Assert.That(File.Exists(fixture[$"{service}.Data/{service}ContextExtensions.cs"])).IsTrue();
         }
 
-        // The library no service references is not a service's to take apart: said, not edited.
-        await Assert.That(output).Contains("note: MOD0016 left Orphan.Data as it is: 'OrphanContext'").And.Contains("no project of a service references it");
+        // The library no service references, and the service convert did not take, are not its to take apart: said, not edited.
+        await Assert.That(output).Contains("note: MOD0016 left Orphan.Data as it is: 'OrphanContext'").And.Contains("Orphan.Data is neither a service convert took nor a library of one: no service convert took references it");
         await Assert.That(await File.ReadAllTextAsync(fixture["Orphan.Data/OrphanContext.cs"])).IsEqualTo(orphan);
+        await Assert.That(output).Contains("note: MOD0016 left Legacy as it is: 'LegacyContext'").And.Contains("Legacy is a service convert did not take (the project does not reference FusionModules)");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Legacy/LegacyContext.cs"])).IsEqualTo(legacy);
 
         var inventoryAfter = await RunToolAsync(fixture.Root, "inventory", "Fx.slnx", "--no-docker", "-q", "--work-dir", work, "-o", after);
         await Assert.That(inventoryAfter.ExitCode).IsEqualTo(0).Because(inventoryAfter.Error);
         await Assert.That(await ModelsAsync(before)).IsEquivalentTo(await ModelsAsync(after));
-        await Assert.That((await ModelsAsync(after)).Count).IsEqualTo(2);
+        await Assert.That((await ModelsAsync(after)).Count).IsEqualTo(3);
     }
 
     /// <summary>
@@ -145,7 +148,7 @@ public class ConvertContextsEndToEndTests
         var files = new List<(string, string)>
         {
             ("Fx.slnx", inLibraries
-                ? Fixture.Solution("Alpha.Data/Alpha.Data.csproj", "Beta.Data/Beta.Data.csproj", "Orphan.Data/Orphan.Data.csproj", "Alpha/Alpha.csproj", "Beta/Beta.csproj")
+                ? Fixture.Solution("Alpha.Data/Alpha.Data.csproj", "Beta.Data/Beta.Data.csproj", "Orphan.Data/Orphan.Data.csproj", "Alpha/Alpha.csproj", "Beta/Beta.csproj", "Legacy/Legacy.csproj")
                 : Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj")),
         };
         var services = new[]
@@ -301,6 +304,42 @@ public class ConvertContextsEndToEndTests
 
                     protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().HasKey(x => x.Id);
                 }
+
+                """));
+
+            // A service convert does not take (no FusionModules reference), its context in its own project.
+            files.Add(("Legacy/Legacy.csproj", Fixture.Executable(body: """
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
+                  </ItemGroup>
+                """)));
+            files.Add(("Legacy/LegacyContext.cs", """
+                using Microsoft.EntityFrameworkCore;
+
+                namespace Legacy;
+
+                public class Note
+                {
+                    public int Id { get; set; }
+                }
+
+                public class LegacyContext(DbContextOptions<LegacyContext> options) : DbContext(options)
+                {
+                    public DbSet<Note> Notes { get; set; } = null!;
+
+                    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Note>().HasKey(x => x.Id);
+                }
+
+                """));
+            files.Add(("Legacy/Program.cs", """
+                using Legacy;
+                using Microsoft.EntityFrameworkCore;
+
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Services.AddDbContext<LegacyContext>(o => o.UseSqlite("Data Source=legacy.db"));
+                var app = builder.Build();
+                app.MapGet("/notes", (LegacyContext db) => db.Notes.Count());
+                app.Run();
 
                 """));
         }

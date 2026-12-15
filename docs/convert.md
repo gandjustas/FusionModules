@@ -36,9 +36,10 @@ all.
      references, however far — a context is often kept in a library of its own
      (`Ordering.Infrastructure`), which needs no FusionModules reference for it. A project that is
      neither, with a context MOD0016 would take apart, is left as it is, and a note says so
-     (`MOD0016 left <project> as it is: … — <project> is neither a service convert took nor a
-     library of one`): a service convert did not take (a program for .NET before 8) reaches no
-     library, nor does a library no service references; add the reference or run
+     (`MOD0016 left <project> as it is: … — <project> is a service convert did not take (<why>)`,
+     or `… — <project> is neither a service convert took nor a library of one`): a service convert
+     did not take (a program for .NET before 8) reaches no library, nor does a library no service
+     references; add the reference or run
      `dotnet format analyzers --diagnostics MOD0016` on it;
    - convert's own edits for what the services collide on, where an edit can settle it.
 4. **Compiles the changed projects in its own process.** Generators it cannot load, such as Razor

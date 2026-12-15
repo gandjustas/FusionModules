@@ -103,27 +103,56 @@ public class JoinContextsEndToEndTests
         await Assert.That(Tree(fixture.Root)).IsEquivalentTo(tree);
     }
 
+    [Test]
+    public async Task Join_WithoutKeepContexts_AModuleOutsideTheGroupRegisteringDbContext_LeavesTheGroup_WithALineNamingIt()
+    {
+        using var fixture = ThreeServices(delta: true);
+        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-join-contexts-delta-{Checkout}");
+        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
+        await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work);
+
+        // The host would have two DbContext registrations: the group stays, and the line says whose the other is.
+        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Alpha's AlphaContext stays as it is").And.Contains("Delta registers DbContext itself: the host's context would be a second one");
+        await Assert.That(File.Exists(fixture["Host/ApplicationDbContext.cs"])).IsFalse();
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Contains("AddDbContext<AlphaContext>");
+    }
+
     /// <summary>
     /// Alpha, Beta and Gamma, each a web program with a SQLite context of its own over one file they reach by its full path:
     /// two entities, their configuration in OnModelCreating, two DbSets, a consumer, FusionModules as the built assembly.
-    /// Alpha has a migration, Gamma's context overrides SaveChanges.
+    /// Alpha has a migration, Gamma's context overrides SaveChanges. With <paramref name="delta"/>, a fourth service of
+    /// another database that registers DbContext itself.
     /// </summary>
-    private static Fixture ThreeServices()
+    private static Fixture ThreeServices(bool delta = false)
     {
         var shared = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"shared-{Guid.NewGuid():N}.db").Replace('\\', '/');
+        var other = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"other-{Guid.NewGuid():N}.db").Replace('\\', '/');
         var files = new List<(string, string)>
         {
-            ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Gamma/Gamma.csproj")),
+            ("Fx.slnx", delta
+                ? Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Gamma/Gamma.csproj", "Delta/Delta.csproj")
+                : Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Gamma/Gamma.csproj")),
             (".gitignore", "bin/\nobj/\n"),
         };
-        var services = new[]
+        var services = new List<(string Name, string First, string Second, string FirstSet, string SecondSet, string Route, bool Own, bool Migration)>
         {
             (Name: "Alpha", First: "Item", Second: "Tag", FirstSet: "Items", SecondSet: "Tags", Route: "items", Own: false, Migration: true),
             (Name: "Beta", First: "Order", Second: "Customer", FirstSet: "Orders", SecondSet: "Customers", Route: "orders", Own: false, Migration: false),
             (Name: "Gamma", First: "Thing", Second: "Part", FirstSet: "Things", SecondSet: "Parts", Route: "things", Own: true, Migration: false),
         };
+        if (delta)
+        {
+            services.Add((Name: "Delta", First: "Gadget", Second: "Bolt", FirstSet: "Gadgets", SecondSet: "Bolts", Route: "gadgets", Own: false, Migration: false));
+        }
+
         foreach (var (name, first, second, firstSet, secondSet, route, own, migration) in services)
         {
+            // Delta: a database of its own, and DbContext registered by the service itself.
+            var database = name == "Delta" ? other : shared;
+            var registersDbContext = name == "Delta" ? $"\nbuilder.Services.AddScoped<DbContext>(sp => sp.GetRequiredService<{name}Context>());" : string.Empty;
             files.Add(($"{name}/{name}.csproj", Fixture.Executable(body: """
                   <ItemGroup>
                     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
@@ -216,7 +245,7 @@ public class JoinContextsEndToEndTests
                 using Microsoft.EntityFrameworkCore;
 
                 var builder = WebApplication.CreateBuilder(args);
-                builder.Services.AddDbContext<{{name}}Context>(o => o.UseSqlite("Data Source={{shared}}"));
+                builder.Services.AddDbContext<{{name}}Context>(o => o.UseSqlite("Data Source={{database}}"));{{registersDbContext}}
                 builder.Services.AddScoped<{{name}}Reader>();
                 var app = builder.Build();
                 app.MapGet("/{{route}}", ({{name}}Reader reader) => reader.Count());

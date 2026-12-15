@@ -91,22 +91,47 @@ internal sealed partial class Joiner
             return null;
         }
 
-        var pairs = connection.Split(';', StringSplitOptions.RemoveEmptyEntries)
-            .Select(pair => pair.Split('=', 2)).Where(pair => pair.Length == 2)
-            .GroupBy(pair => pair[0].Trim().ToLowerInvariant(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Last()[1].Trim(), StringComparer.Ordinal);
-        string? Get(params string[] names) => names.Select(name => pairs.GetValueOrDefault(name)).FirstOrDefault(value => value is { Length: > 0 });
-        if (Get("database", "initial catalog") is { } database)
+        // As the compatibility report tells databases apart (Compatibility.DatabaseOf).
+        var pairs = Compatibility.ConnectionPairs(connection);
+        if (Compatibility.ServerDatabase(pairs) is { } server)
         {
-            return $"{Get("host", "server", "data source", "address") ?? "?"}|{Get("port") ?? ""}|{database}".ToLowerInvariant();
+            return server;
         }
 
-        // A file the services all reach by one path; a relative one is each service's own.
-        if (context.Provider?.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) == true && Get("data source", "filename") is { } file && Path.IsPathRooted(file))
+        // A file the services all reach by one path; a relative one is each service's own. Linux tells A.db from a.db.
+        if (context.Provider?.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) == true && Compatibility.ConnectionValue(pairs, "data source", "filename") is { } file && Path.IsPathRooted(file))
         {
-            return $"file|{Path.GetFullPath(file)}".ToLowerInvariant();
+            var path = Path.GetFullPath(file);
+            return $"file|{(OperatingSystem.IsLinux() ? path : path.ToLowerInvariant())}";
         }
 
         return null;
+    }
+
+    /// <summary>Whether a source file, by its path from the solution's root, is in a Migrations folder: the folders above the root do not count.</summary>
+    internal static bool IsMigrationFile(string relative) =>
+        Regex.IsMatch(relative.Replace('\\', '/'), "(?:^|/)Migrations/", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The PackageReference of the provider for the host's project when the module's own project file does not have it to copy:
+    /// under central package management its version is Directory.Packages.props', and the reference has none (NU1008 otherwise).
+    /// </summary>
+    internal static string ProviderReference(string provider, string? version, string hostDirectory, string root)
+    {
+        var central = false;
+        for (var directory = hostDirectory; directory is not null && !Path.GetRelativePath(root, directory).StartsWith("..", StringComparison.Ordinal); directory = Path.GetDirectoryName(directory))
+        {
+            var props = Path.Combine(directory, "Directory.Packages.props");
+            if (Files.Exists(props))
+            {
+                var text = Files.ReadAllText(props);
+                central = Regex.IsMatch(text, @"<ManagePackageVersionsCentrally>\s*true\s*</ManagePackageVersionsCentrally>", RegexOptions.IgnoreCase) &&
+                          Regex.IsMatch(text, $@"<PackageVersion\s+Include=""{Regex.Escape(provider)}""", RegexOptions.IgnoreCase);
+                break;
+            }
+        }
+
+        return central ? $"""<PackageReference Include="{provider}" />""" : $"""<PackageReference Include="{provider}" Version="{version}" />""";
     }
 
     /// <summary>
@@ -153,7 +178,7 @@ internal sealed partial class Joiner
                 }
                 else
                 {
-                    mergedGroup = Merge([.. group], hostPath, leftAs);
+                    mergedGroup = Merge([.. group], modules, hostPath, leftAs);
                 }
             }
         }
@@ -164,7 +189,7 @@ internal sealed partial class Joiner
         }
     }
 
-    private bool Merge(List<ContextSite> group, string hostPath, List<(ContextSite Site, string Why)> leftAs)
+    private bool Merge(List<ContextSite> group, List<(HostInfo Host, ProjectInfo Project)> modules, string hostPath, List<(ContextSite Site, string Why)> leftAs)
     {
         // The sources: every file that names a context, parsed once.
         var parsed = new Dictionary<string, ParsedFile>(StringComparer.OrdinalIgnoreCase);
@@ -173,12 +198,13 @@ internal sealed partial class Joiner
             parsed.TryGetValue(file, out var known) ? known : parsed[file] = Parsed(Files.ReadAllText(file));
         static ParsedFile Parsed(string text) => new(text, CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot());
 
-        // One DbContext of the container: another module registering the type itself leaves no room for the host's.
-        if (group.Select(site => site.Host).Distinct().Any(host => (host.Runtime?.Services ?? []).Any(service => service.ServiceType == EfDbContext)))
+        // One DbContext of the container: any module registering the type itself, of the group or not, leaves no room for the host's.
+        if (modules.Select(module => module.Host).Distinct().OrderBy(host => host.Service, StringComparer.Ordinal)
+                .FirstOrDefault(host => (host.Runtime?.Services ?? []).Any(service => service.ServiceType == EfDbContext)) is { } owner)
         {
             foreach (var site in group)
             {
-                leftAs.Add((site, "a service registers DbContext itself: the host's context would be a second one"));
+                leftAs.Add((site, $"{owner.Service} registers DbContext itself: the host's context would be a second one"));
             }
 
             return false;
@@ -326,7 +352,7 @@ internal sealed partial class Joiner
         foreach (var (file, name) in uses.Where(item => !(item.File == classFile && type.Span.Contains(item.Name.Span))))
         {
             var place = $"{Relative(file)}:{(name.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}";
-            if (Regex.IsMatch(file, @"[\\/]Migrations[\\/]", RegexOptions.IgnoreCase))
+            if (IsMigrationFile(Relative(file)))
             {
                 site.MigrationFiles.Add(file);
                 continue;
@@ -721,7 +747,7 @@ internal sealed partial class Joiner
         {
             var element = XDocument.Parse(Files.ReadAllText(Path.Combine(root, members[0].Project.Path))).Descendants()
                 .FirstOrDefault(item => item.Name.LocalName == "PackageReference" && (string?)item.Attribute("Include") == provider);
-            lines.Add("    " + (element is null ? $"""<PackageReference Include="{provider}" Version="{providerPackage.Requested}" />""" : element.ToString(SaveOptions.DisableFormatting)));
+            lines.Add("    " + (element is null ? ProviderReference(provider, providerPackage.Requested, directory, root) : element.ToString(SaveOptions.DisableFormatting)));
         }
 
         if (!Has("FusionModules.EntityFrameworkCore"))

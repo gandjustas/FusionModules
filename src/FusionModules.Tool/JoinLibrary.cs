@@ -749,7 +749,6 @@ internal sealed partial class Joiner
         };
     }
 
-    /// <summary>The name of the type a MOD0001 diagnostic is reported on.</summary>
     /// <summary>
     /// The diagnostics of a round in the order the fixes are applied: by file and place. The analyzers report them as their
     /// threads finish, which is another order each run — and the order decides which fixes the note names first, and which
@@ -762,6 +761,7 @@ internal sealed partial class Joiner
             .ThenBy(diagnostic => diagnostic.Id, StringComparer.Ordinal)
             .ThenBy(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal)];
 
+    /// <summary>The name of the type a MOD0001 diagnostic is reported on.</summary>
     private static string DeclaredName(Diagnostic diagnostic, CancellationToken cancellationToken) =>
         diagnostic.Location.SourceTree!.GetRoot(cancellationToken).FindNode(diagnostic.Location.SourceSpan)
             .AncestorsAndSelf().OfType<BaseTypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText ?? string.Empty;

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    `dotnet modules inventory`: what a migration to modules needs to know about a solution, as JSON.
+    `dotnet modules`: inventory, convert, join, compare and topology — a solution of services to modules.
     A .NET tool, so it targets one framework and rolls forward onto whatever runtime the machine has;
     the probe it starts inside each application (FusionModules.Tool.Probe, net8.0) ships inside this
     package, under probe/.
@@ -16,8 +16,8 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dotnet-modules</ToolCommandName>
     <PackageId>FusionModules.Tool</PackageId>
-    <Description>dotnet modules inventory: services, deployment (Aspire, docker-compose), projects, packages and each host's runtime composition (DI registrations, hosted services, DbContexts, endpoints), captured without running the application's infrastructure. The input to a FusionModules migration.</Description>
-    <PackageTags>$(PackageTags);dotnet-tool;inventory;aspire;docker-compose</PackageTags>
+    <Description>dotnet modules: a solution of services moved to a FusionModules modular monolith. inventory captures what it deploys (Aspire, docker-compose) and each host's runtime composition (DI registrations, hosted services, DbContexts, endpoints) without running its infrastructure; convert makes each service a module; join composes the modules in one host and merges the EF Core contexts of one database (preview); compare checks that a step changed nothing a host composes, and topology tells what a host of some services would fail on before it exists.</Description>
+    <PackageTags>$(PackageTags);dotnet-tool</PackageTags>
 
     <!-- A tool has no API surface to validate across frameworks: it has one framework and no consumers. -->
     <EnablePackageValidation>false</EnablePackageValidation>

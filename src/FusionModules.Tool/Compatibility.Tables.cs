@@ -13,18 +13,27 @@ internal static partial class Compatibility
     /// probe saw; else the connection's name in the registration, as the AppHost maps it to a database.
     /// Null where neither says.
     /// </summary>
+    /// <summary>A connection string's keys, in lower case, each with its last value; empty for none.</summary>
+    internal static Dictionary<string, string> ConnectionPairs(string? connection) =>
+        (connection ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(pair => pair.Split('=', 2)).Where(pair => pair.Length == 2)
+            .GroupBy(pair => pair[0].Trim().ToLowerInvariant(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Last()[1].Trim(), StringComparer.Ordinal);
+
+    /// <summary>The first of the keys with a value in a connection string's pairs.</summary>
+    internal static string? ConnectionValue(Dictionary<string, string> pairs, params string[] names) =>
+        names.Select(name => pairs.GetValueOrDefault(name)).FirstOrDefault(value => value is { Length: > 0 });
+
+    /// <summary>"server|port|database", in lower case, where the connection string names a database; else null.</summary>
+    internal static string? ServerDatabase(Dictionary<string, string> pairs) =>
+        ConnectionValue(pairs, "database", "initial catalog") is { } database
+            ? $"{ConnectionValue(pairs, "host", "server", "data source", "address") ?? "?"}|{ConnectionValue(pairs, "port") ?? ""}|{database}".ToLowerInvariant()
+            : null;
+
     private static string? DatabaseOf(string service, Probe.ProbeDbContext context, List<string> deployment, SourceFiles files)
     {
-        if (context.ConnectionString is { Length: > 0 } connection)
+        if (ServerDatabase(ConnectionPairs(context.ConnectionString)) is { } server)
         {
-            var pairs = connection.Split(';', StringSplitOptions.RemoveEmptyEntries)
-                .Select(pair => pair.Split('=', 2)).Where(pair => pair.Length == 2)
-                .GroupBy(pair => pair[0].Trim().ToLowerInvariant(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Last()[1].Trim(), StringComparer.Ordinal);
-            string? Get(params string[] names) => names.Select(name => pairs.GetValueOrDefault(name)).FirstOrDefault(value => value is { Length: > 0 });
-            if (Get("database", "initial catalog") is { } database)
-            {
-                return $"{Get("host", "server", "data source", "address") ?? "?"}|{Get("port") ?? ""}|{database}".ToLowerInvariant();
-            }
+            return server;
         }
 
         // AddNpgsqlDbContext<CatalogDbContext>("catalogdb"): the connection's name; an AppHost's
