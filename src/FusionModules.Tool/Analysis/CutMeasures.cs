@@ -163,7 +163,7 @@ internal static class CutMeasures
             dependents[b].Add(a);
             dependencies[a].Add(b);
             named[b].Add(to);
-            (byEdge.TryGetValue((a, b), out var set) ? set : byEdge[(a, b)] = []).Add(to);
+            byEdge.GetOrNew((a, b)).Add(to);
         }
 
         // For each module, the modules that depend on it, by the shortest way; the walk is finite where modules use each other in a cycle,
@@ -254,14 +254,14 @@ internal static class CutMeasures
             MeanRadius = radius.Average(),
             LargestRadius = radius[largest],
             LargestRadiusModule = radius[largest] > 0 ? forest.Nodes[modules[largest]].Path : null,
-            MedianDistance = ReferenceMeasures.Median(pooled),
+            MedianDistance = pooled.Median(),
             LargestDistance = pooled.Count == 0 ? 0 : pooled.Max(),
             TestProjects = analysis.TestSources.Count,
             WithoutTests = toTest is null ? count : toTest.Count(d => d < 0),
-            MedianNearestTest = ReferenceMeasures.Median(nearest),
+            MedianNearestTest = nearest.Median(),
             WithOutsideUsers = Enumerable.Range(0, count).Count(m => named[m].Count > 0),
-            MedianNamedShare = ReferenceMeasures.Median(shares),
-            MedianNamedShareUsed = ReferenceMeasures.Median(used),
+            MedianNamedShare = shares.Median(),
+            MedianNamedShareUsed = used.Median(),
             AllNamed = Enumerable.Range(0, count).Count(m => types[m] > 0 && named[m].Count == types[m]),
             NoneNamed = Enumerable.Range(0, count).Count(m => types[m] > 0 && named[m].Count == 0),
         };

@@ -156,7 +156,7 @@ internal static class Code
             var parse = new CSharpParseOptions(project.Language);
             var files = new Dictionary<SyntaxTree, SourceFile>
             {
-                [CSharpSyntaxTree.ParseText(Usings, parse, path: Path.Combine(directory, "obj", "Usings.g.cs"))] = new SourceFile("obj/Usings.g.cs", null, Generated: true),
+                [CSharpSyntaxTree.ParseText(Usings, parse, path: Path.Combine(directory, "obj", "Usings.g.cs"))] = new SourceFile("obj/Usings.g.cs", Generated: true),
             };
             foreach (var (file, source) in project.Files)
             {
@@ -164,7 +164,7 @@ internal static class Code
                 var linked = file.StartsWith("../", StringComparison.Ordinal);
                 var path = Path.GetFullPath(Path.Combine(directory, file));
                 // A file under obj/ is what the build or a generator wrote.
-                files[CSharpSyntaxTree.ParseText(source, parse, path: path)] = new SourceFile(linked ? Path.GetFileName(file) : file, linked ? path : null, Generated: file.StartsWith("obj/", StringComparison.Ordinal));
+                files[CSharpSyntaxTree.ParseText(source, parse, path: path)] = new SourceFile(linked ? Path.GetFileName(file) : file, Generated: file.StartsWith("obj/", StringComparison.Ordinal));
             }
 
             var compilation = CSharpCompilation.Create(
@@ -227,6 +227,10 @@ internal static class Code
             inventory, Analyzer.HostStates(inventory, options), [.. compiled.Where(c => !tests.Contains(c.Name))], objective, [], "abc1234", _ => { },
             testSources: [.. compiled.Where(c => tests.Contains(c.Name))]);
     }
+
+    /// <summary>The profile of a cut, with the links it computes for itself.</summary>
+    public static CutProfile ProfileOf(Forest forest, CohesionMetrics[] cohesion, IReadOnlyList<int> modules) =>
+        Cuts.Profile(forest, cohesion, modules, Cuts.ModuleLinks(forest, modules));
 
     /// <summary>A node of the graph by its name.</summary>
     public static int Node(this CodeGraph graph, string name) =>

@@ -25,6 +25,20 @@ internal static class Collections
         return items;
     }
 
+    /// <summary>The middle of the values: the middle one, or the mean of the two in the middle; null when there are none.</summary>
+    public static double? Median<T>(this IEnumerable<T> values)
+        where T : System.Numerics.INumber<T>
+    {
+        var sorted = values.Select(v => double.CreateChecked(v)).Order().ToList();
+        if (sorted.Count == 0)
+        {
+            return null;
+        }
+
+        var middle = sorted.Count / 2;
+        return sorted.Count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+
     /// <summary>The place of each item in the sequence, from 0.</summary>
     public static Dictionary<T, int> ToPositions<T>(this IEnumerable<T> items)
         where T : notnull =>

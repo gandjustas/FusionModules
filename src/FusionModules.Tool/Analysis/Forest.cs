@@ -1,44 +1,8 @@
 namespace FusionModules.Tool;
 
-/// <summary>Strongly connected components of a small directed graph (Tarjan, without recursion), and its order from the bottom.</summary>
+/// <summary>Strongly connected components of a small directed graph (Tarjan, without recursion).</summary>
 internal static class Components
 {
-    /// <summary>
-    /// The position of each node in an order from the bottom, where a node comes after every node it uses (an edge is from the user to
-    /// the used): the lowest numbered of those whose uses are all placed goes next. A cycle is broken at the lowest numbered node left.
-    /// </summary>
-    public static int[] Order(int count, IEnumerable<(int From, int To)> uses)
-    {
-        var usedBy = new List<int>?[count];
-        var waiting = new int[count];
-        foreach (var (from, to) in uses.Where(e => e.From != e.To).Distinct())
-        {
-            waiting[from]++;
-            (usedBy[to] ??= []).Add(from);
-        }
-
-        var position = new int[count];
-        var placed = new bool[count];
-        var ready = new SortedSet<int>(Enumerable.Range(0, count).Where(n => waiting[n] == 0));
-        var left = new SortedSet<int>(Enumerable.Range(0, count));
-        for (var next = 0; next < count; next++)
-        {
-            var node = ready.Count > 0 ? ready.Min : left.Min;
-            ready.Remove(node);
-            left.Remove(node);
-            (position[node], placed[node]) = (next, true);
-            foreach (var user in usedBy[node] ?? [])
-            {
-                if (--waiting[user] == 0 && !placed[user])
-                {
-                    ready.Add(user);
-                }
-            }
-        }
-
-        return position;
-    }
-
     /// <summary>The component of each node; components are numbered so that one comes after everything it points at.</summary>
     public static int[] Of(int count, IEnumerable<(int From, int To)> edges)
     {
@@ -475,8 +439,7 @@ internal sealed class Forest
         {
             if (childPair.TryGetValue(pair, out var c) && CyclicChildren.ContainsKey(c.Node))
             {
-                var set = weights.TryGetValue(c.Node, out var found) ? found : weights[c.Node] = [];
-                set.AddTo((c.From, c.To), weight);
+                weights.GetOrNew(c.Node).AddTo((c.From, c.To), weight);
             }
         }
 
@@ -489,9 +452,7 @@ internal sealed class Forest
                 continue;
             }
 
-            var byPair = places.TryGetValue(c.Node, out var known) ? known : places[c.Node] = [];
-            var list = byPair.TryGetValue((c.From, c.To), out var existing) ? existing : byPair[(c.From, c.To)] = [];
-            list.AddRange(lines.Select(line => ((long)count, CycleLinks.Place(graph, from, line))));
+            places.GetOrNew(c.Node).GetOrNew((c.From, c.To)).AddRange(lines.Select(line => ((long)count, CycleLinks.Place(graph, from, line))));
         }
 
         foreach (var node in CyclicChildren.Keys.Order())

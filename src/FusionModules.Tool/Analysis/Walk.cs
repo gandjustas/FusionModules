@@ -9,9 +9,6 @@ internal sealed class RuntimeFacts
     /// <summary>Entries by kind: an endpoint's handler type and method, a hosted service's type; each with the assembly that owns it.</summary>
     public List<(string Kind, string Type, string? Method, string? Assembly)> Entries { get; } = [];
 
-    /// <summary>Each endpoint's route with its handler's type, for naming modules.</summary>
-    public List<(string Route, string Type)> Routes { get; } = [];
-
     public static RuntimeFacts From(InventoryDocument inventory)
     {
         var facts = new RuntimeFacts();
@@ -25,13 +22,7 @@ internal sealed class RuntimeFacts
                     continue; // A factory says what makes the object, not what it is.
                 }
 
-                var key = CodeGraph.Normalize(service.ServiceType);
-                if (!facts.Services.TryGetValue(key, out var set))
-                {
-                    facts.Services[key] = set = new HashSet<string>(StringComparer.Ordinal);
-                }
-
-                set.Add(CodeGraph.Normalize(implementation));
+                facts.Services.GetOrNew(CodeGraph.Normalize(service.ServiceType)).Add(CodeGraph.Normalize(implementation));
             }
 
             foreach (var endpoint in runtime.Endpoints ?? [])
@@ -44,10 +35,6 @@ internal sealed class RuntimeFacts
 
                 var (type, method) = SplitHandler(handler);
                 facts.Entries.Add((endpoint.Kind switch { "page" => "page", "hub" => "hub", "grpc" => "grpc", "component" => "component", _ => "endpoint" }, type, method, endpoint.Assembly));
-                if (endpoint.Route is { } route)
-                {
-                    facts.Routes.Add((route, type));
-                }
             }
 
             foreach (var hosted in runtime.HostedServices ?? [])

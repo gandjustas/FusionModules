@@ -26,6 +26,9 @@ internal static class Format
     public static string Cell(string text) => text.Replace("|", "\\|", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
 
     /// <summary>A number of modules or links: whole, or to one place when a median fell between two.</summary>
+    /// <summary>A mean to one decimal, whole when it is.</summary>
+    public static string Mean(double value) => Count(Math.Round(value, 1, MidpointRounding.AwayFromZero));
+
     public static string Count(double value) => value % 1 == 0 ? ((long)value).ToString(CultureInfo.InvariantCulture) : value.ToString("0.0", CultureInfo.InvariantCulture);
 
     public const string FootprintColumns = "Entries | Modules per entry: median | p95 | within 1 | within 2 | Links across modules per entry: median | p95 |";
@@ -333,7 +336,7 @@ internal static class EvaluateWriter
         foreach (var level in measures.Levels)
         {
             writer.WriteLine(
-                $"| {Format.Cell(level.Level)} | {level.Modules} | {level.Dependencies} | {Format.Count(Math.Round(level.MeanRadius, 1, MidpointRounding.AwayFromZero))} | {level.LargestRadius} | " +
+                $"| {Format.Cell(level.Level)} | {level.Modules} | {level.Dependencies} | {Format.Mean(level.MeanRadius)} | {level.LargestRadius} | " +
                 $"{(level.MedianDistance is { } median ? Format.Count(median) : "–")} / {level.LargestDistance} | {(level.TestProjects == 0 ? "–" : level.WithoutTests)} | " +
                 $"{(level.MedianNearestTest is { } nearest ? Format.Count(nearest) : "–")} | {Format.OptionalPercent(level.MedianNamedShareUsed)} / {Format.OptionalPercent(level.MedianNamedShare)} | {level.AllNamed} | {level.NoneNamed} |");
         }
@@ -386,7 +389,7 @@ internal static class EvaluateWriter
         writer.WriteLine();
         writer.WriteLine(
             $"A change to a project rebuilds the projects that depend on it, directly or through others — its radius. Over the {t.Projects} projects with code and the {t.References} project references among them (a chain of at most {t.Depth}): " +
-            $"mean radius {Format.Count(Math.Round(t.MeanRadius, 1, MidpointRounding.AwayFromZero))}{(t.MeanRadiusShare is { } share ? $" ({Format.Percent(share)} of the other projects)" : "")}, " +
+            $"mean radius {Format.Mean(t.MeanRadius)}{(t.MeanRadiusShare is { } share ? $" ({Format.Percent(share)} of the other projects)" : "")}, " +
             $"largest {t.LargestRadius}{(t.LargestRadiusProject is { } name ? $" (`{name}`)" : "")}; the distance (in references) from a changed project to a project that depends on it is {(t.MedianDistance is { } median ? $"{Format.Count(median)} at the median" : "–")}, at most {t.LargestDistance}. " +
             "Only the references between projects count — the NuGet packages, and what the code runs, do not (the propagation cost is over the types the entries reach).");
         writer.WriteLine();
@@ -517,7 +520,7 @@ internal static class EvaluateWriter
         if (comparison.RadiusBefore is { } radiusBefore && comparison.RadiusAfter is { } radiusAfter)
         {
             writer.WriteLine(
-                $"Radius of a change: mean {Format.Count(Math.Round(radiusBefore.MeanRadius, 1, MidpointRounding.AwayFromZero))} → {Format.Count(Math.Round(radiusAfter.MeanRadius, 1, MidpointRounding.AwayFromZero))}, largest {radiusBefore.LargestRadius} → {radiusAfter.LargestRadius}, " +
+                $"Radius of a change: mean {Format.Mean(radiusBefore.MeanRadius)} → {Format.Mean(radiusAfter.MeanRadius)}, largest {radiusBefore.LargestRadius} → {radiusAfter.LargestRadius}, " +
                 $"depth {radiusBefore.Depth} → {radiusAfter.Depth}.");
         }
 
@@ -531,7 +534,7 @@ internal static class EvaluateWriter
         if (comparison.CutMeasuresBefore is { } cutBefore && comparison.CutMeasuresAfter is { } cutAfter)
         {
             writer.WriteLine(
-                $"Radius and contract of the cut: {cutBefore.Modules} → {cutAfter.Modules} module(s), mean radius {Format.Count(Math.Round(cutBefore.MeanRadius, 1, MidpointRounding.AwayFromZero))} → {Format.Count(Math.Round(cutAfter.MeanRadius, 1, MidpointRounding.AwayFromZero))}, " +
+                $"Radius and contract of the cut: {cutBefore.Modules} → {cutAfter.Modules} module(s), mean radius {Format.Mean(cutBefore.MeanRadius)} → {Format.Mean(cutAfter.MeanRadius)}, " +
                 $"largest {cutBefore.LargestRadius} → {cutAfter.LargestRadius}, not reached by a test {cutBefore.WithoutTests} → {cutAfter.WithoutTests}, median share named {Format.OptionalPercent(cutBefore.MedianNamedShare)} → {Format.OptionalPercent(cutAfter.MedianNamedShare)}, " +
                 $"all named {cutBefore.AllNamed} → {cutAfter.AllNamed}, none named {cutBefore.NoneNamed} → {cutAfter.NoneNamed}.");
         }

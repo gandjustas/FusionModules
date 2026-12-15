@@ -64,7 +64,7 @@ internal static class ReferenceMeasures
         var dependentsOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var (user, used) in projects.References.SelectMany(r => r.Value.Select(to => (From: r.Key, To: to))))
         {
-            (dependentsOf.TryGetValue(used, out var list) ? list : dependentsOf[used] = []).Add(user);
+            dependentsOf.GetOrNew(used).Add(user);
         }
 
         // Shortest distance from a project to each that depends on it, by a breadth-first walk of the references taken backwards.
@@ -139,11 +139,11 @@ internal static class ReferenceMeasures
                 MeanRadiusShare = count > 1 ? mean / (count - 1) : null,
                 LargestRadius = largest?.DependentsTotal ?? 0,
                 LargestRadiusProject = largest is { DependentsTotal: > 0 } ? largest.Project : null,
-                MedianDistance = Median(pooled),
+                MedianDistance = pooled.Median(),
                 LargestDistance = pooled.Count == 0 ? 0 : pooled.Max(),
                 TestProjects = projects.Tests.Count,
                 WithoutTests = rows.Count(r => r.TestsTotal == 0),
-                MedianNearestTest = Median(nearest),
+                MedianNearestTest = nearest.Median(),
             },
             Projects = rows,
         };
@@ -177,30 +177,6 @@ internal static class ReferenceMeasures
         }
 
         return projects.Measured.Count == 0 ? 0 : projects.Measured.Max(p => Of(p.Name));
-    }
-
-    internal static double? Median(List<int> values)
-    {
-        if (values.Count == 0)
-        {
-            return null;
-        }
-
-        var sorted = values.Order().ToList();
-        var middle = sorted.Count / 2;
-        return sorted.Count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2.0;
-    }
-
-    internal static double? Median(List<double> values)
-    {
-        if (values.Count == 0)
-        {
-            return null;
-        }
-
-        var sorted = values.Order().ToList();
-        var middle = sorted.Count / 2;
-        return sorted.Count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
     }
 
     // ---- The use of each reference ----
@@ -254,7 +230,7 @@ internal static class ReferenceMeasures
             var (from, to) = (graph[user], graph[used]);
             if (from.Project != to.Project)
             {
-                (namedBy.TryGetValue(to.Top, out var set) ? set : namedBy[to.Top] = new HashSet<string>(StringComparer.Ordinal)).Add(from.Project);
+                namedBy.GetOrNew(to.Top).Add(from.Project);
             }
         }
 
@@ -278,7 +254,7 @@ internal static class ReferenceMeasures
             {
                 if (type is INamedTypeSymbol named && graph.Find(CodeFacts.Id(named.OriginalDefinition)) is { } node && graph[node].Project != project.Name)
                 {
-                    (namedBy.TryGetValue(graph[node].Top, out var set) ? set : namedBy[graph[node].Top] = new HashSet<string>(StringComparer.Ordinal)).Add(project.Name);
+                    namedBy.GetOrNew(graph[node].Top).Add(project.Name);
                 }
             }
 
@@ -339,7 +315,7 @@ internal static class ReferenceMeasures
         {
             foreach (var user in users)
             {
-                (usedProjects.TryGetValue(user, out var set) ? set : usedProjects[user] = new HashSet<string>(StringComparer.Ordinal)).Add(graph[top].Project);
+                usedProjects.GetOrNew(user).Add(graph[top].Project);
             }
         }
 
@@ -443,7 +419,7 @@ internal static class ReferenceMeasures
             {
                 Threshold = threshold,
                 References = rows.Count,
-                MedianShare = Median([.. counted.Select(r => r.Share!.Value)]),
+                MedianShare = counted.Select(r => r.Share!.Value).Median(),
                 Below = counted.Count(r => r.Share < threshold),
                 Unused = rows.Count(r => r.Status == "unused"),
                 TransitiveOnly = rows.Count(r => r.Status == "transitive"),

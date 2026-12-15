@@ -198,7 +198,7 @@ internal static class CycleLinks
             }
             else
             {
-                (kept.TryGetValue(from, out var list) ? list : kept[from] = []).Add(to);
+                kept.GetOrNew(from).Add(to);
             }
         }
 

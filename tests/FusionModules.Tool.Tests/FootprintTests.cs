@@ -32,7 +32,7 @@ public class FootprintTests
     private static (EntryFootprint Summary, List<(EntryWalk Walk, int[] Modules, long Crossings)> Entries) Footprint(Analysis analysis, string level)
     {
         var modules = analysis.Levels.Single(l => l.Level == level).Modules;
-        var moduleOf = Footprints.ModuleOfNodes(analysis.Graph, analysis.Forest, modules);
+        var moduleOf = Footprints.ModuleOfNodes(analysis.Graph, analysis.Forest, analysis.Forest.ModuleOfLeaf(modules));
         return Footprints.Measure(
             analysis.Walks, node => moduleOf[node], (from, to, count) => moduleOf[from] >= 0 && moduleOf[to] >= 0 && moduleOf[from] != moduleOf[to] ? count : 0)!.Value;
     }

@@ -82,7 +82,6 @@ public class AnalysisEndToEndTests
         // A file compiled from outside the project is where the project shows it; what the build writes declares no type here, so no node is in it.
         await Assert.That(analysis.Forest.Nodes.Select(n => n.Path)).Contains("Web/Linked/Tags.cs#Shared.Tags");
         await Assert.That(analysis.Forest.Nodes.Select(n => n.Path)).Contains("Core/Pricing/PriceList.cs#Core.Pricing.PriceList");
-        await Assert.That(graph.LinkedFiles.Keys).IsEquivalentTo([("Web", "Linked/Tags.cs")]);
         await Assert.That(graph.GeneratedFiles).IsGreaterThan(0);
         await Assert.That(graph.Nodes.Any(n => n.File.Contains("obj/") || n.File.EndsWith(".g.cs", StringComparison.Ordinal))).IsFalse();
 

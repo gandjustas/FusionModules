@@ -60,13 +60,9 @@ internal sealed class Analysis
 {
     public required InventoryDocument Inventory { get; init; }
 
-    public required string Root { get; init; }
-
     public required List<HostState> Hosts { get; init; }
 
     public required CodeGraph Graph { get; init; }
-
-    public required RuntimeFacts Runtime { get; init; }
 
     public required Reach Reach { get; init; }
 
@@ -279,10 +275,8 @@ internal static class Analyzer
         return new Analysis
         {
             Inventory = inventory,
-            Root = inventory.Root,
             Hosts = hosts,
             Graph = graph,
-            Runtime = runtime,
             Reach = reach,
             Walks = walks,
             Forest = forest,
@@ -358,7 +352,7 @@ internal static class Analyzer
     /// </summary>
     internal static string RestoreNote(string output) =>
         "Restore reported errors; types of packages that did not restore are unknown to the analysis: " +
-        string.Join("; ", HostBuilder.ErrorLines(output).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(3));
+        string.Join("; ", HostBuilder.FirstErrors(output));
 
     /// <summary>
     /// The projects to read: the startup projects with what they reference, transitively; a solution

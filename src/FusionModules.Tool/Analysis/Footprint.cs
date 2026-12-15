@@ -105,27 +105,20 @@ internal static class Footprints
         var summary = new EntryFootprint
         {
             Entries = entries.Count,
-            Median = Median(counts),
+            Median = counts.Median()!.Value,
             P95 = Percentile(counts, 0.95),
             Within1 = (double)counts.Count(c => c <= 1) / counts.Length,
             Within2 = (double)counts.Count(c => c <= 2) / counts.Length,
-            CrossingMedian = Median(crossed),
+            CrossingMedian = crossed.Median()!.Value,
             CrossingP95 = Percentile(crossed, 0.95),
         };
         return (summary, entries);
     }
 
-    /// <summary>The middle of sorted values: the middle one, or the mean of the two in the middle.</summary>
-    public static double Median(double[] sorted) =>
-        sorted.Length % 2 == 1 ? sorted[sorted.Length / 2] : (sorted[(sorted.Length / 2) - 1] + sorted[sorted.Length / 2]) / 2;
-
     /// <summary>Nearest rank: the value at ⌈p·n⌉ of the sorted ones.</summary>
     public static double Percentile(double[] sorted, double p) => sorted[Math.Max((int)Math.Ceiling(p * sorted.Length), 1) - 1];
 
     /// <summary>The module of each node of the graph under a cut of the forest; −1 where the walk did not reach.</summary>
-    public static int[] ModuleOfNodes(CodeGraph graph, Forest forest, IReadOnlyList<int> modules) =>
-        ModuleOfNodes(graph, forest, forest.ModuleOfLeaf(modules));
-
     /// <param name="byLeaf">The module of each leaf under the cut: <see cref="Forest.ModuleOfLeaf"/>.</param>
     public static int[] ModuleOfNodes(CodeGraph graph, Forest forest, Dictionary<int, int> byLeaf)
     {

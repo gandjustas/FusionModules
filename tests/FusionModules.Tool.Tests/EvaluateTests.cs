@@ -124,14 +124,14 @@ public class EvaluateTests
 
         var comparison = Evaluate.Compare(before, after);
 
-        await Assert.That(comparison.Same).IsFalse();
         await Assert.That(comparison.ProjectsAdded).IsEquivalentTo(["Shop.Billing", "Shop.Contracts"]);
         await Assert.That(comparison.ProjectsRemoved).IsEmpty();
         await Assert.That(comparison.ProjectsBefore.Modules).IsEqualTo(1);
         await Assert.That(comparison.ProjectsAfter.Modules).IsEqualTo(3);
         await Assert.That(comparison.ProjectsAfter.Coupling).IsGreaterThan(0);
         await Assert.That(comparison.EntriesBefore).IsEquivalentTo(comparison.EntriesAfter);
-        await Assert.That(Evaluate.Compare(before, before).Same).IsTrue();
+        var same = Evaluate.Compare(before, before);
+        await Assert.That(same.ProjectsAdded.Count + same.ProjectsRemoved.Count + same.ModulesAdded.Count + same.ModulesRemoved.Count + same.CyclesAdded.Count + same.CyclesRemoved.Count).IsEqualTo(0);
 
         after.Comparison = comparison;
         var markdown = Markdown(after);

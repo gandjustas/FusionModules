@@ -86,10 +86,7 @@ internal static class Cuts
         return links;
     }
 
-    public static CutProfile Profile(Forest forest, CohesionMetrics[] cohesion, IReadOnlyList<int> modules) =>
-        Profile(forest, cohesion, modules, ModuleLinks(forest, modules));
-
-    /// <param name="links">The cut's <see cref="ModuleLinks"/>, when they are at hand.</param>
+    /// <param name="links">The cut's <see cref="ModuleLinks"/>.</param>
     public static CutProfile Profile(Forest forest, CohesionMetrics[] cohesion, IReadOnlyList<int> modules, Dictionary<(int From, int To), long> links)
     {
         var position = modules.ToPositions();

@@ -338,10 +338,6 @@ internal sealed class EvaluateComparison
     public List<string> CyclesAdded { get; set; } = [];
 
     public List<string> CyclesRemoved { get; set; } = [];
-
-    public bool Same =>
-        ProjectsAdded.Count + ProjectsRemoved.Count + ModulesAdded.Count + ModulesRemoved.Count + CyclesAdded.Count + CyclesRemoved.Count == 0 &&
-        ProjectsBefore == ProjectsAfter && CutBefore == CutAfter;
 }
 
 // ---- The radius of a change, and the use of each project reference ----

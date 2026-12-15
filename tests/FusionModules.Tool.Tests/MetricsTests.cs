@@ -161,7 +161,7 @@ public class MetricsTests
         var analysis = Code.Analyze(Shop.Projects());
 
         await Assert.That(analysis.Levels.Select(l => l.Level).SequenceEqual(["projects", "folders, depth 1", "files", "types"], StringComparer.Ordinal)).IsTrue();
-        var coupling = analysis.Levels.Select(l => Cuts.Profile(analysis.Forest, analysis.Cohesion, l.Modules).Coupling).ToList();
+        var coupling = analysis.Levels.Select(l => Code.ProfileOf(analysis.Forest, analysis.Cohesion, l.Modules).Coupling).ToList();
         await Assert.That(coupling.SequenceEqual(coupling.Order())).IsTrue();
         // Program.cs is directly in the project: at the folders' level, a branch that ends sooner is cut at its file.
         await Assert.That(analysis.Levels[1].Modules.Select(m => analysis.Forest.Nodes[m].Path)).Contains("Shop/Program.cs");
@@ -178,9 +178,9 @@ public class MetricsTests
         await Assert.That(forest.Splittable[project.Index]).IsFalse();
         await Assert.That(forest.CyclicChildren[project.Index].Select(c => forest.Nodes[c].Name)).IsEquivalentTo(["Billing", "Catalog", "Data", "Orders"]);
         await Assert.That(analysis.Cut.Select(m => forest.Nodes[m].Path)).IsEquivalentTo(["Shop"]);
-        await Assert.That(Cuts.Profile(forest, analysis.Cohesion, analysis.Cut).Cycles).IsEqualTo(0);
+        await Assert.That(Code.ProfileOf(forest, analysis.Cohesion, analysis.Cut).Cycles).IsEqualTo(0);
         // The folders' level, which does cut them apart, has the cycle.
-        await Assert.That(Cuts.Profile(forest, analysis.Cohesion, analysis.Levels[1].Modules).Cycles).IsEqualTo(1);
+        await Assert.That(Code.ProfileOf(forest, analysis.Cohesion, analysis.Levels[1].Modules).Cycles).IsEqualTo(1);
     }
 
     [Test]
@@ -231,7 +231,7 @@ public class MetricsTests
         await Assert.That(analysis.Front.Count).IsGreaterThan(1);
         foreach (var point in analysis.Front)
         {
-            await Assert.That(Cuts.Profile(forest, analysis.Cohesion, point.Modules).Cycles).IsEqualTo(0);
+            await Assert.That(Code.ProfileOf(forest, analysis.Cohesion, point.Modules).Cycles).IsEqualTo(0);
         }
 
         // The front goes from the least coupled to the most cohesive, and the knee is its last point here.
@@ -242,7 +242,7 @@ public class MetricsTests
         await Assert.That(cut).Contains("App/Beta");
 
         // The profile's identity: cohesive links are the links inside, times the modules' TCC.
-        var profile = Cuts.Profile(forest, analysis.Cohesion, analysis.Cut);
+        var profile = Code.ProfileOf(forest, analysis.Cohesion, analysis.Cut);
         await Assert.That(Math.Round(profile.CohesiveLinks, 9)).IsEqualTo(Math.Round((1 - profile.Coupling) * profile.Tcc!.Value, 9));
         await Assert.That(profile.Internal + profile.Between).IsEqualTo(forest.Total);
     }
@@ -269,7 +269,6 @@ public class MetricsTests
         ]);
 
         await Assert.That(analysis.Forest.Nodes.Any(n => n.Path == "App/Tags.cs#Shared.Tags")).IsTrue();
-        await Assert.That(analysis.Graph.LinkedFiles.Keys).IsEquivalentTo([("App", "Tags.cs")]);
     }
 
     [Test]
@@ -283,14 +282,5 @@ public class MetricsTests
         await Assert.That(component[3]).IsLessThan(component[1]);
         await Assert.That(component[1]).IsLessThan(component[0]);
         await Assert.That(Components.Cycles(5, [(0, 1), (1, 2), (2, 1), (2, 3)])).IsEqualTo((1, 2));
-    }
-
-    [Test]
-    public async Task TheOrderFromTheBottom_PutsAUsedNodeFirst_TheLowestNumberedOfThoseReady_AndBreaksACycleAtTheLowestLeft()
-    {
-        // 0 uses 2; 1 uses 2; 3 alone: 2 is the bottom (position 0), then 0, 1, 3 by number.
-        await Assert.That(Components.Order(4, [(0, 2), (1, 2), (0, 2), (3, 3)]).SequenceEqual([1, 2, 0, 3])).IsTrue();
-        // 0 and 1 use each other, 2 uses 1: the cycle is broken at 0, then 1, then 2.
-        await Assert.That(Components.Order(3, [(0, 1), (1, 0), (2, 1)]).SequenceEqual([0, 1, 2])).IsTrue();
     }
 }

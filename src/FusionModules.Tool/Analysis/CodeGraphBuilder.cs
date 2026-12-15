@@ -38,11 +38,6 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
 
         foreach (var (tree, file) in sources)
         {
-            if (file.LinkedFrom is not null)
-            {
-                graph.LinkedFiles[(project.Name, file.Display)] = file.LinkedFrom;
-            }
-
             var model = compilation.GetSemanticModel(tree);
             var root = tree.GetRoot(cancellationToken);
             foreach (var declaration in root.DescendantNodes(n => n is not (BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or BaseFieldDeclarationSyntax)).OfType<BaseTypeDeclarationSyntax>())

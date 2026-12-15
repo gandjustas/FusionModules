@@ -185,6 +185,10 @@ internal static partial class HostBuilder
     }
 
     /// <summary>The lines of MSBuild's output that report an error: "path(1,2): error CS1002: … [project]".</summary>
+    /// <summary>The first three error lines of an output, distinct and in ordinal order: what the same failure says, whichever project's restore wrote it first.</summary>
+    public static List<string> FirstErrors(string output) =>
+        [.. ErrorLines(output).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(3)];
+
     public static IEnumerable<string> ErrorLines(string output) =>
         output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(l => l.Contains(": error ", StringComparison.Ordinal));

@@ -116,9 +116,6 @@ internal sealed class CodeGraph
     /// <summary>The request types of a mediator, with the handler method each is sent to.</summary>
     public List<(int Request, int Handler)> RequestHandlers { get; } = [];
 
-    /// <summary>Files a project compiles from outside its directory: the project and the file as shown, and the file's full path.</summary>
-    public Dictionary<(string Project, string File), string> LinkedFiles { get; } = [];
-
     public int GeneratedFiles { get; set; }
 
     public int Count => Nodes.Count;

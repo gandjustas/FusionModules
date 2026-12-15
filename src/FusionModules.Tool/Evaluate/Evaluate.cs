@@ -20,7 +20,7 @@ internal static class Evaluate
             Kind = "evaluate",
             Tool = $"FusionModules.Tool {Program.Version}",
             GeneratedAtUtc = DateTimeOffset.UtcNow,
-            Root = analysis.Root,
+            Root = analysis.Inventory.Root,
             Input = analysis.Inventory.Input.Path,
             Step = new StepInfo { Label = options.Label, Commit = analysis.Commit },
             Objective = options.Objective,
@@ -79,8 +79,8 @@ internal static class Evaluate
                     Back = links.GetValueOrDefault((l.Key.To, l.Key.From)),
                 })],
             Diagram = Mermaid.Modules(
-                [.. analysis.Cut.Select(m => (Mermaid.Label(forest.Nodes[m].Path), forest.Nodes[m].Types, "type", (string?)null))],
-                [.. links.Select(l => (analysis.Cut.IndexOf(l.Key.From), analysis.Cut.IndexOf(l.Key.To), l.Value, false))]),
+                [.. analysis.Cut.Select(m => (Mermaid.Label(forest.Nodes[m].Path), forest.Nodes[m].Types))],
+                [.. links.Select(l => (analysis.Cut.IndexOf(l.Key.From), analysis.Cut.IndexOf(l.Key.To), l.Value))]),
             KeptWhole = [.. forest.CyclicChildren.OrderBy(c => forest.Nodes[c.Key].Path, StringComparer.Ordinal)
                 .Select(c => new KeptWhole
                 {
@@ -304,21 +304,20 @@ internal static class Mermaid
     public static string Escape(string text) =>
         text.Replace("\"", "#quot;", StringComparison.Ordinal).Replace("<", "#lt;", StringComparison.Ordinal).Replace(">", "#gt;", StringComparison.Ordinal);
 
-    /// <param name="modules">Label, size, what the size counts, and a style class or null.</param>
-    /// <param name="links">From and to by position, the links, and whether the arrow is dashed (a dependency to invert).</param>
-    public static string Modules(IReadOnlyList<(string Label, int Size, string Unit, string? Class)> modules, IReadOnlyList<(int From, int To, long Links, bool Dashed)> links)
+    /// <param name="modules">Label and size in types.</param>
+    /// <param name="links">From and to by position, and the links.</param>
+    public static string Modules(IReadOnlyList<(string Label, int Size)> modules, IReadOnlyList<(int From, int To, long Links)> links)
     {
         var text = new StringBuilder("flowchart LR\n");
         for (var m = 0; m < modules.Count; m++)
         {
-            var (label, size, unit, style) = modules[m];
-            text.Append(CultureInfo.InvariantCulture, $"  m{m}[\"{label}<br/>{size} {unit}{(size == 1 ? "" : "s")}\"]");
-            text.Append(style is null ? "" : $":::{style}").Append('\n');
+            var (label, size) = modules[m];
+            text.Append(CultureInfo.InvariantCulture, $"  m{m}[\"{label}<br/>{size} type{(size == 1 ? "" : "s")}\"]\n");
         }
 
-        foreach (var (from, to, count, dashed) in links.Where(l => l.From >= 0 && l.To >= 0).OrderByDescending(l => l.Links).ThenBy(l => l.From).ThenBy(l => l.To))
+        foreach (var (from, to, count) in links.Where(l => l.From >= 0 && l.To >= 0).OrderByDescending(l => l.Links).ThenBy(l => l.From).ThenBy(l => l.To))
         {
-            text.Append(CultureInfo.InvariantCulture, $"  m{from} {(dashed ? "-.->" : "-->")}|{count}| m{to}\n");
+            text.Append(CultureInfo.InvariantCulture, $"  m{from} -->|{count}| m{to}\n");
         }
 
         return text.ToString();

@@ -10,11 +10,10 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace FusionModules.Tool;
 
-/// <summary>A source file of a project: where the project shows it, and where it really is when that is elsewhere.</summary>
+/// <summary>A source file of a project, as the project shows it.</summary>
 /// <param name="Display">Relative to the project's directory, with <c>/</c>; for a linked file, its link.</param>
-/// <param name="LinkedFrom">The full path of a file the project compiles from outside its directory.</param>
 /// <param name="Generated">Written by the build or a generator. It is code like the rest: the analysis measures it, and reports how much of it there was.</param>
-internal sealed record SourceFile(string Display, string? LinkedFrom, bool Generated);
+internal sealed record SourceFile(string Display, bool Generated);
 
 /// <summary>One project's source as the compiler would see it.</summary>
 internal sealed class SourceProject
@@ -33,9 +32,6 @@ internal sealed class SourceProject
 
     /// <summary>The solution's projects it references directly, by name.</summary>
     public required List<string> References { get; init; }
-
-    /// <summary>The project's .editorconfig and global configs, as its analyzers are given them.</summary>
-    public AnalyzerConfigOptionsProvider Options { get; init; } = Generators.NoOptions;
 }
 
 /// <summary>
@@ -217,7 +213,7 @@ internal static class SourceLoader
     /// </summary>
     internal static string ReadFailure(string output)
     {
-        var errors = HostBuilder.ErrorLines(output).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(3).ToList();
+        var errors = HostBuilder.FirstErrors(output);
         return errors.Count > 0 ? string.Join("\n", errors) : ProcessRunner.Tail(output, 6);
     }
 
@@ -285,7 +281,7 @@ internal static class SourceLoader
             foreach (var tree in compilation.SyntaxTrees.Where(t => !files.ContainsKey(t)))
             {
                 // Not a file on disk: shown under obj/generated/<generator's assembly>/<generator>/<hint name>, the shape of what EmitCompilerGeneratedFiles writes.
-                files[tree] = new SourceFile("obj/generated/" + tree.FilePath.Replace('\\', '/').TrimStart('/'), null, Generated: true);
+                files[tree] = new SourceFile("obj/generated/" + tree.FilePath.Replace('\\', '/').TrimStart('/'), Generated: true);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -303,7 +299,6 @@ internal static class SourceLoader
             Compilation = compilation,
             Files = files,
             References = [.. projectReferences.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            Options = Generators.OptionsOf(parsed),
         };
     }
 
@@ -317,7 +312,7 @@ internal static class SourceLoader
         // What the build writes is <project>/obj/<file> wherever its directory is, so that the same project is the same in both of the tool's modes.
         if (intermediate is not null && System.IO.Path.GetRelativePath(intermediate, path).Replace('\\', '/') is var inside && !inside.StartsWith("../", StringComparison.Ordinal) && !System.IO.Path.IsPathRooted(inside))
         {
-            return new SourceFile("obj/" + inside, null, true);
+            return new SourceFile("obj/" + inside, true);
         }
 
         var relative = System.IO.Path.GetRelativePath(directory, path).Replace('\\', '/');
@@ -325,11 +320,11 @@ internal static class SourceLoader
         var generated = IsGenerated(path, tree, cancellationToken);
         if (!outside)
         {
-            return new SourceFile(relative, null, generated);
+            return new SourceFile(relative, generated);
         }
 
         var shown = links.TryGetValue(path, out var link) ? link.Replace('\\', '/') : System.IO.Path.GetFileName(path);
-        return new SourceFile(shown, generated ? null : System.IO.Path.GetFullPath(path), generated);
+        return new SourceFile(shown, generated);
     }
 
     internal static bool IsGenerated(string path, SyntaxTree tree, CancellationToken cancellationToken)
@@ -359,11 +354,8 @@ internal static class Generators
     private static readonly Loader AssemblyLoader = new();
     private static readonly ConcurrentDictionary<string, (ImmutableArray<ISourceGenerator> Found, bool Broken)> Loaded = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>No .editorconfig at all.</summary>
-    public static AnalyzerConfigOptionsProvider NoOptions { get; } = new ConfigOptions(AnalyzerConfigSet.Create(new List<AnalyzerConfig>()));
-
     /// <summary>What the analyzers and generators of a project read of its .editorconfig files.</summary>
-    public static AnalyzerConfigOptionsProvider OptionsOf(CSharpCommandLineArguments arguments)
+    private static AnalyzerConfigOptionsProvider OptionsOf(CSharpCommandLineArguments arguments)
     {
         var configs = arguments.AnalyzerConfigPaths.Where(File.Exists).Select(path => AnalyzerConfig.Parse(File.ReadAllText(path), path)).ToList();
         return new ConfigOptions(AnalyzerConfigSet.Create(configs));
