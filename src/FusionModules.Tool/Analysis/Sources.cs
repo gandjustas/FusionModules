@@ -384,7 +384,8 @@ internal static class Generators
             var result = generator.Compilation.Emit(stream, cancellationToken: cancellationToken);
             if (!result.Success)
             {
-                var first = result.Diagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error)?.ToString() ?? "no diagnostic";
+                // The first in ordinal order: the compiler reports the bodies of a project's methods as its threads finish them, and the same failure must say the same thing twice.
+                var first = result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()).Order(StringComparer.Ordinal).FirstOrDefault() ?? "no diagnostic";
                 errors.Add($"{user}: its source generator {generator.Name} does not compile, and what it writes is not read ({first.Split('\n')[0]})");
                 continue;
             }

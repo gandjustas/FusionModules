@@ -194,6 +194,24 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task ASourceGeneratorOfTheSolutionThatDoesNotCompile_IsSaidWithTheFirstErrorInOrdinalOrder()
+    {
+        using var fixture = new Fixture(
+            ("Gen.slnx", Fixture.Solution("App/App.csproj", "Gen/Gen.csproj")),
+            ("Gen/Gen.csproj", Fixture.Project(body: """<ItemGroup><PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" PrivateAssets="all" /></ItemGroup>""")),
+            ("Gen/Z.cs", "namespace Gen; public class Z { public int One() => OnlyInZ(); }"),
+            ("Gen/A.cs", "namespace Gen; public class A { public int One() => OnlyInA(); }"),
+            ("App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<ItemGroup><ProjectReference Include="../Gen/Gen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" /></ItemGroup>""")),
+            ("App/Program.cs", "System.Console.WriteLine(1);"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "Gen.slnx");
+
+        var note = analysis.Notes.Single(n => n.Contains("does not compile", StringComparison.Ordinal));
+        await Assert.That(note).Contains("A.cs");
+        await Assert.That(note).DoesNotContain("Z.cs");
+    }
+
+    [Test]
     public async Task AProjectThatCannotBeRead_IsNotTakenForATestProjectOfTheSameName()
     {
         using var fixture = new Fixture(
