@@ -424,7 +424,7 @@ internal static class EvaluateWriter
             $"(public ones, and internal ones where the dependency lets it see them); {t.Below} are under {Format.Percent(t.Threshold)} (`--underused-below`), {t.Unused} name no type and are needed for nothing else, " +
             $"{t.TransitiveOnly} name none and are there for what they bring in, {t.ByDesign} are a program's reference to a module it composes (never named, MOD0004; left out of the counts)" +
             $"{(t.NoVisibleTypes > 0 ? $", {t.NoVisibleTypes} are to a project that shows no type" : "")}. " +
-            "What the walk does not read counts as not named: a type found by reflection or by scanning an assembly, one that only `var` carries, generated code and the types of packages.");
+            "What the walk does not read counts as not named: a type found by reflection or by scanning an assembly, one that only `var` carries, and the types of packages.");
         writer.WriteLine();
         writer.WriteLine("| From | To | Types named | Visible | Share | |");
         writer.WriteLine("|---|---|---:|---:|---:|---|");

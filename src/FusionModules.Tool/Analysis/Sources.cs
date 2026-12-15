@@ -13,7 +13,7 @@ namespace FusionModules.Tool;
 /// <summary>A source file of a project: where the project shows it, and where it really is when that is elsewhere.</summary>
 /// <param name="Display">Relative to the project's directory, with <c>/</c>; for a linked file, its link.</param>
 /// <param name="LinkedFrom">The full path of a file the project compiles from outside its directory.</param>
-/// <param name="Generated">Written by the build or a generator: read for what it declares to the compiler, not measured.</param>
+/// <param name="Generated">Written by the build or a generator. It is code like the rest: the analysis measures it, and reports how much of it there was.</param>
 internal sealed record SourceFile(string Display, string? LinkedFrom, bool Generated);
 
 /// <summary>One project's source as the compiler would see it.</summary>
@@ -50,8 +50,13 @@ internal static class SourceLoader
 {
     private sealed record Arguments(ProjectInfo Project, List<string> Csc, Dictionary<string, string> Links, string? Error);
 
+    /// <param name="emitGeneratorsInto">
+    /// A source generator that is a project of the set and was never built is compiled from its source and written where
+    /// the project that uses it looks for it — if that is under this directory (the work directory, never the solution's
+    /// tree) — so that what it writes is part of what is read. Null: a generator that is not built is skipped.
+    /// </param>
     public static async Task<(List<SourceProject> Projects, List<string> Errors)> LoadAsync(
-        IReadOnlyList<ProjectInfo> projects, Workspace workspace, string? framework, Action<string> log, CancellationToken cancellationToken)
+        IReadOnlyList<ProjectInfo> projects, Workspace workspace, string? framework, Action<string> log, CancellationToken cancellationToken, string? emitGeneratorsInto = null)
     {
         var errors = new List<string>();
         using var gate = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 2, 2, 8));
@@ -80,8 +85,9 @@ internal static class SourceLoader
                 continue;
             }
 
-            loaded[project.FullPath] = Compile(arguments, loaded, metadata, errors, cancellationToken);
-            log($"  {project.Name}: {loaded[project.FullPath].Files.Count(f => !f.Value.Generated)} source file(s)");
+            loaded[project.FullPath] = Compile(arguments, loaded, metadata, errors, emitGeneratorsInto, cancellationToken);
+            var generated = loaded[project.FullPath].Files.Count(f => f.Value.Generated);
+            log($"  {project.Name}: {loaded[project.FullPath].Files.Count - generated} source file(s)" + (generated > 0 ? $", {generated} generated" : ""));
         }
 
         return ([.. loaded.Values], errors);
@@ -212,7 +218,7 @@ internal static class SourceLoader
     }
 
     private static SourceProject Compile(
-        Arguments arguments, Dictionary<string, SourceProject> loaded, ConcurrentDictionary<string, MetadataReference> metadata, List<string> errors, CancellationToken cancellationToken)
+        Arguments arguments, Dictionary<string, SourceProject> loaded, ConcurrentDictionary<string, MetadataReference> metadata, List<string> errors, string? emitGeneratorsInto, CancellationToken cancellationToken)
     {
         var project = arguments.Project;
         var directory = Path.GetDirectoryName(project.FullPath)!;
@@ -266,10 +272,16 @@ internal static class SourceLoader
         var compilation = CSharpCompilation.Create(assemblyName, files.Keys, references, parsed.CompilationOptions);
         try
         {
+            if (emitGeneratorsInto is not null)
+            {
+                Generators.EmitMissing(parsed, byAssembly, emitGeneratorsInto, project.Name, errors, cancellationToken);
+            }
+
             compilation = Generators.Run(compilation, parsed, cancellationToken);
             foreach (var tree in compilation.SyntaxTrees.Where(t => !files.ContainsKey(t)))
             {
-                files[tree] = new SourceFile(tree.FilePath, null, Generated: true);
+                // Where the compiler writes it with EmitCompilerGeneratedFiles: obj/generated/<generator's assembly>/<generator>/<hint name>.
+                files[tree] = new SourceFile("obj/generated/" + tree.FilePath.Replace('\\', '/').TrimStart('/'), null, Generated: true);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -346,6 +358,45 @@ internal static class Generators
         var configs = arguments.AnalyzerConfigPaths.Where(File.Exists).Select(path => AnalyzerConfig.Parse(File.ReadAllText(path), path)).ToList();
         return new ConfigOptions(AnalyzerConfigSet.Create(configs));
     }
+
+    /// <summary>
+    /// The generators a project names that are projects of the set and were not built: compiled from the source that was read
+    /// (what the design-time read of their arguments gave) and written to the path the project names, when that path is under
+    /// <paramref name="directory"/>. Nothing is built, so nothing goes into the solution's tree.
+    /// </summary>
+    public static void EmitMissing(
+        CSharpCommandLineArguments arguments, IReadOnlyDictionary<string, SourceProject> byAssembly, string directory, string user, List<string> errors, CancellationToken cancellationToken)
+    {
+        var root = System.IO.Path.GetFullPath(directory).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
+        foreach (var reference in arguments.AnalyzerReferences)
+        {
+            var path = System.IO.Path.GetFullPath(reference.FilePath);
+            // Under the work directory nothing is built, so what is there is what an earlier run wrote of an older source; elsewhere it is not ours to write.
+            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ||
+                !byAssembly.TryGetValue(System.IO.Path.GetFileNameWithoutExtension(path), out var generator) ||
+                Emitted.TryGetValue(path, out var done) && ReferenceEquals(done, generator.Compilation))
+            {
+                continue;
+            }
+
+            using var stream = new MemoryStream();
+            var result = generator.Compilation.Emit(stream, cancellationToken: cancellationToken);
+            if (!result.Success)
+            {
+                var first = result.Diagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error)?.ToString() ?? "no diagnostic";
+                errors.Add($"{user}: its source generator {generator.Name} does not compile, and what it writes is not read ({first.Split('\n')[0]})");
+                continue;
+            }
+
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, stream.ToArray());
+            Emitted[path] = generator.Compilation;
+            Loaded.TryRemove(path, out _);
+        }
+    }
+
+    /// <summary>Generators this process wrote, by path, and the compilation each was written from.</summary>
+    private static readonly ConcurrentDictionary<string, Compilation> Emitted = new(StringComparer.OrdinalIgnoreCase);
 
     public static CSharpCompilation Run(CSharpCompilation compilation, CSharpCommandLineArguments arguments, CancellationToken cancellationToken)
     {

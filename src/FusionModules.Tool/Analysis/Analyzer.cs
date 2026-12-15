@@ -191,7 +191,7 @@ internal static class Analyzer
 
         var tests = options.KeepTestSources && !options.IncludeTests ? TestScope(inventory, options, scope) : [];
         log($"Reading {scope.Count} project(s)" + (tests.Count == 0 ? "" : $" and {tests.Count} test project(s) for what they name"));
-        var (loaded, errors) = await SourceLoader.LoadAsync([.. scope, .. tests], workspace, options.Inventory.Framework, verbose, cancellationToken);
+        var (loaded, errors) = await SourceLoader.LoadAsync([.. scope, .. tests], workspace, options.Inventory.Framework, verbose, cancellationToken, emitGeneratorsInto: restores ? workspace.Directory : null);
         var testPaths = tests.Select(t => t.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var sources = loaded.Where(l => !testPaths.Contains(l.Path)).ToList();
         var testSources = loaded.Where(l => testPaths.Contains(l.Path)).ToList();
@@ -244,7 +244,7 @@ internal static class Analyzer
         }
 
         builder.Finish();
-        verbose($"Code graph: {graph.Count} nodes, {graph.Links.Count} links, {graph.GeneratedFiles} generated file(s) not measured");
+        verbose($"Code graph: {graph.Count} nodes, {graph.Links.Count} links, {graph.GeneratedFiles} generated file(s), measured with the rest");
 
         var runtime = RuntimeFacts.From(inventory);
         var unmatched = Entries.Apply(graph, runtime);

@@ -163,7 +163,8 @@ internal static class Code
                 // "../Shared/X.cs" is a file compiled from outside the project, shown under its name.
                 var linked = file.StartsWith("../", StringComparison.Ordinal);
                 var path = Path.GetFullPath(Path.Combine(directory, file));
-                files[CSharpSyntaxTree.ParseText(source, parse, path: path)] = new SourceFile(linked ? Path.GetFileName(file) : file, linked ? path : null, Generated: false);
+                // A file under obj/ is what the build or a generator wrote.
+                files[CSharpSyntaxTree.ParseText(source, parse, path: path)] = new SourceFile(linked ? Path.GetFileName(file) : file, linked ? path : null, Generated: file.StartsWith("obj/", StringComparison.Ordinal));
             }
 
             var compilation = CSharpCompilation.Create(

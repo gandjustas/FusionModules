@@ -30,8 +30,9 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
         var entryPoint = compilation.GetEntryPoint(cancellationToken);
         var types = new List<INamedTypeSymbol>();
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        var sources = project.Files.Where(f => !f.Value.Generated).OrderBy(f => f.Value.Display, StringComparer.Ordinal).ToList();
-        graph.GeneratedFiles += project.Files.Count - sources.Count;
+        // Generated code is the project's code as much as the rest: a mapper a generator writes is what runs, and what it calls is reached through it.
+        var sources = project.Files.OrderBy(f => f.Value.Display, StringComparer.Ordinal).ToList();
+        graph.GeneratedFiles += sources.Count(f => f.Value.Generated);
 
         foreach (var (tree, file) in sources)
         {

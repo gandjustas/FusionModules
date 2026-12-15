@@ -79,7 +79,7 @@ public class AnalysisEndToEndTests
         await Assert.That(File.Exists(fixture["Core/bin/Debug/net10.0/Core.dll"])).IsFalse();
         await Assert.That(Directory.Exists(fixture["Core/obj"])).IsFalse();
 
-        // A file compiled from outside the project is where the project shows it; what the build writes is not measured.
+        // A file compiled from outside the project is where the project shows it; what the build writes declares no type here, so no node is in it.
         await Assert.That(analysis.Forest.Nodes.Select(n => n.Path)).Contains("Web/Linked/Tags.cs#Shared.Tags");
         await Assert.That(analysis.Forest.Nodes.Select(n => n.Path)).Contains("Core/Pricing/PriceList.cs#Core.Pricing.PriceList");
         await Assert.That(graph.LinkedFiles.Keys).IsEquivalentTo([("Web", "Linked/Tags.cs")]);

@@ -207,9 +207,33 @@ internal static class CodeFacts
     public static bool IsMiddlewareInvoke(IMethodSymbol method) =>
         method is { Name: "Invoke" or "InvokeAsync", IsStatic: false } && method.Parameters.FirstOrDefault()?.Type.Name == "HttpContext";
 
-    /// <summary>Types that are not the application's code: what a generator or dotnet ef wrote.</summary>
+    /// <summary>
+    /// Types that are not the application's code: what dotnet ef wrote (a migration is a history, not behaviour), and what
+    /// stands in for the framework — the compiler's embedded attributes, a polyfill of a type the target lacks
+    /// (<c>System.Runtime.CompilerServices.IsExternalInit</c>), the regex generator's helpers. What a generator writes
+    /// for the project's own types is code like any other and is not excluded.
+    /// </summary>
     public static bool IsExcluded(INamedTypeSymbol type) =>
-        type.GetAttributes().Any(a => a.AttributeClass?.Name is "GeneratedCodeAttribute" or "CompilerGeneratedAttribute") ||
+        IsFrameworkStandIn(type) ||
         DerivesFrom(type, "Microsoft.EntityFrameworkCore.Migrations.Migration") ||
         DerivesFrom(type, "Microsoft.EntityFrameworkCore.Infrastructure.ModelSnapshot");
+
+    private static bool IsFrameworkStandIn(INamedTypeSymbol type)
+    {
+        var top = type;
+        while (top.ContainingType is { } outer)
+        {
+            top = outer;
+        }
+
+        if (top.GetAttributes().Any(a => a.AttributeClass is { Name: "EmbeddedAttribute", ContainingNamespace.Name: "CodeAnalysis" }))
+        {
+            return true;
+        }
+
+        // Not public: a public type of System.* is somebody's extension of the framework, which is code.
+        var ns = top.ContainingNamespace.ToDisplayString();
+        return top.DeclaredAccessibility != Accessibility.Public &&
+               (ns == "System" || ns.StartsWith("System.", StringComparison.Ordinal) || ns == "Microsoft.CodeAnalysis" || ns.StartsWith("Microsoft.CodeAnalysis.", StringComparison.Ordinal));
+    }
 }

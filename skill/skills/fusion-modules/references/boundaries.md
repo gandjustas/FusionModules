@@ -59,7 +59,8 @@ What to read in `evaluate.md`, in this order:
    how near the tests are; and, for each reference, how many of the types of the dependency its
    dependent names. A reference that names no type, or a tenth of them (`--underused-below`), is
    where to look for a dependency that is wider than its use. What the walk does not read —
-   reflection, assembly scanning, generated code, a type only `var` carries — counts as unused.
+   reflection, assembly scanning, a type only `var` carries — counts as unused. Generated code is read: a
+   mapper a source generator writes is measured like the code that calls it.
    The same two ideas are shown over the modules of each level of the tree and of the cut (`Radius and
    contract by level`): how many modules a change to a module reaches, at which distance, how near a
    test is, and how many of a module's types the others name. Shown, never a criterion.
