@@ -63,8 +63,7 @@ internal static class CutMeasures
 
         foreach (var project in analysis.Sources)
         {
-            foreach (var type in ReferenceMeasures.DeclaredTypes(project.Compilation.Assembly.GlobalNamespace)
-                         .Where(t => !t.IsImplicitlyDeclared && t.Locations.Any(l => l.IsInSource) && !CodeFacts.IsExcluded(t)))
+            foreach (var (type, names) in ReferenceMeasures.DeclarationNames(project.Compilation, typeArguments: true))
             {
                 if (graph.Find(CodeFacts.Id(type.OriginalDefinition)) is not { } declared)
                 {
@@ -72,33 +71,12 @@ internal static class CutMeasures
                 }
 
                 var from = graph[declared].Top;
-                void Names(ITypeSymbol? named)
+                foreach (var named in names)
                 {
-                    if (named is not INamedTypeSymbol symbol)
-                    {
-                        return;
-                    }
-
-                    if (graph.Find(CodeFacts.Id(symbol.OriginalDefinition)) is { } node)
+                    if (graph.Find(CodeFacts.Id(named.OriginalDefinition)) is { } node)
                     {
                         Add(from, graph[node].Top);
                     }
-
-                    foreach (var argument in symbol.TypeArguments)
-                    {
-                        Names(argument);
-                    }
-                }
-
-                Names(type.BaseType);
-                foreach (var contract in type.Interfaces)
-                {
-                    Names(contract);
-                }
-
-                foreach (var attribute in type.GetAttributes())
-                {
-                    Names(attribute.AttributeClass);
                 }
             }
         }

@@ -7,7 +7,7 @@ internal sealed record CohesionMetrics(int Methods, int VisibleMethods, int Lcom
 
 /// <summary>
 /// LCOM4 (Hitz and Montazeri), TCC and LCC (Bieman and Kang), as Aivosto defines them for a class,
-/// for any set of members the entries reach: a type, a file, a folder, a project, a proposed module.
+/// for any set of members the entries reach: a type, a file, a folder, a project, a module of the cut.
 /// </summary>
 /// <remarks>
 /// The methods are the members of role <see cref="CohesionRole.Method"/> with code; constructors and

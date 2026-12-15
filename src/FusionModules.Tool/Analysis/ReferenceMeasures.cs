@@ -202,6 +202,47 @@ internal static class ReferenceMeasures
         }
     }
 
+    /// <summary>
+    /// For each type the project declares in source: the types its declaration names — its base type, its interfaces and the
+    /// attributes on it, and with <paramref name="typeArguments"/> the type arguments of each of those too. What no member's use says.
+    /// </summary>
+    public static IEnumerable<(INamedTypeSymbol Type, List<INamedTypeSymbol> Names)> DeclarationNames(Compilation compilation, bool typeArguments)
+    {
+        void Collect(ITypeSymbol? type, List<INamedTypeSymbol> into)
+        {
+            if (type is not INamedTypeSymbol named)
+            {
+                return;
+            }
+
+            into.Add(named);
+            if (typeArguments)
+            {
+                foreach (var argument in named.TypeArguments)
+                {
+                    Collect(argument, into);
+                }
+            }
+        }
+
+        foreach (var type in DeclaredTypes(compilation.Assembly.GlobalNamespace).Where(t => !t.IsImplicitlyDeclared && t.Locations.Any(l => l.IsInSource) && !CodeFacts.IsExcluded(t)))
+        {
+            var names = new List<INamedTypeSymbol>();
+            Collect(type.BaseType, names);
+            foreach (var contract in type.Interfaces)
+            {
+                Collect(contract, names);
+            }
+
+            foreach (var attribute in type.GetAttributes())
+            {
+                Collect(attribute.AttributeClass, names);
+            }
+
+            yield return (type, names);
+        }
+    }
+
     private static IEnumerable<INamedTypeSymbol> Nested(INamedTypeSymbol type)
     {
         foreach (var nested in type.GetTypeMembers())
@@ -250,31 +291,21 @@ internal static class ReferenceMeasures
         // What the declarations name, which no member's use says: a type's base type and interfaces, and the attributes on it and on the assembly.
         foreach (var project in projects.Measured)
         {
-            void Names(ITypeSymbol? type)
+            void Names(IEnumerable<INamedTypeSymbol> named)
             {
-                if (type is INamedTypeSymbol named && graph.Find(CodeFacts.Id(named.OriginalDefinition)) is { } node && graph[node].Project != project.Name)
+                foreach (var type in named)
                 {
-                    namedBy.GetOrNew(graph[node].Top).Add(project.Name);
+                    if (graph.Find(CodeFacts.Id(type.OriginalDefinition)) is { } node && graph[node].Project != project.Name)
+                    {
+                        namedBy.GetOrNew(graph[node].Top).Add(project.Name);
+                    }
                 }
             }
 
-            foreach (var attribute in project.Compilation.Assembly.GetAttributes())
+            Names(project.Compilation.Assembly.GetAttributes().Select(a => a.AttributeClass).OfType<INamedTypeSymbol>());
+            foreach (var (_, names) in DeclarationNames(project.Compilation, typeArguments: false))
             {
-                Names(attribute.AttributeClass);
-            }
-
-            foreach (var type in DeclaredTypes(project.Compilation.Assembly.GlobalNamespace).Where(t => !t.IsImplicitlyDeclared && t.Locations.Any(l => l.IsInSource) && !CodeFacts.IsExcluded(t)))
-            {
-                Names(type.BaseType);
-                foreach (var contract in type.Interfaces)
-                {
-                    Names(contract);
-                }
-
-                foreach (var attribute in type.GetAttributes())
-                {
-                    Names(attribute.AttributeClass);
-                }
+                Names(names);
             }
         }
 

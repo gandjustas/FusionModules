@@ -17,6 +17,10 @@ internal static class Collections
         where TValue : struct, System.Numerics.IAdditionOperators<TValue, TValue, TValue> =>
         CollectionsMarshal.GetValueRefOrAddDefault(dictionary, key, out _) += amount;
 
+    /// <summary>Counts one more for <paramref name="key"/>.</summary>
+    public static void Increment(this SortedDictionary<string, int> counts, string key) =>
+        counts[key] = counts.GetValueOrDefault(key) + 1;
+
     /// <summary>An array of <paramref name="count"/> items, each <paramref name="value"/>.</summary>
     public static T[] Filled<T>(int count, T value)
     {

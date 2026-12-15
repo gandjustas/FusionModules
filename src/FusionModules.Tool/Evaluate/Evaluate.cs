@@ -37,7 +37,7 @@ internal static class Evaluate
 
         foreach (var entry in reach.Entries.Select(e => graph[e]).OrderBy(e => e.Entry, StringComparer.Ordinal).ThenBy(e => e.Name, StringComparer.Ordinal))
         {
-            document.Entries.ByKind[entry.Entry!] = document.Entries.ByKind.GetValueOrDefault(entry.Entry!) + 1;
+            document.Entries.ByKind.Increment(entry.Entry!);
             document.Entries.List.Add(new EntryReport { Kind = entry.Entry!, Name = entry.Name, Project = entry.Project, File = entry.DeclaredIn, Line = entry.Line });
         }
 
@@ -147,11 +147,11 @@ internal static class Evaluate
         entries.ByProject = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var entry in entries.List)
         {
-            entries.ByProject[entry.Project] = entries.ByProject.GetValueOrDefault(entry.Project) + 1;
+            entries.ByProject.Increment(entry.Project);
         }
     }
 
-    /// <summary>A cut's profile with the footprint of the entries in it.</summary>
+    /// <summary>The links a cycle is broken at, as the report says them: by the path of each module they join.</summary>
     private static CycleBreakReport Report(CycleBreak broken, Func<int, string> name) => new()
     {
         Links = [.. broken.Links.Select(l => new CycleLinkReport { From = name(l.From), To = name(l.To), Weight = l.Weight, Places = l.Places.Count > 0 ? [.. l.Places] : null })],
@@ -159,6 +159,7 @@ internal static class Evaluate
         Between = broken.Between,
     };
 
+    /// <summary>A cut's profile with the footprint of the entries in it.</summary>
     private static (CutProfile Profile, List<(EntryWalk Walk, int[] Modules, long Crossings)>? Entries, CycleBreakReport? Cycles, Dictionary<(int From, int To), long> Links) Profile(Analysis analysis, IReadOnlyList<int> modules)
     {
         // What the cut makes of the leaves and of their links is worked out once for all that is measured over it.

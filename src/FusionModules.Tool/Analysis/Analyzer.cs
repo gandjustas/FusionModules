@@ -349,6 +349,13 @@ internal static class Analyzer
         "Restore reported errors; types of packages that did not restore are unknown to the analysis: " +
         string.Join("; ", HostBuilder.FirstErrors(output));
 
+    /// <summary>A C# project the inventory could evaluate.</summary>
+    private static bool IsCSharp(ProjectInfo p) => p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && p.Error is null;
+
+    /// <summary>The reference that makes the project a benchmark or a load test, not the application; null when it has none.</summary>
+    private static PackageInfo? NotApplication(ProjectInfo p) =>
+        p.PackageReferences.FirstOrDefault(r => NotApplications.Contains(r.Id, StringComparer.OrdinalIgnoreCase));
+
     /// <summary>
     /// The projects to read: the startup projects with what they reference, transitively; a solution
     /// with no startup project, whole. Tests, load tests, benchmarks and app hosts are left out,
@@ -357,11 +364,10 @@ internal static class Analyzer
     internal static List<ProjectInfo> Scope(InventoryDocument inventory, EvaluateOptions options, List<string> notes)
     {
         var byPath = inventory.Projects.ToDictionary(p => p.Path, StringComparer.OrdinalIgnoreCase);
-        bool IsCSharp(ProjectInfo p) => p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && p.Error is null;
         string? LeftOut(ProjectInfo p) =>
             p.Kind == "aspire-host" ? "an Aspire app host"
             : p.Kind == "test" && !options.IncludeTests ? "a test project (--include-tests reads it)"
-            : p.PackageReferences.FirstOrDefault(r => NotApplications.Contains(r.Id, StringComparer.OrdinalIgnoreCase)) is { } package ? $"it references {package.Id}"
+            : NotApplication(p) is { } package ? $"it references {package.Id}"
             : null;
 
         var hostProjects = inventory.Hosts.Select(h => h.Project).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -389,7 +395,7 @@ internal static class Analyzer
             }
         }
 
-        foreach (var project in startup)
+        void AddWithWhatItReferences(ProjectInfo project)
         {
             scope[project.Path] = project;
             foreach (var reference in project.TransitiveProjectReferences)
@@ -401,17 +407,12 @@ internal static class Analyzer
             }
         }
 
+        startup.ForEach(AddWithWhatItReferences);
+
         // A library no project of the solution references is read too, for what it offers: the solution has no program that uses it.
         foreach (var project in Surface(inventory).Where(p => LeftOut(p) is null))
         {
-            scope.TryAdd(project.Path, project);
-            foreach (var reference in project.TransitiveProjectReferences)
-            {
-                if (byPath.TryGetValue(reference, out var referenced) && IsCSharp(referenced) && LeftOut(referenced) is null)
-                {
-                    scope.TryAdd(referenced.Path, referenced);
-                }
-            }
+            AddWithWhatItReferences(project);
         }
 
         foreach (var project in inventory.Projects.Where(p => p.InSolution && !p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
@@ -449,7 +450,13 @@ internal static class Analyzer
     /// Windows Forms project whose <c>OutputType</c> is <c>Exe</c> for some of its target frameworks only is evaluated, for the
     /// inventory, with the one that is not (eShop's ClientApp). The project file says what it is.
     /// </summary>
-    internal static string KindOf(InventoryDocument inventory, ProjectInfo project)
+    internal static string KindOf(InventoryDocument inventory, ProjectInfo project) =>
+        Kinds.GetValue(project, p => ReadKind(inventory, p));
+
+    /// <summary>The kinds <see cref="KindOf"/> has read: it is asked for each project several times, and the answer is in a file.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProjectInfo, string> Kinds = [];
+
+    private static string ReadKind(InventoryDocument inventory, ProjectInfo project)
     {
         if (project.Kind != "library" || !project.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
         {
@@ -483,11 +490,11 @@ internal static class Analyzer
     internal static List<ProjectInfo> Surface(InventoryDocument inventory)
     {
         var referenced = inventory.Projects
-            .Where(p => p.InSolution && p.Kind is not ("test" or "aspire-host") && !p.PackageReferences.Any(r => NotApplications.Contains(r.Id, StringComparer.OrdinalIgnoreCase)))
+            .Where(p => p.InSolution && p.Kind is not ("test" or "aspire-host") && NotApplication(p) is null)
             .SelectMany(p => p.ProjectReferences)
             .Select(reference => reference.Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. inventory.Projects
-            .Where(p => p.InSolution && KindOf(inventory, p) == "library" && p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && p.Error is null && !referenced.Contains(p.Path.Replace('\\', '/')))
+            .Where(p => p.InSolution && KindOf(inventory, p) == "library" && IsCSharp(p) && !referenced.Contains(p.Path.Replace('\\', '/')))
             .OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase)];
     }
 
@@ -501,9 +508,9 @@ internal static class Analyzer
     /// <summary>The solution's test projects that <see cref="Scope"/> leaves out and that can be read: C#, in the solution, not a benchmark.</summary>
     internal static List<ProjectInfo> TestScope(InventoryDocument inventory, EvaluateOptions options, List<ProjectInfo> scope) =>
         [.. inventory.Projects
-            .Where(p => p.Kind == "test" && p.InSolution && p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && p.Error is null &&
+            .Where(p => p.Kind == "test" && p.InSolution && IsCSharp(p) &&
                 !scope.Any(s => string.Equals(s.Path, p.Path, StringComparison.OrdinalIgnoreCase)) &&
-                !p.PackageReferences.Any(r => NotApplications.Contains(r.Id, StringComparer.OrdinalIgnoreCase)) &&
+                NotApplication(p) is null &&
                 !options.Exclude.Any(g => GlobMatches(g, p.Name) || GlobMatches(g, p.Path)))
             .OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase)];
 
