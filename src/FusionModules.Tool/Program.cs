@@ -579,6 +579,7 @@ internal static class Program
             throw new UsageException("--inventory and --no-inventory exclude each other.");
         }
 
+        Reports.Check(options.Formats, options.Output);
         return options;
     }
 

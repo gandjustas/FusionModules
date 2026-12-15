@@ -229,6 +229,11 @@ public class EvaluateTests
         await Assert.That(() => Program.ParseEvaluate(["--objective", "best"])).Throws<Program.UsageException>();
         await Assert.That(() => Program.ParseEvaluate(["--inventory", "a.json", "--no-inventory"])).Throws<Program.UsageException>();
         await Assert.That(() => Program.ParseEvaluate(["--label"])).Throws<Program.UsageException>();
+        // A report that cannot be written as asked is said before the analysis, not after it.
+        await Assert.That(() => Program.ParseEvaluate(["-o", "report.md", "--format", "json"])).Throws<Program.UsageException>();
+        await Assert.That(() => Program.ParseEvaluate(["--format", "md", "--format", "json"])).Throws<Program.UsageException>();
+        await Assert.That(Program.ParseEvaluate(["-o", "report.json", "--format", "json"]).Output).IsEqualTo("report.json");
+        await Assert.That(Program.ParseEvaluate(["-o", "out", "--format", "md", "--format", "json"]).Formats).IsEquivalentTo(["md", "json"]);
     }
 
     [Test]

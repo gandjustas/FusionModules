@@ -6,8 +6,25 @@ namespace FusionModules.Tool;
 /// <summary>Where a report goes: Markdown to standard output by default; one format into a file; several into a directory.</summary>
 internal static class Reports
 {
+    /// <summary>What the options of a report ask for that cannot be done, said before the analysis and not after it.</summary>
+    public static void Check(IReadOnlyList<string> formats, string? output)
+    {
+        var distinct = formats.Distinct(StringComparer.Ordinal).ToList();
+        if (output is null && distinct.Count > 1)
+        {
+            throw new Program.UsageException("Several formats need a directory to go to: -o <directory>.");
+        }
+
+        var extension = output is null ? "" : Path.GetExtension(output).TrimStart('.').ToLowerInvariant();
+        if (extension is "md" or "json" && distinct.Count == 1 && distinct[0] != extension)
+        {
+            throw new Program.UsageException($"-o {output} is a {extension} file and --format {distinct[0]} asks for another: name a directory, or take --format away.");
+        }
+    }
+
     public static async Task WriteAsync<T>(IReadOnlyList<string> formats, string? output, string name, T document, Action<TextWriter> markdown, Action<string> log)
     {
+        Check(formats, output);
         var extension = output is null ? "" : Path.GetExtension(output).TrimStart('.').ToLowerInvariant();
         var isFile = extension is "md" or "json";
         List<string> wanted = formats.Count > 0 ? [.. formats.Distinct(StringComparer.Ordinal)] : output is null ? ["md"] : isFile ? [extension] : ["md", "json"];
@@ -26,11 +43,6 @@ internal static class Reports
 
         if (output is null)
         {
-            if (wanted.Count > 1)
-            {
-                throw new InventoryInputException("Several formats need a directory to go to: -o <directory>.");
-            }
-
             Console.Out.Write(Text(wanted[0]));
             return;
         }
