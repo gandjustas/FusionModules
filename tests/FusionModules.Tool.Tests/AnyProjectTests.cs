@@ -195,6 +195,36 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task ASourceGeneratorThatDoesNotLoad_IsSaid_AndTheProjectIsStillRead()
+    {
+        // The generator needs a library of the solution that is not beside it where the tool loads it from: it does not load.
+        using var fixture = new Fixture(
+            ("Bad.slnx", Fixture.Solution("App/App.csproj", "Gen/Gen.csproj", "GenLib/GenLib.csproj")),
+            ("GenLib/GenLib.csproj", Fixture.Project()),
+            ("GenLib/Text.cs", "namespace GenLib; public static class Text { public static string Of() => \"namespace App { public static class Made { } }\"; }"),
+            ("Gen/Gen.csproj", Fixture.Project(body: """<ItemGroup><PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" PrivateAssets="all" /><ProjectReference Include="../GenLib/GenLib.csproj" /></ItemGroup>""")),
+            ("Gen/G.cs", """
+                using Microsoft.CodeAnalysis;
+
+                [Generator]
+                public class G : IIncrementalGenerator
+                {
+                    private readonly string text = GenLib.Text.Of();
+
+                    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+                        context.RegisterPostInitializationOutput(c => c.AddSource("Made.g.cs", text));
+                }
+                """),
+            ("App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<ItemGroup><ProjectReference Include="../Gen/Gen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" /></ItemGroup>""")),
+            ("App/Program.cs", "Console.WriteLine(Work.Run());\npublic static class Work { public static int Run() => 1; }"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "Bad.slnx");
+
+        await Assert.That(analysis.Notes).Contains("Not read — App: the source generator Gen.dll did not load, and what it writes is not read");
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Work.Run")]).IsTrue();
+    }
+
+    [Test]
     public async Task AClientApplication_IsAStartupProject_ItsMainTheRoutedComponentsAndTheHandlersOfItsEventsAreEntries()
     {
         using var fixture = new Fixture(

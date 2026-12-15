@@ -180,33 +180,8 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
     {
         var loaded = new List<ISourceGenerator>();
         var failed = new List<string>();
-        foreach (var reference in opened.AnalyzerReferences)
+        foreach (var (reference, found, broken) in LoadGenerators(opened.AnalyzerReferences))
         {
-            var broken = false;
-            void OnFailed(object? sender, Microsoft.CodeAnalysis.Diagnostics.AnalyzerLoadFailureEventArgs args) => broken = true;
-            if (reference is Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference file)
-            {
-                file.AnalyzerLoadFailed += OnFailed;
-            }
-
-            ImmutableArray<ISourceGenerator> found;
-            try
-            {
-                found = reference.GetGenerators(LanguageNames.CSharp);
-            }
-            catch (Exception)
-            {
-                found = [];
-                broken = true;
-            }
-            finally
-            {
-                if (reference is Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference subscribed)
-                {
-                    subscribed.AnalyzerLoadFailed -= OnFailed;
-                }
-            }
-
             // No generator found counts as not loaded too: a reference whose load failed earlier in the
             // workspace (the failure is reported once) yields none, and an analyzer-only one wrote nothing
             // in the build to take.
@@ -237,6 +212,47 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
         }
 
         return loaded;
+    }
+
+    /// <summary>
+    /// The generators of each reference, and whether loading it failed. Roslyn does not throw for a generator built for a newer
+    /// compiler than the tool's: it raises <c>AnalyzerLoadFailed</c> on the reference and finds none.
+    /// </summary>
+    internal static List<(Microsoft.CodeAnalysis.Diagnostics.AnalyzerReference Reference, ImmutableArray<ISourceGenerator> Found, bool Broken)> LoadGenerators(
+        IEnumerable<Microsoft.CodeAnalysis.Diagnostics.AnalyzerReference> references)
+    {
+        var result = new List<(Microsoft.CodeAnalysis.Diagnostics.AnalyzerReference, ImmutableArray<ISourceGenerator>, bool)>();
+        foreach (var reference in references)
+        {
+            var broken = false;
+            void OnFailed(object? sender, Microsoft.CodeAnalysis.Diagnostics.AnalyzerLoadFailureEventArgs args) => broken = true;
+            if (reference is Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference file)
+            {
+                file.AnalyzerLoadFailed += OnFailed;
+            }
+
+            ImmutableArray<ISourceGenerator> found;
+            try
+            {
+                found = reference.GetGenerators(LanguageNames.CSharp);
+            }
+            catch (Exception)
+            {
+                found = [];
+                broken = true;
+            }
+            finally
+            {
+                if (reference is Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference subscribed)
+                {
+                    subscribed.AnalyzerLoadFailed -= OnFailed;
+                }
+            }
+
+            result.Add((reference, found, broken));
+        }
+
+        return result;
     }
 
     /// <summary>An additional file of the project, as a generator reads it.</summary>

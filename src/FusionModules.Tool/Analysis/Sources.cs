@@ -277,7 +277,7 @@ internal static class SourceLoader
                 Generators.EmitMissing(parsed, byAssembly, emitGeneratorsInto, project.Name, errors, cancellationToken);
             }
 
-            compilation = Generators.Run(compilation, parsed, cancellationToken);
+            compilation = Generators.Run(compilation, parsed, project.Name, errors, cancellationToken);
             foreach (var tree in compilation.SyntaxTrees.Where(t => !files.ContainsKey(t)))
             {
                 // Where the compiler writes it with EmitCompilerGeneratedFiles: obj/generated/<generator's assembly>/<generator>/<hint name>.
@@ -347,7 +347,7 @@ internal static class SourceLoader
 internal static class Generators
 {
     private static readonly Loader AssemblyLoader = new();
-    private static readonly ConcurrentDictionary<string, ImmutableArray<ISourceGenerator>> Loaded = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (ImmutableArray<ISourceGenerator> Found, bool Broken)> Loaded = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>No .editorconfig at all.</summary>
     public static AnalyzerConfigOptionsProvider NoOptions { get; } = new ConfigOptions(AnalyzerConfigSet.Create(new List<AnalyzerConfig>()));
@@ -398,23 +398,24 @@ internal static class Generators
     /// <summary>Generators this process wrote, by path, and the compilation each was written from.</summary>
     private static readonly ConcurrentDictionary<string, Compilation> Emitted = new(StringComparer.OrdinalIgnoreCase);
 
-    public static CSharpCompilation Run(CSharpCompilation compilation, CSharpCommandLineArguments arguments, CancellationToken cancellationToken)
+    public static CSharpCompilation Run(CSharpCompilation compilation, CSharpCommandLineArguments arguments, string project, List<string> errors, CancellationToken cancellationToken)
     {
-        var generators = arguments.AnalyzerReferences
-            .Select(r => r.FilePath)
-            .Where(File.Exists)
-            .SelectMany(path => Loaded.GetOrAdd(path, static p =>
+        var generators = new List<ISourceGenerator>();
+        foreach (var path in arguments.AnalyzerReferences.Select(r => r.FilePath).Where(File.Exists))
+        {
+            var (found, broken) = Loaded.GetOrAdd(path, static p =>
             {
-                try
-                {
-                    return new AnalyzerFileReference(p, AssemblyLoader).GetGenerators(LanguageNames.CSharp);
-                }
-                catch (Exception exception) when (exception is IOException or BadImageFormatException or ReflectionTypeLoadException or TypeLoadException)
-                {
-                    return [];
-                }
-            }))
-            .ToList();
+                var (_, found, broken) = StatementFacts.LoadGenerators([new AnalyzerFileReference(p, AssemblyLoader)])[0];
+                return (found, broken);
+            });
+            generators.AddRange(found);
+            if (broken)
+            {
+                // Built for a newer compiler than the tool's (Razor's, of a newer SDK) or a file that is no assembly: what it writes is unknown to the analysis.
+                errors.Add($"{project}: the source generator {System.IO.Path.GetFileName(path)} did not load, and what it writes is not read");
+            }
+        }
+
         if (generators.Count == 0)
         {
             return compilation;
