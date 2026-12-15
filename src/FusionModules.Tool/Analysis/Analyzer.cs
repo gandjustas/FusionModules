@@ -522,7 +522,8 @@ internal static class Analyzer
     internal static bool GlobMatches(string glob, string name) =>
         FileSystemName.MatchesSimpleExpression(glob.Replace('\\', '/'), name, ignoreCase: true);
 
-    private static async Task<string?> CommitAsync(string root, CancellationToken cancellationToken)
+    /// <summary>The solution's commit, with <c>-dirty</c> for a tracked file changed and not committed — what the tool or the user wrote into the tree (a report, a build's output) is not a change to the solution.</summary>
+    internal static async Task<string?> CommitAsync(string root, CancellationToken cancellationToken)
     {
         try
         {
@@ -532,7 +533,7 @@ internal static class Analyzer
                 return null;
             }
 
-            var status = await ProcessRunner.RunAsync("git", ["status", "--porcelain"], root, TimeSpan.FromSeconds(20), cancellationToken: cancellationToken);
+            var status = await ProcessRunner.RunAsync("git", ["status", "--porcelain", "--untracked-files=no"], root, TimeSpan.FromSeconds(20), cancellationToken: cancellationToken);
             return status.Succeeded && status.StandardOutput.Trim().Length > 0 ? commit + "-dirty" : commit;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

@@ -17,6 +17,27 @@ public class EvaluateTests
     }
 
     [Test]
+    public async Task TheCommitOfAStep_IsDirtyForATrackedFileChanged_NotForAFileGitDoesNotTrack()
+    {
+        using var fixture = new Fixture(("a.txt", "one"));
+        async Task GitAsync(params string[] arguments) =>
+            await Assert.That((await ProcessRunner.RunAsync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", .. arguments], fixture.Root, TimeSpan.FromSeconds(30))).Succeeded).IsTrue();
+        await GitAsync("init", "-q");
+        await GitAsync("add", "-A");
+        await GitAsync("commit", "-q", "-m", "one");
+
+        var clean = await Analyzer.CommitAsync(fixture.Root, CancellationToken.None);
+        fixture.Write("fusion-modules/steps/report.md", "an earlier report of evaluate, written into the tree");
+        var withAReport = await Analyzer.CommitAsync(fixture.Root, CancellationToken.None);
+        fixture.Write("a.txt", "two");
+        var changed = await Analyzer.CommitAsync(fixture.Root, CancellationToken.None);
+
+        await Assert.That(clean).IsNotNull().And.DoesNotContain("-dirty");
+        await Assert.That(withAReport).IsEqualTo(clean);
+        await Assert.That(changed).IsEqualTo(clean + "-dirty");
+    }
+
+    [Test]
     public async Task TwoRuns_GiveTheSameJsonButForGeneratedAtUtc_AndTheSameMarkdown_WhateverOrderTheProjectsCame()
     {
         var first = Evaluation(Shop.Projects(), "main");

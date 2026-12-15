@@ -463,7 +463,7 @@ Markdown follows:
 
 | Section | |
 |---|---|
-| `step` | `label`, and `commit`: the solution's, with `-dirty` for changes not committed. |
+| `step` | `label`, and `commit`: the solution's, with `-dirty` for tracked files changed and not committed (a file git does not track — a report written into the tree, a build's output — is not a change). |
 | `inventory` | `source` (`probe`, `file`, `none`), `partial`, each host with how its inventory went (`complete`, `partial`, `program`, `static`, `platform`, `incomplete`), and how many abstract calls were resolved to what the container registers and how many to every implementation. |
 | `entries` | By kind; each entry with its file and line; the programs entered at `Main`; the inventory entries the source has no node for. When a program's `Main` (always), a library's open members, a client's handlers or a function is among the entries: `sources`, a sentence for each kind, and `byProject`, the entries of each project. Absent otherwise. |
 | `totals` | Projects, types and members reached, links; the propagation cost and the types it is over. |
