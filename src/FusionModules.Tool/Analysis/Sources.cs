@@ -48,7 +48,7 @@ internal sealed class SourceProject
 /// </summary>
 internal static class SourceLoader
 {
-    private sealed record Arguments(ProjectInfo Project, List<string> Csc, Dictionary<string, string> Links, string? Error);
+    private sealed record Arguments(ProjectInfo Project, List<string> Csc, Dictionary<string, string> Links, string? Error, string? Intermediate = null);
 
     /// <param name="emitGeneratorsInto">
     /// A source generator that is a project of the set and was never built is compiled from its source and written where
@@ -160,7 +160,7 @@ internal static class SourceLoader
             // One of CoreCompile's declared outputs, there for this: naming a file that does not exist
             // makes the target run though the project is built and up to date.
             @"-p:NonExistentFile=__NonExistentSubDir__\__NonExistentFile__",
-            "-getItem:CscCommandLineArgs", "-getItem:Compile",
+            "-getItem:CscCommandLineArgs", "-getItem:Compile", "-getProperty:IntermediateOutputPath",
         ]);
 
         return arguments;
@@ -196,9 +196,13 @@ internal static class SourceLoader
                 }
             }
 
+            // Where the build writes what it generates: in the project's tree, or — with the artifacts layout — in the work directory.
+            var intermediate = document.RootElement.TryGetProperty("Properties", out var properties) && properties.TryGetProperty("IntermediateOutputPath", out var output) && output.GetString() is { Length: > 0 } directory
+                ? System.IO.Path.GetFullPath(directory, System.IO.Path.GetDirectoryName(project.FullPath)!)
+                : null;
             return csc.Count == 0
                 ? new Arguments(project, [], new Dictionary<string, string>(StringComparer.Ordinal), "MSBuild gave no compiler arguments: is it a C# project, and restored?")
-                : new Arguments(project, csc, links, null);
+                : new Arguments(project, csc, links, null, intermediate);
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -237,7 +241,7 @@ internal static class SourceLoader
 
             using var stream = File.OpenRead(path);
             var tree = CSharpSyntaxTree.ParseText(SourceText.From(stream), parsed.ParseOptions, path, cancellationToken);
-            files[tree] = Describe(path, directory, arguments.Links, tree, cancellationToken);
+            files[tree] = Describe(path, directory, arguments.Links, arguments.Intermediate, tree, cancellationToken);
         }
 
         var references = new List<MetadataReference>();
@@ -280,7 +284,7 @@ internal static class SourceLoader
             compilation = Generators.Run(compilation, parsed, project.Name, errors, cancellationToken);
             foreach (var tree in compilation.SyntaxTrees.Where(t => !files.ContainsKey(t)))
             {
-                // Where the compiler writes it with EmitCompilerGeneratedFiles: obj/generated/<generator's assembly>/<generator>/<hint name>.
+                // Not a file on disk: shown under obj/generated/<generator's assembly>/<generator>/<hint name>, the shape of what EmitCompilerGeneratedFiles writes.
                 files[tree] = new SourceFile("obj/generated/" + tree.FilePath.Replace('\\', '/').TrimStart('/'), null, Generated: true);
             }
         }
@@ -308,8 +312,14 @@ internal static class SourceLoader
     /// from elsewhere (<c>Compile Include="..\Shared\X.cs" Link="Shared\X.cs"</c>) — where the
     /// project shows it; never a path that climbs out with <c>..</c>.
     /// </summary>
-    internal static SourceFile Describe(string path, string directory, IReadOnlyDictionary<string, string> links, SyntaxTree tree, CancellationToken cancellationToken)
+    internal static SourceFile Describe(string path, string directory, IReadOnlyDictionary<string, string> links, string? intermediate, SyntaxTree tree, CancellationToken cancellationToken)
     {
+        // What the build writes is <project>/obj/<file> wherever its directory is, so that the same project is the same in both of the tool's modes.
+        if (intermediate is not null && System.IO.Path.GetRelativePath(intermediate, path).Replace('\\', '/') is var inside && !inside.StartsWith("../", StringComparison.Ordinal) && !System.IO.Path.IsPathRooted(inside))
+        {
+            return new SourceFile("obj/" + inside, null, true);
+        }
+
         var relative = System.IO.Path.GetRelativePath(directory, path).Replace('\\', '/');
         var outside = relative.StartsWith("../", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative);
         var generated = IsGenerated(path, tree, cancellationToken);

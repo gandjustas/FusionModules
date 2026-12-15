@@ -195,6 +195,32 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task AFileTheBuildWrites_HasTheSamePathWhereverTheIntermediateDirectoryIs_InBothModes()
+    {
+        using var fixture = new Fixture(
+            ("Gen.slnx", Fixture.Solution("App/App.csproj")),
+            ("App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """
+                <Target Name="WriteMade" BeforeTargets="CoreCompile">
+                  <WriteLinesToFile File="$(IntermediateOutputPath)Made.cs" Lines="public static class Made { public static int One() =&gt; 1; }" Overwrite="true" />
+                  <ItemGroup><Compile Include="$(IntermediateOutputPath)Made.cs" /></ItemGroup>
+                </Target>
+                """)),
+            ("App/Program.cs", "System.Console.WriteLine(Made.One());"));
+
+        // With the work directory's own restore, the build's directory is under the work directory.
+        var (own, _) = await AnalyseAsync(fixture, "Gen.slnx");
+        // As after a build in the tree: restored there already, and an inventory taken before.
+        var restored = await ProcessRunner.RunAsync("dotnet", ["restore", fixture["Gen.slnx"], "-nologo", "-v:q"], fixture.Root, TimeSpan.FromMinutes(3));
+        await Assert.That(restored.Succeeded).IsTrue();
+        fixture.Write("inventory.json", JsonSerializer.Serialize(await Fixture.StaticInventoryAsync(fixture["Gen.slnx"]), JsonFormat.Options));
+        var (inTree, _) = await AnalyseAsync(fixture, "Gen.slnx", "--inventory", fixture["inventory.json"], "--no-restore");
+
+        await Assert.That(own.Graph[own.Graph.Node("Made.One")].File).IsEqualTo("obj/Made.cs");
+        await Assert.That(inTree.Graph[inTree.Graph.Node("Made.One")].File).IsEqualTo("obj/Made.cs");
+        await Assert.That(own.Reach.Reached[own.Graph.Node("Made.One")]).IsTrue();
+    }
+
+    [Test]
     public async Task ASourceGeneratorThatDoesNotLoad_IsSaid_AndTheProjectIsStillRead()
     {
         // The generator needs a library of the solution that is not beside it where the tool loads it from: it does not load.
