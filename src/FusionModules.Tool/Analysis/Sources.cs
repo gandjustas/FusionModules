@@ -129,7 +129,7 @@ internal static class SourceLoader
         ProcessResult result;
         try
         {
-            result = await ProcessRunner.RunAsync("dotnet", arguments, Path.GetDirectoryName(project.FullPath)!, TimeSpan.FromMinutes(5), cancellationToken: cancellationToken);
+            result = await MsBuild.RunAsync(arguments, Path.GetDirectoryName(project.FullPath)!, TimeSpan.FromMinutes(5), cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -164,17 +164,14 @@ internal static class SourceLoader
 
     private static Arguments Parse(ProjectInfo project, ProcessResult result)
     {
-        var json = result.StandardOutput.Trim();
-        var start = json.IndexOf('{');
-        var end = json.LastIndexOf('}');
-        if (!result.Succeeded || start < 0 || end < start)
+        if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
         {
             return new Arguments(project, [], new Dictionary<string, string>(StringComparer.Ordinal), $"its compiler arguments could not be read: {ReadFailure(result.Output)}");
         }
 
         try
         {
-            using var document = JsonDocument.Parse(json[start..(end + 1)]);
+            using var document = JsonDocument.Parse(json);
             var items = document.RootElement.GetProperty("Items");
             var csc = items.TryGetProperty("CscCommandLineArgs", out var args)
                 ? args.EnumerateArray().Select(a => a.GetProperty("Identity").GetString()!).ToList()
