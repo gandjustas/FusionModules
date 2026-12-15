@@ -31,7 +31,16 @@ all.
      `internal sealed class Module : ModuleBase { }` — so that join takes it as a module
      (`<service>: converted — … an empty module made, for join to take`). To keep a service out of
      join, take its FusionModules reference out;
-   - MOD0016 on each project (`--keep-contexts` skips it);
+   - MOD0016 on each project that has a context to take apart (`--keep-contexts` skips it, and with it join's merge of contexts): the
+     projects of the services it took, and the libraries of the solution they reference, by project
+     references, however far — a context is often kept in a library of its own
+     (`Ordering.Infrastructure`), which needs no FusionModules reference for it. A project that is
+     neither, with a context MOD0016 would take apart, is left as it is, and a note says so
+     (`MOD0016 left <project> as it is: … — <project> is a service convert did not take (<why>)`,
+     or `… — <project> is neither a service convert took nor a library of one`): a service convert
+     did not take (a program for .NET before 8) reaches no library, nor does a library no service
+     references; add the reference or run
+     `dotnet format analyzers --diagnostics MOD0016` on it;
    - convert's own edits for what the services collide on, where an edit can settle it.
 4. **Compiles the changed projects in its own process.** Generators it cannot load, such as Razor
    from a newer SDK, are taken as the build ran them. Where a changed file is one only such a

@@ -71,10 +71,14 @@ internal sealed class ProbeCache(string directory)
         }
     }
 
-    /// <summary>A probe kept: one with the statements' facts is not replaced by one without.</summary>
+    /// <summary>
+    /// A probe kept: one with the statements' facts is not replaced by one without; one the probe's process did not
+    /// finish (<see cref="ProbeOutput.Interrupted"/>) is not kept at all, whatever the tool wrote in its place — a host
+    /// that failed in its own words is a finding about the host, a probe that was cut off is not.
+    /// </summary>
     public void Put(string key, HostInfo host)
     {
-        if (host.Runtime is not { } runtime || (Get(key) is { } kept && HasStatements(kept.Runtime) && !HasStatements(runtime)))
+        if (host.Runtime is not { } runtime || runtime.Interrupted || (Get(key) is { } kept && HasStatements(kept.Runtime) && !HasStatements(runtime)))
         {
             return;
         }

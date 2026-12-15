@@ -92,7 +92,7 @@ internal static class Program
                dotnet modules compare <before.json> <after.json> [--merged <host> <service>...]
                dotnet modules topology <inventory.json> [<service>...] [--pairs]
                dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
-               dotnet modules join [solution] --host <project> --keep-contexts [--dry-run] [--report <file>] [inventory options]
+               dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
 
         inventory: what a solution deploys and what each host composes, as JSON.
@@ -134,6 +134,7 @@ internal static class Program
                                    them is taken from that probe (in the work directory).
           --compare <file>         Compare with an inventory taken before, as `compare` does, and exit
                                    with 2 when they differ.
+          -?, -h, --help           Show this help; every command takes it.
 
         compare: whether a step changed what a host composes — its endpoints, registrations, hosted
         services, DbContexts with their models, and errors — host by host. Exit code 0 the same,
@@ -168,8 +169,9 @@ internal static class Program
         Each problem is a line "file(line,column): join <stage>: message".
           --host <project>         The host: a project file, or a directory to make one in; relative to the
                                    current directory, as every path of the command line.
-          --keep-contexts          Required for now: the services' DbContexts stay as they are (join does
-                                   not merge them yet).
+          --keep-contexts          Leave the services' DbContexts as they are, each with its module (no
+                                   MOD0016, no merge). Without it, convert takes them apart and join
+                                   merges those of one database it can prove are one.
           --dry-run                Everything but the writing.
           --report <file>          The report as JSON too.
         What the host composes otherwise is a MODULE-JOIN(join-…) comment at its cause; compose files,
@@ -181,7 +183,7 @@ internal static class Program
         2 nothing written, convert's result neither (held with join's, written only with it): the
         solution does not build, convert did not convert, a key has two values, a program cannot
         move, the joined solution does not build or its host does not start; 4 the command line or
-        its input is wrong, or --keep-contexts is missing.
+        its input is wrong.
 
         markers: the MODULE-JOIN markers of a solution as they are on disk, one a line; nothing built.
           --json                   Each in full: file, lines, kind, text.
@@ -218,7 +220,7 @@ internal static class Program
             System.Environment.SetEnvironmentVariable(name, value);
         }
 
-        if (args.Length == 0 || args[0] is "-h" or "--help" or "-?")
+        if (args.Length == 0 || IsHelp(args[0]))
         {
             Console.WriteLine(Usage);
             return args.Length == 0 ? 1 : 0;
@@ -336,12 +338,6 @@ internal static class Program
 
     private static async Task<int> JoinAsync(JoinOptions options)
     {
-        if (!options.KeepContexts)
-        {
-            await Console.Error.WriteLineAsync("join needs --keep-contexts: merging the services' DbContexts into one is not done yet. Run it with --keep-contexts; each module keeps its own DbContext.");
-            return 4;
-        }
-
         if (!Microsoft.Build.Locator.MSBuildLocator.IsRegistered)
         {
             Microsoft.Build.Locator.MSBuildLocator.RegisterDefaults();
@@ -363,6 +359,7 @@ internal static class Program
         {
             switch (args[i])
             {
+                case var help when IsHelp(help): throw new HelpRequested();
                 case "--host" when i + 1 < args.Length: options.Host = args[++i]; break;
                 case "--host": throw new UsageException("--host takes the host's project, or a directory to make it in.");
                 case "--report" when i + 1 < args.Length: options.Report = args[++i]; break;
@@ -409,7 +406,7 @@ internal static class Program
     /// <summary><c>markers</c>' command line: one path at most, and --json.</summary>
     internal static (string? Path, bool Json) ParseMarkers(string[] args)
     {
-        if (args.Any(arg => arg is "-h" or "--help" or "-?"))
+        if (args.Any(IsHelp))
         {
             throw new HelpRequested();
         }
@@ -530,7 +527,7 @@ internal static class Program
         var current = positionals;
         foreach (var argument in args)
         {
-            if (argument is "-h" or "--help")
+            if (IsHelp(argument))
             {
                 throw new HelpRequested();
             }
@@ -569,7 +566,7 @@ internal static class Program
 
             switch (argument)
             {
-                case "-h" or "--help": throw new HelpRequested();
+                case var help when IsHelp(help): throw new HelpRequested();
                 case "-o" or "--output": options.Output = Value(); break;
                 case "--static": options.Static = true; break;
                 case "--timeout":
@@ -633,6 +630,9 @@ internal static class Program
     }
 
     private sealed class HelpRequested : Exception;
+
+    /// <summary>The three ways to ask for help, as <c>dotnet</c> takes them: at the top and in every command.</summary>
+    private static bool IsHelp(string argument) => argument is "-?" or "-h" or "--help";
 
     /// <summary>A command line the tool does not take: its message, and where the usage is. Never an error of the run itself.</summary>
     internal sealed class UsageException(string message) : Exception(message);

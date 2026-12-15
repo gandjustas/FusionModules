@@ -283,6 +283,7 @@ internal static class HostProber
         {
             Mode = mode,
             Status = result.TimedOut ? "timeout" : "failed",
+            Interrupted = true,
             Errors = [ProbeError.Of("process", result.TimedOut
                 ? $"The probe process did not exit within {options.ProbeTimeout.TotalSeconds + 30:0}s and was killed."
                 : $"The probe process exited with {result.ExitCode} and wrote nothing.")],
@@ -317,7 +318,7 @@ internal static class HostProber
         }
         catch (JsonException exception)
         {
-            return new ProbeOutput { Mode = mode, Status = "failed", Errors = [ProbeError.Of("process", $"The probe's result could not be read: {exception.Message}")] };
+            return new ProbeOutput { Mode = mode, Status = "failed", Interrupted = true, Errors = [ProbeError.Of("process", $"The probe's result could not be read: {exception.Message}")] };
         }
         finally
         {

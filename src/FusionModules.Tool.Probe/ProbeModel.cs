@@ -45,6 +45,14 @@ internal sealed class ProbeOutput
 
     public long DurationMs { get; set; }
 
+    /// <summary>
+    /// Set by the tool, never written: the probe's process ended without its own result — it was killed (by the tool's
+    /// timeout, by the tool's end or from outside), or exited and wrote nothing, or wrote what cannot be read. What the
+    /// tool puts in the place of a result is no finding about the host, and the probe cache does not keep it.
+    /// </summary>
+    [JsonIgnore]
+    public bool Interrupted { get; set; }
+
     public string? EnvironmentName { get; set; }
 
     public List<string>? HostingStartupAssemblies { get; set; }

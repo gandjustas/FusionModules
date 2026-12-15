@@ -705,7 +705,7 @@ parts="$(property "$host" GenerateMvcApplicationPartsAssemblyAttributes)"
 kind="$(property "$module" FusionModulesProjectKind)"
 [ "$kind" = "Module" ] && pass "library detected as FusionModulesProjectKind=Module" || fail "FusionModulesProjectKind was '$kind', expected 'Module'"
 
-kind="$(dotnet msbuild "$work/consumer/HostTests" -getProperty:FusionModulesProjectKind -v:q 2>/dev/null | tr -d '')"
+kind="$(dotnet msbuild "$work/consumer/HostTests" -getProperty:FusionModulesProjectKind -v:q 2>/dev/null | tr -d '\r')"
 [ "$kind" = "Test" ] && pass "a Microsoft.Testing.Platform project detected as FusionModulesProjectKind=Test" || fail "FusionModulesProjectKind was '$kind' for IsTestingPlatformApplication, expected 'Test'"
 
 # What the analyzers read is what the build wrote: MOD0015 needs the host's project references.

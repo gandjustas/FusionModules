@@ -167,6 +167,115 @@ public class EndToEndTests
         await Assert.That(runtime.Errors.Single(e => e.Stage == "output").Detail!).Contains("Не удалось подключиться к серверу — ошибка сокета");
     }
 
+    /// <summary>A program that throws in its own code before it calls Build() did not fail to build: the error is the program's, and says so.</summary>
+    [Test]
+    public async Task AProgramThatThrowsBeforeBuild_IsAnErrorOfTheProgram_NotOfTheBuild()
+    {
+        using var fixture = new Fixture(
+            ("Api/Api.csproj", Fixture.Executable()),
+            ("Api/Program.cs", """
+                var builder = WebApplication.CreateBuilder(args);
+                var key = builder.Configuration["Jwt:Key"];
+                builder.Services.AddSingleton(Convert.FromBase64String(key!));
+                var app = builder.Build();
+                app.Run();
+                """));
+
+        var document = await RunAsync(fixture["Api/Api.csproj"], $"before-build-{Path.GetFileName(fixture.Root)}");
+
+        var runtime = document.Hosts.Single().Runtime!;
+        await Assert.That(runtime.Status).IsEqualTo("failed");
+        var error = runtime.Errors.Single(e => e.Stage is "program" or "build");
+        await Assert.That(error.Stage).IsEqualTo("program");
+        await Assert.That(error.Type).IsEqualTo("System.ArgumentNullException");
+    }
+
+    /// <summary>Build() itself throwing is the build's error.</summary>
+    [Test]
+    public async Task AHostWhoseBuildThrows_IsAnErrorOfTheBuild()
+    {
+        using var fixture = new Fixture(
+            ("Api/Api.csproj", Fixture.Executable()),
+            ("Api/Program.cs", """
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Host.UseDefaultServiceProvider(options => options.ValidateOnBuild = true);
+                builder.Services.AddSingleton<Api.Needs>();
+                var app = builder.Build();
+                app.Run();
+
+                namespace Api
+                {
+                    public interface IMissing;
+                    public sealed class Needs(IMissing missing) { public IMissing Missing => missing; }
+                }
+                """));
+
+        var document = await RunAsync(fixture["Api/Api.csproj"], $"build-throws-{Path.GetFileName(fixture.Root)}");
+
+        var runtime = document.Hosts.Single().Runtime!;
+        await Assert.That(runtime.Status).IsEqualTo("failed");
+        await Assert.That(runtime.Errors.Single(e => e.Stage is "program" or "build").Stage).IsEqualTo("build");
+    }
+
+    /// <summary>The inventory of a fixture's host twice, in one work directory: the progress lines of each run.</summary>
+    private static async Task<(InventoryDocument First, List<string> FirstLog, InventoryDocument Second, List<string> SecondLog)> TwiceAsync(Fixture fixture, string workName)
+    {
+        var path = fixture["Api/Api.csproj"];
+        var work = WorkDirectory($"{workName}-{Path.GetFileName(fixture.Root)}");
+        async Task<(InventoryDocument, List<string>)> RunOnceAsync()
+        {
+            var lines = new List<string>();
+            var document = await new Inventory(Program.Parse([path, "-q", "--work-dir", work, "--timeout", "60"]), lines.Add).RunAsync();
+            return (document, lines);
+        }
+
+        var (first, firstLog) = await RunOnceAsync();
+        var (second, secondLog) = await RunOnceAsync();
+        return (first, firstLog, second, secondLog);
+    }
+
+    /// <summary>A probe whose process ended without its own result (here the application exits before the probe can write one) is taken again by the next run.</summary>
+    [Test]
+    public async Task AProbeThatEndedWithoutItsOwnResult_IsNotKept_TheNextRunProbesAgain()
+    {
+        using var fixture = new Fixture(
+            ("Api/Api.csproj", Fixture.Executable()),
+            ("Api/Program.cs", """
+                Environment.Exit(7);
+                var app = WebApplication.Create(args);
+                app.Run();
+                """));
+
+        var (first, firstLog, second, secondLog) = await TwiceAsync(fixture, "cutoff");
+
+        var runtime = first.Hosts.Single().Runtime!;
+        await Assert.That(runtime.Status).IsEqualTo("failed");
+        await Assert.That(runtime.Errors).Contains(e => e.Message.Contains("exited with 7 and wrote nothing", StringComparison.Ordinal));
+        await Assert.That(firstLog.Any(line => line.Contains("as probed before", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(secondLog.Any(line => line.Contains("as probed before", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(second.Hosts.Single().Runtime!.Status).IsEqualTo("failed");
+    }
+
+    /// <summary>A host that failed in the probe's own words is a finding about the host: kept, as documented.</summary>
+    [Test]
+    public async Task AHostThatFailedInTheProbesOwnWords_IsKept_TheNextRunTakesItFromTheCache()
+    {
+        using var fixture = new Fixture(
+            ("Api/Api.csproj", Fixture.Executable()),
+            ("Api/Program.cs", """
+                var builder = WebApplication.CreateBuilder(args);
+                var app = builder.Build();
+                throw new InvalidOperationException("No database at Host=db.");
+                """));
+
+        var (first, firstLog, second, secondLog) = await TwiceAsync(fixture, "own-words");
+
+        await Assert.That(first.Hosts.Single().Runtime!.Status).IsEqualTo("built");
+        await Assert.That(firstLog.Any(line => line.Contains("as probed before", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(secondLog.Any(line => line.Contains("(as probed before, cached)", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(second.Hosts.Single().Runtime!.Status).IsEqualTo("built");
+    }
+
     private const string TwoFrameworks = """
         <Project Sdk="Microsoft.NET.Sdk.Web">
           <PropertyGroup>

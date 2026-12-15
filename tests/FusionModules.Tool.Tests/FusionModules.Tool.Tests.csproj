@@ -24,9 +24,10 @@
     <ProjectReference Include="../../src/FusionModules.Tool/FusionModules.Tool.csproj" />
   </ItemGroup>
 
-  <!-- Built before the tests: ConvertEndToEndTests' fixture references its assembly, not its project. -->
+  <!-- Built before the tests: ConvertEndToEndTests' fixture references its assembly, not its project; JoinContextsEndToEndTests' host references FusionModules.EntityFrameworkCore's too. -->
   <ItemGroup>
     <ProjectReference Include="../../src/FusionModules/FusionModules.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/FusionModules.EntityFrameworkCore/FusionModules.EntityFrameworkCore.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!--

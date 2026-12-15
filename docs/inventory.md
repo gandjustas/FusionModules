@@ -78,6 +78,7 @@ listed in the error. Defaults to the current directory.
 | `--parallel <n>` | Hosts probed at once. Default: half the processors, at most 4. |
 | `-q`, `--quiet` | No progress. |
 | `--compare <file>` | Compare the new document with one taken before, as [`compare`](#comparing-two-inventories) does: the report goes to standard output with `-o`, to standard error without. |
+| `-?`, `-h`, `--help` | Show the help; every command takes it. |
 
 The exit code is 0 whenever a document was written, however many services failed to build or
 start — those are in `errors` — and with `--compare`, 2 when the two differ. It is 1 when the input cannot be resolved or an argument cannot be
@@ -232,6 +233,11 @@ writing leaves no half a result; one that cannot be read anyway is that host's e
 
 ### What it does when the application does not cooperate
 
+- **Code before `Build()` throws** — a setting read as if it were there (`Convert.FromBase64String`
+  of a key the configuration does not have), a registration extension that binds options. The host
+  was never built: `status` is `failed`, there are no registrations to report, and the exception is
+  in `errors` with stage `program` — the application's own code, not the build. A `build` error is
+  `Build()` itself throwing (a container that does not validate).
 - **Code between `Build()` and `Run()` throws** — a migration with no database, a seed with no
   broker, a bus without its license. The registrations were captured at HostBuilding and are
   reported; `status` is `built` and the exception is in `errors` with stage `startup`. The
@@ -695,3 +701,10 @@ probes there (`convert/`). The solution itself builds in place; delete the folde
 A host with the same key is not probed again, in `inventory` and in `convert` alike. A probe kept
 without the statements' facts that `convert` needs runs only the instrumented probe. `--no-cache`
 probes every host anew.
+
+Only a probe that reached its own result is kept. One whose process was cut off — killed by the
+tool's timeout, by the tool's own end or from outside, or exited without writing its result — is no
+finding about the host and is taken again by the next run. A host that failed in the probe's own
+words (it threw after `Build()`, or did not start in time) is a finding and is kept like any other
+probe: when what it failed on lies outside the key (a database that was not running), `--no-cache`
+takes it anew.

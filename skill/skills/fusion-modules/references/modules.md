@@ -118,7 +118,7 @@ and proves it in a copy before it writes anything
 ([join.md](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/join.md)).
 
 ```bash
-dotnet modules join Shop.slnx --host src/Shop.Host --keep-contexts
+dotnet modules join Shop.slnx --host src/Shop.Host
 ```
 
 - **0** — joined: the solution builds, the host starts under the probe, and it composes what the
@@ -127,7 +127,7 @@ dotnet modules join Shop.slnx --host src/Shop.Host --keep-contexts
   something otherwise (or convert left markers, and join did nothing). Commit before the edits.
 - **2** — nothing written, convert's result neither; `git status` is as before. Each problem is
   one line: `file(line,col): join <stage>: <fact> Do: <one sentence>`.
-- **4** — the command line is wrong, or `--keep-contexts` is missing.
+- **4** — the command line is wrong.
 
 The work, problem by problem and marker by marker:
 
@@ -205,8 +205,8 @@ and run the service once.
 
 When the service joins the host, the rest is a project-file change: `Microsoft.NET.Sdk.Web` becomes
 `Microsoft.NET.Sdk`, `OutputType` goes, `Program.cs` is deleted after the host has taken what it
-needs of it once, and the host references the project. `dotnet modules join --host <project>
---keep-contexts` makes all of it and proves it ([above](#then-into-one-host-dotnet-modules-join-preview)). Running the fix again is safe; it adds to
+needs of it once, and the host references the project. `dotnet modules join --host <project>`
+makes all of it and proves it ([above](#then-into-one-host-dotnet-modules-join-preview)). Running the fix again is safe; it adds to
 the module the project already has. Once done, `dotnet_diagnostic.MOD0015.severity = none` in the
 project's `.editorconfig` silences a diagnostic that stays because a shared project's methods cannot
 be read from a build.

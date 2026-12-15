@@ -456,20 +456,86 @@ internal sealed partial class Converter
         return Uses(other, Declared(one)) || Uses(one, Declared(other));
     }
 
-    /// <summary>MOD0016's fix on every project that reports it, one diagnostic at a time.</summary>
-    private static async Task<Solution> EntityConfigurationsAsync(Solution solution, ConvertReport report, CancellationToken cancellationToken)
+    /// <summary>
+    /// The services convert took, and every project of the solution they reach by project references: where a
+    /// context is taken apart. A service that was not taken (a program FusionModules does not run on) reaches nothing.
+    /// </summary>
+    private static HashSet<ProjectId> ReferencedBy(Solution solution, ConvertReport report, string root)
+    {
+        var reached = new HashSet<ProjectId>();
+        var pending = new Stack<ProjectId>();
+        foreach (var conversion in report.Services.Where(conversion => conversion.Outcome is "converted" or "unchanged"))
+        {
+            var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, conversion.Project));
+            if (solution.Projects.FirstOrDefault(project => string.Equals(project.FilePath, full, StringComparison.OrdinalIgnoreCase)) is { } service && reached.Add(service.Id))
+            {
+                pending.Push(service.Id);
+            }
+        }
+
+        while (pending.Count > 0)
+        {
+            foreach (var reference in solution.GetProject(pending.Pop())!.ProjectReferences)
+            {
+                if (reached.Add(reference.ProjectId))
+                {
+                    pending.Push(reference.ProjectId);
+                }
+            }
+        }
+
+        return reached;
+    }
+
+    /// <summary>Whether a project of a kind convert does not take has a class that could be a context: by its text, before it is compiled.</summary>
+    private static async Task<bool> MightHaveContextAsync(Project project, CancellationToken cancellationToken)
+    {
+        foreach (var document in project.Documents)
+        {
+            if (document.FilePath is null ||
+                document.FilePath.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ||
+                !document.FilePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var text = (await document.GetTextAsync(cancellationToken)).ToString();
+            if (text.Contains("OnModelCreating", StringComparison.Ordinal) || text.Contains("DbSet<", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// MOD0016's fix on every project that reports it, one diagnostic at a time: the services convert took,
+    /// and the libraries of the solution they reference, a context kept in a library of its own being usual.
+    /// A project of neither kind that has a context to take apart is said, not edited.
+    /// </summary>
+    private static async Task<Solution> EntityConfigurationsAsync(Solution solution, ConvertReport report, string root, CancellationToken cancellationToken)
     {
         var provider = new EntityConfigurationCodeFixProvider();
+        var reached = ReferencedBy(solution, report, root);
         foreach (var id in solution.ProjectIds)
         {
             for (var round = 0; round < 50; round++)
             {
                 var project = solution.GetProject(id)!;
-                if (await project.GetCompilationAsync(cancellationToken) is not { } compilation ||
-                    compilation.GetTypeByMetadataName("FusionModules.ModuleBase") is null)
+                var taken = reached.Contains(id);
+                if (!taken && !await MightHaveContextAsync(project, cancellationToken))
                 {
                     break;
                 }
+
+                if (await project.GetCompilationAsync(cancellationToken) is not { } compilation)
+                {
+                    break;
+                }
+
+                // Taken apart: a project of a service convert took, a library one references, and a project that references FusionModules already.
+                var eligible = taken || compilation.GetTypeByMetadataName("FusionModules.ModuleBase") is not null;
 
                 var diagnostic = (await compilation
                         .WithAnalyzers([new EntityConfigurationAnalyzer()], project.AnalyzerOptions)
@@ -477,6 +543,18 @@ internal sealed partial class Converter
                     .FirstOrDefault(found => found.Id == Diagnostics.EntityConfigurationCanMoveId && found.Location.SourceTree is not null);
                 if (diagnostic is null || solution.GetDocument(diagnostic.Location.SourceTree) is not { } document)
                 {
+                    break;
+                }
+
+                if (!eligible)
+                {
+                    // Neither a service of this run nor a library one references: not its to edit.
+                    var notTaken = report.Services.FirstOrDefault(conversion => conversion.Outcome == "not taken" &&
+                        string.Equals(System.IO.Path.GetFullPath(System.IO.Path.Combine(root, conversion.Project)), project.FilePath, StringComparison.OrdinalIgnoreCase));
+                    var why = notTaken is null
+                        ? $"{project.Name} is neither a service convert took nor a library of one: no service convert took references it"
+                        : $"{project.Name} is a service convert did not take ({notTaken.Reason})";
+                    report.Notes.Add($"MOD0016 left {project.Name} as it is: {diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)} — {why}");
                     break;
                 }
 

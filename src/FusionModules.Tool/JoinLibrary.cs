@@ -583,6 +583,7 @@ internal sealed partial class Joiner
                     .Where(diagnostic => diagnostic.Id != "MOD0012" || generator)
                     .Where(diagnostic => diagnostic.Id != "MOD0001" || !keep.Contains(DeclaredName(diagnostic, cancellationToken)))
                     .ToList();
+                diagnostics = InFixOrder(diagnostics);
 
                 // Every fix of a file in this round, from its end: an edit leaves the places before it as they were.
                 foreach (var group in diagnostics.GroupBy(diagnostic => diagnostic.Location.SourceTree!))
@@ -687,8 +688,18 @@ internal sealed partial class Joiner
     private static Dictionary<string, string> Surface(Compilation compilation, IReadOnlySet<string> keep, CancellationToken cancellationToken)
     {
         var own = compilation.Assembly;
+
+        // An entity type MOD0001 leaves public because an IEntityTypeConfiguration<T> of this assembly configures it — what MOD0016 makes
+        // of a context's configuration — shows its members like any type kept public: an enum of its property is public with it.
+        var configured = compilation.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.IEntityTypeConfiguration`1") is { } configuration
+            ? compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type, cancellationToken).OfType<INamedTypeSymbol>()
+                .Where(type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, own))
+                .SelectMany(type => type.AllInterfaces.Where(item => SymbolEqualityComparer.Default.Equals(item.OriginalDefinition, configuration)))
+                .Select(item => item.TypeArguments[0]).OfType<INamedTypeSymbol>()
+                .Where(entity => SymbolEqualityComparer.Default.Equals(entity.ContainingAssembly, own) && entity.DeclaredAccessibility == Accessibility.Public)
+            : [];
         var queue = new Queue<INamedTypeSymbol>(keep.SelectMany(name => compilation.GetSymbolsWithName(name, SymbolFilter.Type, cancellationToken)).OfType<INamedTypeSymbol>()
-            .Where(type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, own)));
+            .Where(type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, own)).Concat(configured).Distinct(SymbolEqualityComparer.Default).OfType<INamedTypeSymbol>());
         var seen = new HashSet<INamedTypeSymbol>(queue, SymbolEqualityComparer.Default);
         var added = new Dictionary<string, string>(StringComparer.Ordinal);
         while (queue.Count > 0)
@@ -737,6 +748,18 @@ internal sealed partial class Joiner
             _ => [],
         };
     }
+
+    /// <summary>
+    /// The diagnostics of a round in the order the fixes are applied: by file and place. The analyzers report them as their
+    /// threads finish, which is another order each run — and the order decides which fixes the note names first, and which
+    /// file a fix for the whole project (MOD0011) is made in.
+    /// </summary>
+    internal static List<Diagnostic> InFixOrder(IEnumerable<Diagnostic> diagnostics) =>
+        [.. diagnostics
+            .OrderBy(diagnostic => diagnostic.Location.SourceTree?.FilePath ?? "", StringComparer.Ordinal)
+            .ThenBy(diagnostic => diagnostic.Location.SourceSpan.Start)
+            .ThenBy(diagnostic => diagnostic.Id, StringComparer.Ordinal)
+            .ThenBy(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal)];
 
     /// <summary>The name of the type a MOD0001 diagnostic is reported on.</summary>
     private static string DeclaredName(Diagnostic diagnostic, CancellationToken cancellationToken) =>
