@@ -1,5 +1,8 @@
 using System.Text.Json;
 using FusionModules.Tool.Probe;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace FusionModules.Tool.Tests;
 
@@ -230,6 +233,75 @@ public class AnyProjectTests
         await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["App"]);
     }
 
+    /// <summary>
+    /// The SDK's own generators are built for the SDK's compiler, which is newer than the tool's whenever the SDK is: Roslyn then
+    /// refuses to load them (ReferencesNewerCompiler). The tool's Roslyn must be at least the SDK's (global.json: 11.0.1xx, Razor
+    /// built for 5.12); when this test fails with a note naming a newer Microsoft.CodeAnalysis, the tool's package version is what to raise.
+    /// </summary>
+    [Test]
+    public async Task TheRazorGeneratorOfTheSdk_Loads_AndTheComponentItWritesIsInTheGraph()
+    {
+        using var fixture = new Fixture(
+            ("Web.slnx", Fixture.Solution("Web/Web.csproj")),
+            ("Web/Web.csproj", Fixture.Executable()),
+            ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build(); app.Run();"),
+            ("Web/Pages/Counter.razor", "@page \"/counter\"\n<h1>@Message</h1>\n@code { private string Message => \"counter\"; }\n"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "Web.slnx");
+
+        await Assert.That(analysis.Notes.Where(n => n.Contains("did not load", StringComparison.Ordinal))).IsEmpty();
+        await Assert.That(Enumerable.Range(0, analysis.Graph.Count).Any(n => analysis.Graph[n].Name == "Web.Pages.Counter")).IsTrue();
+    }
+
+    [Test]
+    public async Task TheGeneratorsThatDidNotLoad_AreOneNoteEach_WithTheProjectsThatUseThem()
+    {
+        var projects = Code.Compile(Code.Library("B", [], ("B.cs", "class B { }")), Code.Library("A", [], ("A.cs", "class A { }")), Code.Library("C", [], ("C.cs", "class C { }")));
+        const string newer = "it is built for Microsoft.CodeAnalysis 9.0.0, and the tool reads with 5.12.0";
+        projects.Single(p => p.Name == "B").UnloadedGenerators.Add(("Razor.dll", newer));
+        projects.Single(p => p.Name == "A").UnloadedGenerators.Add(("Razor.dll", newer));
+        projects.Single(p => p.Name == "A").UnloadedGenerators.Add(("Other.dll", "some other reason"));
+        projects.Single(p => p.Name == "C").UnloadedGenerators.Add(("Razor.dll", "some other reason"));
+
+        var notes = Analyzer.UnloadedGeneratorNotes(projects).ToList();
+
+        await Assert.That(notes).IsEquivalentTo(
+        [
+            "The source generator Other.dll did not load (some other reason): what it writes is not read in project A.",
+            $"The source generator Razor.dll did not load ({newer}): what it writes is not read in 2 projects: A, B.",
+            "The source generator Razor.dll did not load (some other reason): what it writes is not read in project C.",
+        ]);
+    }
+
+    [Test]
+    public async Task AGeneratorBuiltForANewerCompiler_IsSaidWithTheVersionItWantsAndTheOneTheToolHas()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "newer-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var core = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+            var corlib = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+            // An assembly that is the compiler's by name and a version far ahead, and a generator that refers to it.
+            var stub = CSharpCompilation.Create("Microsoft.CodeAnalysis", [CSharpSyntaxTree.ParseText("[assembly: System.Reflection.AssemblyVersion(\"99.0.0.0\")] namespace Microsoft.CodeAnalysis { public class Marker { } }")],
+                [corlib, MetadataReference.CreateFromFile(Path.Combine(core, "System.Runtime.dll"))], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var stubPath = Path.Combine(directory, "Microsoft.CodeAnalysis.dll");
+            await Assert.That(stub.Emit(stubPath).Success).IsTrue();
+            var generator = CSharpCompilation.Create("Newer.Generator", [CSharpSyntaxTree.ParseText("namespace Gen { public class G : Microsoft.CodeAnalysis.Marker { } }")],
+                [corlib, MetadataReference.CreateFromFile(Path.Combine(core, "System.Runtime.dll")), MetadataReference.CreateFromFile(stubPath)], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var generatorPath = Path.Combine(directory, "Newer.Generator.dll");
+            await Assert.That(generator.Emit(generatorPath).Success).IsTrue();
+
+            var said = StatementFacts.Why(new AnalyzerLoadFailureEventArgs(AnalyzerLoadFailureEventArgs.FailureErrorCode.ReferencesNewerCompiler, "", null), generatorPath);
+
+            await Assert.That(said).StartsWith("it is built for Microsoft.CodeAnalysis 99.0.0, and the tool reads with 5.");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Test]
     public async Task ASourceGeneratorThatChangedBetweenTwoReadsOfTheProcess_WritesWhatItWritesNow()
     {
@@ -315,7 +387,10 @@ public class AnyProjectTests
 
         var (analysis, _) = await AnalyseAsync(fixture, "Bad.slnx");
 
-        await Assert.That(analysis.Notes).Contains("Not read — App: the source generator Gen.dll did not load, and what it writes is not read");
+        var note = analysis.Notes.Single(n => n.StartsWith("The source generator Gen.dll did not load (", StringComparison.Ordinal));
+        await Assert.That(note).EndsWith("): what it writes is not read in project App.");
+        // The project is read, and not told as unread.
+        await Assert.That(analysis.Notes.Any(n => n.StartsWith("Not read", StringComparison.Ordinal))).IsFalse();
         await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Work.Run")]).IsTrue();
     }
 

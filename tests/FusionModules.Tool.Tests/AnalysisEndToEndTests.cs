@@ -16,7 +16,7 @@ public class AnalysisEndToEndTests
     /// depends on the SDK the machine has, and what the tests look at is the rest.
     /// </summary>
     private static IEnumerable<string> NotesButTheSdksGenerators(Analysis analysis) =>
-        analysis.Notes.Where(note => !note.Contains("the source generator Microsoft.", StringComparison.Ordinal));
+        analysis.Notes.Where(note => !note.Contains("source generator Microsoft.", StringComparison.Ordinal));
 
     [Test]
     public async Task FromTheSourceAlone_NothingIsBuilt_AndAProjectReferenceIsTheOtherProjectsSource()

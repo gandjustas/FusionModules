@@ -32,6 +32,9 @@ internal sealed class SourceProject
 
     /// <summary>The solution's projects it references directly, by name.</summary>
     public required List<string> References { get; init; }
+
+    /// <summary>The source generators of the project that did not load, and why: the project is read without what they write.</summary>
+    public List<(string Generator, string Why)> UnloadedGenerators { get; init; } = [];
 }
 
 /// <summary>
@@ -220,6 +223,7 @@ internal static class SourceLoader
         Arguments arguments, Dictionary<string, SourceProject> loaded, ConcurrentDictionary<string, MetadataReference> metadata, List<string> errors, string? emitGeneratorsInto, CancellationToken cancellationToken)
     {
         var project = arguments.Project;
+        var unloaded = new List<(string Generator, string Why)>();
         var directory = Path.GetDirectoryName(project.FullPath)!;
         var parsed = CSharpCommandLineParser.Default.Parse(arguments.Csc, directory, sdkDirectory: null);
         var byAssembly = loaded.Values.GroupBy(p => p.AssemblyName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -276,7 +280,7 @@ internal static class SourceLoader
                 Generators.EmitMissing(parsed, byAssembly, emitGeneratorsInto, project.Name, errors, cancellationToken);
             }
 
-            compilation = Generators.Run(compilation, parsed, project.Name, errors, cancellationToken);
+            compilation = Generators.Run(compilation, parsed, unloaded, cancellationToken);
             foreach (var tree in compilation.SyntaxTrees.Where(t => !files.ContainsKey(t)))
             {
                 // Not a file on disk: shown under obj/generated/<generator's assembly>/<generator>/<hint name>, the shape of what EmitCompilerGeneratedFiles writes.
@@ -298,6 +302,7 @@ internal static class SourceLoader
             Compilation = compilation,
             Files = files,
             References = [.. projectReferences.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            UnloadedGenerators = unloaded,
         };
     }
 
@@ -351,7 +356,7 @@ internal static class SourceLoader
 internal static class Generators
 {
     private static readonly Loader AssemblyLoader = new();
-    private static readonly ConcurrentDictionary<string, (ImmutableArray<ISourceGenerator> Found, bool Broken)> Loaded = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (ImmutableArray<ISourceGenerator> Found, string? Failure)> Loaded = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>What the analyzers and generators of a project read of its .editorconfig files.</summary>
     private static AnalyzerConfigOptionsProvider OptionsOf(CSharpCommandLineArguments arguments)
@@ -401,21 +406,21 @@ internal static class Generators
     /// <summary>Generators this process wrote, by path, and the compilation each was written from.</summary>
     private static readonly ConcurrentDictionary<string, Compilation> Emitted = new(StringComparer.OrdinalIgnoreCase);
 
-    public static CSharpCompilation Run(CSharpCompilation compilation, CSharpCommandLineArguments arguments, string project, List<string> errors, CancellationToken cancellationToken)
+    public static CSharpCompilation Run(CSharpCompilation compilation, CSharpCommandLineArguments arguments, List<(string Generator, string Why)> unloaded, CancellationToken cancellationToken)
     {
         var generators = new List<ISourceGenerator>();
         foreach (var path in arguments.AnalyzerReferences.Select(r => r.FilePath).Where(File.Exists))
         {
-            var (found, broken) = Loaded.GetOrAdd(path, static p =>
+            var (found, failure) = Loaded.GetOrAdd(path, static p =>
             {
-                var (_, found, broken) = StatementFacts.LoadGenerators([new AnalyzerFileReference(p, AssemblyLoader)])[0];
-                return (found, broken);
+                var (_, found, failure) = StatementFacts.LoadGenerators([new AnalyzerFileReference(p, AssemblyLoader)])[0];
+                return (found, failure);
             });
             generators.AddRange(found);
-            if (broken)
+            if (failure is not null)
             {
                 // Built for a newer compiler than the tool's (Razor's, of a newer SDK) or a file that is no assembly: what it writes is unknown to the analysis.
-                errors.Add($"{project}: the source generator {System.IO.Path.GetFileName(path)} did not load, and what it writes is not read");
+                unloaded.Add((System.IO.Path.GetFileName(path), failure));
             }
         }
 

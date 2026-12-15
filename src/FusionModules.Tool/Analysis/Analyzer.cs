@@ -195,6 +195,12 @@ internal static class Analyzer
             log($"  not read — {error}");
         }
 
+        foreach (var note in UnloadedGeneratorNotes(loaded))
+        {
+            notes.Add(note);
+            log($"  {note}");
+        }
+
         if (sources.Count == 0)
         {
             throw new AnalysisException("No project could be read:\n" + string.Join("\n", errors.Select(e => "  " + e)));
@@ -210,6 +216,21 @@ internal static class Analyzer
 
         return analysis;
     }
+
+    /// <summary>
+    /// One line for each source generator that did not load, with the projects that use it: those are read, and what the generator
+    /// writes is not. The same generator used by twenty projects is one line, not twenty.
+    /// </summary>
+    internal static IEnumerable<string> UnloadedGeneratorNotes(IEnumerable<SourceProject> projects) =>
+        projects
+            .SelectMany(p => p.UnloadedGenerators.Select(u => (u.Generator, u.Why, Project: p.Name)))
+            .GroupBy(u => (u.Generator, u.Why))
+            .OrderBy(g => g.Key.Generator, StringComparer.Ordinal).ThenBy(g => g.Key.Why, StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var names = g.Select(u => u.Project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                return $"The source generator {g.Key.Generator} did not load ({g.Key.Why}): what it writes is not read in {(names.Count == 1 ? "project " : $"{names.Count} projects: ")}{string.Join(", ", names)}.";
+            });
 
     /// <summary>
     /// Why an analysis that read some projects and reached no code is no result: projects that could not be read are the
