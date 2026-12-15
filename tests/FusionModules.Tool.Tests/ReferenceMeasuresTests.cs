@@ -248,12 +248,27 @@ public class ReferenceMeasuresTests
     }
 
     [Test]
+    public async Task AHostingStartupThatIsNotAModule_IsNotOne_ItsReferenceIsCountedLikeAnyOther()
+    {
+        // Another package's startup (Application Insights and the like) is not ours to leave out of the counts.
+        var library = Code.Library("Telemetry", [], ("T.cs", """
+            [assembly: Microsoft.AspNetCore.Hosting.HostingStartup(typeof(Telemetry.Startup))]
+            namespace Telemetry;
+            public sealed class Startup { }
+            """));
+        var usage = Usage(0.1, library, Code.Program("Host", ["Telemetry"], ("Program.cs", "return;")));
+
+        await Assert.That(usage.References.Single().Status).IsNotEqualTo("module");
+        await Assert.That(usage.Totals.ByDesign).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task AProgramsReferenceToAModuleItComposes_IsByDesign_AndNotCounted()
     {
         var module = Code.Library("Sales", [], ("S.cs", """
             [assembly: Microsoft.AspNetCore.Hosting.HostingStartup(typeof(Sales.SalesModule))]
             namespace Sales;
-            public sealed class SalesModule { }
+            public sealed class SalesModule : FusionModules.ModuleBase { }
             """));
         var usage = Usage(0.1, module, Code.Program("Host", ["Sales"], ("Program.cs", "return;")));
 

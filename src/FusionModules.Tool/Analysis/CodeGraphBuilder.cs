@@ -1,3 +1,4 @@
+using FusionModules.Analyzers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -25,7 +26,8 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
         var compilation = project.Compilation;
         graph.Projects[project.Name] = new CodeProject(
             project.Name, project.Path, project.AssemblyName, project.References,
-            compilation.Assembly.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "Microsoft.AspNetCore.Hosting.HostingStartupAttribute"));
+            // A FusionModules module: a hosting startup whose type derives from ModuleBase; another package's startup (Application Insights, say) is not one.
+            ModuleFacts.IsModuleAssembly(compilation.Assembly, compilation.GetTypeByMetadataName(ModuleFacts.HostingStartupAttributeMetadataName), ModuleFacts.GetModuleBaseType(compilation)));
 
         var entryPoint = compilation.GetEntryPoint(cancellationToken);
         var types = new List<INamedTypeSymbol>();
