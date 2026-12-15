@@ -194,6 +194,58 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task AProjectThatCannotBeRead_IsNotTakenForATestProjectOfTheSameName()
+    {
+        using var fixture = new Fixture(
+            ("Same.slnx", Fixture.Solution("src/Core/Core.csproj", "src/App/App.csproj", "test/Core/Core.csproj")),
+            ("src/Core/Core.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<Target Name="Boom" BeforeTargets="CoreCompile"><Error Text="the build of the project fails" /></Target>""")),
+            ("src/Core/Program.cs", "System.Console.WriteLine(1);"),
+            ("src/App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk")),
+            ("src/App/Program.cs", "System.Console.WriteLine(2);"),
+            ("test/Core/Core.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>""")),
+            ("test/Core/Tests.cs", "public class Tests { }"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "Same.slnx");
+
+        await Assert.That(analysis.Notes.Any(n => n.StartsWith("Not read — Core:", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(analysis.TestNotes).IsEmpty();
+        await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["App"]);
+    }
+
+    [Test]
+    public async Task ASourceGeneratorThatChangedBetweenTwoReadsOfTheProcess_WritesWhatItWritesNow()
+    {
+        string Generator(string method) => $$"""
+            using Microsoft.CodeAnalysis;
+
+            namespace Gen;
+
+            [Generator]
+            public class HelloGenerator : IIncrementalGenerator
+            {
+                public void Initialize(IncrementalGeneratorInitializationContext context) =>
+                    context.RegisterPostInitializationOutput(c => c.AddSource("Generated.g.cs", "namespace App { public static class Generated { public static string {{method}}() => \"a\"; } }"));
+            }
+            """;
+        using var fixture = new Fixture(
+            ("Gen.slnx", Fixture.Solution("App/App.csproj", "Gen/Gen.csproj")),
+            ("Gen/Gen.csproj", Fixture.Project(body: """<ItemGroup><PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" PrivateAssets="all" /></ItemGroup>""")),
+            ("Gen/HelloGenerator.cs", Generator("First")),
+            ("App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<ItemGroup><ProjectReference Include="../Gen/Gen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" /></ItemGroup>""")),
+            ("App/Program.cs", "Console.WriteLine(App.Generated.First());"));
+
+        var (first, _) = await AnalyseAsync(fixture, "Gen.slnx");
+        fixture.Write("Gen/HelloGenerator.cs", Generator("Second"));
+        fixture.Write("App/Program.cs", "Console.WriteLine(App.Generated.Second());");
+        var (second, _) = await AnalyseAsync(fixture, "Gen.slnx");
+
+        static bool Has(Analysis analysis, string name) => Enumerable.Range(0, analysis.Graph.Count).Any(n => analysis.Graph[n].Name == name);
+        await Assert.That(Has(first, "App.Generated.First")).IsTrue();
+        await Assert.That(Has(second, "App.Generated.Second")).IsTrue();
+        await Assert.That(Has(second, "App.Generated.First")).IsFalse();
+    }
+
+    [Test]
     public async Task AFileTheBuildWrites_HasTheSamePathWhereverTheIntermediateDirectoryIs_InBothModes()
     {
         using var fixture = new Fixture(

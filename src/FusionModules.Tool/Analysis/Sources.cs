@@ -51,10 +51,10 @@ internal static class SourceLoader
     /// the project that uses it looks for it — if that is under this directory (the work directory, never the solution's
     /// tree) — so that what it writes is part of what is read. Null: a generator that is not built is skipped.
     /// </param>
-    public static async Task<(List<SourceProject> Projects, List<string> Errors)> LoadAsync(
+    public static async Task<(List<SourceProject> Projects, List<(string Path, string Message)> Errors)> LoadAsync(
         IReadOnlyList<ProjectInfo> projects, Workspace workspace, string? framework, Action<string> log, CancellationToken cancellationToken, string? emitGeneratorsInto = null)
     {
-        var errors = new List<string>();
+        var errors = new List<(string Path, string Message)>();
         using var gate = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 2, 2, 8));
         var read = await Task.WhenAll(projects.Select(async project =>
         {
@@ -77,11 +77,13 @@ internal static class SourceLoader
             var arguments = byPath[project.FullPath];
             if (arguments.Error is not null)
             {
-                errors.Add($"{project.Name}: {arguments.Error}");
+                errors.Add((project.FullPath, $"{project.Name}: {arguments.Error}"));
                 continue;
             }
 
-            loaded[project.FullPath] = Compile(arguments, loaded, metadata, errors, emitGeneratorsInto, cancellationToken);
+            var errorsOfProject = new List<string>();
+            loaded[project.FullPath] = Compile(arguments, loaded, metadata, errorsOfProject, emitGeneratorsInto, cancellationToken);
+            errors.AddRange(errorsOfProject.Select(message => (project.FullPath, message)));
             var generated = loaded[project.FullPath].Files.Count(f => f.Value.Generated);
             log($"  {project.Name}: {loaded[project.FullPath].Files.Count - generated} source file(s)" + (generated > 0 ? $", {generated} generated" : ""));
         }
@@ -391,6 +393,7 @@ internal static class Generators
             File.WriteAllBytes(path, stream.ToArray());
             Emitted[path] = generator.Compilation;
             Loaded.TryRemove(path, out _);
+            AssemblyLoader.Forget(path);
         }
     }
 
@@ -442,6 +445,16 @@ internal static class Generators
 
         public void AddDependencyLocation(string fullPath)
         {
+        }
+
+        /// <summary>
+        /// What was loaded from the file and from beside it is dropped, so that the next load reads the file again: an assembly of
+        /// the same name cannot be loaded twice into one context, and the next one is made new.
+        /// </summary>
+        public void Forget(string fullPath)
+        {
+            assemblies.TryRemove(fullPath, out _);
+            contexts.TryRemove(System.IO.Path.GetDirectoryName(fullPath)!, out _);
         }
 
         public Assembly LoadFromPath(string fullPath) =>

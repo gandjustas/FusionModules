@@ -182,13 +182,13 @@ internal static class Analyzer
         // The test projects are read for the references they make (the radius of a change), and are not measured.
         var tests = options.IncludeTests ? [] : TestScope(inventory, options, scope);
         log($"Reading {scope.Count} project(s)" + (tests.Count == 0 ? "" : $" and {tests.Count} test project(s) for what they name"));
-        var (loaded, errors) = await SourceLoader.LoadAsync([.. scope, .. tests], workspace, options.Inventory.Framework, verbose, cancellationToken, emitGeneratorsInto: restores ? workspace.Directory : null);
+        var (loaded, loadErrors) = await SourceLoader.LoadAsync([.. scope, .. tests], workspace, options.Inventory.Framework, verbose, cancellationToken, emitGeneratorsInto: restores ? workspace.Directory : null);
         var testPaths = tests.Select(t => t.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var sources = loaded.Where(l => !testPaths.Contains(l.Path)).ToList();
         var testSources = loaded.Where(l => testPaths.Contains(l.Path)).ToList();
         // A test project that cannot be read costs the text of a step a line, not the analysis: it is said, and the step does not know what it names.
-        var testNotes = errors.Where(e => tests.Any(t => e.StartsWith(t.Name + ":", StringComparison.Ordinal))).Select(e => $"Test project not read — {e.Split('\n')[0]}; what it names is unknown.").ToList();
-        errors = [.. errors.Where(e => !tests.Any(t => e.StartsWith(t.Name + ":", StringComparison.Ordinal)))];
+        var testNotes = loadErrors.Where(e => testPaths.Contains(e.Path)).Select(e => $"Test project not read — {e.Message.Split('\n')[0]}; what it names is unknown.").ToList();
+        var errors = loadErrors.Where(e => !testPaths.Contains(e.Path)).Select(e => e.Message).ToList();
         foreach (var error in errors)
         {
             notes.Add($"Not read — {error}");
