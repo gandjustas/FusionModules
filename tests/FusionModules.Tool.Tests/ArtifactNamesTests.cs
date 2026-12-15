@@ -60,6 +60,27 @@ public class ArtifactNamesTests
         await Assert.That(File.Exists(project.ProjectAssetsFile)).IsTrue();
     }
 
+    /// <summary>
+    /// The props a restore writes for the packages (<c>&lt;project&gt;.nuget.g.props</c>: where the packages are, what they ship) are imported:
+    /// the project's own directory is in place before the SDK reads them, not after.
+    /// </summary>
+    [Test]
+    public async Task ThePropsOfThePackages_AreImportedForAProjectOfTheRestore()
+    {
+        using var fixture = TwoHosts();
+        var work = TestSupport.WorkDirectory("names-props-" + Path.GetFileName(fixture.Root));
+        var workspace = new Workspace(work, "Debug", artifactsOutput: true, audit: false);
+        await HostBuilder.RestoreAsync(fixture["Samples.slnx"], workspace, CancellationToken.None);
+
+        var arguments = new List<string> { "msbuild", fixture["a/Host/Host.csproj"], "-nologo", "-getProperty:NuGetPackageRoot" };
+        arguments.AddRange(workspace.GlobalProperties.Select(p => $"-p:{p}"));
+        var result = await ProcessRunner.RunAsync("dotnet", arguments, fixture.Root, TimeSpan.FromMinutes(2));
+
+        await Assert.That(result.Succeeded).IsTrue();
+        // One property asked for: MSBuild prints its value alone.
+        await Assert.That(result.StandardOutput.Trim()).IsNotEmpty();
+    }
+
     [Test]
     public async Task AProjectThatNamesItsOwnIntermediateDirectory_KeepsIt()
     {

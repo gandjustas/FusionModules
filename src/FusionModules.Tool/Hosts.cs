@@ -31,7 +31,7 @@ internal sealed class Workspace
         System.IO.Directory.CreateDirectory(directory);
         GlobalProperties =
         [
-            .. artifactsOutput ? (string[])["UseArtifactsOutput=true", $"ArtifactsPath={Path.Combine(directory, ArtifactsDirectory)}", $"CustomBeforeMicrosoftCommonProps={WriteArtifactNames(directory)}"] : [],
+            .. artifactsOutput ? (string[])["UseArtifactsOutput=true", $"ArtifactsPath={Path.Combine(directory, ArtifactsDirectory)}", $"CustomBeforeDirectoryBuildProps={WriteArtifactNames(directory)}"] : [],
             $"Configuration={configuration}",
             .. audit ? (string[])[] : ["NuGetAudit=false"],
             // Build-time OpenAPI generation writes its document into the project directory, not the
@@ -58,17 +58,18 @@ internal sealed class Workspace
     /// What gives each project a directory of its own under <c>artifacts-named/obj</c>: the SDK names it after the project, and projects of one
     /// name — a <c>Host</c> in each of a solution's samples, say — would share one directory, and one project.assets.json, which
     /// whichever restore ran last in the parallel restore wrote: a project read with another's packages, from one run to the next
-    /// another's. The path of the project's file is in the name too. Only where the project has the SDK's own directory still; read before the SDK's own props (a global property, no file of
-    /// the solution's is changed).
+    /// another's. The path of the project's file is in the name too. Imported as <c>CustomBeforeDirectoryBuildProps</c> (a global property, no file of
+    /// the solution's is changed): that is before the SDK reads <c>&lt;obj&gt;/&lt;project&gt;.nuget.g.props</c> — the props of the packages, and
+    /// where they are — which a later import would leave read from a directory nothing was restored into. Where the solution's own
+    /// Directory.Build.props names the directory, that is kept: it is read after this.
     /// </summary>
     private static string WriteArtifactNames(string directory)
     {
         var path = Path.Combine(directory, "artifacts-names.props");
         var props = new XElement("Project",
             new XElement("PropertyGroup",
-                new XAttribute("Condition", @"'$(BaseIntermediateOutputPath)' == '$(ArtifactsPath)\obj\$(MSBuildProjectName)\'"),
-                new XElement("BaseIntermediateOutputPath", @"$(ArtifactsPath)\obj\$(MSBuildProjectName)-$([MSBuild]::StableStringHash('$(MSBuildProjectFullPath)'))\"),
-                new XElement("MSBuildProjectExtensionsPath", "$(BaseIntermediateOutputPath)"))).ToString();
+                new XAttribute("Condition", "'$(BaseIntermediateOutputPath)' == ''"),
+                new XElement("BaseIntermediateOutputPath", @"$(ArtifactsPath)\obj\$(MSBuildProjectName)-$([MSBuild]::StableStringHash('$(MSBuildProjectFullPath)'))\"))).ToString();
         if (!File.Exists(path) || File.ReadAllText(path) != props)
         {
             File.WriteAllText(path, props);
