@@ -53,6 +53,13 @@ internal sealed class CodeNode
     /// </summary>
     public bool Generated { get; init; }
 
+    /// <summary>
+    /// A member declared in a generated file of a type that has a part written by hand too (<see cref="Generated"/> is false for the type):
+    /// what a generator gave to the author's class. It is in the graph, and links go through it, but it is not one of the author's methods:
+    /// cohesion counts the author's, and a generated member only holds them together.
+    /// </summary>
+    public bool GeneratedMember { get; init; }
+
     /// <summary>Where it is itself declared (a partial type's part), and the line.</summary>
     public string? DeclaredIn { get; init; }
 

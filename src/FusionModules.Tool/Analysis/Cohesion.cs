@@ -20,6 +20,15 @@ internal sealed record CohesionMetrics(int Methods, int VisibleMethods, int Lcom
 /// that start at them, inside the module, reach common state.
 /// A call that leaves the module is not followed; a call to an abstract member inside it goes on to
 /// the implementations the walk resolved it to.
+/// <para>
+/// A member a generator gave to a class written by hand (<see cref="CodeNode.GeneratedMember"/>: the property of an
+/// <c>[ObservableProperty]</c>, the metadata of a <c>JsonSerializerContext</c>) is not one of the author's methods: it is not counted, and
+/// is not visible. It is in the graph and a call goes through it: two methods that call or read the same one are held together, as by
+/// state, and what it calls is called by the method that calls it. A type a generator wrote whole is measured as it is written.
+/// That is how a <b>type</b> is measured; a module of more than one type (a file, a folder, a project, a module of the cut) counts what a
+/// generator gave to a class as it did, the methods among the rest: a module with none of its own methods left would weigh in the
+/// means of a level with its links and a cohesion of nothing (see docs/evaluate.md).
+/// </para>
 /// </remarks>
 internal sealed class CohesionMeter
 {
@@ -80,7 +89,9 @@ internal sealed class CohesionMeter
         return [.. forest.Nodes.Select(n => Measure(members[n.Index] ?? [], n.Kind == "type"))];
     }
 
-    private bool IsMethod(int node) => graph[node] is { Role: CohesionRole.Method, IsEmpty: false };
+    private bool IsMethod(int node, bool asType) => graph[node] is { Role: CohesionRole.Method, IsEmpty: false } member && !(asType && member.GeneratedMember);
+
+    private bool IsGivenMethod(int node, bool asType) => asType && graph[node] is { Role: CohesionRole.Method, GeneratedMember: true };
 
     /// <param name="asType">As one type: only state is shared, and the visible methods are the declared ones.</param>
     public CohesionMetrics Measure(IReadOnlyList<int> members, bool asType)
@@ -97,14 +108,14 @@ internal sealed class CohesionMeter
         var connectors = 0;
         foreach (var member in members)
         {
-            method[member] = IsMethod(member) ? methods.Count : -1;
+            method[member] = IsMethod(member, asType) ? methods.Count : -1;
             if (method[member] >= 0)
             {
                 methods.Add(member);
             }
 
             var node = graph[member];
-            shared[member] = node.Role == CohesionRole.State || (!asType && node.Kind is NodeKind.Constructor or NodeKind.Type) ? connectors++ : -1;
+            shared[member] = node.Role == CohesionRole.State || IsGivenMethod(member, asType) || (!asType && node.Kind is NodeKind.Constructor or NodeKind.Type) ? connectors++ : -1;
         }
 
         if (methods.Count == 0)
@@ -112,18 +123,17 @@ internal sealed class CohesionMeter
             return new CohesionMetrics(0, 0, 0, null, null);
         }
 
-        var (calls, uses) = MethodLinks(methods, outgoing, reach.Dispatch, Inside, node => method[node], node => shared[node]);
+        var (calls, uses) = MethodLinks(methods, outgoing, reach.Dispatch, Inside, node => method[node], node => shared[node], node => IsGivenMethod(node, asType));
 
         // Used from outside: called from there, or resolved from a contract that is outside or is itself called from there.
         bool FromOutside(int member) => (incoming[member] ?? []).Any(source => !Inside(source));
+        bool Visible(int member) => graph[member].Entry is not null || (asType
+            ? graph[member].IsVisible
+            : FromOutside(member) || (dispatchedFrom.GetValueOrDefault(member) ?? []).Any(contract => !Inside(contract) || FromOutside(contract)));
         var visible = new List<int>();
         for (var m = 0; m < methods.Count; m++)
         {
-            var node = graph[methods[m]];
-            var used = node.Entry is not null || (asType
-                ? node.IsVisible
-                : FromOutside(methods[m]) || (dispatchedFrom.GetValueOrDefault(methods[m]) ?? []).Any(contract => !Inside(contract) || FromOutside(contract)));
-            if (used)
+            if (Visible(methods[m]) || (asType && ExposedByGiven(methods[m], Inside, Visible)))
             {
                 visible.Add(m);
             }
@@ -134,40 +144,87 @@ internal sealed class CohesionMeter
     }
 
     /// <summary>
+    /// Whether a member a generator gave to the class — a command that calls the author's private method, which is how the method is
+    /// used — is visible and goes through to this one: the method is as visible as what exposes it.
+    /// </summary>
+    private bool ExposedByGiven(int method, Func<int, bool> inside, Func<int, bool> visible)
+    {
+        var seen = new HashSet<int> { method };
+        var pending = new Stack<int>();
+        pending.Push(method);
+        while (pending.Count > 0)
+        {
+            foreach (var source in incoming[pending.Pop()] ?? [])
+            {
+                if (inside(source) && IsGivenMethod(source, true) && seen.Add(source))
+                {
+                    if (visible(source))
+                    {
+                        return true;
+                    }
+
+                    pending.Push(source);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// What each method calls and what state it uses, of the targets of its links that are <paramref name="inside"/>: the calls as the
     /// numbers <paramref name="methodAt"/> gives the methods (a call to an abstract member goes on to the implementations the walk
     /// resolved it to), the state as the numbers <paramref name="connectorAt"/> gives the pieces of it (negative: not state, not a method).
+    /// A member that <paramref name="isGiven"/> (a generator's, in a class by hand) is a piece of state too, and the method goes on through it
+    /// to what it calls.
     /// </summary>
     internal static (List<int>[] Calls, List<int>[] Uses) MethodLinks(
-        IReadOnlyList<int> methods, List<int>?[] outgoing, Dictionary<int, List<int>> dispatch, Func<int, bool> inside, Func<int, int> methodAt, Func<int, int> connectorAt)
+        IReadOnlyList<int> methods, List<int>?[] outgoing, Dictionary<int, List<int>> dispatch, Func<int, bool> inside, Func<int, int> methodAt, Func<int, int> connectorAt,
+        Func<int, bool>? isGiven = null)
     {
         var calls = new List<int>[methods.Count];
         var uses = new List<int>[methods.Count];
         for (var m = 0; m < methods.Count; m++)
         {
             (calls[m], uses[m]) = ([], []);
-            foreach (var target in outgoing[methods[m]] ?? [])
+            var seen = new HashSet<int> { methods[m] };
+            var pending = new Stack<int>();
+            pending.Push(methods[m]);
+            while (pending.Count > 0)
             {
-                if (!inside(target))
+                foreach (var target in outgoing[pending.Pop()] ?? [])
                 {
-                    continue;
-                }
-
-                if (connectorAt(target) >= 0)
-                {
-                    uses[m].Add(connectorAt(target));
-                }
-
-                if (methodAt(target) >= 0)
-                {
-                    calls[m].Add(methodAt(target));
-                }
-
-                foreach (var implementation in dispatch.GetValueOrDefault(target) ?? [])
-                {
-                    if (inside(implementation) && methodAt(implementation) >= 0)
+                    if (!inside(target) || !seen.Add(target))
                     {
-                        calls[m].Add(methodAt(implementation));
+                        continue;
+                    }
+
+                    if (connectorAt(target) >= 0)
+                    {
+                        uses[m].Add(connectorAt(target));
+                    }
+
+                    if (methodAt(target) >= 0)
+                    {
+                        calls[m].Add(methodAt(target));
+                    }
+
+                    if (isGiven?.Invoke(target) == true)
+                    {
+                        pending.Push(target);
+                    }
+
+                    foreach (var implementation in dispatch.GetValueOrDefault(target) ?? [])
+                    {
+                        if (inside(implementation) && methodAt(implementation) >= 0)
+                        {
+                            calls[m].Add(methodAt(implementation));
+                        }
+                        else if (inside(implementation) && isGiven?.Invoke(implementation) == true && seen.Add(implementation))
+                        {
+                            uses[m].Add(connectorAt(implementation));
+                            pending.Push(implementation);
+                        }
                     }
                 }
             }

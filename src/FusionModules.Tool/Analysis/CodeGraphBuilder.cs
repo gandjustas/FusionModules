@@ -192,6 +192,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             Project = owner.Project,
             File = owner.File,
             Generated = owner.Generated,
+            GeneratedMember = !owner.Generated && InGeneratedFile(member, project) == true,
             DeclaredIn = DeclaredIn(member, project) ?? owner.DeclaredIn,
             Line = LineOf(member),
             IsStatic = member.IsStatic,
@@ -218,6 +219,10 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
 
         return true;
     }
+
+    /// <summary>Whether the member's own declaration is in a generated file; null for one with no source (an implicit member).</summary>
+    private static bool? InGeneratedFile(ISymbol symbol, SourceProject project) =>
+        symbol.Locations.FirstOrDefault(l => l.IsInSource)?.SourceTree is { } tree && project.Files.TryGetValue(tree, out var file) ? file.Generated : null;
 
     private static string? DeclaredIn(ISymbol symbol, SourceProject project) =>
         symbol.Locations.FirstOrDefault(l => l.IsInSource)?.SourceTree is { } tree && project.Files.TryGetValue(tree, out var file) ? file.Display : null;
@@ -600,6 +605,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                     Project = outer.Project,
                     File = outer.File,
                     Generated = outer.Generated,
+                    GeneratedMember = outer.GeneratedMember,
                     DeclaredIn = outer.DeclaredIn,
                     Line = builder.LineOf(lambda.GetLocation()),
                     IsStatic = true,
