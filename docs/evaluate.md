@@ -244,12 +244,11 @@ link goes through it, but it is not counted among the methods and is not visible
   is visible as the command is;
 - a type left with no method of its own has no LCOM4 (0) and is not among the types whose methods fall into several groups.
 
-A type a generator wrote whole is measured as it is written. **Above a type** — a file, a folder, a project,
-a module of the cut — the members a generator gave to a class are counted among the methods as they were: counting
-the author's alone there would leave a module that has none of its own (a context's file) in a level's mean with the
-weight of its links and a cohesion of 0, and moves the means of the levels (eShop: TCC of the folders at depth 2 from
-0.61 to 0.52) by that weight and not by what holds the code together. A file of one type and the type may therefore
-differ in their methods (19 and 12), by the members of the generator.
+A type a generator wrote whole is measured as it is written. The same goes **above a type** — a file, a folder, a
+project, a module of the cut: the author's methods are counted there too, so a file has the methods of the types in it. A module
+left with none of its own (a context's file) has a cohesion of nothing, and a level's mean, which is weighted by the
+internal links of a module, still carries it with the weight of its links: the means of a level can fall for that weight and not
+for what holds the code together (eShop: TCC of the folders at depth 2 from 0.61 to 0.52).
 
 ### Coupling
 
@@ -589,7 +588,7 @@ What `evaluate` does not see, and what its numbers do not prove.
   large part of the numbers, and a generator the tool could not run leaves the code that calls it
   with nothing to reach. What a generated type does to a measure is not told apart from the rest in the
   measures themselves, only in what is listed and in the cohesion of a *type* that has a part by hand
-  (the author's methods are counted, [see Cohesion](#cohesion)). Left out: EF
+  (the author's methods are counted, at every level; [see Cohesion](#cohesion)). Left out: EF
   migrations and the model snapshot, the compiler's embedded attributes, internal `System.*`
   stand-ins.
 - **A generator compiled against a newer Roslyn than the tool's** does not load; the project is

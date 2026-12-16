@@ -165,14 +165,17 @@ public class EvaluateTests
     }
 
     [Test]
-    public async Task AModuleOfMoreThanOneType_CountsWhatAGeneratorGaveToAClass_AsItDid()
+    public async Task AModuleOfMoreThanOneType_IsMeasuredByTheMethodsOfTheAuthorToo()
     {
         var document = PartialsWithGeneratedMembers();
 
-        // The file is a module: its members are the author's and the generator's both, as the cut and the levels have measured them.
-        var file = document.Forest.Single(n => n.Kind == "file" && n.Path.EndsWith("Ctx.cs", StringComparison.Ordinal));
-        await Assert.That(file.Methods).IsEqualTo(2);
-        await Assert.That(file.Lcom4).IsEqualTo(2);
+        // A file, a folder, the project: the same methods as the types in them.
+        NodeReport File(string name) => document.Forest.Single(n => n.Kind == "file" && n.Path.EndsWith(name, StringComparison.Ordinal));
+        await Assert.That(File("Ctx.cs").Methods).IsEqualTo(0);
+        await Assert.That(File("Ctx.cs").Lcom4).IsEqualTo(0);
+        await Assert.That(File("Vm.cs").Methods).IsEqualTo(2);
+        await Assert.That(File("Cmd.cs").VisibleMethods).IsEqualTo(2);
+        await Assert.That(document.Forest.Single(n => n.Kind == "project").Methods).IsEqualTo(document.Forest.Where(n => n.Kind == "type").Sum(n => n.Methods));
     }
 
     [Test]

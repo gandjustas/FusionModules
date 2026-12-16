@@ -25,9 +25,8 @@ internal sealed record CohesionMetrics(int Methods, int VisibleMethods, int Lcom
 /// <c>[ObservableProperty]</c>, the metadata of a <c>JsonSerializerContext</c>) is not one of the author's methods: it is not counted, and
 /// is not visible. It is in the graph and a call goes through it: two methods that call or read the same one are held together, as by
 /// state, and what it calls is called by the method that calls it. A type a generator wrote whole is measured as it is written.
-/// That is how a <b>type</b> is measured; a module of more than one type (a file, a folder, a project, a module of the cut) counts what a
-/// generator gave to a class as it did, the methods among the rest: a module with none of its own methods left would weigh in the
-/// means of a level with its links and a cohesion of nothing (see docs/evaluate.md).
+/// So is a module of more than one type (a file, a folder, a project, a module of the cut): the author's methods are counted, and a module
+/// left with none has a cohesion of nothing but keeps the weight of its links in the means of a level (see docs/evaluate.md).
 /// </para>
 /// </remarks>
 internal sealed class CohesionMeter
@@ -89,9 +88,9 @@ internal sealed class CohesionMeter
         return [.. forest.Nodes.Select(n => Measure(members[n.Index] ?? [], n.Kind == "type"))];
     }
 
-    private bool IsMethod(int node, bool asType) => graph[node] is { Role: CohesionRole.Method, IsEmpty: false } member && !(asType && member.GeneratedMember);
+    private bool IsMethod(int node) => graph[node] is { Role: CohesionRole.Method, IsEmpty: false, GeneratedMember: false };
 
-    private bool IsGivenMethod(int node, bool asType) => asType && graph[node] is { Role: CohesionRole.Method, GeneratedMember: true };
+    private bool IsGivenMethod(int node) => graph[node] is { Role: CohesionRole.Method, GeneratedMember: true };
 
     /// <param name="asType">As one type: only state is shared, and the visible methods are the declared ones.</param>
     public CohesionMetrics Measure(IReadOnlyList<int> members, bool asType)
@@ -108,14 +107,14 @@ internal sealed class CohesionMeter
         var connectors = 0;
         foreach (var member in members)
         {
-            method[member] = IsMethod(member, asType) ? methods.Count : -1;
+            method[member] = IsMethod(member) ? methods.Count : -1;
             if (method[member] >= 0)
             {
                 methods.Add(member);
             }
 
             var node = graph[member];
-            shared[member] = node.Role == CohesionRole.State || IsGivenMethod(member, asType) || (!asType && node.Kind is NodeKind.Constructor or NodeKind.Type) ? connectors++ : -1;
+            shared[member] = node.Role == CohesionRole.State || IsGivenMethod(member) || (!asType && node.Kind is NodeKind.Constructor or NodeKind.Type) ? connectors++ : -1;
         }
 
         if (methods.Count == 0)
@@ -123,7 +122,7 @@ internal sealed class CohesionMeter
             return new CohesionMetrics(0, 0, 0, null, null);
         }
 
-        var (calls, uses) = MethodLinks(methods, outgoing, reach.Dispatch, Inside, node => method[node], node => shared[node], node => IsGivenMethod(node, asType));
+        var (calls, uses) = MethodLinks(methods, outgoing, reach.Dispatch, Inside, node => method[node], node => shared[node], IsGivenMethod);
 
         // Used from outside: called from there, or resolved from a contract that is outside or is itself called from there.
         bool FromOutside(int member) => (incoming[member] ?? []).Any(source => !Inside(source));
@@ -133,7 +132,7 @@ internal sealed class CohesionMeter
         var visible = new List<int>();
         for (var m = 0; m < methods.Count; m++)
         {
-            if (Visible(methods[m]) || (asType && ExposedByGiven(methods[m], Inside, Visible)))
+            if (Visible(methods[m]) || ExposedByGiven(methods[m], Inside, Visible))
             {
                 visible.Add(m);
             }
@@ -156,7 +155,7 @@ internal sealed class CohesionMeter
         {
             foreach (var source in incoming[pending.Pop()] ?? [])
             {
-                if (inside(source) && IsGivenMethod(source, true) && seen.Add(source))
+                if (inside(source) && IsGivenMethod(source) && seen.Add(source))
                 {
                     if (visible(source))
                     {
