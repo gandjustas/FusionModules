@@ -6,6 +6,26 @@ namespace FusionModules.Tool.Tests;
 /// </summary>
 public class MetricsTests
 {
+    [Test]
+    public async Task AModuleWithNoMethod_IsNotInTheMeanOfTccAndLcc_NorAddsToTheCohesiveLinks()
+    {
+        var cohesive = new CohesionMetrics(2, 2, 1, 1, 1);
+        var none = new CohesionMetrics(0, 0, 0, null, null);
+        var empty = new CohesionMetrics(3, 0, 3, null, null);
+
+        var profile = Cuts.Profile(100, [new Cuts.Measured(cohesive, 10, 0, 0, 0), new Cuts.Measured(none, 80, 0, 0, 0)], []);
+        var withMethodsButNoneVisible = Cuts.Profile(100, [new Cuts.Measured(cohesive, 10, 0, 0, 0), new Cuts.Measured(empty, 80, 0, 0, 0)], []);
+        var onlyNone = Cuts.Profile(100, [new Cuts.Measured(none, 80, 0, 0, 0)], []);
+
+        // The ten links of the module that has methods are all there is to average; the eighty of the other are not.
+        await Assert.That(profile.Tcc).IsEqualTo(1.0);
+        await Assert.That(profile.Lcc).IsEqualTo(1.0);
+        await Assert.That(profile.CohesiveLinks).IsEqualTo(0.1);
+        // A module with methods and none visible has a cohesion of 0 and weighs.
+        await Assert.That(withMethodsButNoneVisible.Tcc).IsEqualTo(10.0 / 90);
+        await Assert.That(onlyNone.Tcc).IsNull();
+    }
+
     /// <summary>A program whose Main calls everything named, so that all of it is reached.</summary>
     private static Analysis Reached(string source, string calls, params (string File, string Source)[] more) =>
         Code.Analyze([Code.Program("App", [], [("Program.cs", calls), ("Code.cs", source), .. more])]);

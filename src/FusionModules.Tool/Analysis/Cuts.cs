@@ -103,7 +103,9 @@ internal static class Cuts
     {
         var inside = modules.Sum(m => m.Internal);
         var (cycles, inCycles) = Components.Cycles(modules.Count, dependencies);
-        double? Weighted(Func<CohesionMetrics, double?> value) => inside == 0 ? null : modules.Sum(m => m.Internal * (value(m.Cohesion) ?? 0)) / inside;
+        // A module with no method has no cohesion to average: it does not weigh in the mean (a module with methods and none visible does, as 0).
+        var weighed = modules.Where(m => m.Cohesion.Methods > 0).Sum(m => m.Internal);
+        double? Weighted(Func<CohesionMetrics, double?> value) => weighed == 0 ? null : modules.Where(m => m.Cohesion.Methods > 0).Sum(m => m.Internal * (value(m.Cohesion) ?? 0)) / weighed;
         var methods = modules.Sum(m => m.Cohesion.Methods);
         double Modularity(Measured m)
         {

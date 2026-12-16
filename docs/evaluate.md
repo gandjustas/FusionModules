@@ -246,9 +246,8 @@ link goes through it, but it is not counted among the methods and is not visible
 
 A type a generator wrote whole is measured as it is written. The same goes **above a type** — a file, a folder, a
 project, a module of the cut: the author's methods are counted there too, so a file has the methods of the types in it. A module
-left with none of its own (a context's file) has a cohesion of nothing, and a level's mean, which is weighted by the
-internal links of a module, still carries it with the weight of its links: the means of a level can fall for that weight and not
-for what holds the code together (eShop: TCC of the folders at depth 2 from 0.61 to 0.52).
+left with none of its own (a context's file) has a cohesion of nothing, and is not in the mean of TCC and LCC of a level
+(see [Coupling](#coupling)); its links stay in the coupling and in the share of cohesive links.
 
 ### Coupling
 
@@ -269,9 +268,11 @@ And two in links: the links in and out, and the share of a node's links that cro
 A set of modules — a cut of the forest — is scored by a profile:
 
 - **coupling**: the share of all links that run between modules;
-- **TCC and LCC**: the modules' values, weighted by their internal links;
+- **TCC and LCC**: the modules' values, weighted by their internal links. A module with no method has no
+  cohesion to average and is left out of the mean (one with methods and none visible counts, as 0);
 - **cohesive links**: `Σ i·TCC / m`, the share of all links that are inside a module whose methods
-  are directly connected. It equals `(1 − coupling) × TCC`;
+  are directly connected. It is a share of *all* links, not a mean, and a module with no method adds nothing to it; it
+  equals `(1 − coupling) × TCC` when every module has methods;
 - **fragmentation**: `Σ (LCOM4 − 1)`, the groups beyond one per module; and the share of methods
   in modules whose LCOM4 is 1;
 - **dependencies** between modules, and the **cycles** among them;
