@@ -179,6 +179,22 @@ public class EvaluateTests
     }
 
     [Test]
+    public async Task ATestProjectThatCouldNotBeRead_IsSaidOnce_UnderTheRadius_AndNotAgainUnderTheMeasuresOfTheLevels()
+    {
+        const string note = "Test project not read — it did not restore; what it names is unknown.";
+        var analysis = Code.Analyze(Shop.Projects());
+        analysis.TestNotes = [note];
+
+        var document = Evaluate.Report(analysis, new EvaluateOptions { NoInventory = true });
+        var markdown = Code.Markdown(document);
+        var json = JsonSerializer.Serialize(document, JsonFormat.Options);
+
+        await Assert.That(document.Radius!.Notes!).IsEquivalentTo([note]);
+        await Assert.That(markdown.Split(note, StringSplitOptions.None).Length - 1).IsEqualTo(1);
+        await Assert.That(json.Split(note, StringSplitOptions.None).Length - 1).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task TheDocument_ReadsBackAsItWasWritten()
     {
         var document = Code.Evaluation(Shop.Projects(), "main");

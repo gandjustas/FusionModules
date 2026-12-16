@@ -523,7 +523,7 @@ Markdown follows:
 | `forest` | Every node, parents before children, with its metrics and what it absorbed. |
 | `unreached` | The types no entry reaches, the ones that are not generated; `unreachedGenerated`, the generated ones by project (absent when none). |
 | `notes` | What was left out, and what went wrong without stopping the analysis. |
-| `radius` | The radius of a change: `totals`, and for each project the projects that depend on it by distance and the test projects that reach it. Absent in an evaluation taken before it was measured. |
+| `radius` | The radius of a change: `totals`, and for each project the projects that depend on it by distance and the test projects that reach it; `notes`, a test project that could not be read (said here, once, and not again under the measures of the levels). Absent in an evaluation taken before it was measured. |
 | `underused` | The use of the references: `totals` (with the threshold), each reference with the types named, the types visible and its status, and each project's types no other project names. Absent as `radius` is. |
 | `levelMeasures` | The radius of a change and the contract over the modules of each level of the tree and of the cut: `levels` (a row for each), and for the cut `modules` (dependents by distance, nearest test, types named) and `edges` (types named of the dependency). Absent as `radius` is. |
 | `comparison` | With `--compare`: see below. |

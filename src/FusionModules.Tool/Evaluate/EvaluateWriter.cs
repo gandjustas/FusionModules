@@ -397,12 +397,6 @@ internal static class EvaluateWriter
 
             More(writer, measures.Edges.Count, limit);
         }
-
-        foreach (var note in measures.Notes ?? [])
-        {
-            writer.WriteLine();
-            writer.WriteLine($"- {note}");
-        }
     }
 
     /// <summary>The radius of a change: over the references between projects, how many projects depend on each, and how near the tests are.</summary>

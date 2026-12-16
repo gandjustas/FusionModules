@@ -36,7 +36,6 @@ internal static class CutMeasures
             report.Edges = edges;
         }
 
-        report.Notes = analysis.TestNotes.Count > 0 ? [.. analysis.TestNotes] : null;
         return report;
     }
 

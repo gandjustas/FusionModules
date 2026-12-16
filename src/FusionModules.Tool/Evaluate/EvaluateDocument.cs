@@ -359,7 +359,10 @@ internal sealed class RadiusReport
     /// <summary>The projects with code, the widest radius first.</summary>
     public List<ProjectRadius> Projects { get; set; } = [];
 
-    /// <summary>What the reading of the test projects left unsaid: a test project that could not be read.</summary>
+    /// <summary>
+    /// What the reading of the test projects left unsaid: a test project that could not be read. Said here, once, and not again
+    /// under the measures of the levels, which read the same test projects.
+    /// </summary>
     public List<string>? Notes { get; set; }
 }
 
@@ -587,6 +590,4 @@ internal sealed class ModuleMeasuresReport
 
     /// <summary>The dependencies of the cut, the widest first.</summary>
     public List<ContractEdge> Edges { get; set; } = [];
-
-    public List<string>? Notes { get; set; }
 }
