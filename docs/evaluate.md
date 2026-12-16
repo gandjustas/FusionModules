@@ -214,6 +214,9 @@ a candidate module, and each one is measured.
   a module's cohesion, and a cut would leave it a module of one type. Two exceptions stay where
   they are: a contract (an interface, an abstract class, an event's message), which keeps its
   users and its implementations apart; and a type many use about equally.
+  The methods are the author's, as in the [cohesion](#cohesion): a class by hand whose only methods a
+  generator gave it (a `JsonSerializerContext`) is a type without methods, and is part of the type that
+  uses it.
 
 ### Cohesion
 

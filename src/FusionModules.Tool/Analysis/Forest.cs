@@ -265,13 +265,15 @@ internal sealed class Forest
     /// nothing to a module's cohesion, and a cut would leave it a module of one type. Not a contract
     /// (an interface, an abstract class, an event's message): that keeps its users and its
     /// implementations apart. And not a type many use about equally.
+    /// The methods are the author's, as in the cohesion: a class by hand that a generator gave its only methods (a
+    /// <c>JsonSerializerContext</c>) is a type without methods.
     /// </summary>
     private static Dictionary<int, int> Absorption(CodeGraph graph, Reach reach)
     {
         var withMethods = new HashSet<int>();
         for (var n = 0; n < graph.Count; n++)
         {
-            if (reach.Reached[n] && graph[n] is { Role: CohesionRole.Method, IsEmpty: false })
+            if (reach.Reached[n] && graph[n] is { Role: CohesionRole.Method, IsEmpty: false, GeneratedMember: false })
             {
                 withMethods.Add(graph[n].Top);
             }
