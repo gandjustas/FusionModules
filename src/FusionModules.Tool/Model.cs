@@ -195,6 +195,12 @@ internal sealed class ProjectInfo
     /// <summary>Where the build writes what source generators made (EmitCompilerGeneratedFiles), as evaluated.</summary>
     internal string? GeneratedFilesPath { get; set; }
 
+    /// <summary>
+    /// The evaluated <c>IsPackable</c>: whether the project is one that is shipped as a package. Not in the inventory's document, so null for a project
+    /// read from a file, until evaluate asks MSBuild for the libraries it needs it of.
+    /// </summary>
+    internal bool? IsPackable { get; set; }
+
     internal List<string> ProjectReferencePaths { get; set; } = [];
 }
 

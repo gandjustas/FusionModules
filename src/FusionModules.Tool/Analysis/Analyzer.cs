@@ -103,6 +103,9 @@ internal sealed class Analysis
     /// <summary>The test projects, read but not measured (read for the radius of a change): what they name, for the text of a step.</summary>
     public IReadOnlyList<SourceProject> TestSources { get; init; } = [];
 
+    /// <summary>The libraries read that nothing in the solution uses and that are not packable: no entry of their own.</summary>
+    public List<string> NotPackable { get; set; } = [];
+
     /// <summary>What went wrong reading the test projects: kept apart from the notes, which read as they did before the tests were read at all.</summary>
     public List<string> TestNotes { get; set; } = [];
 
@@ -134,6 +137,12 @@ internal static class Analyzer
             // Read from a file: the paths the document does not carry.
             project.FullPath = Path.GetFullPath(Path.Combine(root, project.Path));
             project.ProjectReferencePaths = [.. project.ProjectReferences.Select(r => Path.GetFullPath(Path.Combine(root, r)))];
+        }
+
+        // An inventory read from a file does not say which libraries are packable: ask MSBuild for the ones that could be the surface.
+        foreach (var project in Unreferenced(inventory).Where(p => p.IsPackable is null))
+        {
+            project.IsPackable = await ProjectEvaluator.IsPackableAsync(project.FullPath, cancellationToken) ?? true;
         }
 
         var hosts = HostStates(inventory, options);
@@ -209,6 +218,7 @@ internal static class Analyzer
         var analysis = Measure(
             inventory, hosts, sources, options.Objective, notes, await CommitAsync(root, cancellationToken), verbose, testSources, SurfaceOf(inventory, scope), cancellationToken);
         analysis.TestNotes = testNotes;
+        analysis.NotPackable = NotPackableOf(inventory, scope);
         if (NothingMeasured(analysis.Forest.LeafOf.Count, errors) is { } nothing)
         {
             throw new AnalysisException(nothing);
@@ -430,10 +440,18 @@ internal static class Analyzer
 
         startup.ForEach(AddWithWhatItReferences);
 
-        // A library no project of the solution references is read too, for what it offers: the solution has no program that uses it.
-        foreach (var project in Surface(inventory).Where(p => LeftOut(p) is null))
+        // A library no project of the solution references is read too: the solution has no program that uses it. What it offers is its entries
+        // when it is packable (the surface); one that is not has none, and what of it nothing else reaches is "not reached".
+        var unused = Unreferenced(inventory).Where(p => LeftOut(p) is null).ToList();
+        foreach (var project in unused)
         {
             AddWithWhatItReferences(project);
+        }
+
+        var withoutEntries = unused.Where(p => p.IsPackable == false).Select(p => p.Name).Order(StringComparer.Ordinal).ToList();
+        if (withoutEntries.Count > 0)
+        {
+            notes.Add($"{string.Join(", ", withoutEntries)}: {(withoutEntries.Count == 1 ? "a library that is" : "libraries that are")} not packable and that nothing in the solution uses — no entry of {(withoutEntries.Count == 1 ? "its" : "their")} own; what no other entry reaches is not reached.");
         }
 
         foreach (var project in inventory.Projects.Where(p => p.InSolution && !p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
@@ -504,11 +522,17 @@ internal static class Analyzer
         inventory.Projects.Where(p => kinds.Contains(KindOf(inventory, p), StringComparer.Ordinal)).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
+    /// The libraries of the solution that are packable and that nothing else in it references: what they offer, their open members, is
+    /// the entries of a solution with no program for them. A library that is not packable is not shipped, and offers nothing.
+    /// </summary>
+    internal static List<ProjectInfo> Surface(InventoryDocument inventory) => [.. Unreferenced(inventory).Where(p => p.IsPackable == true)];
+
+    /// <summary>
     /// The libraries of the solution nothing else in it references: the vertices of the graph of project references, tests apart
     /// (a test project references what it tests, and that does not make it used; nor does a benchmark or an Aspire app host, which
-    /// are left out of the reading). Their open members are what they offer.
+    /// are left out of the reading).
     /// </summary>
-    internal static List<ProjectInfo> Surface(InventoryDocument inventory)
+    internal static List<ProjectInfo> Unreferenced(InventoryDocument inventory)
     {
         var referenced = inventory.Projects
             .Where(p => p.InSolution && p.Kind is not ("test" or "aspire-host") && NotApplication(p) is null)
@@ -517,6 +541,13 @@ internal static class Analyzer
         return [.. inventory.Projects
             .Where(p => p.InSolution && KindOf(inventory, p) == "library" && IsCSharp(p) && !referenced.Contains(p.Path.Replace('\\', '/')))
             .OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>The names of the libraries in <paramref name="scope"/> that nothing uses and that are not packable.</summary>
+    internal static List<string> NotPackableOf(InventoryDocument inventory, IReadOnlyList<ProjectInfo> scope)
+    {
+        var read = scope.Select(p => p.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. Unreferenced(inventory).Where(p => p.IsPackable == false && read.Contains(p.Path)).Select(p => p.Name).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>The names of the libraries in <paramref name="scope"/> that are the surface of the solution.</summary>

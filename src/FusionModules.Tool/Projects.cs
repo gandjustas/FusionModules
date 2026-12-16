@@ -227,7 +227,7 @@ internal static class ProjectEvaluator
         "OutputType", "TargetFramework", "TargetFrameworks", "AssemblyName", "IsTestProject", "IsAspireHost",
         "UsingMicrosoftNETSdkWeb", "UsingMicrosoftNETSdkWorker", "UsingMicrosoftNETSdkRazor", "UsingMicrosoftNETSdkBlazorWebAssembly",
         "UseMaui", "UseWPF", "UseWindowsForms", "UserSecretsId", "ContainerRepository", "EnableSdkContainerSupport",
-        "TargetPath", "ProjectDepsFilePath", "ProjectRuntimeConfigFilePath", "ProjectAssetsFile", "CompilerGeneratedFilesOutputPath",
+        "TargetPath", "ProjectDepsFilePath", "ProjectRuntimeConfigFilePath", "ProjectAssetsFile", "CompilerGeneratedFilesOutputPath", "IsPackable",
     ];
 
     private static readonly string[] Items = ["ProjectReference", "PackageReference", "PackageVersion", "FrameworkReference"];
@@ -283,6 +283,28 @@ internal static class ProjectEvaluator
         }
 
         return project;
+    }
+
+    /// <summary>Whether MSBuild evaluates <c>IsPackable</c> of the project to true; null when it cannot be evaluated.</summary>
+    public static async Task<bool?> IsPackableAsync(string projectPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await MsBuild.RunAsync(["msbuild", projectPath, "-nologo", "-getProperty:IsPackable"], Path.GetDirectoryName(projectPath)!, TimeSpan.FromMinutes(3), cancellationToken);
+            if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("Properties", out var properties) && properties.TryGetProperty("IsPackable", out var value)
+                ? string.Equals(value.GetString(), "true", StringComparison.OrdinalIgnoreCase)
+                : null;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private sealed record Evaluation(Dictionary<string, string> Properties, Dictionary<string, List<Dictionary<string, string>>> Items);
@@ -360,6 +382,7 @@ internal static class ProjectEvaluator
         project.TargetPath = Property("TargetPath");
         project.ProjectAssetsFile = Property("ProjectAssetsFile");
         project.GeneratedFilesPath = Property("CompilerGeneratedFilesOutputPath");
+        project.IsPackable = Flag("IsPackable");
 
         var centralVersions = Group("PackageVersion")
             .GroupBy(i => i["Identity"], StringComparer.OrdinalIgnoreCase)

@@ -140,6 +140,9 @@ internal static class Code
 
         /// <summary>The language version the project compiles: the newest, unless it says.</summary>
         public LanguageVersion Language { get; init; } = LanguageVersion.Default;
+
+        /// <summary>Whether the library is shipped as a package: the evaluated IsPackable, which is true of a library unless it says not.</summary>
+        public bool Packable { get; init; } = true;
     }
 
     public static Project Library(string name, string[] references, params (string File, string Source)[] files) => new(name, false, references, files);
@@ -200,7 +203,7 @@ internal static class Code
         foreach (var project in projects)
         {
             var path = $"{project.Name}/{project.Name}.csproj";
-            document.Projects.Add(new ProjectInfo { Path = path, Name = project.Name, Kind = project.Executable ? "web" : IsTest(project) ? "test" : "library", InSolution = true });
+            document.Projects.Add(new ProjectInfo { Path = path, Name = project.Name, Kind = project.Executable ? "web" : IsTest(project) ? "test" : "library", InSolution = true, IsPackable = project is { Executable: false, Packable: true } });
             if (project.Executable)
             {
                 document.Hosts.Add(new HostInfo { Service = project.Name, Project = path, Runtime = runtimes.FirstOrDefault(r => r.Host == project.Name).Runtime });

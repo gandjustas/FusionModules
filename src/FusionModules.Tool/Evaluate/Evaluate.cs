@@ -42,6 +42,7 @@ internal static class Evaluate
         }
 
         document.Entries.Mains = [.. analysis.Mains.Select(m => graph[m].Project).Order(StringComparer.Ordinal)];
+        document.Entries.NotPackable = analysis.NotPackable.Count > 0 ? [.. analysis.NotPackable] : null;
         EntrySources(analysis, document.Entries);
         document.Entries.Unmatched = analysis.Unmatched;
         var propagation = Propagation.Of(graph, reach);

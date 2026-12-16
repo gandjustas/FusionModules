@@ -74,7 +74,9 @@ internal static class EvaluateWriter
         writer.WriteLine("## Entries");
         writer.WriteLine();
         writer.WriteLine(document.Entries.ByKind.Count == 0
-            ? "None: nothing in the code is entered."
+            ? "None: nothing in the code is entered." + (document.Entries.NotPackable is { Count: > 0 } notPackable
+                ? $" A solution with no program is entered at the open members of its libraries that are packable (IsPackable), and {string.Join(", ", notPackable)} {(notPackable.Count == 1 ? "is" : "are")} not."
+                : "")
             : string.Join(", ", document.Entries.ByKind.Select(e => $"{e.Value} {e.Key}")) + ".");
         if (document.Entries.Mains.Count > 0)
         {

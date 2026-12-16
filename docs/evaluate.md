@@ -26,7 +26,8 @@ solution, a project, or a directory that holds one — and then reads the source
 
 **The projects it reads** are the solution's startup projects — its hosts, its console programs
 and its client applications (WPF, Windows Forms, MAUI, Blazor WebAssembly) — with the projects they
-reference, transitively, and the libraries nothing else in the solution references (below). A
+reference, transitively, and the libraries nothing else in the solution references (below; read all,
+entered only when packable). A
 solution with no startup project (libraries only) is read whole. A project in another language
 (F#, Visual Basic) is not read, and a note says so. Left out, and each one said in the report's notes:
 
@@ -144,9 +145,14 @@ From the source, whatever the project kind:
   else is an entry; a host that runs is entered at what it maps and starts, and its `Main` is
   wiring;
 - **`public-api`** — the open members that have code, of the open types, of each library that no
-  other project of the solution references (tests do not count): what a library offers to whoever
-  uses it, in a solution that has no program for it. A type with no such member (a contract, a
-  record) is an entry itself. The report names those libraries;
+  other project of the solution references (tests do not count) **and that is packable**: what a library
+  offers to whoever uses it, in a solution that has no program for it. Packable is the property MSBuild
+  evaluates, `IsPackable` (true of a library unless the project says not, whatever file says it), not the text of the
+  project. A type with no such member (a contract, a record) is an entry itself. The report names those
+  libraries. A library that nothing uses and that is not packable is not shipped, and offers nothing: it is read,
+  has no entry of its own, and what no other entry reaches is under *Not reached*; a note and `entries.notPackable` of the
+  JSON name it. A solution with no program and no packable library has no entry at all: the report says
+  "None: nothing in the code is entered" and why, and lists the code as not reached; it is not an error;
 - **`ui-handler`** — in a client application, an instance method `(object, <EventArgs>)` that
   returns nothing or a `Task`: what a control's event calls. What XAML or a designer file wires to
   a control, and the generated `InitializeComponent`, are not in the code that was read;
@@ -507,7 +513,7 @@ Markdown follows:
 |---|---|
 | `step` | `label`, and `commit`: the solution's, with `-dirty` for tracked files changed and not committed (a file git does not track — a report written into the tree, a build's output — is not a change). |
 | `inventory` | `source` (`probe`, `file`, `none`), `partial`, each host with how its inventory went (`complete`, `partial`, `program`, `static`, `platform`, `incomplete`), and how many abstract calls were resolved to what the container registers and how many to every implementation. |
-| `entries` | By kind; each entry with its file and line; the programs entered at `Main`; the inventory entries the source has no node for. When a program's `Main` (always), a library's open members, a client's handlers or a function is among the entries: `sources`, a sentence for each kind, and `byProject`, the entries of each project. Absent otherwise. |
+| `entries` | By kind; each entry with its file and line; the programs entered at `Main`; `notPackable`, the libraries read that nothing uses and that are not packable (absent when none); the inventory entries the source has no node for. When a program's `Main` (always), a library's open members, a client's handlers or a function is among the entries: `sources`, a sentence for each kind, and `byProject`, the entries of each project. Absent otherwise. |
 | `totals` | Projects, types and members reached, links; the propagation cost and the types it is over. |
 | `levels` | Each level's profile — with the entries' footprint and the share of links through abstraction — and, where its modules use each other in a cycle, the links that hold it. |
 | `front` | The front's cuts — modules, coupling, cohesive links — with the knee among them. |
@@ -600,7 +606,8 @@ What `evaluate` does not see, and what its numbers do not prove.
 **What an entry is, for each kind of project** ([Entries](#entries))
 - **A library's entries are its open members, and only the surface's.** In a solution with no
   program for a library, what a library offers is what its open members run; the libraries
-  measured that way are those nothing else in the solution references. A library that another
+  measured that way are those that are packable and that nothing else in the solution references (a
+  library that is not shipped offers nothing). A library that another
   project of the solution references (a facade over a core library, say) is measured through the
   code its dependents' entries reach, so the core's own open members that nothing in the surface
   calls are "not reached". FusionMapper is the example: its `Testing` project references the core,

@@ -80,6 +80,46 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task OfTheLibrariesNothingUses_OnlyThePackableOnesOfferEntries_TheOthersAreReadAndTheReportSaysSo()
+    {
+        using var fixture = new Fixture(
+            ("Libs.slnx", Fixture.Solution("Offer/Offer.csproj", "Tools/Tools.csproj")),
+            ("Offer/Offer.csproj", Fixture.Project()),
+            ("Offer/Greeter.cs", Library),
+            ("Tools/Tools.csproj", Fixture.Project(body: "<PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>")),
+            ("Tools/Scripts.cs", "namespace Tools; public static class Scripts { public static int Run() => Helper.Value(); }\ninternal static class Helper { public static int Value() => 1; }"));
+
+        var (analysis, options) = await AnalyseAsync(fixture, "Libs.slnx");
+        var (markdown, _) = Written(analysis, options);
+
+        // The one that is shipped is the surface. The one that is not is read, has no entry of its own, and its types are not reached.
+        await Assert.That(analysis.Surface).IsEquivalentTo(["Offer"]);
+        await Assert.That(EntriesOf(analysis, "public-api").Where(e => e.StartsWith("Tools.", StringComparison.Ordinal))).IsEmpty();
+        await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["Offer", "Tools"]);
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("Tools.Scripts.Run")]).IsFalse();
+        await Assert.That(markdown).Contains("Tools: a library that is not packable and that nothing in the solution uses");
+        await Assert.That(markdown).Contains("Tools/Scripts.cs#Tools.Scripts");
+    }
+
+    [Test]
+    public async Task ASolutionOfLibrariesNoneOfWhichIsPackable_HasNoEntry_AndSaysWhatThatMeans()
+    {
+        using var fixture = new Fixture(
+            ("Libs.slnx", Fixture.Solution("Tools/Tools.csproj")),
+            ("Tools/Tools.csproj", Fixture.Project(body: "<PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>")),
+            ("Tools/Scripts.cs", "namespace Tools; public static class Scripts { public static int Run() => 1; }"));
+
+        var (analysis, options) = await AnalyseAsync(fixture, "Libs.slnx");
+        var (markdown, json) = Written(analysis, options);
+
+        // Not an error: no entry, and the report says why, and the code is not reached.
+        await Assert.That(analysis.Reach.Entries).IsEmpty();
+        await Assert.That(markdown).Contains("None: nothing in the code is entered. A solution with no program is entered at the open members of its libraries that are packable (IsPackable), and Tools is not.");
+        await Assert.That(markdown).Contains("Tools/Scripts.cs#Tools.Scripts");
+        await Assert.That(json).Contains("\"notPackable\"");
+    }
+
+    [Test]
     public async Task SeveralKindsAtOnce_ADatabaseHostAConsoleToolAndALibraryNobodyUses_AreEntriesOfOneGraph_ByKindAndByProject_AndTwoRunsAreTheSame()
     {
         using var fixture = new Fixture(
@@ -606,7 +646,7 @@ public class AnyProjectTests
             Projects =
             [
                 new ProjectInfo { Path = "Phone/Phone.csproj", Name = "Phone", Kind = "library", InSolution = true },
-                new ProjectInfo { Path = "Lib/Lib.csproj", Name = "Lib", Kind = "library", InSolution = true },
+                new ProjectInfo { Path = "Lib/Lib.csproj", Name = "Lib", Kind = "library", InSolution = true, IsPackable = true },
             ],
         };
 
