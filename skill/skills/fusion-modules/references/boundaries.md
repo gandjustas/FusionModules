@@ -60,7 +60,10 @@ What to read in `evaluate.md`, in this order:
    dependent names. A reference that names no type, or a tenth of them (`--underused-below`), is
    where to look for a dependency that is wider than its use. What the walk does not read —
    reflection, assembly scanning, a type only `var` carries — counts as unused. Generated code is read: a
-   mapper a source generator writes is measured like the code that calls it.
+   mapper a source generator writes is measured like the code that calls it, and the report tells it
+   from the code written by hand. How the methods of a type hold together (and the cohesion of every
+   level above it) is counted over the methods written by hand: a class whose only methods a
+   generator gave it is a type without methods.
    The same two ideas are shown over the modules of each level of the tree and of the cut (`Radius and
    contract by level`): how many modules a change to a module reaches, at which distance, how near a
    test is, and how many of a module's types the others name. Shown, never a criterion.
@@ -78,8 +81,11 @@ is — the report's Entries section says where each kind came from:
   and say so rather than read it as dead code.
 - **Azure Functions**: the methods with `[Function]` or `[FunctionName]`.
 - **A solution of libraries**: the open members of the libraries nothing else in the solution
-  references; the report names them. A library the others reference is measured through what
-  those reach.
+  references and that are packable (`IsPackable`, as MSBuild evaluates it); the report names them,
+  and names the unreferenced libraries that are not packable, which are read but have no entry of
+  their own. A library the others reference is measured through what those reach. A solution of
+  nothing but libraries that are not packable has no entry: the report says so, and everything is
+  "not reached".
 - **Not C#, or not probed**: an F# or Visual Basic project is a line in the notes and is not in
   the numbers; a .NET Framework host (or an old `netcoreapp`) is read from its source alone, and
   the notes say so.
