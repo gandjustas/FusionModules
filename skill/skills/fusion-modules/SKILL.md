@@ -28,7 +28,9 @@ but not obvious, and most mistakes here fail silently rather than loudly.
 **Monolith → modules.** The existing `Program.cs` is not touched. Add the package, make sure
 `UseRouting()` is there, then move one `app.MapX` block and its registrations into a module at a
 time. The application works after every step. This is the low-risk direction and the one to
-prefer when both are on the table.
+prefer when both are on the table. Where the boundaries are is measured, not guessed:
+[Boundaries](references/boundaries.md) — `dotnet modules evaluate` before, and again after every
+step.
 
 **Microservices → modules.** Start a new empty host rather than promoting one of the services:
 it inherits no references, so MOD0004 is green from the first build. Then convert services

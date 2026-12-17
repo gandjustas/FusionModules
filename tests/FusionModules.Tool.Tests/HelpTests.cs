@@ -13,6 +13,7 @@ public class HelpTests
     [Arguments("convert")]
     [Arguments("join")]
     [Arguments("markers")]
+    [Arguments("evaluate")]
     public async Task AskedWithQuestionMarkOrH_TheHelpIsTheOneOfDoubleHelp_WithItsExitCode(string command)
     {
         string[] Of(string flag) => command.Length == 0 ? [flag] : [command, flag];

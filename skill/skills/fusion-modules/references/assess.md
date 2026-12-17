@@ -104,6 +104,19 @@ broken real merges:
 
 Those are what the reading below is for.
 
+### A monolith: measure it too
+
+When the solution is one application to be split rather than services to be merged, the inventory
+says what there is and not where the boundaries are. Another command does, and the assessment
+carries what it says — see [Boundaries](boundaries.md):
+
+```bash
+dotnet modules evaluate <solution> -o fusion-modules/steps/00-main --label main
+```
+
+`evaluate` is the baseline every later step is compared with, and what the questions about
+boundaries and names are asked against.
+
 ## What the assessment must contain
 
 **Services.** Project, SDK, target framework, entry point, assembly name, what it serves.

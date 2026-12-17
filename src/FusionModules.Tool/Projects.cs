@@ -227,7 +227,7 @@ internal static class ProjectEvaluator
         "OutputType", "TargetFramework", "TargetFrameworks", "AssemblyName", "IsTestProject", "IsAspireHost",
         "UsingMicrosoftNETSdkWeb", "UsingMicrosoftNETSdkWorker", "UsingMicrosoftNETSdkRazor", "UsingMicrosoftNETSdkBlazorWebAssembly",
         "UseMaui", "UseWPF", "UseWindowsForms", "UserSecretsId", "ContainerRepository", "EnableSdkContainerSupport",
-        "TargetPath", "ProjectDepsFilePath", "ProjectRuntimeConfigFilePath", "ProjectAssetsFile", "CompilerGeneratedFilesOutputPath",
+        "TargetPath", "ProjectDepsFilePath", "ProjectRuntimeConfigFilePath", "ProjectAssetsFile", "CompilerGeneratedFilesOutputPath", "IsPackable",
     ];
 
     private static readonly string[] Items = ["ProjectReference", "PackageReference", "PackageVersion", "FrameworkReference"];
@@ -285,6 +285,28 @@ internal static class ProjectEvaluator
         return project;
     }
 
+    /// <summary>Whether MSBuild evaluates <c>IsPackable</c> of the project to true; null when it cannot be evaluated.</summary>
+    public static async Task<bool?> IsPackableAsync(string projectPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await MsBuild.RunAsync(["msbuild", projectPath, "-nologo", "-getProperty:IsPackable"], Path.GetDirectoryName(projectPath)!, TimeSpan.FromMinutes(3), cancellationToken);
+            if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("Properties", out var properties) && properties.TryGetProperty("IsPackable", out var value)
+                ? string.Equals(value.GetString(), "true", StringComparison.OrdinalIgnoreCase)
+                : null;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     private sealed record Evaluation(Dictionary<string, string> Properties, Dictionary<string, List<Dictionary<string, string>>> Items);
 
     /// <summary>
@@ -317,17 +339,13 @@ internal static class ProjectEvaluator
         arguments.AddRange(Properties.Select(p => $"-getProperty:{p}"));
         arguments.AddRange(Items.Select(i => $"-getItem:{i}"));
 
-        var result = await ProcessRunner.RunAsync("dotnet", arguments, Path.GetDirectoryName(projectPath)!, TimeSpan.FromMinutes(3), cancellationToken: cancellationToken);
-        // The JSON alone: a notice the CLI prints before or after it is not part of it.
-        var json = result.StandardOutput.Trim();
-        var start = json.IndexOf('{');
-        var end = json.LastIndexOf('}');
-        if (!result.Succeeded || start < 0 || end < start)
+        var result = await MsBuild.RunAsync(arguments, Path.GetDirectoryName(projectPath)!, TimeSpan.FromMinutes(3), cancellationToken);
+        if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
         {
             throw new InvalidOperationException($"Evaluation failed: {ProcessRunner.Tail(result.Output, 6)}");
         }
 
-        using var document = JsonDocument.Parse(json[start..(end + 1)]);
+        using var document = JsonDocument.Parse(json);
         if (!document.RootElement.TryGetProperty("Properties", out var propertyElement))
         {
             // Without properties every project would silently be a library.
@@ -364,6 +382,7 @@ internal static class ProjectEvaluator
         project.TargetPath = Property("TargetPath");
         project.ProjectAssetsFile = Property("ProjectAssetsFile");
         project.GeneratedFilesPath = Property("CompilerGeneratedFilesOutputPath");
+        project.IsPackable = Flag("IsPackable");
 
         var centralVersions = Group("PackageVersion")
             .GroupBy(i => i["Identity"], StringComparer.OrdinalIgnoreCase)
@@ -464,6 +483,11 @@ internal static class Frameworks
             .First();
     }
 
+    /// <summary>A framework older than the runtime the probe runs in: netcoreapp, or net5.0 to net7.0 — .NET Framework apart, which has its own word.</summary>
+    internal static bool IsBeforeTheProbe(string framework) =>
+        framework.StartsWith("netcoreapp", StringComparison.OrdinalIgnoreCase)
+        || (framework.StartsWith("net", StringComparison.OrdinalIgnoreCase) && VersionOf(framework).Major is >= 5 and < 8);
+
     /// <summary>Whether a project with these target frameworks can be a module: one of them is net8.0 or later, as FusionModules needs.</summary>
     internal static bool CanBeModule(IEnumerable<string> frameworks) =>
         frameworks.Any(framework => framework.StartsWith("net", StringComparison.OrdinalIgnoreCase) && !framework.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase) && VersionOf(framework).Major >= 8);
@@ -556,5 +580,30 @@ internal static class AssetsReader
         }
 
         return folders;
+    }
+}
+
+/// <summary>`dotnet msbuild` asked for properties and items as JSON — what the project evaluator and the compiler-arguments reader both do.</summary>
+internal static class MsBuild
+{
+    /// <summary>The JSON alone: a notice the CLI prints before or after it is not part of it. Null when there is none.</summary>
+    public static string? JsonOf(string standardOutput)
+    {
+        var text = standardOutput.Trim();
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        return start < 0 || end < start ? null : text[start..(end + 1)];
+    }
+
+    /// <summary>
+    /// Run once, and once more when it fails or prints no JSON: of many `dotnet msbuild` processes started at once, one now and
+    /// then fails and does not the second time. A project that really cannot be read fails the same way twice.
+    /// </summary>
+    public static async Task<ProcessResult> RunAsync(IReadOnlyList<string> arguments, string directory, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var result = await ProcessRunner.RunAsync("dotnet", arguments, directory, timeout, cancellationToken: cancellationToken);
+        return result.Succeeded && JsonOf(result.StandardOutput) is not null
+            ? result
+            : await ProcessRunner.RunAsync("dotnet", arguments, directory, timeout, cancellationToken: cancellationToken);
     }
 }

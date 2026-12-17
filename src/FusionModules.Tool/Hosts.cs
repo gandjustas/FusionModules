@@ -14,13 +14,26 @@ namespace FusionModules.Tool;
 /// </summary>
 internal sealed class Workspace
 {
-    public Workspace(string directory, string configuration)
+    /// <param name="artifactsOutput">
+    /// Everything MSBuild writes for the projects — restore's obj/ included — goes to <c>artifacts/</c> in
+    /// the directory, not into the solution's tree. Off, as inventory, convert and join have it: their
+    /// builds are the solution's own. On for evaluate's own restore, which has nothing to build.
+    /// </param>
+    /// <param name="audit">
+    /// NuGet's audit of the packages, as the solution has it. Off for the analysis: evaluate reads
+    /// someone else's solution, it does not build it, and a vulnerable package it references — a warning its own
+    /// TreatWarningsAsErrors turns to an error — must not stop the reading. Inventory, convert and join keep it:
+    /// they build the solution as it is.
+    /// </param>
+    public Workspace(string directory, string configuration, bool artifactsOutput = false, bool audit = true)
     {
         Directory = directory;
         System.IO.Directory.CreateDirectory(directory);
         GlobalProperties =
         [
+            .. artifactsOutput ? (string[])["UseArtifactsOutput=true", $"ArtifactsPath={Path.Combine(directory, ArtifactsDirectory)}", $"CustomBeforeDirectoryBuildProps={WriteArtifactNames(directory)}"] : [],
             $"Configuration={configuration}",
+            .. audit ? (string[])[] : ["NuGetAudit=false"],
             // Build-time OpenAPI generation writes its document into the project directory, not the
             // output: the one common build step that would change the solution's own files.
             "OpenApiGenerateDocuments=false",
@@ -30,6 +43,39 @@ internal sealed class Workspace
             // of a newer SDK's — Razor's, for one.
             "EmitCompilerGeneratedFiles=true",
         ];
+    }
+
+    /// <summary>
+    /// The directory under the work directory that the restore's output goes to. It is not <c>artifacts</c>, which earlier versions of the tool
+    /// used with the SDK's own naming (<c>obj/&lt;project name&gt;</c>, shared by projects of one name): the SDK reads
+    /// <c>obj/&lt;project name&gt;/&lt;project&gt;.nuget.g.props</c> — and takes <c>ProjectAssetsFile</c> from it — before any file this tool can give it
+    /// a different directory in, so what an old run left there would be read for the project, and another project's packages with it.
+    /// A directory of a name no old run used has nothing in it but what this version wrote.
+    /// </summary>
+    internal const string ArtifactsDirectory = "artifacts-named";
+
+    /// <summary>
+    /// What gives each project a directory of its own under <c>artifacts-named/obj</c>: the SDK names it after the project, and projects of one
+    /// name — a <c>Host</c> in each of a solution's samples, say — would share one directory, and one project.assets.json, which
+    /// whichever restore ran last in the parallel restore wrote: a project read with another's packages, from one run to the next
+    /// another's. The path of the project's file is in the name too. Imported as <c>CustomBeforeDirectoryBuildProps</c> (a global property, no file of
+    /// the solution's is changed): that is before the SDK reads <c>&lt;obj&gt;/&lt;project&gt;.nuget.g.props</c> — the props of the packages, and
+    /// where they are — which a later import would leave read from a directory nothing was restored into. Where the solution's own
+    /// Directory.Build.props names the directory, that is kept: it is read after this.
+    /// </summary>
+    private static string WriteArtifactNames(string directory)
+    {
+        var path = Path.Combine(directory, "artifacts-names.props");
+        var props = new XElement("Project",
+            new XElement("PropertyGroup",
+                new XAttribute("Condition", "'$(BaseIntermediateOutputPath)' == ''"),
+                new XElement("BaseIntermediateOutputPath", @"$(ArtifactsPath)\obj\$(MSBuildProjectName)-$([MSBuild]::StableStringHash('$(MSBuildProjectFullPath)'))\"))).ToString();
+        if (!File.Exists(path) || File.ReadAllText(path) != props)
+        {
+            File.WriteAllText(path, props);
+        }
+
+        return path;
     }
 
     public string Directory { get; }
@@ -45,10 +91,16 @@ internal sealed class Workspace
 
 internal static partial class HostBuilder
 {
-    public static async Task<ProcessResult> RestoreAsync(string target, Workspace workspace, CancellationToken cancellationToken)
+    internal static List<string> RestoreArguments(string target, Workspace workspace)
     {
         var arguments = new List<string> { "restore", target, "-nologo", "-v:q" };
         arguments.AddRange(workspace.GlobalProperties.Select(p => $"-p:{p}"));
+        return arguments;
+    }
+
+    public static async Task<ProcessResult> RestoreAsync(string target, Workspace workspace, CancellationToken cancellationToken)
+    {
+        var arguments = RestoreArguments(target, workspace);
         return await ProcessRunner.RunAsync("dotnet", arguments, Path.GetDirectoryName(target)!, TimeSpan.FromMinutes(15), cancellationToken: cancellationToken);
     }
 
@@ -133,6 +185,10 @@ internal static partial class HostBuilder
     }
 
     /// <summary>The lines of MSBuild's output that report an error: "path(1,2): error CS1002: … [project]".</summary>
+    /// <summary>The first three error lines of an output, distinct and in ordinal order: what the same failure says, whichever project's restore wrote it first.</summary>
+    public static List<string> FirstErrors(string output) =>
+        [.. ErrorLines(output).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(3)];
+
     public static IEnumerable<string> ErrorLines(string output) =>
         output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(l => l.Contains(": error ", StringComparison.Ordinal));

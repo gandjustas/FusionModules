@@ -180,37 +180,12 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
     {
         var loaded = new List<ISourceGenerator>();
         var failed = new List<string>();
-        foreach (var reference in opened.AnalyzerReferences)
+        foreach (var (reference, found, failure) in LoadGenerators(opened.AnalyzerReferences))
         {
-            var broken = false;
-            void OnFailed(object? sender, Microsoft.CodeAnalysis.Diagnostics.AnalyzerLoadFailureEventArgs args) => broken = true;
-            if (reference is Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference file)
-            {
-                file.AnalyzerLoadFailed += OnFailed;
-            }
-
-            ImmutableArray<ISourceGenerator> found;
-            try
-            {
-                found = reference.GetGenerators(LanguageNames.CSharp);
-            }
-            catch (Exception)
-            {
-                found = [];
-                broken = true;
-            }
-            finally
-            {
-                if (reference is Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference subscribed)
-                {
-                    subscribed.AnalyzerLoadFailed -= OnFailed;
-                }
-            }
-
             // No generator found counts as not loaded too: a reference whose load failed earlier in the
             // workspace (the failure is reported once) yields none, and an analyzer-only one wrote nothing
             // in the build to take.
-            if (broken || found.IsEmpty)
+            if (failure is not null || found.IsEmpty)
             {
                 failed.Add(Path.GetFileNameWithoutExtension(reference.FullPath ?? reference.Display ?? ""));
             }
@@ -237,6 +212,82 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
         }
 
         return loaded;
+    }
+
+    /// <summary>
+    /// The generators of each reference, and what loading it said when it failed. Roslyn does not throw for a generator built for a newer
+    /// compiler than the tool's: it raises <c>AnalyzerLoadFailed</c> on the reference and finds none.
+    /// </summary>
+    internal static List<(Microsoft.CodeAnalysis.Diagnostics.AnalyzerReference Reference, ImmutableArray<ISourceGenerator> Found, string? Failure)> LoadGenerators(
+        IEnumerable<Microsoft.CodeAnalysis.Diagnostics.AnalyzerReference> references)
+    {
+        var result = new List<(Microsoft.CodeAnalysis.Diagnostics.AnalyzerReference, ImmutableArray<ISourceGenerator>, string?)>();
+        foreach (var reference in references)
+        {
+            var failures = new List<string>();
+            void OnFailed(object? sender, Microsoft.CodeAnalysis.Diagnostics.AnalyzerLoadFailureEventArgs args) =>
+                failures.Add(Why(args, (sender as Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference)?.FullPath));
+            if (reference is Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference file)
+            {
+                file.AnalyzerLoadFailed += OnFailed;
+            }
+
+            ImmutableArray<ISourceGenerator> found;
+            try
+            {
+                found = reference.GetGenerators(LanguageNames.CSharp);
+            }
+            catch (Exception exception)
+            {
+                found = [];
+                failures.Add(exception.Message);
+            }
+            finally
+            {
+                if (reference is Microsoft.CodeAnalysis.Diagnostics.AnalyzerFileReference subscribed)
+                {
+                    subscribed.AnalyzerLoadFailed -= OnFailed;
+                }
+            }
+
+            result.Add((reference, found, failures.Count == 0 ? null : string.Join(" ", failures)));
+        }
+
+        return result;
+    }
+
+    /// <summary>What Roslyn said of a generator it did not load, in words: for one built for a newer compiler, which one against which.</summary>
+    internal static string Why(Microsoft.CodeAnalysis.Diagnostics.AnalyzerLoadFailureEventArgs args, string? path)
+    {
+        if (args.ErrorCode == Microsoft.CodeAnalysis.Diagnostics.AnalyzerLoadFailureEventArgs.FailureErrorCode.ReferencesNewerCompiler)
+        {
+            var tool = typeof(Microsoft.CodeAnalysis.Compilation).Assembly.GetName().Version;
+            var built = path is null ? null : CompilerVersionOf(path);
+            return $"it is built for Microsoft.CodeAnalysis {built?.ToString(3) ?? "newer than the tool's"}, and the tool reads with {tool?.ToString(3)}";
+        }
+
+        var detail = args.Exception is null ? "" : $": {args.Exception.Message.Split('\n')[0]}";
+        return $"{args.ErrorCode}{(args.Message.Length > 0 ? " " + args.Message : "")}{detail}";
+    }
+
+    /// <summary>The version of Microsoft.CodeAnalysis an assembly was built against; null when it cannot be read.</summary>
+    private static Version? CompilerVersionOf(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
+            var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+            return reader.AssemblyReferences
+                .Select(handle => reader.GetAssemblyReference(handle))
+                .Where(reference => reader.GetString(reference.Name) == "Microsoft.CodeAnalysis")
+                .Select(reference => reference.Version)
+                .FirstOrDefault();
+        }
+        catch (Exception exception) when (exception is IOException or BadImageFormatException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>An additional file of the project, as a generator reads it.</summary>
