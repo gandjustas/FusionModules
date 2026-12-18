@@ -31,6 +31,22 @@ public class CodeGraphTests
     }
 
     [Test]
+    public async Task AnMvcController_IsEntriesByItsActions_NotAFilter_WhileAFilterIsOne()
+    {
+        // MVC's Controller implements IActionFilter: eShop's Quickstart controllers were cross-cutting filters, and their view models
+        // verticals with no entries.
+        var analysis = Code.Analyze([Code.Program("App", [],
+            ("Program.cs", "return;"),
+            ("HomeController.cs", "namespace App; public class HomeController : Microsoft.AspNetCore.Mvc.Controller { public string Index() => \"i\"; }"),
+            ("AuditFilter.cs", "namespace App; public class AuditFilter : Microsoft.AspNetCore.Mvc.Filters.IActionFilter { public void OnActionExecuting(object context) { } }"))]);
+        var graph = analysis.Graph;
+
+        await Assert.That(graph[graph.Node("App.HomeController")].Entry).IsNull();
+        await Assert.That(graph[graph.Node("App.HomeController.Index")].Entry).IsNotNull();
+        await Assert.That(graph[graph.Node("App.AuditFilter")].Entry).IsEqualTo("filter");
+    }
+
+    [Test]
     public async Task TheSourceNamesItsEntries_AWorkerOnce_AnEventsHandler_AndNotTheCodeThatPublishes()
     {
         var analysis = Code.Analyze(Shop.Projects());

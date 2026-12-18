@@ -43,8 +43,16 @@ internal static class Code
         namespace Microsoft.AspNetCore.Mvc
         {
             public abstract class ControllerBase { }
+            public abstract class Controller : ControllerBase, Microsoft.AspNetCore.Mvc.Filters.IActionFilter
+            {
+                public virtual void OnActionExecuting(object context) { }
+            }
             public sealed class NonActionAttribute : Attribute { }
             public abstract class ViewComponent { }
+        }
+        namespace Microsoft.AspNetCore.Mvc.Filters
+        {
+            public interface IActionFilter { void OnActionExecuting(object context); }
         }
         namespace Microsoft.AspNetCore.SignalR
         {
