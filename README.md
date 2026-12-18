@@ -206,6 +206,25 @@ These are previews. The numbers are the numbers for the inventory they were take
 they do not promise is in the Known limits of [docs/evaluate.md](docs/evaluate.md#known-limits);
 read them before you move code.
 
+### `dotnet modules modularize` (preview)
+
+`evaluate` says how the code is laid out; `modularize` says what modules it could have and how to
+get there. It builds them from the features the entries serve — a type one feature reaches is that
+feature's, a type several reach is shared — and shows a front of variants, from the code as it is
+to small modules, on five axes (types to move, contract work, the share of types in verticals,
+modules per entry, modules in cycles), with git's history for reference. Phase 1 is the way to one
+host (`convert`, then `join`, with what `topology` predicts they will find); phase 2 is the steps
+to the variant you choose, one module at a time, each with what to check after it. It writes
+nothing into the solution ([docs/modularize.md](docs/modularize.md)).
+
+```
+dotnet modules modularize MySolution.slnx -o fusion-modules/plan
+dotnet modules modularize MySolution.slnx -o fusion-modules/plan --variant merge-3
+```
+
+- **0** — the report is written, "nothing to propose" and "the hosts will not merge" included.
+- **4** — nothing written: a wrong command line, or the input `evaluate` would refuse.
+
 ### `dotnet modules join` (preview)
 
 Once convert exits 0, `join` puts the converted services into one host, each as a module: it makes

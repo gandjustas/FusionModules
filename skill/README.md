@@ -40,8 +40,8 @@ nothing would until somebody bumped it. The release zip is the one place with a 
 ```
 
 The skill loads on its own when the description matches. The commands are
-`/fusion-modules:assess`, `/fusion-modules:migrate`, `/fusion-modules:verify`,
-`/fusion-modules:new-module` and `/fusion-modules:explain`.
+`/fusion-modules:assess`, `/fusion-modules:modularize`, `/fusion-modules:migrate`,
+`/fusion-modules:verify`, `/fusion-modules:new-module` and `/fusion-modules:explain`.
 
 To offer it to everyone who opens a particular solution, put this in that repository's
 `.claude/settings.json`. Claude Code then asks each person to install it when they trust the folder:
@@ -106,7 +106,7 @@ file names the phases and nothing more, so it is worth pairing with a link to th
 |---|---|
 | [concepts](skills/fusion-modules/references/concepts.md) | The mechanism, and the three consequences people get wrong |
 | [assess](skills/fusion-modules/references/assess.md) | The inventory, the blockers to escalate, the questions only a human can answer |
-| [boundaries](skills/fusion-modules/references/boundaries.md) | A monolith's boundaries: measure with `dotnet modules evaluate`, and evaluate every step |
+| [boundaries](skills/fusion-modules/references/boundaries.md) | A monolith's boundaries: measure with `dotnet modules evaluate`, propose with `dotnet modules modularize`, and evaluate every step |
 | [host](skills/fusion-modules/references/host.md) | Two directions; what belongs in the host and what does not |
 | [modules](skills/fusion-modules/references/modules.md) | Converting a service; five silent collisions; visibility |
 | [data](skills/fusion-modules/references/data.md) | The EF Core recipe, composing modules, three migration playbooks |
