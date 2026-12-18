@@ -12,7 +12,7 @@ namespace FusionModules.Tool;
 /// </summary>
 internal sealed class CodeGraphBuilder(CodeGraph graph)
 {
-    private static readonly SymbolDisplayFormat TypeName =
+    internal static readonly SymbolDisplayFormat TypeName =
         SymbolDisplayFormat.CSharpErrorMessageFormat.WithMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.None);
 
     private readonly CodeGraph graph = graph;
@@ -362,6 +362,26 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             graph[typeNode].Entry ??= entry;
         }
 
+        // What data a type holds: a context's sets, and what configures an entity.
+        if (CodeFacts.DerivesFrom(type, "Microsoft.EntityFrameworkCore.DbContext"))
+        {
+            foreach (var property in type.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (property.Type is INamedTypeSymbol { Name: "DbSet", TypeArguments: [INamedTypeSymbol entity] } && Find(entity) is { } entityNode)
+                {
+                    graph.EntitySets.Add((typeNode, entityNode));
+                }
+            }
+        }
+
+        foreach (var configuration in type.AllInterfaces.Where(i => i.Name == "IEntityTypeConfiguration" && i.ContainingNamespace.ToDisplayString() == "Microsoft.EntityFrameworkCore"))
+        {
+            if (configuration.TypeArguments is [INamedTypeSymbol entity] && Find(entity) is { } entityNode)
+            {
+                graph.EntityConfigurations.Add((typeNode, entityNode));
+            }
+        }
+
         foreach (var handler in type.AllInterfaces.Where(CodeFacts.IsEventHandler))
         {
             if (handler.TypeArguments.FirstOrDefault() is INamedTypeSymbol message && Find(message) is { } messageNode)
@@ -432,6 +452,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                     return;
                 case InvocationExpressionSyntax invocation:
                     Mapped(invocation);
+                    Scanned(invocation);
                     break;
                 case SimpleNameSyntax name:
                     Named(name);
@@ -568,6 +589,83 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
 
             graph.Link(from, captured);
         }
+
+        /// <summary>
+        /// A call that registers an assembly's types: an argument that is an assembly, or a
+        /// <c>…AssemblyContaining&lt;T&gt;</c>, or AutoMapper's types. Which project's assembly, when the
+        /// argument says; the call's own name says what kind of types.
+        /// </summary>
+        private void Scanned(InvocationExpressionSyntax invocation)
+        {
+            if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol call)
+            {
+                return;
+            }
+
+            string? argument = null;
+            string? project = null;
+            int? markerNode = null;
+            if (call.Name.EndsWith("AssemblyContaining", StringComparison.Ordinal) && call.TypeArguments is [INamedTypeSymbol marker])
+            {
+                (argument, project, markerNode) = ($"<{marker.Name}>", ProjectOf(marker), builder.Find(marker.OriginalDefinition));
+            }
+            else if (invocation.ArgumentList.Arguments.FirstOrDefault(a => IsAssembly(model.GetTypeInfo(a.Expression, cancellationToken).Type) || IsAssemblies(a.Expression)) is { } assembly)
+            {
+                // A local set to the assembly once (fitnet's MediationModule: var commandsHandlersAssembly = typeof(IContractsModule).Assembly).
+                var expression = model.GetSymbolInfo(assembly.Expression, cancellationToken).Symbol is ILocalSymbol { DeclaringSyntaxReferences: [var local] }
+                    && local.GetSyntax(cancellationToken) is VariableDeclaratorSyntax { Initializer.Value: var value } ? value : assembly.Expression;
+                (argument, project, markerNode) = (assembly.Expression.ToString(), AssemblyProject(expression), MarkerOf(expression));
+            }
+            else if (call.Name is "AddAutoMapper" or "AddMaps" &&
+                     invocation.ArgumentList.Arguments.FirstOrDefault(a => a.Expression is TypeOfExpressionSyntax) is { Expression: TypeOfExpressionSyntax typeOf })
+            {
+                (argument, project) = (typeOf.ToString(), model.GetTypeInfo(typeOf.Type, cancellationToken).Type is INamedTypeSymbol named ? ProjectOf(named) : null);
+            }
+            else
+            {
+                return;
+            }
+
+            var declared = call.DeclaringSyntaxReferences;
+            graph.Scans.Add(new AssemblyScan(Owner, call.Name, AssemblyScan.KindOf(call.Name), project, Owner is { } at ? graph[at].File : "",
+                builder.LineOf(invocation.GetLocation()), argument!)
+            {
+                Marker = markerNode,
+                Declarer = declared.Length > 0 ? call.ContainingType.Name : "",
+                Private = declared.Length > 0 && call.DeclaredAccessibility == Accessibility.Private,
+                ExportedOnly = declared.Any(r => r.GetSyntax(cancellationToken).ToString().Contains("GetExportedTypes", StringComparison.Ordinal)),
+            });
+        }
+
+        private static bool IsAssembly(ITypeSymbol? type) => type?.ToDisplayString() == "System.Reflection.Assembly";
+
+        private bool IsAssemblies(ExpressionSyntax expression) =>
+            model.GetTypeInfo(expression, cancellationToken).Type is IArrayTypeSymbol { ElementType: var element } && IsAssembly(element);
+
+        /// <summary><c>typeof(T).Assembly</c>, <c>Assembly.GetExecutingAssembly()</c> (the caller's own), <c>Assembly.GetAssembly(typeof(T))</c>; null for anything else.</summary>
+        private string? AssemblyProject(ExpressionSyntax expression) => expression switch
+        {
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Assembly", Expression: TypeOfExpressionSyntax typeOf } =>
+                model.GetTypeInfo(typeOf.Type, cancellationToken).Type is INamedTypeSymbol named ? ProjectOf(named) : null,
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetExecutingAssembly" } } =>
+                Owner is { } owner ? graph[owner].Project : null,
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetAssembly" }, ArgumentList.Arguments: [{ Expression: TypeOfExpressionSyntax typeOf }] } =>
+                model.GetTypeInfo(typeOf.Type, cancellationToken).Type is INamedTypeSymbol named ? ProjectOf(named) : null,
+            _ => null,
+        };
+
+        /// <summary>The T of <c>typeof(T).Assembly</c> or <c>Assembly.GetAssembly(typeof(T))</c>; the caller's own type for <c>GetExecutingAssembly()</c>.</summary>
+        private int? MarkerOf(ExpressionSyntax expression) => expression switch
+        {
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Assembly", Expression: TypeOfExpressionSyntax typeOf } =>
+                model.GetTypeInfo(typeOf.Type, cancellationToken).Type is INamedTypeSymbol named ? builder.Find(named.OriginalDefinition) : null,
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetExecutingAssembly" } } => Owner,
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetAssembly" }, ArgumentList.Arguments: [{ Expression: TypeOfExpressionSyntax typeOf }] } =>
+                model.GetTypeInfo(typeOf.Type, cancellationToken).Type is INamedTypeSymbol named ? builder.Find(named.OriginalDefinition) : null,
+            _ => null,
+        };
+
+        private string? ProjectOf(INamedTypeSymbol type) => builder.Find(type.OriginalDefinition) is { } node ? graph[node].Project : null;
 
         /// <summary>
         /// A minimal API's handler: a lambda passed to MapGet and the like becomes a node of its own,

@@ -126,6 +126,15 @@ internal sealed class CodeGraph
     /// <summary>What event handlers take: the contract between a publisher and its handlers.</summary>
     public HashSet<int> Messages { get; } = [];
 
+    /// <summary>A context's <c>DbSet&lt;E&gt;</c> properties: (context type, entity type).</summary>
+    public List<(int Context, int Entity)> EntitySets { get; } = [];
+
+    /// <summary>A type implementing <c>IEntityTypeConfiguration&lt;E&gt;</c>: (configuration type, entity type).</summary>
+    public List<(int Configuration, int Entity)> EntityConfigurations { get; } = [];
+
+    /// <summary>Calls that register what an assembly holds: a move of such a type out of it needs the same call in its new assembly.</summary>
+    public List<AssemblyScan> Scans { get; } = [];
+
     /// <summary>The request types of a mediator, with the handler method each is sent to.</summary>
     public List<(int Request, int Handler)> RequestHandlers { get; } = [];
 
@@ -209,4 +218,35 @@ internal sealed class CodeGraph
 
         return types;
     }
+}
+
+/// <summary>
+/// A call that registers the types of an assembly — MediatR's RegisterServicesFromAssembly, FluentValidation's
+/// AddValidatorsFromAssembly, AutoMapper, EF Core's ApplyConfigurationsFromAssembly, MVC's AddApplicationPart,
+/// or a method of the solution handed an assembly. <see cref="Project"/> is the project whose assembly it
+/// scans, when the argument says (<c>typeof(T).Assembly</c>, <c>Assembly.GetExecutingAssembly()</c>,
+/// <c>…AssemblyContaining&lt;T&gt;</c>); null when it is a parameter or anything else.
+/// </summary>
+internal sealed record AssemblyScan(int? Owner, string Call, string Kind, string? Project, string File, int Line, string Argument)
+{
+    /// <summary>A method of the solution's that does the scan: the type it is declared in; empty for a package's.</summary>
+    public string Declarer { get; init; } = "";
+
+    /// <summary>The type whose assembly is scanned (<c>typeof(T).Assembly</c>, <c>AssemblyContaining&lt;T&gt;</c>, a local set to one), when the source says.</summary>
+    public int? Marker { get; init; }
+
+    /// <summary>The solution's scanning method is private: code in another assembly cannot call it.</summary>
+    public bool Private { get; init; }
+
+    /// <summary>The solution's scanning method reads <c>GetExportedTypes()</c>: it sees no internal type.</summary>
+    public bool ExportedOnly { get; init; }
+
+    /// <summary>handlers | validators | mappings | entity-configurations | controllers | unknown, from the call's name.</summary>
+    public static string KindOf(string call) =>
+        call.Contains("Validator", StringComparison.Ordinal) ? "validators"
+        : call.Contains("ApplicationPart", StringComparison.Ordinal) ? "controllers"
+        : call.Contains("Configurations", StringComparison.Ordinal) ? "entity-configurations"
+        : call.Contains("Mapper", StringComparison.Ordinal) || call.Contains("Mapping", StringComparison.Ordinal) || call.Contains("Maps", StringComparison.Ordinal) ? "mappings"
+        : call.Contains("Mediat", StringComparison.Ordinal) || call.Contains("ServicesFrom", StringComparison.Ordinal) || call.Contains("Handler", StringComparison.Ordinal) || call.Contains("EventBus", StringComparison.Ordinal) ? "handlers"
+        : "unknown";
 }

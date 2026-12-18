@@ -99,6 +99,7 @@ internal static class Code
             {
                 public EntityTypeBuilder<T> Entity<T>() where T : class => new();
                 public ModelBuilder ApplyConfiguration<T>(IEntityTypeConfiguration<T> configuration) where T : class => this;
+                public ModelBuilder ApplyConfigurationsFromAssembly(System.Reflection.Assembly assembly) => this;
             }
             public class EntityTypeBuilder<T> where T : class
             {
@@ -107,10 +108,33 @@ internal static class Code
             }
             public interface IEntityTypeConfiguration<T> where T : class { void Configure(EntityTypeBuilder<T> builder); }
         }
+        namespace Microsoft.Extensions.Logging
+        {
+            public enum LogLevel { Debug, Information }
+            public interface ILogger { bool IsEnabled(LogLevel logLevel); }
+        }
+        namespace FluentValidation
+        {
+            public abstract class AbstractValidator<T> { }
+        }
         namespace MediatR
         {
             public interface INotificationHandler<T> { Task Handle(T notification, CancellationToken cancellationToken); }
             public interface IRequestHandler<TRequest, TResponse> { Task<TResponse> Handle(TRequest request, CancellationToken cancellationToken); }
+            public class MediatRServiceConfiguration { public MediatRServiceConfiguration RegisterServicesFromAssembly(System.Reflection.Assembly assembly) => this; }
+        }
+        namespace Microsoft.Extensions.DependencyInjection
+        {
+            public interface IServiceCollection { }
+            public interface IMvcBuilder { }
+            public static class AssemblyScanExtensions
+            {
+                public static IServiceCollection AddMediatR(this IServiceCollection services, Action<MediatR.MediatRServiceConfiguration> configure) => services;
+                public static IServiceCollection AddValidatorsFromAssembly(this IServiceCollection services, System.Reflection.Assembly assembly, bool includeInternalTypes = false) => services;
+                public static IServiceCollection AddValidatorsFromAssemblyContaining<T>(this IServiceCollection services) => services;
+                public static IServiceCollection AddAutoMapper(this IServiceCollection services, params Type[] types) => services;
+                public static IMvcBuilder AddApplicationPart(this IMvcBuilder builder, System.Reflection.Assembly assembly) => builder;
+            }
         }
         """;
 
