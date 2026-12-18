@@ -14,6 +14,7 @@ public class HelpTests
     [Arguments("join")]
     [Arguments("markers")]
     [Arguments("evaluate")]
+    [Arguments("modularize")]
     public async Task AskedWithQuestionMarkOrH_TheHelpIsTheOneOfDoubleHelp_WithItsExitCode(string command)
     {
         string[] Of(string flag) => command.Length == 0 ? [flag] : [command, flag];
