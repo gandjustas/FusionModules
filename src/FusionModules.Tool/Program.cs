@@ -83,14 +83,14 @@ internal sealed record ProbeTarget(string Assembly, string? ContentRoot);
 internal sealed record CompareOptions(string Before, string After, string? Host, List<string> Services);
 
 /// <summary><c>dotnet modules topology</c>: the hosts of one inventory as one host.</summary>
-internal sealed record TopologyOptions(string Inventory, List<string> Hosts, bool Pairs);
+internal sealed record TopologyOptions(string Inventory, List<string> Hosts, bool Pairs, string? Output = null);
 
 internal static class Program
 {
     private const string Usage = """
         Usage: dotnet modules inventory [path] [options]
                dotnet modules compare <before.json> <after.json> [--merged <host> <service>...]
-               dotnet modules topology <inventory.json> [<service>...] [--pairs]
+               dotnet modules topology <inventory.json> [<service>...] [--pairs] [-o <file.json>]
                dotnet modules evaluate [path] [options]
                dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
                dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
@@ -193,6 +193,8 @@ internal static class Program
         what fails requests, what to reconcile — before anyone builds it. All hosts when none is
         named. Exit code 2 when it would fail startup.
           --pairs                  One line per pair of hosts instead: which ones merge cleanly.
+          -o, --output <file>      Also write the same as JSON to this file; what is printed and the
+                                   exit code stay as they are.
 
         evaluate: how coupled and how cohesive the code is as it is laid out now — by project, folder,
         file and type, along the calls that run from where requests, messages and timers come in — and
@@ -509,9 +511,15 @@ internal static class Program
         var inventory = await ReadAsync(options.Inventory);
         if (options.Pairs)
         {
-            foreach (var line in Topology.Pairs(inventory, options.Hosts))
+            var pairs = Topology.Pairs(inventory, options.Hosts).ToList();
+            foreach (var pair in pairs)
             {
-                Console.WriteLine(line);
+                Console.WriteLine(pair.Line);
+            }
+
+            if (options.Output is not null)
+            {
+                await TopologyDocument.WriteAsync(options.Output, TopologyDocument.OfPairs(options.Inventory, pairs));
             }
 
             return 0;
@@ -519,6 +527,11 @@ internal static class Program
 
         var report = Topology.Preview(inventory, options.Hosts);
         report.Write(Console.Out);
+        if (options.Output is not null)
+        {
+            await TopologyDocument.WriteAsync(options.Output, TopologyDocument.Of(options.Inventory, report));
+        }
+
         return report.FailsStartup ? 2 : 0;
     }
 
@@ -614,13 +627,19 @@ internal static class Program
 
     internal static TopologyOptions ParseTopology(string[] args)
     {
-        var (names, flags) = Split(args, "--pairs");
-        if (names.Count == 0 || flags.GetValueOrDefault("--pairs") is { Count: > 0 })
+        var (names, flags) = Split(args, "--pairs", "-o", "--output");
+        if (flags.ContainsKey("-o") && flags.ContainsKey("--output"))
         {
-            throw new UsageException("topology expects an inventory, then the services to compose, then --pairs if wanted.");
+            throw new UsageException("topology takes one -o (--output).");
         }
 
-        return new TopologyOptions(names[0], names[1..], flags.ContainsKey("--pairs"));
+        var output = flags.GetValueOrDefault("-o") ?? flags.GetValueOrDefault("--output");
+        if (names.Count == 0 || flags.GetValueOrDefault("--pairs") is { Count: > 0 } || output is { Count: not 1 })
+        {
+            throw new UsageException("topology expects an inventory, then the services to compose, then --pairs if wanted and -o with a file if wanted.");
+        }
+
+        return new TopologyOptions(names[0], names[1..], flags.ContainsKey("--pairs"), output?[0]);
     }
 
     /// <summary>The arguments before the first flag, and each flag's own: the arguments up to the next flag.</summary>

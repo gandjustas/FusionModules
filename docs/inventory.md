@@ -666,6 +666,7 @@ it was; an entity type only the host has is a note.
 dotnet modules topology inventory.json                           # every host of the inventory
 dotnet modules topology inventory.json catalog-api ordering-api  # these, as one host
 dotnet modules topology inventory.json --pairs                   # which pairs merge cleanly
+dotnet modules topology inventory.json -o topology.json          # and the same as JSON
 ```
 
 What a host composing these services would report, before anyone builds it: the
@@ -683,6 +684,12 @@ lets through — `[MultipleImplementations]` and `FusionModules:AllowedServiceCo
 reports all the same. A service with no module yet counts as its future module: move its
 `Program.cs` into one (MOD0015) and take the inventory again to tell its program's registrations
 apart.
+
+`-o <file>` writes what was printed to a file as JSON as well; what is printed and the exit code
+stay as they are. The document is `kind: "topology"`, `schemaVersion: 1`, the `inventory` it read,
+`hosts`, `withoutRuntime` (not probed), `withoutModules`, `failsStartup`, `counts` (the closing
+line, kind by kind) and `collisions` — the same object the inventory writes under that name. With
+`--pairs` it is `pairs` instead, each `a`, `b` and `counts`.
 
 ## The work directory
 

@@ -1,3 +1,5 @@
+using FusionModules.Tool.Probe;
+
 namespace FusionModules.Tool;
 
 /// <summary>
@@ -18,7 +20,7 @@ internal static class Topology
     }
 
     /// <summary>Every pair of the named hosts — of all of them when none is named — with what the pair collides on.</summary>
-    public static IEnumerable<string> Pairs(InventoryDocument inventory, IReadOnlyCollection<string> names)
+    public static IEnumerable<TopologyPair> Pairs(InventoryDocument inventory, IReadOnlyCollection<string> names)
     {
         var hosts = Names.Hosts(inventory, names).Where(host => host.Runtime?.Services is not null).OrderBy(host => host.Service, StringComparer.Ordinal).ToList();
         var written = Converter.WrittenBySolution(inventory.Root);
@@ -26,10 +28,57 @@ internal static class Topology
         {
             for (var j = i + 1; j < hosts.Count; j++)
             {
-                var counts = TopologyReport.Counts(Collisions.Find([hosts[i], hosts[j]], Collisions.SolutionAssemblies(inventory), written));
-                yield return $"{hosts[i].Service} + {hosts[j].Service}: {(counts.Count == 0 ? "nothing" : string.Join(", ", counts))}";
+                yield return new TopologyPair(hosts[i].Service, hosts[j].Service, TopologyReport.Counts(Collisions.Find([hosts[i], hosts[j]], Collisions.SolutionAssemblies(inventory), written)));
             }
         }
+    }
+}
+
+/// <summary>Two hosts and what they collide on, kind by kind (<see cref="TopologyReport.Counts"/>).</summary>
+internal sealed record TopologyPair(string A, string B, List<string> Counts)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Line => $"{A} + {B}: {(Counts.Count == 0 ? "nothing" : string.Join(", ", Counts))}";
+}
+
+/// <summary>
+/// <c>topology -o</c>: what the console says, as JSON — the collisions as the inventory writes them
+/// (<see cref="CollisionsInfo"/>), or with --pairs the pairs. Nothing the console does not say.
+/// </summary>
+internal sealed class TopologyDocument
+{
+    public string Kind { get; init; } = "topology";
+    public int SchemaVersion { get; init; } = 1;
+    public string Tool { get; init; } = Program.Version;
+    public required string Inventory { get; init; }
+    public List<string>? Hosts { get; init; }
+    public List<string>? WithoutRuntime { get; init; }
+    public List<string>? WithoutModules { get; init; }
+    public bool? FailsStartup { get; init; }
+    public List<string>? Counts { get; init; }
+    public CollisionsInfo? Collisions { get; init; }
+    public List<TopologyPair>? Pairs { get; init; }
+
+    public static TopologyDocument Of(string inventory, TopologyReport report) => new()
+    {
+        Inventory = Path.GetFullPath(inventory),
+        Hosts = report.Hosts,
+        WithoutRuntime = report.WithoutRuntime,
+        WithoutModules = report.WithoutModules,
+        FailsStartup = report.FailsStartup,
+        Counts = TopologyReport.Counts(report.Collisions),
+        Collisions = report.Collisions,
+    };
+
+    public static TopologyDocument OfPairs(string inventory, List<TopologyPair> pairs) => new() { Inventory = Path.GetFullPath(inventory), Pairs = pairs };
+
+    public static string Serialize(TopologyDocument document) => System.Text.Json.JsonSerializer.Serialize(document, JsonFormat.Options) + "\n";
+
+    public static async Task WriteAsync(string path, TopologyDocument document)
+    {
+        var full = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        await File.WriteAllTextAsync(full, Serialize(document));
     }
 }
 
