@@ -29,6 +29,7 @@ internal static class Code
         }
         namespace Microsoft.AspNetCore.Builder
         {
+            public sealed class WebApplicationBuilder { }
             public class WebApplication : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
             {
                 public static WebApplication Create() => new();
@@ -175,6 +176,18 @@ internal static class Code
 
         /// <summary>Whether the library is shipped as a package: the evaluated IsPackable, which is true of a library unless it says not.</summary>
         public bool Packable { get; init; } = true;
+
+        /// <summary>A client program (MAUI, WPF, WebAssembly): the inventory's kind "client".</summary>
+        public bool Client { get; init; }
+
+        /// <summary>A console program: the inventory's kind "console", whose Main is its entry.</summary>
+        public bool Console { get; init; }
+
+        /// <summary>The inventory's target frameworks of the project: none unless the test says.</summary>
+        public string[] Frameworks { get; init; } = [];
+
+        /// <summary>The inventory's package references of the project, as id/version: none unless the test says.</summary>
+        public string[] Packages { get; init; } = [];
     }
 
     public static Project Library(string name, string[] references, params (string File, string Source)[] files) => new(name, false, references, files);
@@ -235,8 +248,13 @@ internal static class Code
         foreach (var project in projects)
         {
             var path = $"{project.Name}/{project.Name}.csproj";
-            document.Projects.Add(new ProjectInfo { Path = path, Name = project.Name, Kind = project.Executable ? "web" : IsTest(project) ? "test" : "library", InSolution = true, IsPackable = project is { Executable: false, Packable: true } });
-            if (project.Executable)
+            document.Projects.Add(new ProjectInfo
+            {
+                Path = path, Name = project.Name, Kind = project.Client ? "client" : project.Console ? "console" : project.Executable ? "web" : IsTest(project) ? "test" : "library", InSolution = true, IsPackable = project is { Executable: false, Packable: true },
+                TargetFrameworks = [.. project.Frameworks],
+                PackageReferences = [.. project.Packages.Select(p => p.Split('/')).Select(p => new PackageInfo { Id = p[0], Requested = p.ElementAtOrDefault(1), Resolved = p.ElementAtOrDefault(1) })],
+            });
+            if (project is { Executable: true, Client: false })
             {
                 document.Hosts.Add(new HostInfo { Service = project.Name, Project = path, Runtime = runtimes.FirstOrDefault(r => r.Host == project.Name).Runtime });
             }
