@@ -118,19 +118,8 @@ internal sealed partial class Joiner
     /// </summary>
     internal static string ProviderReference(string provider, string? version, string hostDirectory, string root)
     {
-        var central = false;
-        for (var directory = hostDirectory; directory is not null && !Path.GetRelativePath(root, directory).StartsWith("..", StringComparison.Ordinal); directory = Path.GetDirectoryName(directory))
-        {
-            var props = Path.Combine(directory, "Directory.Packages.props");
-            if (Files.Exists(props))
-            {
-                var text = Files.ReadAllText(props);
-                central = Regex.IsMatch(text, @"<ManagePackageVersionsCentrally>\s*true\s*</ManagePackageVersionsCentrally>", RegexOptions.IgnoreCase) &&
-                          Regex.IsMatch(text, $@"<PackageVersion\s+Include=""{Regex.Escape(provider)}""", RegexOptions.IgnoreCase);
-                break;
-            }
-        }
-
+        var packages = CentralPackages.For(hostDirectory, root);
+        var central = packages.On && packages.Versions.ContainsKey(provider);
         return central ? $"""<PackageReference Include="{provider}" />""" : $"""<PackageReference Include="{provider}" Version="{version}" />""";
     }
 

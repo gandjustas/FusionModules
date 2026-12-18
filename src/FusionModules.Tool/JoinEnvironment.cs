@@ -120,27 +120,16 @@ internal sealed partial class Joiner
     /// </summary>
     private void CentralTestingVersion(string testDirectory)
     {
-        for (var directory = testDirectory; directory is not null && SourceCopy.Relative(root, directory) is not null; directory = Path.GetDirectoryName(directory))
+        var central = CentralPackages.For(testDirectory, root);
+        if (central.File is not { } props || central.Versions.ContainsKey("FusionModules.Testing") || !central.Versions.TryGetValue("FusionModules", out var version))
         {
-            var props = Path.Combine(directory, "Directory.Packages.props");
-            if (!Files.Exists(props))
-            {
-                continue;
-            }
-
-            var text = Files.ReadAllText(props);
-            if (Regex.IsMatch(text, @"<PackageVersion\s+Include=""FusionModules\.Testing""", RegexOptions.IgnoreCase) ||
-                Regex.Match(text, @"<PackageVersion\s+Include=""FusionModules""\s+Version=""(?<version>[^""]+)""", RegexOptions.IgnoreCase) is not { Success: true } version)
-            {
-                return;
-            }
-
-            var file = ProjectFile.Load(props);
-            file.AddItem("PackageVersion", "FusionModules.Testing", ("Version", version.Groups["version"].Value));
-            file.Save();
-            report.Notes.Add($"{Relative(props)}: FusionModules.Testing {version.Groups["version"].Value}, as FusionModules, for the tests");
             return;
         }
+
+        var file = ProjectFile.Load(props);
+        file.AddItem("PackageVersion", "FusionModules.Testing", ("Version", version));
+        file.Save();
+        report.Notes.Add($"{Relative(props)}: FusionModules.Testing {version}, as FusionModules, for the tests");
     }
 
     /// <summary>The AppHost runs the host: the joined services' resources one resource of the host's, with what they had.</summary>
