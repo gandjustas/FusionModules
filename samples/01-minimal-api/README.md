@@ -7,10 +7,14 @@ environment variable.
 
 ```bash
 cd Host
-dotnet run --launch-profile NoModules     # /
-dotnet run --launch-profile WeatherOnly   # / and /weather
-dotnet run --launch-profile AllModules    # / and /weather and /greeting
+dotnet run -f net10.0 --launch-profile NoModules     # /
+dotnet run -f net10.0 --launch-profile WeatherOnly   # / and /weather
+dotnet run -f net10.0 --launch-profile AllModules    # / and /weather and /greeting
 ```
+
+The host builds for net8.0, net10.0 and net11.0, so `dotnet run` needs `-f` to pick one. Each
+profile serves only what its modules map: under `NoModules`, `/weather` is a 404, and under
+`WeatherOnly` it is a 200. [`Tests`](Tests) checks the same thing, for every topology.
 
 ## What to look at
 

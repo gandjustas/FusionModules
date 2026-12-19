@@ -56,6 +56,12 @@ jobs:
       - run: dotnet test --solution FusionModules.slnx -c Release --no-build
       - run: dotnet test --solution samples/Samples.slnx -c Release --no-build
 
+      # What the samples' READMEs tell a newcomer to type, typed: each `dotnet run` started as
+      # written, and each path its comment names requested.
+      - name: The samples' README commands run
+        shell: pwsh
+        run: ./eng/sample-readmes.ps1
+
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
