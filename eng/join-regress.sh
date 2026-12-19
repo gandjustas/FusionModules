@@ -3,6 +3,8 @@
 # before join first wrote, twice — the run and its rerun — and compares what decides the user's next step
 # (the exit code, whether join wrote, each marker's kind and file, each problem's stage, code and file)
 # with a reference kept outside the trial repositories.
+# The trials are local repositories; eShop's public bench, which CI runs from eShop before any
+# migration, is eng/eshop-bench.sh.
 #
 #   eng/join-regress.sh --tool <dotnet-modules.dll> [--out <dir>] [--caches <dir>] [--only <name,...>] [--commit <rev>] [--record]
 #

@@ -1,0 +1,63 @@
+name: eshop-bench
+
+# The tools on eShop before its migration (gandjustas/eShopModules at ab10e4c): reference FusionModules
+# in its services, convert, convert again, join --dry-run — and compare what decides the next step with
+# eng/bench/eshop.expected.tsv. Weekly, by hand, and on pull requests that touch the tool.
+# A change that moves the reference on purpose records it: bash eng/eshop-bench.sh ... --record.
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/FusionModules.Tool/**'
+      - 'src/FusionModules.Tool.Probe/**'
+      - 'src/FusionModules.Analyzers/**'
+      - 'src/FusionModules.CodeFixes/**'
+      - 'eng/eshop-bench.sh'
+      - 'eng/bench/**'
+
+concurrency:
+  group: eshop-bench-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  eshop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # MinVer derives the version from tags.
+
+      # 11 builds this repository and eShop (its global.json); 10 runs the tool.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Pack
+        run: |
+          for project in FusionModules FusionModules.EntityFrameworkCore FusionModules.Testing FusionModules.Tool; do
+            dotnet pack src/$project -c Release -o "$RUNNER_TEMP/feed"
+          done
+
+      - name: The bench
+        run: bash eng/eshop-bench.sh --tool src/FusionModules.Tool/bin/Release/net10.0/dotnet-modules.dll --feed "$RUNNER_TEMP/feed" --out "$RUNNER_TEMP/bench"
+
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eshop-bench
+          path: |
+            ${{ runner.temp }}/bench/*.txt
+            ${{ runner.temp }}/bench/*.json
+            ${{ runner.temp }}/bench/result.tsv
+          if-no-files-found: ignore
