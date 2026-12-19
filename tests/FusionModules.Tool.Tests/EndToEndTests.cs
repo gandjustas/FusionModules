@@ -1,3 +1,5 @@
+using static FusionModules.Tool.Tests.TestSupport;
+
 namespace FusionModules.Tool.Tests;
 
 /// <summary>
@@ -8,13 +10,6 @@ namespace FusionModules.Tool.Tests;
 [NotInParallel("end-to-end")]
 public class EndToEndTests
 {
-    // One per checkout: worktrees and clones of the repository run these at the same time, each
-    // building its own samples.
-    private static readonly string Checkout = Convert.ToHexString(
-        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(Fixture.RepositoryRoot).ToLowerInvariant())))[..8].ToLowerInvariant();
-
-    private static string WorkDirectory(string name) => Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-{name}-{Checkout}");
-
     private static Task<InventoryDocument> RunAsync(string path, string workName, params string[] extra)
     {
         var options = Program.Parse([path, "-q", "--work-dir", WorkDirectory(workName), "--timeout", "60", .. extra]);

@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using static FusionModules.Tool.Tests.TestSupport;
 
 namespace FusionModules.Tool.Tests;
 
@@ -21,7 +21,7 @@ public class JoinContextsEndToEndTests
     public async Task Join_WithoutKeepContexts_MergesTheContextsOfOneDatabase_TheRestStay_TheHostsModelIsTheirUnion_ARerunChangesNothing()
     {
         using var fixture = ThreeServices();
-        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-join-contexts-{Checkout}");
+        var work = WorkDirectory("join-contexts");
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
         var before = fixture["before.json"];
@@ -73,7 +73,7 @@ public class JoinContextsEndToEndTests
     public async Task Join_WithKeepContexts_LeavesEveryContextWithItsModule()
     {
         using var fixture = ThreeServices();
-        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-join-contexts-keep-{Checkout}");
+        var work = WorkDirectory("join-contexts-keep");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", work);
 
@@ -91,7 +91,7 @@ public class JoinContextsEndToEndTests
     public async Task Join_DryRun_WithoutKeepContexts_OnAConvertedSolution_WritesNothing()
     {
         using var fixture = ThreeServices();
-        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-join-contexts-dry-{Checkout}");
+        var work = WorkDirectory("join-contexts-dry");
         var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
         await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
         var tree = Tree(fixture.Root);
@@ -107,7 +107,7 @@ public class JoinContextsEndToEndTests
     public async Task Join_WithoutKeepContexts_AModuleOutsideTheGroupRegisteringDbContext_LeavesTheGroup_WithALineNamingIt()
     {
         using var fixture = ThreeServices(delta: true);
-        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-join-contexts-delta-{Checkout}");
+        var work = WorkDirectory("join-contexts-delta");
         var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
         await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
 
@@ -298,40 +298,4 @@ public class JoinContextsEndToEndTests
             .Select(file => file + " " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root, file))))),
     ];
 
-    private static async Task<string> GitAsync(string directory, params string[] arguments)
-    {
-        var start = new ProcessStartInfo("git") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(start)!;
-        var output = await process.StandardOutput.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        return output.Trim();
-    }
-
-    private static async Task CommitAsync(string directory, string message)
-    {
-        await GitAsync(directory, "add", "-A");
-        await GitAsync(directory, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", message);
-    }
-
-    private static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments)
-    {
-        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
-        await process.WaitForExitAsync(timeout.Token);
-        return (process.ExitCode, await output, await error);
-    }
 }

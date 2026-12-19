@@ -342,7 +342,7 @@ internal static class EntityConfigurationSplit
         }
 
         var solution = project.Solution;
-        var before = await UnusedUsingsAsync(document, cancellationToken).ConfigureAwait(false);
+        var before = await ModuleEditing.UnusedUsingsAsync(document, cancellationToken).ConfigureAwait(false);
         foreach (var pair in edits)
         {
             var edited = solution.GetDocument(pair.Key)!;
@@ -383,7 +383,7 @@ internal static class EntityConfigurationSplit
                 SourceText.From(Class(wanted), text.Encoding),
                 place.Folders,
                 place.PathPrefix is null ? null : place.PathPrefix + fileName);
-            var unused = await UnusedUsingsAsync(draft, cancellationToken).ConfigureAwait(false);
+            var unused = await ModuleEditing.UnusedUsingsAsync(draft, cancellationToken).ConfigureAwait(false);
             solution = draft.WithText(SourceText.From(Class(wanted.Where(directive => !unused.Contains(directive))), text.Encoding)).Project.Solution;
         }
 
@@ -410,7 +410,7 @@ internal static class EntityConfigurationSplit
             solution, document.Id, plan, sets, wanted, fileScoped, unit, lineBreak, text.Encoding, cancellationToken).ConfigureAwait(false);
 
         var context = solution.GetDocument(document.Id)!;
-        var after = await UnusedUsingsAsync(context, cancellationToken).ConfigureAwait(false);
+        var after = await ModuleEditing.UnusedUsingsAsync(context, cancellationToken).ConfigureAwait(false);
         after.ExceptWith(before);
         if (after.Count > 0)
         {
@@ -855,7 +855,7 @@ internal static class EntityConfigurationSplit
             return solution;
         }
 
-        var unused = await UnusedUsingsAsync(solution.GetDocument(id)!, cancellationToken).ConfigureAwait(false);
+        var unused = await ModuleEditing.UnusedUsingsAsync(solution.GetDocument(id)!, cancellationToken).ConfigureAwait(false);
         unused.IntersectWith(missing);
         if (unused.Count == 0)
         {
@@ -884,39 +884,5 @@ internal static class EntityConfigurationSplit
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// The usings of a document that the compiler finds unnecessary, or said twice. It reports
-    /// them only where documentation comments are parsed, so the document is read that way.
-    /// </summary>
-    internal static async Task<HashSet<string>> UnusedUsingsAsync(Document document, CancellationToken cancellationToken)
-    {
-        var unused = new HashSet<string>(System.StringComparer.Ordinal);
-        if (await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false) is not { Options: CSharpParseOptions options } tree ||
-            await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false) is not { } compilation)
-        {
-            return unused;
-        }
-
-        var parsed = options.DocumentationMode == DocumentationMode.None
-            ? tree.WithRootAndOptions(await tree.GetRootAsync(cancellationToken).ConfigureAwait(false), options.WithDocumentationMode(DocumentationMode.Parse))
-            : tree;
-        if (parsed != tree)
-        {
-            compilation = compilation.ReplaceSyntaxTree(tree, parsed);
-        }
-
-        var root = await parsed.GetRootAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var diagnostic in compilation.GetSemanticModel(parsed).GetDiagnostics(cancellationToken: cancellationToken))
-        {
-            if (diagnostic.Id is "CS8019" or "CS8933" or "CS0105" &&
-                root.FindNode(diagnostic.Location.SourceSpan).FirstAncestorOrSelf<UsingDirectiveSyntax>() is { } directive)
-            {
-                unused.Add(directive.WithoutTrivia().ToString());
-            }
-        }
-
-        return unused;
     }
 }
