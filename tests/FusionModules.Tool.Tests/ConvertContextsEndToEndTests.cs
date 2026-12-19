@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using static FusionModules.Tool.Tests.TestSupport;
 
 namespace FusionModules.Tool.Tests;
 
@@ -21,7 +21,7 @@ public class ConvertContextsEndToEndTests
     public async Task Convert_WithoutKeepContexts_TakesEachContextApart_TheModelTheHostComposesIsTheSame_ARerunChangesNothing()
     {
         using var fixture = TwoServicesWithContexts(partTheFixLeaves: false);
-        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-contexts-{Checkout}");
+        var work = WorkDirectory("convert-contexts");
         var before = fixture["before.json"];
         var after = fixture["after.json"];
 
@@ -68,7 +68,7 @@ public class ConvertContextsEndToEndTests
     public async Task Convert_DryRun_WithoutKeepContexts_SaysWhatItWouldTakeApart_WritesNothing()
     {
         using var fixture = TwoServicesWithContexts(partTheFixLeaves: false);
-        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-contexts-dry-{Checkout}");
+        var work = WorkDirectory("convert-contexts-dry");
         var tree = Tree(fixture.Root);
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--dry-run", "--no-docker", "-q", "--work-dir", work);
@@ -84,7 +84,7 @@ public class ConvertContextsEndToEndTests
         // The configuration of Item reads the context's field (_tenantId): it cannot become a class of its own, and the
         // DbSet of an entity configured so stays a property. Tag has nothing of the kind.
         using var fixture = TwoServicesWithContexts(partTheFixLeaves: true);
-        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-contexts-part-{Checkout}");
+        var work = WorkDirectory("convert-contexts-part");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
 
@@ -103,7 +103,7 @@ public class ConvertContextsEndToEndTests
     public async Task Convert_WithoutKeepContexts_AContextInALibraryAServiceReferences_IsTakenApart_OneNoServiceReferences_IsSaid()
     {
         using var fixture = TwoServicesWithContexts(partTheFixLeaves: false, inLibraries: true);
-        var work = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-contexts-lib-{Checkout}");
+        var work = WorkDirectory("convert-contexts-lib");
         var before = fixture["before.json"];
         var after = fixture["after.json"];
         var orphan = await File.ReadAllTextAsync(fixture["Orphan.Data/OrphanContext.cs"]);
@@ -350,14 +350,6 @@ public class ConvertContextsEndToEndTests
         return fixture;
     }
 
-    /// <summary>The library as this build of the repository made it, in the tests' own configuration.</summary>
-    private static string FusionModulesAssembly()
-    {
-        var configuration = Path.GetFileName(Path.GetDirectoryName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))!;
-        var path = Path.Combine(Fixture.RepositoryRoot, "src", "FusionModules", "bin", configuration, "net10.0", "FusionModules.dll");
-        return File.Exists(path) ? path : throw new FileNotFoundException("Build src/FusionModules first: the fixture references its assembly.", path);
-    }
-
     /// <summary>Each host's DbContext models of an inventory, as the entities' lines read: one text a context.</summary>
     private static async Task<List<string>> ModelsAsync(string inventory)
     {
@@ -384,20 +376,4 @@ public class ConvertContextsEndToEndTests
             .Select(file => file + " " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root, file))))),
     ];
 
-    private static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments)
-    {
-        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
-        await process.WaitForExitAsync(timeout.Token);
-        return (process.ExitCode, await output, await error);
-    }
 }

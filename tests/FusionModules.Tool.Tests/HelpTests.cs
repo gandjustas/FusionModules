@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace FusionModules.Tool.Tests;
 
 /// <summary>The three ways to ask for help, as <c>dotnet</c> takes them: -?, -h and --help, at the top and in each command.</summary>
@@ -53,20 +51,5 @@ public class HelpTests
     }
 
     /// <summary>The tool as the tests were built with it, in a directory with nothing in it to read.</summary>
-    private static async Task<(int ExitCode, string Output, string Error)> RunAsync(params string[] arguments)
-    {
-        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = Path.GetTempPath(), RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await process.WaitForExitAsync(timeout.Token);
-        return (process.ExitCode, await output, await error);
-    }
+    private static Task<(int ExitCode, string Output, string Error)> RunAsync(params string[] arguments) => TestSupport.RunToolAsync(Path.GetTempPath(), arguments);
 }

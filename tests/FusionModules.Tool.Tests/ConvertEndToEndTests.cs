@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using System.Text.Json;
+using static FusionModules.Tool.Tests.TestSupport;
 
 namespace FusionModules.Tool.Tests;
 
@@ -136,38 +136,6 @@ public class ConvertEndToEndTests
         return fixture;
     }
 
-    /// <summary>The library as this build of the repository made it, in the tests' own configuration.</summary>
-    private static string FusionModulesAssembly()
-    {
-        var configuration = Path.GetFileName(Path.GetDirectoryName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))!;
-        var path = Path.Combine(Fixture.RepositoryRoot, "src", "FusionModules", "bin", configuration, "net10.0", "FusionModules.dll");
-        return File.Exists(path) ? path : throw new FileNotFoundException("Build src/FusionModules first: the fixture references its assembly.", path);
-    }
-
-    private static Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments) => RunToolAsync(directory, null, arguments);
-
-    private static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, (string Name, string Value)? variable, params string[] arguments)
-    {
-        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        if (variable is var (name, value))
-        {
-            start.Environment[name] = value;
-        }
-
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
-        await process.WaitForExitAsync(timeout.Token);
-        return (process.ExitCode, await output, await error);
-    }
-
     /// <summary>One web service, its registration and its endpoint: nothing collides, nothing is left to do before join.</summary>
     private static Fixture OneService(string program)
     {
@@ -259,7 +227,7 @@ public class ConvertEndToEndTests
     public async Task Convert_ASchemeSharedCodeRegistersAlike_IsALine_ARouteBothServe_AMarker_And1()
     {
         using var fixture = TwoServicesSharingCode();
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-shared-{Checkout}");
+        var workDirectory = WorkDirectory("convert-shared");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
@@ -328,7 +296,7 @@ public class ConvertEndToEndTests
     public async Task Convert_AnEndpointNameTwoModulesGive_IsRenamedWhereTheSyntaxGivesIt_ElseAMarker()
     {
         using var fixture = TwoServicesNamingEndpoints();
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-names-{Checkout}");
+        var workDirectory = WorkDirectory("convert-names");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
@@ -360,7 +328,7 @@ public class ConvertEndToEndTests
     {
         // run-aspnetcore and ms-sample: a run ended -1 with one line of output and no --report.
         using var fixture = OneService("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-fault-{Checkout}");
+        var workDirectory = WorkDirectory("convert-fault");
         var report = Path.Combine(fixture.Root, "convert.json");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, (Joiner.FaultVariable, "convert"), "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", workDirectory, "--report", report);
@@ -375,7 +343,7 @@ public class ConvertEndToEndTests
     public async Task Convert_AServiceWithNothingToJoin_Is0_AndWritesItsModule()
     {
         using var fixture = OneService(OneProgram);
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-one-{Checkout}");
+        var workDirectory = WorkDirectory("convert-one");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
@@ -391,7 +359,7 @@ public class ConvertEndToEndTests
         // MultiShop's D1, progcoder's 14: a program with nothing of its own to move — convert made no
         // module, join did not take the service, and the class written by hand lacked HostingStartup.
         using var fixture = OneService("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-empty-{Checkout}");
+        var workDirectory = WorkDirectory("convert-empty");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
@@ -429,7 +397,7 @@ public class ConvertEndToEndTests
               </Target>
             </Project>
             """, StringComparison.Ordinal));
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-hidden-{Checkout}");
+        var workDirectory = WorkDirectory("convert-hidden");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
@@ -448,7 +416,7 @@ public class ConvertEndToEndTests
         await File.WriteAllTextAsync(fixture["Gate/Gate.csproj"], Fixture.Executable());
         await File.WriteAllTextAsync(fixture["Gate/Program.cs"], "var builder = WebApplication.CreateBuilder(args);\nbuilder.Configuration.AddJsonFile(\"gateway/ocelot.json\", optional: false);\nvar app = builder.Build();\napp.Run();\n");
         await File.WriteAllTextAsync(fixture["Fx.slnx"], Fixture.Solution("Alpha/Alpha.csproj", "Gate/Gate.csproj"));
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-gate-{Checkout}");
+        var workDirectory = WorkDirectory("convert-gate");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
@@ -462,7 +430,7 @@ public class ConvertEndToEndTests
     {
         // The program does not compile as it is: no conversion of it is proved, so none is written.
         using var fixture = OneService(OneProgram.Replace("clock.Now()", "clock.Later()", StringComparison.Ordinal));
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-broken-{Checkout}");
+        var workDirectory = WorkDirectory("convert-broken");
         var files = Sources(fixture.Root);
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
@@ -478,7 +446,7 @@ public class ConvertEndToEndTests
     public async Task Convert_TwoServicesThatCollide_WritesModulesMarkersAndAReport()
     {
         using var fixture = TwoServices();
-        var workDirectory = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-convert-{Checkout}");
+        var workDirectory = WorkDirectory("convert");
         var reportPath = fixture["report.json"];
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportPath);

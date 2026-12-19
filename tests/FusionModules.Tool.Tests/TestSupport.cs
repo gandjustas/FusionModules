@@ -19,6 +19,8 @@ internal static class TestSupport
         return File.Exists(path) ? path : throw new FileNotFoundException("Build src/FusionModules first: the fixture references its assembly.", path);
     }
 
+    public static Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments) => RunToolAsync(directory, null, arguments);
+
     /// <summary>The tool as the tests were built with it, in <paramref name="directory"/>; every problem join prints has its place and one thing to do.</summary>
     public static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, (string Name, string Value)? variable, params string[] arguments)
     {
@@ -54,5 +56,26 @@ internal static class TestSupport
         }
 
         return (process.ExitCode, printed, await error);
+    }
+
+    public static async Task CommitAsync(string directory, string message)
+    {
+        await GitAsync(directory, "add", "-A");
+        await GitAsync(directory, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message);
+    }
+
+    public static async Task<string> GitAsync(string directory, params string[] arguments)
+    {
+        var start = new ProcessStartInfo("git") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(start)!;
+        var output = await process.StandardOutput.ReadToEndAsync();
+        var error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        return process.ExitCode == 0 ? output.Trim() : throw new InvalidOperationException($"git {string.Join(' ', arguments)}: {error}");
     }
 }
