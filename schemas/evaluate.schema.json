@@ -1,0 +1,2016 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/evaluate.schema.json",
+  "title": "dotnet modules evaluate: the report",
+  "description": "schemaVersion 2. Made from the report\u0027s types by ReportSchemas; docs/evaluate.md describes the fields.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 2
+    },
+    "kind": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "string"
+    },
+    "generatedAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "root": {
+      "type": "string"
+    },
+    "input": {
+      "type": "string"
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "summary": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "size": {
+          "type": "string"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "do": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "firstStep": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "command": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "objective": {
+      "type": "string"
+    },
+    "inventory": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "service": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "why": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "service",
+              "project",
+              "state"
+            ]
+          }
+        },
+        "resolvedByContainer": {
+          "type": "integer"
+        },
+        "resolvedToAll": {
+          "type": "integer"
+        }
+      }
+    },
+    "entries": {
+      "type": "object",
+      "properties": {
+        "byKind": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "list": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "file": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "line": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "mains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notPackable": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "byProject": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "unmatched": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "integer"
+        },
+        "types": {
+          "type": "integer"
+        },
+        "members": {
+          "type": "integer"
+        },
+        "links": {
+          "type": "integer"
+        },
+        "propagationCost": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "propagationTypes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "levels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "object",
+            "properties": {
+              "modules": {
+                "type": "integer"
+              },
+              "internal": {
+                "type": "integer"
+              },
+              "between": {
+                "type": "integer"
+              },
+              "coupling": {
+                "type": "number"
+              },
+              "tcc": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lcc": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cohesiveLinks": {
+                "type": "number"
+              },
+              "fragmentation": {
+                "type": "integer"
+              },
+              "cohesiveShare": {
+                "type": "number"
+              },
+              "dependencies": {
+                "type": "integer"
+              },
+              "cycles": {
+                "type": "integer"
+              },
+              "modulesInCycles": {
+                "type": "integer"
+              },
+              "instability": {
+                "type": "number"
+              },
+              "distance": {
+                "type": "number"
+              },
+              "mq": {
+                "type": "number"
+              },
+              "modularity": {
+                "type": "number"
+              },
+              "abstractBetween": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "abstractShare": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "footprint": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "entries": {
+                    "type": "integer"
+                  },
+                  "median": {
+                    "type": "number"
+                  },
+                  "p95": {
+                    "type": "number"
+                  },
+                  "within1": {
+                    "type": "number"
+                  },
+                  "within2": {
+                    "type": "number"
+                  },
+                  "crossingMedian": {
+                    "type": "number"
+                  },
+                  "crossingP95": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "cycleLinks": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "links": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "weight": {
+                      "type": "integer"
+                    },
+                    "places": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "weight": {
+                "type": "integer"
+              },
+              "between": {
+                "type": "integer"
+              }
+            }
+          },
+          "dependencies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "links": {
+                  "type": "integer"
+                },
+                "back": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "front": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "modules": {
+            "type": "integer"
+          },
+          "coupling": {
+            "type": "number"
+          },
+          "cohesiveLinks": {
+            "type": "number"
+          },
+          "knee": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "cut": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "object",
+          "properties": {
+            "modules": {
+              "type": "integer"
+            },
+            "internal": {
+              "type": "integer"
+            },
+            "between": {
+              "type": "integer"
+            },
+            "coupling": {
+              "type": "number"
+            },
+            "tcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "lcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cohesiveLinks": {
+              "type": "number"
+            },
+            "fragmentation": {
+              "type": "integer"
+            },
+            "cohesiveShare": {
+              "type": "number"
+            },
+            "dependencies": {
+              "type": "integer"
+            },
+            "cycles": {
+              "type": "integer"
+            },
+            "modulesInCycles": {
+              "type": "integer"
+            },
+            "instability": {
+              "type": "number"
+            },
+            "distance": {
+              "type": "number"
+            },
+            "mq": {
+              "type": "number"
+            },
+            "modularity": {
+              "type": "number"
+            },
+            "abstractBetween": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "abstractShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "footprint": {
+              "$ref": "#/properties/levels/items/properties/profile/properties/footprint"
+            }
+          }
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "depth": {
+                "type": "integer"
+              },
+              "types": {
+                "type": "integer"
+              },
+              "internal": {
+                "type": "integer"
+              },
+              "linksIn": {
+                "type": "integer"
+              },
+              "linksOut": {
+                "type": "integer"
+              },
+              "linksOutAbstract": {
+                "type": "integer"
+              },
+              "abstractOut": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "coupling": {
+                "type": "number"
+              },
+              "ca": {
+                "type": "integer"
+              },
+              "ce": {
+                "type": "integer"
+              },
+              "instability": {
+                "type": "number"
+              },
+              "abstractness": {
+                "type": "number"
+              },
+              "distance": {
+                "type": "number"
+              },
+              "methods": {
+                "type": "integer"
+              },
+              "visibleMethods": {
+                "type": "integer"
+              },
+              "lcom4": {
+                "type": "integer"
+              },
+              "tcc": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lcc": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "absorbed": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/properties/levels/items/properties/dependencies/items"
+          }
+        },
+        "diagram": {
+          "type": "string"
+        },
+        "keptWhole": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "node": {
+                "type": "string"
+              },
+              "cycle": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cycleLinks": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "links": {
+                    "$ref": "#/properties/levels/items/properties/cycleLinks/properties/links"
+                  },
+                  "weight": {
+                    "type": "integer"
+                  },
+                  "between": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "largestFootprints": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "file": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "line": {
+                "type": "integer"
+              },
+              "modules": {
+                "type": "integer"
+              },
+              "crossings": {
+                "type": "integer"
+              },
+              "via": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "cycleLinks": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "links": {
+              "$ref": "#/properties/levels/items/properties/cycleLinks/properties/links"
+            },
+            "weight": {
+              "type": "integer"
+            },
+            "between": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "splitTypes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/properties/cut/properties/modules/items"
+      }
+    },
+    "splitTypesGenerated": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "module": {
+            "type": "boolean"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "node": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "depth": {
+                "type": "integer"
+              },
+              "types": {
+                "type": "integer"
+              },
+              "internal": {
+                "type": "integer"
+              },
+              "linksIn": {
+                "type": "integer"
+              },
+              "linksOut": {
+                "type": "integer"
+              },
+              "linksOutAbstract": {
+                "type": "integer"
+              },
+              "abstractOut": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "coupling": {
+                "type": "number"
+              },
+              "ca": {
+                "type": "integer"
+              },
+              "ce": {
+                "type": "integer"
+              },
+              "instability": {
+                "type": "number"
+              },
+              "abstractness": {
+                "type": "number"
+              },
+              "distance": {
+                "type": "number"
+              },
+              "methods": {
+                "type": "integer"
+              },
+              "visibleMethods": {
+                "type": "integer"
+              },
+              "lcom4": {
+                "type": "integer"
+              },
+              "tcc": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lcc": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "absorbed": {
+                "$ref": "#/properties/cut/properties/modules/items/properties/absorbed"
+              }
+            }
+          }
+        }
+      }
+    },
+    "forest": {
+      "type": "array",
+      "items": {
+        "$ref": "#/properties/cut/properties/modules/items"
+      }
+    },
+    "unreached": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unreachedGenerated": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "comparison": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "before": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "after": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "beforePartial": {
+          "type": "boolean"
+        },
+        "projectsBefore": {
+          "type": "object",
+          "properties": {
+            "modules": {
+              "type": "integer"
+            },
+            "internal": {
+              "type": "integer"
+            },
+            "between": {
+              "type": "integer"
+            },
+            "coupling": {
+              "type": "number"
+            },
+            "tcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "lcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cohesiveLinks": {
+              "type": "number"
+            },
+            "fragmentation": {
+              "type": "integer"
+            },
+            "cohesiveShare": {
+              "type": "number"
+            },
+            "dependencies": {
+              "type": "integer"
+            },
+            "cycles": {
+              "type": "integer"
+            },
+            "modulesInCycles": {
+              "type": "integer"
+            },
+            "instability": {
+              "type": "number"
+            },
+            "distance": {
+              "type": "number"
+            },
+            "mq": {
+              "type": "number"
+            },
+            "modularity": {
+              "type": "number"
+            },
+            "abstractBetween": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "abstractShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "footprint": {
+              "$ref": "#/properties/levels/items/properties/profile/properties/footprint"
+            }
+          }
+        },
+        "projectsAfter": {
+          "type": "object",
+          "properties": {
+            "modules": {
+              "type": "integer"
+            },
+            "internal": {
+              "type": "integer"
+            },
+            "between": {
+              "type": "integer"
+            },
+            "coupling": {
+              "type": "number"
+            },
+            "tcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "lcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cohesiveLinks": {
+              "type": "number"
+            },
+            "fragmentation": {
+              "type": "integer"
+            },
+            "cohesiveShare": {
+              "type": "number"
+            },
+            "dependencies": {
+              "type": "integer"
+            },
+            "cycles": {
+              "type": "integer"
+            },
+            "modulesInCycles": {
+              "type": "integer"
+            },
+            "instability": {
+              "type": "number"
+            },
+            "distance": {
+              "type": "number"
+            },
+            "mq": {
+              "type": "number"
+            },
+            "modularity": {
+              "type": "number"
+            },
+            "abstractBetween": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "abstractShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "footprint": {
+              "$ref": "#/properties/levels/items/properties/profile/properties/footprint"
+            }
+          }
+        },
+        "cutBefore": {
+          "type": "object",
+          "properties": {
+            "modules": {
+              "type": "integer"
+            },
+            "internal": {
+              "type": "integer"
+            },
+            "between": {
+              "type": "integer"
+            },
+            "coupling": {
+              "type": "number"
+            },
+            "tcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "lcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cohesiveLinks": {
+              "type": "number"
+            },
+            "fragmentation": {
+              "type": "integer"
+            },
+            "cohesiveShare": {
+              "type": "number"
+            },
+            "dependencies": {
+              "type": "integer"
+            },
+            "cycles": {
+              "type": "integer"
+            },
+            "modulesInCycles": {
+              "type": "integer"
+            },
+            "instability": {
+              "type": "number"
+            },
+            "distance": {
+              "type": "number"
+            },
+            "mq": {
+              "type": "number"
+            },
+            "modularity": {
+              "type": "number"
+            },
+            "abstractBetween": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "abstractShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "footprint": {
+              "$ref": "#/properties/levels/items/properties/profile/properties/footprint"
+            }
+          }
+        },
+        "cutAfter": {
+          "type": "object",
+          "properties": {
+            "modules": {
+              "type": "integer"
+            },
+            "internal": {
+              "type": "integer"
+            },
+            "between": {
+              "type": "integer"
+            },
+            "coupling": {
+              "type": "number"
+            },
+            "tcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "lcc": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cohesiveLinks": {
+              "type": "number"
+            },
+            "fragmentation": {
+              "type": "integer"
+            },
+            "cohesiveShare": {
+              "type": "number"
+            },
+            "dependencies": {
+              "type": "integer"
+            },
+            "cycles": {
+              "type": "integer"
+            },
+            "modulesInCycles": {
+              "type": "integer"
+            },
+            "instability": {
+              "type": "number"
+            },
+            "distance": {
+              "type": "number"
+            },
+            "mq": {
+              "type": "number"
+            },
+            "modularity": {
+              "type": "number"
+            },
+            "abstractBetween": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "abstractShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "footprint": {
+              "$ref": "#/properties/levels/items/properties/profile/properties/footprint"
+            }
+          }
+        },
+        "entriesBefore": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "entriesAfter": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "totalsBefore": {
+          "type": "object",
+          "properties": {
+            "projects": {
+              "type": "integer"
+            },
+            "types": {
+              "type": "integer"
+            },
+            "members": {
+              "type": "integer"
+            },
+            "links": {
+              "type": "integer"
+            },
+            "propagationCost": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "propagationTypes": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        },
+        "totalsAfter": {
+          "type": "object",
+          "properties": {
+            "projects": {
+              "type": "integer"
+            },
+            "types": {
+              "type": "integer"
+            },
+            "members": {
+              "type": "integer"
+            },
+            "links": {
+              "type": "integer"
+            },
+            "propagationCost": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "propagationTypes": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        },
+        "radiusBefore": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "projects": {
+              "type": "integer"
+            },
+            "references": {
+              "type": "integer"
+            },
+            "depth": {
+              "type": "integer"
+            },
+            "meanRadius": {
+              "type": "number"
+            },
+            "meanRadiusShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "largestRadius": {
+              "type": "integer"
+            },
+            "largestRadiusProject": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "medianDistance": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "largestDistance": {
+              "type": "integer"
+            },
+            "testProjects": {
+              "type": "integer"
+            },
+            "withoutTests": {
+              "type": "integer"
+            },
+            "medianNearestTest": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "radiusAfter": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "projects": {
+              "type": "integer"
+            },
+            "references": {
+              "type": "integer"
+            },
+            "depth": {
+              "type": "integer"
+            },
+            "meanRadius": {
+              "type": "number"
+            },
+            "meanRadiusShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "largestRadius": {
+              "type": "integer"
+            },
+            "largestRadiusProject": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "medianDistance": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "largestDistance": {
+              "type": "integer"
+            },
+            "testProjects": {
+              "type": "integer"
+            },
+            "withoutTests": {
+              "type": "integer"
+            },
+            "medianNearestTest": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "usageBefore": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "threshold": {
+              "type": "number"
+            },
+            "references": {
+              "type": "integer"
+            },
+            "medianShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "below": {
+              "type": "integer"
+            },
+            "unused": {
+              "type": "integer"
+            },
+            "transitiveOnly": {
+              "type": "integer"
+            },
+            "byDesign": {
+              "type": "integer"
+            },
+            "noVisibleTypes": {
+              "type": "integer"
+            }
+          }
+        },
+        "usageAfter": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "threshold": {
+              "type": "number"
+            },
+            "references": {
+              "type": "integer"
+            },
+            "medianShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "below": {
+              "type": "integer"
+            },
+            "unused": {
+              "type": "integer"
+            },
+            "transitiveOnly": {
+              "type": "integer"
+            },
+            "byDesign": {
+              "type": "integer"
+            },
+            "noVisibleTypes": {
+              "type": "integer"
+            }
+          }
+        },
+        "cutMeasuresBefore": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "level": {
+              "type": "string"
+            },
+            "modules": {
+              "type": "integer"
+            },
+            "dependencies": {
+              "type": "integer"
+            },
+            "meanRadius": {
+              "type": "number"
+            },
+            "largestRadius": {
+              "type": "integer"
+            },
+            "largestRadiusModule": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "medianDistance": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "largestDistance": {
+              "type": "integer"
+            },
+            "testProjects": {
+              "type": "integer"
+            },
+            "withoutTests": {
+              "type": "integer"
+            },
+            "medianNearestTest": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "withOutsideUsers": {
+              "type": "integer"
+            },
+            "medianNamedShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "medianNamedShareUsed": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "allNamed": {
+              "type": "integer"
+            },
+            "noneNamed": {
+              "type": "integer"
+            }
+          }
+        },
+        "cutMeasuresAfter": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "level": {
+              "type": "string"
+            },
+            "modules": {
+              "type": "integer"
+            },
+            "dependencies": {
+              "type": "integer"
+            },
+            "meanRadius": {
+              "type": "number"
+            },
+            "largestRadius": {
+              "type": "integer"
+            },
+            "largestRadiusModule": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "medianDistance": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "largestDistance": {
+              "type": "integer"
+            },
+            "testProjects": {
+              "type": "integer"
+            },
+            "withoutTests": {
+              "type": "integer"
+            },
+            "medianNearestTest": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "withOutsideUsers": {
+              "type": "integer"
+            },
+            "medianNamedShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "medianNamedShareUsed": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "allNamed": {
+              "type": "integer"
+            },
+            "noneNamed": {
+              "type": "integer"
+            }
+          }
+        },
+        "projectsAdded": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "projectsRemoved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "modulesAdded": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "modulesRemoved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cyclesAdded": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cyclesRemoved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "radius": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "totals": {
+          "type": "object",
+          "properties": {
+            "projects": {
+              "type": "integer"
+            },
+            "references": {
+              "type": "integer"
+            },
+            "depth": {
+              "type": "integer"
+            },
+            "meanRadius": {
+              "type": "number"
+            },
+            "meanRadiusShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "largestRadius": {
+              "type": "integer"
+            },
+            "largestRadiusProject": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "medianDistance": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "largestDistance": {
+              "type": "integer"
+            },
+            "testProjects": {
+              "type": "integer"
+            },
+            "withoutTests": {
+              "type": "integer"
+            },
+            "medianNearestTest": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "dependents": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "dependentsTotal": {
+                "type": "integer"
+              },
+              "farthest": {
+                "type": "integer"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "testsTotal": {
+                "type": "integer"
+              },
+              "nearestTest": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "notes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "underused": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "totals": {
+          "type": "object",
+          "properties": {
+            "threshold": {
+              "type": "number"
+            },
+            "references": {
+              "type": "integer"
+            },
+            "medianShare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "below": {
+              "type": "integer"
+            },
+            "unused": {
+              "type": "integer"
+            },
+            "transitiveOnly": {
+              "type": "integer"
+            },
+            "byDesign": {
+              "type": "integer"
+            },
+            "noVisibleTypes": {
+              "type": "integer"
+            }
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "used": {
+                "type": "integer"
+              },
+              "visible": {
+                "type": "integer"
+              },
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "internalsVisible": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "usedTypes": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "wiring": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "exposure": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "visible": {
+                "type": "integer"
+              },
+              "unnamed": {
+                "type": "integer"
+              },
+              "share": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "shared": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string"
+              },
+              "namedBy": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "static": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "levelMeasures": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "level": {
+                "type": "string"
+              },
+              "modules": {
+                "type": "integer"
+              },
+              "dependencies": {
+                "type": "integer"
+              },
+              "meanRadius": {
+                "type": "number"
+              },
+              "largestRadius": {
+                "type": "integer"
+              },
+              "largestRadiusModule": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "medianDistance": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "largestDistance": {
+                "type": "integer"
+              },
+              "testProjects": {
+                "type": "integer"
+              },
+              "withoutTests": {
+                "type": "integer"
+              },
+              "medianNearestTest": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "withOutsideUsers": {
+                "type": "integer"
+              },
+              "medianNamedShare": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "medianNamedShareUsed": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "allNamed": {
+                "type": "integer"
+              },
+              "noneNamed": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "module": {
+                "type": "string"
+              },
+              "types": {
+                "type": "integer"
+              },
+              "dependents": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "dependentsTotal": {
+                "type": "integer"
+              },
+              "farthest": {
+                "type": "integer"
+              },
+              "nearestTest": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "named": {
+                "type": "integer"
+              },
+              "namedShare": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "named": {
+                "type": "integer"
+              },
+              "types": {
+                "type": "integer"
+              },
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

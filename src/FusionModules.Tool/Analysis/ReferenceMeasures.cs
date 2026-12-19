@@ -376,6 +376,8 @@ internal static class ReferenceMeasures
                     Share = visible.Count == 0 ? null : (double)used.Count / visible.Count,
                     InternalsVisible = sees,
                     Status = status,
+                    UsedTypes = used.Count is > 0 and <= 3 ? [.. used.Select(t => graph[t].Name).Order(StringComparer.Ordinal)] : null,
+                    Wiring = used.Count > 0 && used.All(t => graph[t].IsStatic) ? true : null,
                 });
             }
         }
@@ -421,6 +423,12 @@ internal static class ReferenceMeasures
             },
             References = rows,
             Exposure = [.. exposure.OrderByDescending(e => e.Unnamed).ThenByDescending(e => e.Share).ThenBy(e => e.Project, StringComparer.Ordinal)],
+            Shared = [.. namedBy
+                .Select(n => (Top: n.Key, Users: n.Value.Where(u => measured.Contains(u)).Order(StringComparer.Ordinal).ToList()))
+                .Where(n => n.Users.Count >= 3 && measured.Contains(graph[n.Top].Project) && !graph[n.Top].Generated)
+                .OrderByDescending(n => n.Users.Count).ThenBy(n => graph[n.Top].Name, StringComparer.Ordinal)
+                .Take(10)
+                .Select(n => new SharedType { Type = graph[n.Top].Name, Project = graph[n.Top].Project, File = graph[n.Top].File, NamedBy = n.Users, Static = graph[n.Top].IsStatic })],
         };
     }
 }

@@ -59,7 +59,15 @@ internal static class Evaluate
         document.Levels = [.. analysis.Levels.Select(l =>
         {
             var measured = Profile(analysis, l.Modules);
-            return new LevelReport { Level = l.Level, Profile = measured.Profile, CycleLinks = measured.Cycles };
+            return new LevelReport
+            {
+                Level = l.Level,
+                Profile = measured.Profile,
+                CycleLinks = measured.Cycles,
+                Dependencies = l.Level != "projects" ? null : [.. measured.Links
+                    .OrderBy(k => forest.Nodes[k.Key.From].Path, StringComparer.Ordinal).ThenBy(k => forest.Nodes[k.Key.To].Path, StringComparer.Ordinal)
+                    .Select(k => new DependencyReport { From = forest.Nodes[k.Key.From].Path, To = forest.Nodes[k.Key.To].Path, Links = k.Value, Back = measured.Links.GetValueOrDefault((k.Key.To, k.Key.From)) })],
+            };
         })];
         document.Front = [.. analysis.Front.Select((p, i) => new FrontReport { Modules = p.Modules.Count, Coupling = p.Coupling, CohesiveLinks = p.CohesiveLinks, Knee = i == analysis.Knee })];
 
@@ -113,6 +121,7 @@ internal static class Evaluate
         document.Radius.Notes = analysis.TestNotes.Count > 0 ? [.. analysis.TestNotes] : null;
         document.Underused = ReferenceMeasures.Underused(analysis, options.UnderusedBelow);
         document.LevelMeasures = CutMeasures.Of(analysis);
+        document.Summary = EvaluateSummary.Of(document);
         return document;
     }
 

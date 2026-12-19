@@ -1,0 +1,115 @@
+namespace FusionModules.Tool;
+
+/// <summary>
+/// What a report says first, before any metric: the size of what was read, the few findings that matter most in plain words, each
+/// with its evidence, and one step to take first. <c>evaluate</c> and <c>modularize</c> fill it from their own documents; the
+/// console, the Markdown, the JSON and the HTML show the same.
+/// </summary>
+internal sealed class ReportSummary
+{
+    /// <summary>One sentence: projects, types, entries.</summary>
+    public string Size { get; set; } = "";
+
+    /// <summary>The most important first, five at most.</summary>
+    public List<Finding> Findings { get; set; } = [];
+
+    /// <summary>What to do first; absent when nothing is to be done.</summary>
+    public FirstStep? FirstStep { get; set; }
+}
+
+internal sealed class Finding
+{
+    /// <summary>
+    /// evaluate: project-cycle | unused-reference | thin-reference | shared-type | wide-radius | folder-cycle | untested.
+    /// modularize: phase1 | topology | proposal | shared-entity | under-floor | client.
+    /// </summary>
+    public string Kind { get; set; } = "";
+
+    /// <summary>What is so, in plain words.</summary>
+    public string Text { get; set; } = "";
+
+    /// <summary>What to do about it; absent when it is for information.</summary>
+    public string? Do { get; set; }
+
+    /// <summary>Where it shows: files and lines, or the names it is about; the first few.</summary>
+    public List<string> Evidence { get; set; } = [];
+}
+
+internal sealed class FirstStep
+{
+    public string Text { get; set; } = "";
+
+    /// <summary>The command to run for it, when it is one.</summary>
+    public string? Command { get; set; }
+}
+
+internal static class SummaryWriter
+{
+    /// <summary>The summary as the top of a Markdown report: a section of its own.</summary>
+    public static void Markdown(TextWriter writer, ReportSummary summary)
+    {
+        writer.WriteLine("## Summary");
+        writer.WriteLine();
+        writer.WriteLine(summary.Size);
+        writer.WriteLine();
+        if (summary.Findings.Count == 0)
+        {
+            writer.WriteLine("Nothing stands out.");
+        }
+
+        var number = 0;
+        foreach (var finding in summary.Findings)
+        {
+            writer.WriteLine($"{++number}. {finding.Text}" + (finding.Do is { } todo ? $" **Do:** {todo}" : ""));
+            foreach (var evidence in finding.Evidence)
+            {
+                writer.WriteLine($"   - `{evidence}`");
+            }
+        }
+
+        if (summary.FirstStep is { } first)
+        {
+            writer.WriteLine();
+            writer.WriteLine($"**First step:** {first.Text}");
+            if (first.Command is { } command)
+            {
+                writer.WriteLine();
+                writer.WriteLine("```");
+                writer.WriteLine(command);
+                writer.WriteLine("```");
+            }
+        }
+
+        writer.WriteLine();
+    }
+
+    /// <summary>The summary on the console, after the report is written to files: what to read first, without opening them.</summary>
+    public static void Console(TextWriter writer, ReportSummary summary)
+    {
+        writer.WriteLine();
+        writer.WriteLine(summary.Size);
+        var number = 0;
+        foreach (var finding in summary.Findings)
+        {
+            writer.WriteLine($"  {++number}. {finding.Text}");
+            if (finding.Do is { } todo)
+            {
+                writer.WriteLine($"     Do: {todo}");
+            }
+
+            foreach (var evidence in finding.Evidence.Take(3))
+            {
+                writer.WriteLine($"     - {evidence}");
+            }
+        }
+
+        if (summary.FirstStep is { } first)
+        {
+            writer.WriteLine($"First step: {first.Text}");
+            if (first.Command is { } command)
+            {
+                writer.WriteLine($"  {command}");
+            }
+        }
+    }
+}

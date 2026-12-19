@@ -21,7 +21,7 @@ a program or a module.
 
 | Option | What | Default |
 |---|---|---|
-| `-o`, `--output <file\|dir>` / `--format md\|json` | A file for one format, or a directory for `modularize.md` and `modularize.json`. | Markdown to standard output |
+| `-o`, `--output <file\|dir>` / `--format md\|json\|html` | A file for one format, or a directory for `modularize.md` and `modularize.json` (and `modularize.html`, asked for). | Markdown to standard output |
 | `--host <project>` | The host phase 1 proposes `join` into. | a proposed name, `<Solution>.Host`, and a line that the choice is yours |
 | `--variants <n>` | How many points of the front the Markdown shows; the JSON has every variant. | 6 |
 | `--ceiling <n\|share>` | The most types a module may hold: a number, or a share (`0.5`, `50%`). | half the types the entries reach |
@@ -33,6 +33,25 @@ a program or a module.
 
 evaluate's own `--objective`, `--detail`, `--compare`, `--include-tests` and `--underused-below`
 are refused: they choose evaluate's report.
+
+**The report** opens with a summary, as evaluate's does ([evaluate.md](evaluate.md#the-summary)):
+the size; whether phase 1 comes first; whether one host starts; the variant proposed, or that none
+built from the features is on the front; entities two modules write; verticals under the floor;
+what is yours to decide; and the first step — phase 1's first command, or the first step of the
+variant. JSON `"kind": "modularize"`, `"schemaVersion": 2`, schema in
+[schemas/modularize.schema.json](../schemas/modularize.schema.json). `--format html` writes one page
+as evaluate's does: the overview, the variants (a plot of types moved against contract work, the
+front in green, and the table), the modules of a variant drawn by kind with their reasons, and the
+steps.
+
+**Every module explains itself** (`reasons` in the JSON, a section per module under the chosen
+variant's table in the Markdown, for the variants shown and the one chosen): why it is the kind it
+is; how many of its types its own entries alone reach; the types it shares, with which modules and
+where each is declared; each module it depends on, with the work it takes — `extract` a contract,
+`invert` behind an interface, or a plain `reference` — the types and a place in the code that names
+one; the modules it would be in a cycle with after that work; its entries, with file and line; and
+the calls to its abstractions the walk could not resolve to one implementation (it took every one),
+which make what it holds less certain.
 
 ## Phase 1: one host
 

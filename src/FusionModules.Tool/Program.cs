@@ -519,6 +519,12 @@ internal static class Program
         var document = Evaluate.Report(analysis, options);
         document.Comparison = earlier is null ? null : Evaluate.Compare(earlier, document);
         await Reports.WriteAsync(options.Formats, options.Output, Evaluate.FileName, document, writer => EvaluateWriter.Write(writer, document, options.Detail), log);
+        if (options.Output is not null && document.Summary is { } summary)
+        {
+            // The report went to files: its summary on the console, what to read first without opening them.
+            SummaryWriter.Console(Console.Out, summary);
+        }
+
         return 0;
     }
 
@@ -528,6 +534,11 @@ internal static class Program
         var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
         var document = await Modularize.Modularizer.RunAsync(analysis, options, log, CancellationToken.None);
         await Reports.WriteAsync(options.Analysis.Formats, options.Analysis.Output, Modularize.Modularizer.FileName, document, writer => Modularize.ModularizeWriter.Write(writer, document), log);
+        if (options.Analysis.Output is not null && document.Summary is { } summary)
+        {
+            SummaryWriter.Console(Console.Out, summary);
+        }
+
         return 0;
     }
 
@@ -650,7 +661,7 @@ internal static class Program
                 case "--include-tests": options.IncludeTests = true; break;
                 case "--include": options.Include.Add(Value()); break;
                 case "--exclude": options.Exclude.Add(Value()); break;
-                case "--format": options.Formats.Add(OneOf(argument, Value(), "md", "json")); break;
+                case "--format": options.Formats.Add(OneOf(argument, Value(), "md", "json", "html")); break;
                 case "-o" or "--output": options.Output = Value(); break;
                 case "-v" or "--verbose": options.Verbose = true; break;
                 default: inventory.Add(argument); break;

@@ -58,19 +58,22 @@ internal static class EvaluateWriter
         writer.WriteLine($"# Evaluation of {Path.GetFileName(document.Input)}");
         writer.WriteLine();
         writer.WriteLine($"Step: {Format.Step(document.Step)}. {document.Totals.Projects} project(s), {document.Totals.Types} types and {document.Totals.Members} members reached, {document.Totals.Links} links.");
-        if (document.Totals.PropagationCost is { } propagation)
-        {
-            writer.WriteLine();
-            writer.WriteLine($"Propagation cost: {Format.Percent(propagation)} of the pairs of the {document.Totals.PropagationTypes} types reached are pairs in which the first depends on the second, directly or through others (a type's pair with itself counts).");
-        }
-
         if (document.Inventory.Partial)
         {
             writer.WriteLine();
             writer.WriteLine("> Partial inventory: what the walk missed for it can look like less coupling than there is.");
         }
 
-        writer.WriteLine();
+        if (document.Summary is { } summary)
+        {
+            writer.WriteLine();
+            SummaryWriter.Markdown(writer, summary);
+        }
+        else
+        {
+            writer.WriteLine();
+        }
+
         writer.WriteLine("## Entries");
         writer.WriteLine();
         writer.WriteLine(document.Entries.ByKind.Count == 0
@@ -116,6 +119,12 @@ internal static class EvaluateWriter
         writer.WriteLine();
         writer.WriteLine("## Levels");
         writer.WriteLine();
+        if (document.Totals.PropagationCost is { } propagation)
+        {
+            writer.WriteLine($"Propagation cost: {Format.Percent(propagation)} of the pairs of the {document.Totals.PropagationTypes} types reached are pairs in which the first depends on the second, directly or through others (a type's pair with itself counts).");
+            writer.WriteLine();
+        }
+
         writer.WriteLine("| Level " + ProfileHeader);
         writer.WriteLine("|---" + ProfileRule);
         foreach (var level in document.Levels)

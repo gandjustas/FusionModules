@@ -50,6 +50,11 @@
     <InternalsVisibleTo Include="FusionModules.Tool.Tests" />
   </ItemGroup>
 
+  <!-- The HTML report's page: the report's JSON goes into it (HtmlReport). One file, nothing loaded from anywhere. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Analysis/report.html" LogicalName="FusionModules.Tool.report.html" />
+  </ItemGroup>
+
   <!--
     The probe is built for net8.0 and copied next to the tool as probe/FusionModules.Tool.Probe.dll:
     into the output, the publish directory and so the tool package, and through the project reference

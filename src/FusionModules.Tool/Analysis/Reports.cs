@@ -16,7 +16,7 @@ internal static class Reports
         }
 
         var extension = output is null ? "" : Path.GetExtension(output).TrimStart('.').ToLowerInvariant();
-        if (extension is "md" or "json" && distinct.Count == 1 && distinct[0] != extension)
+        if (extension is "md" or "json" or "html" && distinct.Count == 1 && distinct[0] != extension)
         {
             throw new Program.UsageException($"-o {output} is a {extension} file and --format {distinct[0]} asks for another: name a directory, or take --format away.");
         }
@@ -26,7 +26,7 @@ internal static class Reports
     {
         Check(formats, output);
         var extension = output is null ? "" : Path.GetExtension(output).TrimStart('.').ToLowerInvariant();
-        var isFile = extension is "md" or "json";
+        var isFile = extension is "md" or "json" or "html";
         List<string> wanted = formats.Count > 0 ? [.. formats.Distinct(StringComparer.Ordinal)] : output is null ? ["md"] : isFile ? [extension] : ["md", "json"];
 
         string Text(string format)
@@ -34,6 +34,11 @@ internal static class Reports
             if (format == "json")
             {
                 return JsonSerializer.Serialize(document, JsonFormat.Options) + "\n";
+            }
+
+            if (format == "html")
+            {
+                return HtmlReport.Of(name, JsonSerializer.Serialize(document, JsonFormat.Options));
             }
 
             using var writer = new StringWriter { NewLine = "\n" };

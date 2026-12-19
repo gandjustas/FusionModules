@@ -4,7 +4,8 @@ namespace FusionModules.Tool;
 
 internal sealed class EvaluateDocument
 {
-    public int SchemaVersion { get; set; } = 1;
+    /// <summary>2: the summary, the shared types and the types of a thin reference. 1 is read too (an earlier evaluation for --compare).</summary>
+    public int SchemaVersion { get; set; } = 2;
 
     /// <summary>evaluate: what tells this document from an inventory.</summary>
     public string Kind { get; set; } = "";
@@ -18,6 +19,9 @@ internal sealed class EvaluateDocument
     public string Input { get; set; } = "";
 
     public StepInfo Step { get; set; } = new();
+
+    /// <summary>What to read first: the size, the findings that matter most with their evidence, and the first step. Absent in a version 1 evaluation.</summary>
+    public ReportSummary? Summary { get; set; }
 
     public string Objective { get; set; } = "pareto";
 
@@ -149,6 +153,9 @@ internal sealed class LevelReport
 
     /// <summary>When the modules of the level use each other in a cycle: links to take out to leave none.</summary>
     public CycleBreakReport? CycleLinks { get; set; }
+
+    /// <summary>The projects level only: every dependency between two projects, with its links — the graph and the matrix of the HTML report.</summary>
+    public List<DependencyReport>? Dependencies { get; set; }
 }
 
 internal sealed class FrontReport
@@ -433,6 +440,25 @@ internal sealed class UnderusedReport
 
     /// <summary>Projects that show types, the most that no other project names first.</summary>
     public List<TypeExposure> Exposure { get; set; } = [];
+
+    /// <summary>The types the most other projects name, ten at most, three projects or more each: the solution's de facto contracts.</summary>
+    public List<SharedType> Shared { get; set; } = [];
+}
+
+internal sealed class SharedType
+{
+    public string Type { get; set; } = "";
+
+    public string Project { get; set; } = "";
+
+    /// <summary>The file it is declared in, relative to its project.</summary>
+    public string File { get; set; } = "";
+
+    /// <summary>The other projects that name it.</summary>
+    public List<string> NamedBy { get; set; } = [];
+
+    /// <summary>A static class: wiring the others call (extension methods), not a type they exchange.</summary>
+    public bool Static { get; set; }
 }
 
 internal sealed class UsageTotals
@@ -480,6 +506,12 @@ internal sealed class ReferenceUse
 
     /// <summary>used | transitive | unused | module</summary>
     public string Status { get; set; } = "used";
+
+    /// <summary>The types named, when there are three or fewer: what a thin reference is there for. Absent otherwise.</summary>
+    public List<string>? UsedTypes { get; set; }
+
+    /// <summary>Every type named is a static class — extension methods that wire the dependency in (AddServiceDefaults): the reference is the wiring, not a contract. Absent when not.</summary>
+    public bool? Wiring { get; set; }
 }
 
 internal sealed class TypeExposure
