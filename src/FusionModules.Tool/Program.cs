@@ -83,15 +83,16 @@ internal sealed record ProbeTarget(string Assembly, string? ContentRoot);
 internal sealed record CompareOptions(string Before, string After, string? Host, List<string> Services);
 
 /// <summary><c>dotnet modules topology</c>: the hosts of one inventory as one host.</summary>
-internal sealed record TopologyOptions(string Inventory, List<string> Hosts, bool Pairs);
+internal sealed record TopologyOptions(string Inventory, List<string> Hosts, bool Pairs, string? Output = null);
 
 internal static class Program
 {
     private const string Usage = """
         Usage: dotnet modules inventory [path] [options]
                dotnet modules compare <before.json> <after.json> [--merged <host> <service>...]
-               dotnet modules topology <inventory.json> [<service>...] [--pairs]
+               dotnet modules topology <inventory.json> [<service>...] [--pairs] [-o <file.json>]
                dotnet modules evaluate [path] [options]
+               dotnet modules modularize [path] [options]
                dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
                dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
@@ -193,6 +194,8 @@ internal static class Program
         what fails requests, what to reconcile — before anyone builds it. All hosts when none is
         named. Exit code 2 when it would fail startup.
           --pairs                  One line per pair of hosts instead: which ones merge cleanly.
+          -o, --output <file>      Also write the same as JSON to this file; what is printed and the
+                                   exit code stay as they are.
 
         evaluate: how coupled and how cohesive the code is as it is laid out now — by project, folder,
         file and type, along the calls that run from where requests, messages and timers come in — and
@@ -222,6 +225,24 @@ internal static class Program
           -v, --verbose            What the analysis does as it does it, on standard error.
 
         evaluate measures the structure of the code; topology checks whether hosts can merge.
+
+        modularize: the modules the code could have — built from the features its entries serve — on a
+        front of variants, from the code as it is to small modules; the way to one host first, then the
+        steps to the variant chosen, each with what to check after it. Writes nothing into the solution.
+        Takes evaluate's input and options (but --objective, --detail, --compare, --include-tests and
+        --underused-below: the tests are always read). Exit code 0 the report is written — "nothing to propose" and "the hosts
+        will not merge" are lines of it; 4 the command line or its input is wrong.
+          --host <project>         The host phase 1 proposes join into (default: a proposed name).
+          --variants <n>           How many points of the front the Markdown shows (default 6; the JSON
+                                   has every variant).
+          --ceiling <n|share>      The most types a module may hold (default 0.5: half the types).
+          --floor <n>              A vertical under this many types is under the floor (default 3).
+          --group-by <file|folder> How entries make features before merging (default file).
+          --variant <id>           The variant to give the steps for (default: the first point of the
+                                   front past the code as it is).
+          --no-history             Do not read git's history (default: read, for reference).
+          -o, --output <file|dir>  A file for one format, or a directory for modularize.md and
+                                   modularize.json.
         """;
 
     private static async Task<int> Main(string[] args)
@@ -274,6 +295,7 @@ internal static class Program
                 "join" => await JoinAsync(ParseJoin(args[1..])),
                 "markers" => MarkersCommand(args[1..]),
                 "evaluate" => await EvaluateAsync(ParseEvaluate(args[1..])),
+                "modularize" => await ModularizeAsync(ParseModularize(args[1..])),
                 _ => throw new UsageException($"Unknown command '{args[0]}'."),
             };
         }
@@ -295,8 +317,8 @@ internal static class Program
         }
     }
 
-    /// <summary>An input error's exit code: convert's 1 says markers are left, so its input errors are 4, and those of join and evaluate with them; the other commands' are 1.</summary>
-    private static int InputError(string[] args) => args.Length > 0 && args[0] is "convert" or "join" or "evaluate" ? 4 : 1;
+    /// <summary>An input error's exit code: convert's 1 says markers are left, so its input errors are 4, and those of join, evaluate and modularize with them; the other commands' are 1.</summary>
+    private static int InputError(string[] args) => args.Length > 0 && args[0] is "convert" or "join" or "evaluate" or "modularize" ? 4 : 1;
 
     internal static string Version =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
@@ -500,6 +522,57 @@ internal static class Program
         return 0;
     }
 
+    private static async Task<int> ModularizeAsync(Modularize.ModularizeOptions options)
+    {
+        var (log, verbose) = Logs(options.Analysis);
+        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
+        var document = await Modularize.Modularizer.RunAsync(analysis, options, log, CancellationToken.None);
+        await Reports.WriteAsync(options.Analysis.Formats, options.Analysis.Output, Modularize.Modularizer.FileName, document, writer => Modularize.ModularizeWriter.Write(writer, document), log);
+        return 0;
+    }
+
+    /// <summary>modularize's options: its own, then evaluate's — but those that choose evaluate's own report.</summary>
+    internal static Modularize.ModularizeOptions ParseModularize(string[] args)
+    {
+        var options = new Modularize.ModularizeOptions();
+        var construction = options.Construction;
+        var rest = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            var argument = args[i];
+            string Value() => NextValue(args, ref i);
+            switch (argument)
+            {
+                case "--host": options.Host = Value(); break;
+                case "--variants": options.Variants = Count(argument, Value(), least: 1); break;
+                case "--ceiling":
+                    var ceiling = Value();
+                    construction = ceiling.Contains('.', StringComparison.Ordinal) || ceiling.EndsWith('%')
+                        ? construction with { Ceiling = null, CeilingShare = Share(argument, ceiling) }
+                        : construction with { Ceiling = Count(argument, ceiling, least: 1) };
+                    break;
+                case "--floor": construction = construction with { Floor = Count(argument, Value(), least: 1) }; break;
+                case "--group-by": construction = construction with { GroupBy = OneOf(argument, Value(), "file", "folder") }; break;
+                case "--variant": options.Variant = Value(); break;
+                case "--no-history": options.NoHistory = true; break;
+                case "--objective" or "--detail" or "--compare" or "--include-tests" or "--underused-below":
+                    throw new UsageException($"{argument} is evaluate's: modularize does not take it.");
+                default: rest.Add(argument); break;
+            }
+        }
+
+        options.Construction = construction;
+        // The tests are read as evaluate reads them for its radius, apart from the code: a test project is no program and no module.
+        options.Analysis = ParseEvaluate([.. rest]);
+        return options;
+    }
+
+    /// <summary>A whole number of at least <paramref name="least"/>.</summary>
+    private static int Count(string argument, string value, int least) =>
+        int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) && number >= least
+            ? number
+            : throw new UsageException($"{argument} expects a whole number of at least {least}, not '{value}'.");
+
     private static (Action<string> Log, Action<string> Verbose) Logs(EvaluateOptions options) =>
         (options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message),
          options.Verbose ? message => Console.Error.WriteLine(message) : _ => { });
@@ -509,9 +582,15 @@ internal static class Program
         var inventory = await ReadAsync(options.Inventory);
         if (options.Pairs)
         {
-            foreach (var line in Topology.Pairs(inventory, options.Hosts))
+            var pairs = Topology.Pairs(inventory, options.Hosts).ToList();
+            foreach (var pair in pairs)
             {
-                Console.WriteLine(line);
+                Console.WriteLine(pair.Line);
+            }
+
+            if (options.Output is not null)
+            {
+                await TopologyDocument.WriteAsync(options.Output, TopologyDocument.OfPairs(options.Inventory, pairs));
             }
 
             return 0;
@@ -519,6 +598,11 @@ internal static class Program
 
         var report = Topology.Preview(inventory, options.Hosts);
         report.Write(Console.Out);
+        if (options.Output is not null)
+        {
+            await TopologyDocument.WriteAsync(options.Output, TopologyDocument.Of(options.Inventory, report));
+        }
+
         return report.FailsStartup ? 2 : 0;
     }
 
@@ -614,13 +698,19 @@ internal static class Program
 
     internal static TopologyOptions ParseTopology(string[] args)
     {
-        var (names, flags) = Split(args, "--pairs");
-        if (names.Count == 0 || flags.GetValueOrDefault("--pairs") is { Count: > 0 })
+        var (names, flags) = Split(args, "--pairs", "-o", "--output");
+        if (flags.ContainsKey("-o") && flags.ContainsKey("--output"))
         {
-            throw new UsageException("topology expects an inventory, then the services to compose, then --pairs if wanted.");
+            throw new UsageException("topology takes one -o (--output).");
         }
 
-        return new TopologyOptions(names[0], names[1..], flags.ContainsKey("--pairs"));
+        var output = flags.GetValueOrDefault("-o") ?? flags.GetValueOrDefault("--output");
+        if (names.Count == 0 || flags.GetValueOrDefault("--pairs") is { Count: > 0 } || output is { Count: not 1 })
+        {
+            throw new UsageException("topology expects an inventory, then the services to compose, then --pairs if wanted and -o with a file if wanted.");
+        }
+
+        return new TopologyOptions(names[0], names[1..], flags.ContainsKey("--pairs"), output?[0]);
     }
 
     /// <summary>The arguments before the first flag, and each flag's own: the arguments up to the next flag.</summary>

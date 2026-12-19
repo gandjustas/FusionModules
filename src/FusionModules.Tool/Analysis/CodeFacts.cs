@@ -181,7 +181,8 @@ internal static class CodeFacts
             return "middleware";
         }
 
-        if (type.AllInterfaces.Any(i => FilterInterfaces.Contains(i.Name) && i.ContainingNamespace?.ToDisplayString() is "Microsoft.AspNetCore.Mvc.Filters" or "Microsoft.AspNetCore.Http"))
+        // MVC's Controller is an action filter of its own actions: its entries are its actions, not a filter (eShop's Quickstart).
+        if (!IsController(type) && type.AllInterfaces.Any(i => FilterInterfaces.Contains(i.Name) && i.ContainingNamespace?.ToDisplayString() is "Microsoft.AspNetCore.Mvc.Filters" or "Microsoft.AspNetCore.Http"))
         {
             return "filter";
         }

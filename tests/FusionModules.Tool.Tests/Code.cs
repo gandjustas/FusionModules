@@ -29,6 +29,7 @@ internal static class Code
         }
         namespace Microsoft.AspNetCore.Builder
         {
+            public sealed class WebApplicationBuilder { }
             public class WebApplication : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
             {
                 public static WebApplication Create() => new();
@@ -43,8 +44,16 @@ internal static class Code
         namespace Microsoft.AspNetCore.Mvc
         {
             public abstract class ControllerBase { }
+            public abstract class Controller : ControllerBase, Microsoft.AspNetCore.Mvc.Filters.IActionFilter
+            {
+                public virtual void OnActionExecuting(object context) { }
+            }
             public sealed class NonActionAttribute : Attribute { }
             public abstract class ViewComponent { }
+        }
+        namespace Microsoft.AspNetCore.Mvc.Filters
+        {
+            public interface IActionFilter { void OnActionExecuting(object context); }
         }
         namespace Microsoft.AspNetCore.SignalR
         {
@@ -91,6 +100,7 @@ internal static class Code
             {
                 public EntityTypeBuilder<T> Entity<T>() where T : class => new();
                 public ModelBuilder ApplyConfiguration<T>(IEntityTypeConfiguration<T> configuration) where T : class => this;
+                public ModelBuilder ApplyConfigurationsFromAssembly(System.Reflection.Assembly assembly) => this;
             }
             public class EntityTypeBuilder<T> where T : class
             {
@@ -99,10 +109,33 @@ internal static class Code
             }
             public interface IEntityTypeConfiguration<T> where T : class { void Configure(EntityTypeBuilder<T> builder); }
         }
+        namespace Microsoft.Extensions.Logging
+        {
+            public enum LogLevel { Debug, Information }
+            public interface ILogger { bool IsEnabled(LogLevel logLevel); }
+        }
+        namespace FluentValidation
+        {
+            public abstract class AbstractValidator<T> { }
+        }
         namespace MediatR
         {
             public interface INotificationHandler<T> { Task Handle(T notification, CancellationToken cancellationToken); }
             public interface IRequestHandler<TRequest, TResponse> { Task<TResponse> Handle(TRequest request, CancellationToken cancellationToken); }
+            public class MediatRServiceConfiguration { public MediatRServiceConfiguration RegisterServicesFromAssembly(System.Reflection.Assembly assembly) => this; }
+        }
+        namespace Microsoft.Extensions.DependencyInjection
+        {
+            public interface IServiceCollection { }
+            public interface IMvcBuilder { }
+            public static class AssemblyScanExtensions
+            {
+                public static IServiceCollection AddMediatR(this IServiceCollection services, Action<MediatR.MediatRServiceConfiguration> configure) => services;
+                public static IServiceCollection AddValidatorsFromAssembly(this IServiceCollection services, System.Reflection.Assembly assembly, bool includeInternalTypes = false) => services;
+                public static IServiceCollection AddValidatorsFromAssemblyContaining<T>(this IServiceCollection services) => services;
+                public static IServiceCollection AddAutoMapper(this IServiceCollection services, params Type[] types) => services;
+                public static IMvcBuilder AddApplicationPart(this IMvcBuilder builder, System.Reflection.Assembly assembly) => builder;
+            }
         }
         """;
 
@@ -143,6 +176,18 @@ internal static class Code
 
         /// <summary>Whether the library is shipped as a package: the evaluated IsPackable, which is true of a library unless it says not.</summary>
         public bool Packable { get; init; } = true;
+
+        /// <summary>A client program (MAUI, WPF, WebAssembly): the inventory's kind "client".</summary>
+        public bool Client { get; init; }
+
+        /// <summary>A console program: the inventory's kind "console", whose Main is its entry.</summary>
+        public bool Console { get; init; }
+
+        /// <summary>The inventory's target frameworks of the project: none unless the test says.</summary>
+        public string[] Frameworks { get; init; } = [];
+
+        /// <summary>The inventory's package references of the project, as id/version: none unless the test says.</summary>
+        public string[] Packages { get; init; } = [];
     }
 
     public static Project Library(string name, string[] references, params (string File, string Source)[] files) => new(name, false, references, files);
@@ -203,8 +248,13 @@ internal static class Code
         foreach (var project in projects)
         {
             var path = $"{project.Name}/{project.Name}.csproj";
-            document.Projects.Add(new ProjectInfo { Path = path, Name = project.Name, Kind = project.Executable ? "web" : IsTest(project) ? "test" : "library", InSolution = true, IsPackable = project is { Executable: false, Packable: true } });
-            if (project.Executable)
+            document.Projects.Add(new ProjectInfo
+            {
+                Path = path, Name = project.Name, Kind = project.Client ? "client" : project.Console ? "console" : project.Executable ? "web" : IsTest(project) ? "test" : "library", InSolution = true, IsPackable = project is { Executable: false, Packable: true },
+                TargetFrameworks = [.. project.Frameworks],
+                PackageReferences = [.. project.Packages.Select(p => p.Split('/')).Select(p => new PackageInfo { Id = p[0], Requested = p.ElementAtOrDefault(1), Resolved = p.ElementAtOrDefault(1) })],
+            });
+            if (project is { Executable: true, Client: false })
             {
                 document.Hosts.Add(new HostInfo { Service = project.Name, Project = path, Runtime = runtimes.FirstOrDefault(r => r.Host == project.Name).Runtime });
             }

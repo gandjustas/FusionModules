@@ -92,11 +92,27 @@ is — the report's Entries section says where each kind came from:
 
 ## Then decide where the boundaries are
 
-`evaluate` does not propose modules: it measures. The boundaries are the user's to draw, and module
-names become `HOSTINGSTARTUPASSEMBLIES` values, so the boundaries and the names go to the user as
-questions, in the batch at the end of Phase 0. What the evaluation gives to ask with:
+`evaluate` measures; `dotnet modules modularize` (preview; the repository's `docs/modularize.md`)
+proposes. It builds modules from the features the entries serve — a type one feature reaches is
+that feature's vertical, a type several reach is shared — and shows the variants on a front, from
+the code as it is to small modules, on five axes: types to move, contract work, the share of types
+in verticals, modules per entry, modules in cycles. Git's history is a reference column, never an
+axis. Phase 1 is the way to one host; then the steps to the variant chosen, each with its edits and
+its verification. It writes nothing into the solution.
 
-- the cut with the most cohesive links, as a starting point for the modules and their names;
+```bash
+dotnet modules modularize <solution> -o fusion-modules/plan
+```
+
+The variant is the user's to choose, and so is everything under "Yours to decide": the host's
+name, the owner of an entity two verticals reach, the form of each contract. Module names become
+`HOSTINGSTARTUPASSEMBLIES` values: the proposed ones come from namespaces and go to the user as
+questions. Ask in the batch at the end of Phase 0, with the table of variants beside the evaluation.
+`/fusion-modules:modularize` shows the table, waits for the choice and makes the steps one at a
+time.
+
+What the evaluation still gives to ask with, beside the variants:
+
 - every class whose methods fall into groups: a split is a design decision somebody will have to
   live with;
 - every dependency that would have to be inverted to open a cycle: an interface or an event, and

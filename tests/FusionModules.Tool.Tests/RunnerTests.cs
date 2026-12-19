@@ -119,6 +119,10 @@ public class RunnerTests
 
         var topology = Program.ParseTopology(["inventory.json", "catalog-api", "ordering-api", "--pairs"]);
         await Assert.That((topology.Inventory, topology.Hosts.Count, topology.Pairs)).IsEqualTo(("inventory.json", 2, true));
+        await Assert.That(topology.Output).IsNull();
+        await Assert.That(Program.ParseTopology(["inventory.json", "-o", "t.json"]).Output).IsEqualTo("t.json");
+        var both = Program.ParseTopology(["inventory.json", "a", "--output", "t.json", "--pairs"]);
+        await Assert.That((both.Output, both.Pairs, both.Hosts.Count)).IsEqualTo(("t.json", true, 1));
         await Assert.That(Program.Parse([".", "--compare", "before.json"]).Compare).IsEqualTo("before.json");
     }
 
@@ -128,6 +132,9 @@ public class RunnerTests
     [Arguments("compare", new[] { "a.json", "b.json", "--pairs" })]
     [Arguments("topology", new string[0])]
     [Arguments("topology", new[] { "inventory.json", "--pairs", "catalog-api" })]
+    [Arguments("topology", new[] { "inventory.json", "-o" })]
+    [Arguments("topology", new[] { "inventory.json", "-o", "a.json", "b.json" })]
+    [Arguments("topology", new[] { "inventory.json", "-o", "a.json", "--output", "b.json" })]
     public async Task CompareAndTopology_RefuseWhatTheyDoNotTake(string command, string[] args) =>
         await Assert.That(() => command == "compare" ? (object)Program.ParseCompare(args) : Program.ParseTopology(args)).Throws<Program.UsageException>();
 

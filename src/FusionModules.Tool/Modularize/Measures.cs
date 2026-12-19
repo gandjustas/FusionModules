@@ -1,0 +1,256 @@
+namespace FusionModules.Tool.Modularize;
+
+/// <summary>A module of a variant, measured: its size, entries and data, and the project it would live in.</summary>
+internal sealed class ModuleMeasures
+{
+    public required int Types { get; init; }
+
+    public required int Entries { get; init; }
+
+    public required int Entities { get; init; }
+
+    /// <summary>The project holding three in five of its types, the largest module first; null: a new project.</summary>
+    public string? Home { get; init; }
+
+    /// <summary>The modules whose types it names, with how many types of each.</summary>
+    public required SortedDictionary<int, int> DependsOn { get; init; }
+}
+
+/// <summary>
+/// A variant on the axes of design.md section 5 — each one work or risk — and what is shown beside them
+/// without taking part in the front: the checks and the sizes.
+/// </summary>
+internal sealed class VariantMeasures
+{
+    public required List<ModuleMeasures> Modules { get; init; }
+
+    // The axes.
+    /// <summary>Work: types that change project.</summary>
+    public required int Moved { get; init; }
+
+    /// <summary>Work: types verticals name of each other, with what they name of verticals — the contracts to extract.</summary>
+    public required int Extracted { get; init; }
+
+    /// <summary>Work: types of verticals that other modules name — dependencies to turn around.</summary>
+    public required int ToInvert { get; init; }
+
+    public int ContractWork => Extracted + ToInvert;
+
+    /// <summary>Benefit: the share of the placed types that live in a vertical.</summary>
+    public required double VerticalShare { get; init; }
+
+    /// <summary>Risk: how many modules one entry's walk touches, the 95th percentile.</summary>
+    public required double? PerEntryP95 { get; init; }
+
+    /// <summary>Risk: modules in a cycle of names the contract work leaves: an edge all of whose types are extracted or inverted is priced there already.</summary>
+    public required int InCycles { get; init; }
+
+    // Shown, not axes.
+    public required int NewProjects { get; init; }
+
+    public required int? VerticalsWithoutTests { get; init; }
+
+    /// <summary>Entities two verticals or more reach: a decision for a person (O-5).</summary>
+    public required List<int> SharedEntities { get; init; }
+
+    public required int AcrossPrograms { get; init; }
+
+    public required int OverCeiling { get; init; }
+
+    public required int UnderFloor { get; init; }
+
+
+    public bool OnFront { get; set; }
+
+    /// <summary>The axes in the front's order, each to be made small: one to make large counts negative, none counts as 0.</summary>
+    public double[] Axes => [.. Measures.Axes.Select(a => (a.Of(this) ?? 0) * (a.Direction == "max" ? -1 : 1))];
+}
+
+/// <summary>
+/// An axis of the front: its id in the JSON, its column in the Markdown, whether it is made small (min) or large (max), whether it
+/// counts the work of the steps or what the division is for, and its value of a variant.
+/// </summary>
+internal sealed record Axis(string Id, string Name, string Direction, string Means, Func<VariantMeasures, double?> Of, bool Percent = false);
+
+internal static class Measures
+{
+    /// <summary>The five axes, defined once: the front, the JSON and the Markdown read them here.</summary>
+    public static readonly Axis[] Axes =
+    [
+        new("moved", "types moved ↓", "min", "work", m => m.Moved),
+        new("contractWork", "contract work (to extract + to invert) ↓", "min", "work", m => m.ContractWork),
+        new("verticalShare", "types in verticals ↑", "max", "goal", m => m.VerticalShare, Percent: true),
+        new("perEntryP95", "modules per entry, p95 ↓", "min", "goal", m => m.PerEntryP95),
+        new("inCycles", "modules in cycles ↓", "min", "goal", m => m.InCycles),
+    ];
+
+    public static VariantMeasures Of(ConstructionFacts facts, Variant variant)
+    {
+        var (graph, of, modules) = (facts.Graph, variant.Of, variant.Modules);
+        var count = modules.Count;
+        var types = new int[count];
+        var entities = new int[count];
+        foreach (var top in facts.Tops.Where(of.ContainsKey))
+        {
+            types[of[top]]++;
+            entities[of[top]] += facts.Entities.Contains(top) ? 1 : 0;
+        }
+
+        var entries = new int[count];
+        foreach (var entry in facts.Entries.Where(e => of.ContainsKey(e.Top)))
+        {
+            entries[of[entry.Top]]++;
+        }
+
+        var depends = Enumerable.Range(0, count).Select(_ => new SortedSet<int>()).ToArray();
+        var dependsCount = Enumerable.Range(0, count).Select(_ => new SortedDictionary<int, int>()).ToArray();
+        var named = new Dictionary<(int From, int To), HashSet<int>>();
+        var assigned = facts.Pairs.Where(p => of.ContainsKey(p.From) && of.ContainsKey(p.To)).OrderBy(p => p.From).ThenBy(p => p.To).ToList();
+        foreach (var (from, to) in assigned)
+        {
+            var (a, b) = (of[from], of[to]);
+            if (a != b)
+            {
+                depends[a].Add(b);
+                named.GetOrNew((a, b)).Add(to);
+            }
+        }
+
+        foreach (var ((a, b), set) in named)
+        {
+            dependsCount[a][b] = set.Count;
+        }
+
+        bool IsVertical(int m) => modules[m].Kind == "vertical";
+
+        // A module's home: a project holding three in five of its types, the largest module first. A program is the home of
+        // its host only, unless it is a module already (a converted service): a module in the host's project would put it in
+        // every deployment, which is what MOD0004 keeps the host from.
+        // The code as it is moves nothing. Elsewhere a library of the program's own that no module names is the host's code, and stays with it.
+        // A contract library the steps made (X.Contracts or X.ModuleContracts, a library another project references) holds its types
+        // where they belong: they are not left to move, and it is no module's home (found on fitnet, where the second run made it the
+        // home of the module whose context the contracts held, and on MyWarehouse, where a run right after the contracts step did not
+        // know the library yet).
+        var contractLibraries = graph.Projects.Values.Where(p => !p.IsModule && !graph.Mains.ContainsKey(p.Name)
+                && new[] { p.Name, p.AssemblyName }.Any(n => n is "Contracts" or "ModuleContracts" || n.EndsWith(".Contracts", StringComparison.Ordinal) || n.EndsWith(".ModuleContracts", StringComparison.Ordinal))
+                && graph.Projects.Values.Any(q => q.References.Contains(p.Name, StringComparer.Ordinal)))
+            .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        bool MayHold(int m, string project) => !contractLibraries.Contains(project) && ( variant.Id == "now-projects" || modules[m].Kind == "host" || !graph.Mains.ContainsKey(project) || facts.Clients.Contains(project)
+            || (graph.Projects.TryGetValue(project, out var p) && p.IsModule)
+            || (modules[m].Kind == "library" && !named.Keys.Any(k => k.To == m && modules[k.From].Kind != "host")));
+
+        // A horizontal module is named after the project its types are in ("[h] Application"): it keeps that project, before a
+        // vertical with more of its types there takes it and leaves the project's own code to move to a new one.
+        bool NamedAfter(int m, string project) => modules[m].Name == $"[h] {project}";
+        var homes = new Dictionary<int, string>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var candidates = new List<(int Module, string Project, int Count)>();
+        foreach (var byModule in facts.Tops.Where(of.ContainsKey).GroupBy(t => of[t]))
+        {
+            foreach (var byProject in byModule.GroupBy(t => graph[t].Project, StringComparer.Ordinal))
+            {
+                if (byProject.Count() * 5 >= types[byModule.Key] * 3 && MayHold(byModule.Key, byProject.Key))
+                {
+                    candidates.Add((byModule.Key, byProject.Key, byProject.Count()));
+                }
+            }
+        }
+
+        foreach (var (m, project, _) in candidates.OrderByDescending(c => NamedAfter(c.Module, c.Project)).ThenByDescending(c => c.Count).ThenBy(c => c.Module).ThenBy(c => c.Project, StringComparer.Ordinal))
+        {
+            // A program is shared by its host and the libraries of its own that stay with it: all of them are the host's code.
+            var hostsCode = variant.Id != "now-projects" && graph.Mains.ContainsKey(project) && modules[m].Kind is "host" or "library";
+            if (!homes.ContainsKey(m) && (hostsCode || taken.Add(project)))
+            {
+                homes[m] = project;
+            }
+        }
+
+        // The host's code stays where it is: no step moves it, and it was left to move after the last step (fitnet, eShop, VSA).
+        var moved = facts.Tops.Count(t => of.TryGetValue(t, out var m) && modules[m].Kind != "host" && homes.GetValueOrDefault(m) != graph[t].Project && !contractLibraries.Contains(graph[t].Project));
+
+        // Contracts: what verticals name of each other, closed over what that names of verticals; then what the others name of verticals.
+        var verticalPairs = named.Keys.Where(p => IsVertical(p.From) && IsVertical(p.To)).ToList();
+        var extracted = new HashSet<int>(verticalPairs.SelectMany(p => named[p]));
+        var queue = new Queue<int>(extracted.Order());
+        var next = assigned.ToLookup(p => p.From, p => p.To);
+        while (queue.TryDequeue(out var type))
+        {
+            foreach (var to in next[type].Where(t => IsVertical(of[t]) && extracted.Add(t)))
+            {
+                queue.Enqueue(to);
+            }
+        }
+
+        var inverted = named.Where(p => !IsVertical(p.Key.From) && IsVertical(p.Key.To)).SelectMany(p => p.Value).Where(t => !extracted.Contains(t)).ToHashSet();
+        // A cycle the contract work breaks is counted once, there: every merge variant had one on every input, and it told nothing apart.
+        var cycleEdges = depends.SelectMany((set, a) => set.Select(b => (a, b))).Where(e => !named[e].All(t => extracted.Contains(t) || inverted.Contains(t)));
+        var perEntry = facts.Entries.Select(e => (double)e.Tops.Where(of.ContainsKey).Select(t => of[t]).Distinct().Count()).Order().ToArray();
+
+        int? withoutTests = null;
+        if (facts.Analysis.TestSources.Count > 0)
+        {
+            var distance = new int[count];
+            Array.Fill(distance, -1);
+            var tests = new Queue<int>();
+            foreach (var m in facts.TestTops.Where(of.ContainsKey).Select(t => of[t]).Distinct().Order())
+            {
+                distance[m] = 0;
+                tests.Enqueue(m);
+            }
+
+            while (tests.TryDequeue(out var current))
+            {
+                foreach (var n in depends[current].Where(n => distance[n] < 0))
+                {
+                    distance[n] = distance[current] + 1;
+                    tests.Enqueue(n);
+                }
+            }
+
+            withoutTests = Enumerable.Range(0, count).Count(m => IsVertical(m) && distance[m] < 0);
+        }
+
+        var verticalEntries = facts.Entries.Where(e => of.TryGetValue(e.Top, out var m) && IsVertical(m)).ToList();
+        var shared = facts.Entities.Where(of.ContainsKey).Order()
+            .Where(entity => !IsVertical(of[entity]) && verticalEntries.Where(e => e.Tops.Contains(entity)).Select(e => of[e.Top]).Distinct().Count() >= 2).ToList();
+
+        var sizes = types.ToList();
+        return new VariantMeasures
+        {
+            Modules = [.. Enumerable.Range(0, count).Select(m => new ModuleMeasures { Types = types[m], Entries = entries[m], Entities = entities[m], Home = homes.GetValueOrDefault(m), DependsOn = dependsCount[m] })],
+            Moved = moved,
+            Extracted = extracted.Count,
+            ToInvert = inverted.Count,
+            VerticalShare = facts.Tops.Count == 0 ? 0 : (double)Enumerable.Range(0, count).Where(IsVertical).Sum(m => types[m]) / facts.Tops.Count,
+            PerEntryP95 = perEntry.Length == 0 ? null : Footprints.Percentile(perEntry, 0.95),
+            InCycles = Components.Cycles(count, cycleEdges).Nodes,
+            NewProjects = Enumerable.Range(0, count).Count(m => !homes.ContainsKey(m)),
+            VerticalsWithoutTests = withoutTests,
+            SharedEntities = shared,
+            AcrossPrograms = Enumerable.Range(0, count).Count(m => facts.Tops.Where(t => of.TryGetValue(t, out var x) && x == m)
+                .Select(t => facts.ProgramOf.GetValueOrDefault(graph[t].Project)).OfType<string>().Distinct(StringComparer.Ordinal).Count() > 1),
+            OverCeiling = sizes.Count(s => s > facts.Ceiling),
+            UnderFloor = Enumerable.Range(0, count).Count(m => IsVertical(m) && types[m] < facts.Floor),
+        };
+    }
+
+    /// <summary>
+    /// A variant is on the front when no other is as good on every axis and better on one. A variant with a module over the ceiling
+    /// is not a modular one (design.md section 4): it is shown, never on the front, and dominates nothing — else one module of the
+    /// whole application, all of it "vertical", would be the best on every axis but the work.
+    /// </summary>
+    public static void MarkFront(IReadOnlyList<VariantMeasures> rows)
+    {
+        var within = rows.Where(r => r.OverCeiling == 0).ToList();
+        foreach (var row in rows)
+        {
+            var a = row.Axes;
+            row.OnFront = row.OverCeiling == 0 && !within.Any(other =>
+            {
+                var b = other.Axes;
+                return !ReferenceEquals(other, row) && b.Zip(a).All(x => x.First <= x.Second + 1e-12) && b.Zip(a).Any(x => x.First < x.Second - 1e-12);
+            });
+        }
+    }
+}

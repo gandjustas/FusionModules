@@ -43,7 +43,7 @@ internal static class CutMeasures
     /// Which top-level type names which: the links the walk found between the types it reached, and what declarations name (a base type, an
     /// interface, an attribute, and the type arguments of those); and which types the test projects name, by what their code says.
     /// </summary>
-    private static (HashSet<(int From, int To)> Pairs, HashSet<int> Tests) Namings(Analysis analysis)
+    internal static (HashSet<(int From, int To)> Pairs, HashSet<int> Tests) Namings(Analysis analysis)
     {
         var (graph, forest) = (analysis.Graph, analysis.Forest);
         var pairs = new HashSet<(int, int)>();

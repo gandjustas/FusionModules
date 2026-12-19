@@ -141,7 +141,7 @@ public class TopologyTests
             Host("b", ["B"], Service("Shared.IStore", "B.Store", module: "B")),
             Host("c", ["C"], Service("C.IOwn", "C.Own", module: "C")));
 
-        await Assert.That(Topology.Pairs(inventory, []).ToList()).IsEquivalentTo(
+        await Assert.That(Topology.Pairs(inventory, []).Select(pair => pair.Line).ToList()).IsEquivalentTo(
         [
             "a + b: 1 service collision that fails startup",
             "a + c: nothing",
@@ -168,6 +168,77 @@ public class TopologyTests
         await Assert.That(converted.Single(collision => collision.ServiceType == "Carter.ICarterModule").ByModules).IsFalse();
         await Assert.That(converted.Single(collision => collision.ServiceType == "Shared.IStep").ByModules).IsTrue();
         await Assert.That(converted.Single(collision => collision.ServiceType == "Carter.ICarterModule").Sites.Select(site => site.Module)).IsEquivalentTo(new string?[] { null, null });
+    }
+
+    [Test]
+    public async Task TheJson_SaysWhatTheReportSays_WithTheInventorysCollisions()
+    {
+        var report = Topology.Preview(EventLogTwice(), []);
+
+        var json = System.Text.Json.Nodes.JsonNode.Parse(TopologyDocument.Serialize(TopologyDocument.Of("inventory.json", report)))!;
+
+        await Assert.That(json["kind"]!.GetValue<string>()).IsEqualTo("topology");
+        await Assert.That(json["schemaVersion"]!.GetValue<int>()).IsEqualTo(1);
+        await Assert.That(json["failsStartup"]!.GetValue<bool>()).IsTrue();
+        await Assert.That(json["hosts"]!.AsArray().Select(host => host!.GetValue<string>())).IsEquivalentTo(["catalog-api", "ordering-api"]);
+        await Assert.That(json["counts"]!.AsArray().Select(count => count!.GetValue<string>())).IsEquivalentTo(TopologyReport.Counts(report.Collisions));
+        // The same object the inventory writes under "collisions", serialized the same way.
+        await Assert.That(json["collisions"]!.ToJsonString()).IsEqualTo(System.Text.Json.JsonSerializer.SerializeToNode(report.Collisions, JsonFormat.Options)!.ToJsonString());
+        await Assert.That(json["pairs"]).IsNull();
+    }
+
+    [Test]
+    public async Task WithO_TheConsoleAndTheExitCode_AreAsWithout_AndTheFileHasTheReport()
+    {
+        using var fixture = new Fixture(("inventory.json", System.Text.Json.JsonSerializer.Serialize(EventLogTwice(), JsonFormat.Options)));
+        var inventory = fixture["inventory.json"];
+        var file = fixture["out/topology.json"];
+
+        foreach (var pairs in new[] { false, true })
+        {
+            string[] arguments = pairs ? ["topology", inventory, "--pairs"] : ["topology", inventory];
+            var without = await RunToolAsync(arguments);
+            var with = await RunToolAsync([.. arguments, "-o", file]);
+
+            await Assert.That(with.ExitCode).IsEqualTo(without.ExitCode);
+            await Assert.That(with.Output).IsEqualTo(without.Output);
+            await Assert.That(with.Error).IsEqualTo(without.Error);
+            var json = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(file))!;
+            await Assert.That(json["kind"]!.GetValue<string>()).IsEqualTo("topology");
+            if (pairs)
+            {
+                await Assert.That(without.ExitCode).IsEqualTo(0);
+                var pair = json["pairs"]!.AsArray().Single()!;
+                await Assert.That((pair["a"]!.GetValue<string>(), pair["b"]!.GetValue<string>())).IsEqualTo(("catalog-api", "ordering-api"));
+                await Assert.That(without.Output).Contains("catalog-api + ordering-api: " + string.Join(", ", pair["counts"]!.AsArray().Select(count => count!.GetValue<string>())));
+            }
+            else
+            {
+                await Assert.That(without.ExitCode).IsEqualTo(2);
+                await Assert.That(json["failsStartup"]!.GetValue<bool>()).IsTrue();
+            }
+        }
+    }
+
+    private static InventoryDocument EventLogTwice() => Document(
+        Host("catalog-api", ["Catalog.API"], Service("eShop.IIntegrationEventLogService", "eShop.EventLog<Catalog.CatalogContext>", module: "Catalog.API")),
+        Host("ordering-api", ["Ordering.API"], Service("eShop.IIntegrationEventLogService", "eShop.EventLog<Ordering.OrderingContext>", module: "Ordering.API")));
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string[] arguments)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("dotnet") { WorkingDirectory = Path.GetTempPath(), RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        await process.WaitForExitAsync(timeout.Token);
+        return (process.ExitCode, await output, await error);
     }
 
     internal static InventoryDocument Document(params HostInfo[] hosts) => new() { Tool = "test", Hosts = [.. hosts] };
