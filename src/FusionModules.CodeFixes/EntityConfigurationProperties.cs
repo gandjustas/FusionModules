@@ -642,7 +642,7 @@ internal static class EntityConfigurationProperties
         }
 
         var draft = project.AddDocument(fileName, SourceText.From(Render(usings), encoding), document.Folders, prefix is null ? null : prefix + fileName);
-        var unused = await EntityConfigurationSplit.UnusedUsingsAsync(draft, cancellationToken).ConfigureAwait(false);
+        var unused = await ModuleEditing.UnusedUsingsAsync(draft, cancellationToken).ConfigureAwait(false);
         return draft.WithText(SourceText.From(Render(usings.Where(directive => !unused.Contains(directive))), encoding)).Project.Solution;
     }
 

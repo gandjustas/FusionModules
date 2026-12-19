@@ -234,4 +234,38 @@ internal static class ModuleEditing
             ? text.ToString(Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(text.Lines[0].End, text.Lines[0].EndIncludingLineBreak))
             : System.Environment.NewLine;
     }
+
+    /// <summary>
+    /// The usings of a document that the compiler finds unnecessary, or said twice. It reports
+    /// them only where documentation comments are parsed, so the document is read that way.
+    /// </summary>
+    public static async Task<HashSet<string>> UnusedUsingsAsync(Document document, CancellationToken cancellationToken)
+    {
+        var unused = new HashSet<string>(System.StringComparer.Ordinal);
+        if (await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false) is not { Options: CSharpParseOptions options } tree ||
+            await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false) is not { } compilation)
+        {
+            return unused;
+        }
+
+        var parsed = options.DocumentationMode == DocumentationMode.None
+            ? tree.WithRootAndOptions(await tree.GetRootAsync(cancellationToken).ConfigureAwait(false), options.WithDocumentationMode(DocumentationMode.Parse))
+            : tree;
+        if (parsed != tree)
+        {
+            compilation = compilation.ReplaceSyntaxTree(tree, parsed);
+        }
+
+        var root = await parsed.GetRootAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var diagnostic in compilation.GetSemanticModel(parsed).GetDiagnostics(cancellationToken: cancellationToken))
+        {
+            if (diagnostic.Id is "CS8019" or "CS8933" or "CS0105" &&
+                root.FindNode(diagnostic.Location.SourceSpan).FirstAncestorOrSelf<UsingDirectiveSyntax>() is { } directive)
+            {
+                unused.Add(directive.WithoutTrivia().ToString());
+            }
+        }
+
+        return unused;
+    }
 }

@@ -258,8 +258,8 @@ internal static class ProgramToModule
             return solution;
         }
 
-        var before = await UnusedUsingsAsync(original, cancellationToken).ConfigureAwait(false);
-        var after = await UnusedUsingsAsync(changed, cancellationToken).ConfigureAwait(false);
+        var before = await ModuleEditing.UnusedUsingsAsync(original, cancellationToken).ConfigureAwait(false);
+        var after = await ModuleEditing.UnusedUsingsAsync(changed, cancellationToken).ConfigureAwait(false);
         var unused = root.Usings
             .Where(directive => directive.GlobalKeyword.IsKind(SyntaxKind.None) && after.Contains(Key(directive)) && !before.Contains(Key(directive)))
             .ToList();
@@ -280,41 +280,6 @@ internal static class ProgramToModule
         return solution.WithDocumentText(original.Id, SourceText.From(text, encoding));
 
         static string Key(UsingDirectiveSyntax directive) => directive.WithoutTrivia().ToString();
-    }
-
-    /// <summary>
-    /// The usings of a document the compiler finds unnecessary (CS8019). It reports them only where
-    /// documentation comments are parsed — a <c>cref</c> may be what uses one — so the document is
-    /// read that way for the question.
-    /// </summary>
-    private static async Task<HashSet<string>> UnusedUsingsAsync(Document document, CancellationToken cancellationToken)
-    {
-        var unused = new HashSet<string>(System.StringComparer.Ordinal);
-        if (await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false) is not { Options: CSharpParseOptions options } tree ||
-            await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false) is not { } compilation)
-        {
-            return unused;
-        }
-
-        var parsed = options.DocumentationMode == DocumentationMode.None
-            ? tree.WithRootAndOptions(await tree.GetRootAsync(cancellationToken).ConfigureAwait(false), options.WithDocumentationMode(DocumentationMode.Parse))
-            : tree;
-        if (parsed != tree)
-        {
-            compilation = compilation.ReplaceSyntaxTree(tree, parsed);
-        }
-
-        var root = await parsed.GetRootAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var diagnostic in compilation.GetSemanticModel(parsed).GetDiagnostics(cancellationToken: cancellationToken))
-        {
-            if (diagnostic.Id == "CS8019" &&
-                root.FindNode(diagnostic.Location.SourceSpan).FirstAncestorOrSelf<UsingDirectiveSyntax>() is { } directive)
-            {
-                unused.Add(directive.WithoutTrivia().ToString());
-            }
-        }
-
-        return unused;
     }
 
     private static async Task<Solution> ConvertCoreAsync(Document document, CancellationToken cancellationToken)
