@@ -125,6 +125,71 @@ internal sealed class ProgramParts
         return first;
     }
 
+    /// <summary>Whether the statement's first call has more calls chained after it: <c>app.UseRouting().UseStaticFiles()</c>.</summary>
+    public static bool Chained(StatementSyntax statement) =>
+        FirstCall(statement) is { Parent: MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } };
+
+    /// <summary>
+    /// The program's text with each chain of middleware on the application in its pipeline — <c>app.UseRouting().UseStaticFiles();</c>,
+    /// itself or in an if's blocks — as one statement a call, each at its own line: <c>app.UseRouting(); app.UseStaticFiles();</c>.
+    /// Each <c>Use…</c> returns the builder it was called on, so the calls are the same middleware in the same order; join then
+    /// sees each, where it saw the first only and dropped the rest with it (UseRouting, which the host's UseModuleRouting() makes,
+    /// took UseStaticFiles away). A chain with any call not <c>Use…</c> stays as it is.
+    /// </summary>
+    public static string SplitPipelineChains(string file, string text)
+    {
+        var (parts, _, _) = Parse(file, text);
+        if (parts is null)
+        {
+            return text;
+        }
+
+        var changes = new List<Microsoft.CodeAnalysis.Text.TextChange>();
+        foreach (var statement in parts.Pipeline.SelectMany<StatementSyntax, StatementSyntax>(statement => statement is IfStatementSyntax
+                     ? statement.DescendantNodesAndSelf(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)).OfType<ExpressionStatementSyntax>()
+                     : [statement]))
+        {
+            if (statement is not ExpressionStatementSyntax { Expression: InvocationExpressionSyntax outer })
+            {
+                continue;
+            }
+
+            var calls = new List<(MemberAccessExpressionSyntax Access, InvocationExpressionSyntax Call)>();
+            ExpressionSyntax? expression = outer;
+            while (expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } invocation)
+            {
+                calls.Add((access, invocation));
+                expression = access.Expression;
+            }
+
+            if (calls.Count < 2 || expression is not IdentifierNameSyntax { Identifier.ValueText: var receiver } || receiver != parts.App ||
+                !calls.All(item => item.Access.Name.Identifier.ValueText.StartsWith("Use", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            calls.Reverse();
+            var split = new System.Text.StringBuilder(parts.App).Append('.');
+            for (var i = 0; i < calls.Count; i++)
+            {
+                var (access, call) = calls[i];
+                if (i > 0)
+                {
+                    // Between two calls: the first's comments and line break, then the second's indentation where the dot had it.
+                    var between = calls[i - 1].Call.ArgumentList.GetTrailingTrivia().ToFullString() + access.OperatorToken.LeadingTrivia.ToFullString();
+                    split.Append(';').Append(between.Length == 0 ? " " : between).Append(parts.App).Append('.');
+                }
+
+                split.Append(access.Name.WithoutTrivia().ToFullString())
+                    .Append(i == calls.Count - 1 ? call.ArgumentList.ToString() : call.ArgumentList.WithoutTrailingTrivia().ToFullString());
+            }
+
+            changes.Add(new Microsoft.CodeAnalysis.Text.TextChange(outer.Span, split.ToString()));
+        }
+
+        return changes.Count == 0 ? text : Microsoft.CodeAnalysis.Text.SourceText.From(text).WithChanges(changes).ToString();
+    }
+
     /// <summary>The method a statement calls first — <c>app.UseRouting()</c> is UseRouting, <c>builder.Services.AddX().AddY()</c> is AddX —; null when it calls none.</summary>
     public static string? Called(StatementSyntax statement)
     {

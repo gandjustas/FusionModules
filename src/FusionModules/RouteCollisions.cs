@@ -135,8 +135,9 @@ internal static class RouteCollisions
             endpoint.Order.ToString(System.Globalization.CultureInfo.InvariantCulture),
             Template(endpoint.RoutePattern, forMatching: true),
             string.Join(",", required),
-            string.Join(",", hosts.Order(StringComparer.OrdinalIgnoreCase)),
-            string.Join(",", accepts.Order(StringComparer.OrdinalIgnoreCase)));
+            // Host names and media types are case-insensitive, to the matcher as to HTTP: API.example.com is api.example.com.
+            string.Join(",", hosts.Select(host => host.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)),
+            string.Join(",", accepts.Select(type => type.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)));
     }
 
     /// <summary>
