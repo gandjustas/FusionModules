@@ -22,6 +22,12 @@ internal sealed class ModulesOptionsExtension(IReadOnlyList<Assembly> modules, b
     /// <summary>The module set as one string: part of the model cache key.</summary>
     public string Fingerprint { get; } = string.Join(';', modules.Select(module => module.GetName().Name));
 
+    /// <summary>
+    /// What tells the model apart in its cache key: the module set, and whether the model is checked — a model built with the
+    /// check off records no owners and is never checked, and a host with it on must not get that one from the cache.
+    /// </summary>
+    public string ModelKey => Checks ? Fingerprint : Fingerprint + "|unchecked";
+
     public DbContextOptionsExtensionInfo Info => _info ??= new ExtensionInfo(this);
 
     // The module set changes the model, not the services: the cache key factory is put in place by

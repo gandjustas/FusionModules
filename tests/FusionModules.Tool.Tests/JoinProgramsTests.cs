@@ -111,6 +111,54 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task AChainOfMiddleware_AfterACallTheHostMakesOnce_KeepsTheRestOfTheChain_ItselfAndInABlock()
+    {
+        // app.UseRouting().UseStaticFiles(): join dropped the statement for its first call, UseStaticFiles with it, and said nothing.
+        static string Service(string pipeline) => $"var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n{pipeline}\napp.Run();\n";
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Basket/Program.cs", Service("app.UseRouting().UseStaticFiles();\napp.UseHttpsRedirection()\n    .UseCors(\"basket\") // its own policy\n    .UseResponseCaching();")),
+            ("Order/Program.cs", Service("if (app.Environment.IsDevelopment())\n{\n    app.UseSwagger().UseSwaggerUI();\n    app.UseDeveloperExceptionPage().UseDatabaseErrorPage();\n}")));
+
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket"), Module("Order")]));
+        var text = overlay.Text(fixture["Host/Program.cs"])!.Replace("\r\n", "\n");
+
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(text).Contains("app.UseStaticFiles();").And.DoesNotContain("UseRouting");
+        await Assert.That(text).Contains("app.UseCors(\"basket\");").And.Contains("app.UseResponseCaching();");
+        await Assert.That(text.IndexOf("app.UseCors(", StringComparison.Ordinal)).IsLessThan(text.IndexOf("app.UseResponseCaching();", StringComparison.Ordinal));
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"UseHttpsRedirection\(")).IsEqualTo(1);
+        await Assert.That(text).Contains("app.UseSwaggerUI();").And.Contains("app.UseDatabaseErrorPage();");
+    }
+
+    [Test]
+    public async Task AChainAfterACallTheHostMakesOnce_ThatIsNotMiddlewareOnly_IsAProblemAtItsLine_NotADroppedChain()
+    {
+        static string Service(string pipeline) => $"var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n{pipeline}\napp.Run();\n";
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Basket/Program.cs", Service("app.UseRouting().Run(context => Task.CompletedTask);")),
+            ("Order/Program.cs", Service("if (app.Environment.IsDevelopment())\n{\n    app.UseSwagger().Run(context => Task.CompletedTask);\n}")));
+
+        var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket"), Module("Order")]));
+        var chains = report.Problems.Where(problem => problem.Code == "pipeline-chain").ToList();
+
+        await Assert.That(held).IsFalse();
+        await Assert.That(chains.Select(problem => $"{problem.File}:{problem.Line}")).IsEquivalentTo(["Basket/Program.cs:3", "Order/Program.cs:5"])
+            .Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+    }
+
+    [Test]
+    public async Task SplitPipelineChains_IsOneStatementACall_AtEachCallsLine_OnlyForUseCallsOnTheApplication()
+    {
+        const string program = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddA().AddB();\nvar app = builder.Build();\napp.UseRouting().UseStaticFiles();\napp.UseA()\n   .UseB(x => x.C().D()); // b\napp.MapGet(\"/\", () => 1).RequireAuthorization();\nother.UseA().UseB();\napp.Run();\n";
+
+        var split = ProgramParts.SplitPipelineChains("Program.cs", program);
+
+        await Assert.That(split).IsEqualTo("var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddA().AddB();\nvar app = builder.Build();\napp.UseRouting(); app.UseStaticFiles();\napp.UseA();\n   app.UseB(x => x.C().D()); // b\napp.MapGet(\"/\", () => 1).RequireAuthorization();\nother.UseA().UseB();\napp.Run();\n");
+    }
+
+    [Test]
     public async Task APackagesCall_IsIdempotent_TwoAddCarterOne_TwoAddMassTransitBoth()
     {
         // Rule 11: run-aspnetcore's AddCarter() in each program; simple-store's AddMassTransit, configured each its own way.

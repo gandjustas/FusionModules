@@ -117,7 +117,8 @@ internal sealed partial class Joiner
                 continue;
             }
 
-            var programText = OwnBuilderText(program, out var refused);
+            // app.UseRouting().UseStaticFiles(): one statement a call, so that what the host makes once drops that call, not the chain.
+            var programText = ProgramParts.SplitPipelineChains(program, OwnBuilderText(program, out var refused));
             programTexts[Path.GetFullPath(program)] = programText;
             if (refused)
             {
@@ -181,6 +182,14 @@ internal sealed partial class Joiner
                         foreach (var inner in block.Statements)
                         {
                             var innerName = ProgramParts.Called(inner);
+                            if (innerName is not null && (ProgramParts.ModuleRouting.Contains(innerName) || ProgramParts.OncePerPipeline.Contains(innerName)) && ProgramParts.Chained(inner))
+                            {
+                                Problem("program", Relative(program), $"{Normalize(inner.ToString())} chains calls after {innerName}, which the host's pipeline makes once: dropping {innerName} would drop them too", "pipeline-chain", ProgramParts.Line(inner),
+                                    doing: $"Write each call of the chain at {Relative(program)}:{ProgramParts.Line(inner).ToString(CultureInfo.InvariantCulture)} as a statement of its own on {parts.App}; then run join again.");
+                                held = false;
+                                continue;
+                            }
+
                             if (innerName is not null && (ProgramParts.ModuleRouting.Contains(innerName) || (ProgramParts.OncePerPipeline.Contains(innerName) && !called.Add(innerName))))
                             {
                                 continue;
@@ -317,6 +326,16 @@ internal sealed partial class Joiner
                             held = false;
                             continue;
                         }
+                    }
+
+                    // A call the host makes once, with calls chained after it that are not middleware of the application's — they
+                    // would go with it, and join cannot tell what they return: the owner splits the chain.
+                    if (name is not null && (ProgramParts.ModuleRouting.Contains(name) || ProgramParts.OncePerPipeline.Contains(name)) && ProgramParts.Chained(statement))
+                    {
+                        Problem("program", Relative(program), $"{Normalize(statement.ToString())} chains calls after {name}, which the host's pipeline makes once: dropping {name} would drop them too", "pipeline-chain", ProgramParts.Line(statement),
+                            doing: $"Write each call of the chain at {origin} as a statement of its own on {parts.App}; then run join again.");
+                        held = false;
+                        continue;
                     }
 
                     // The host routes the modules once: its own UseModuleRouting(), or the one join adds.

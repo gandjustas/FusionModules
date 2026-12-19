@@ -267,6 +267,26 @@ public class TableOwnershipTests
         await Assert.That(exception!.Message).DoesNotContain("MOD0017");
     }
 
+    [Test]
+    public async Task OneContextType_CheckedAndNot_IsTwoModels_NotTheFirstOnesFromTheCache()
+    {
+        // The switch was not in the model cache key: a host with the check off built the model first, and a host of the same
+        // context type and modules with it on got that model, never checked.
+        static IConfiguration Registry(bool checks) => new ConfigurationBuilder()
+            .AddInMemoryCollection(ModuleBase.CreateModuleRegistry(LegacyModule))
+            .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { ["FusionModules:RuntimeTopologyChecks"] = checks ? "true" : "false" })
+            .Build();
+        using var uncheckedContext = Create<SwitchedContext>(options => options.UseModules(Registry(checks: false)).CheckModuleTableOwners());
+        using var checkedContext = Create<SwitchedContext>(options => options.UseModules(Registry(checks: true)).CheckModuleTableOwners());
+
+        var uncheckedModel = uncheckedContext.Model;
+        var checkedModel = checkedContext.Model;
+
+        await Assert.That(uncheckedContext.GetModuleSetKey()).IsEqualTo(LegacyModule + "|unchecked");
+        await Assert.That(checkedContext.GetModuleSetKey()).IsEqualTo(LegacyModule);
+        await Assert.That(ReferenceEquals(uncheckedModel, checkedModel)).IsFalse();
+    }
+
     private static TContext Create<TContext>(Action<DbContextOptionsBuilder<TContext>> configure)
         where TContext : DbContext
     {
@@ -297,6 +317,11 @@ internal sealed class UncheckedByDefaultContext(DbContextOptions<UncheckedByDefa
 }
 
 internal sealed class UncheckedContext(DbContextOptions<UncheckedContext> options) : DbContext(options)
+{
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.ApplyModuleConfigurations(this);
+}
+
+internal sealed class SwitchedContext(DbContextOptions<SwitchedContext> options) : DbContext(options)
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.ApplyModuleConfigurations(this);
 }

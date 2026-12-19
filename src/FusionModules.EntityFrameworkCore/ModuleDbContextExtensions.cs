@@ -13,7 +13,11 @@ public static class ModuleDbContextExtensions
     /// null for a context that did not call <c>UseModules</c>.
     /// </summary>
     /// <param name="context">The context.</param>
-    /// <returns>The modules' names in the order their configurations are applied, separated by <c>;</c>.</returns>
+    /// <returns>
+    /// The modules' names in the order their configurations are applied, separated by <c>;</c>, followed by <c>|unchecked</c>
+    /// when <c>FusionModules:RuntimeTopologyChecks=false</c> turns the model's check of table owners off: the same module set,
+    /// checked and not, is two models.
+    /// </returns>
     /// <remarks>
     /// <c>UseModules</c> replaces EF Core's <c>IModelCacheKeyFactory</c> with one whose key includes the
     /// module set. A context that replaces the factory itself — a schema per tenant — replaces that one
@@ -28,6 +32,6 @@ public static class ModuleDbContextExtensions
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return context.GetService<IDbContextOptions>().FindExtension<ModulesOptionsExtension>()?.Fingerprint;
+        return context.GetService<IDbContextOptions>().FindExtension<ModulesOptionsExtension>()?.ModelKey;
     }
 }

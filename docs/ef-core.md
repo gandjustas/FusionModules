@@ -88,7 +88,8 @@ loads.
   One options extension is kept per module set, so building the options for every scope costs
   next to nothing.
 - **It replaces EF Core's `IModelCacheKeyFactory`** with one whose key is the context type, the
-  module set and the design-time flag. EF Core caches a model per context type, so without it a
+  module set (with whether `FusionModules:RuntimeTopologyChecks` leaves the table-owner check on)
+  and the design-time flag. EF Core caches a model per context type, so without it a
   second host in the same process, as in any integration-test assembly, silently gets the first
   one's tables. A context that replaces `IModelCacheKeyFactory` itself — for a schema per tenant,
   say — replaces this one too, whichever `ReplaceService` comes last; its key then has to include

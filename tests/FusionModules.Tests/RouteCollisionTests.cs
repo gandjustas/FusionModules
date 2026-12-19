@@ -104,6 +104,27 @@ public class RouteCollisionTests
     }
 
     [Test]
+    public async Task HostsAndContentTypes_DifferingInCaseOnly_AreOneRoute()
+    {
+        // Host names and media types are case-insensitive: the matcher sends a request for api.example.com to both.
+        var result = await StartAsync(
+            new MappingModule("/orders", "POST", CoreLib(), host: "API.example.com", accepts: "Application/JSON"),
+            new MappingModule("/orders", "POST", UriAssembly(), host: "api.example.com", accepts: "application/json"));
+
+        await Assert.That(Warning(result)).Contains("POST /orders (System.Private.CoreLib, System.Private.Uri)");
+    }
+
+    [Test]
+    public async Task DifferentHosts_AreDifferentRoutes()
+    {
+        var result = await StartAsync(
+            new MappingModule("/orders", "GET", CoreLib(), host: "api.example.com"),
+            new MappingModule("/orders", "GET", UriAssembly(), host: "admin.example.com"));
+
+        await Assert.That(Warning(result)).IsNull();
+    }
+
+    [Test]
     public async Task OneOwnersTwoEndpoints_AreNotAModuleCollision()
     {
         // A bug, but not one the merge made.
@@ -196,18 +217,20 @@ public class RouteCollisionTests
             });
     }
 
-    private sealed class MappingModule(string pattern, string? method, Delegate handler) : ModuleBase
+    private sealed class MappingModule(string pattern, string? method, Delegate handler, string? host = null, string? accepts = null) : ModuleBase
     {
         protected override void Configure(IApplicationBuilder app) =>
             app.UseEndpoints(endpoints =>
             {
-                if (method is null)
+                var endpoint = method is null ? endpoints.Map(pattern, handler) : endpoints.MapMethods(pattern, [method], handler);
+                if (host is not null)
                 {
-                    endpoints.Map(pattern, handler);
+                    endpoint.RequireHost(host);
                 }
-                else
+
+                if (accepts is not null)
                 {
-                    endpoints.MapMethods(pattern, [method], handler);
+                    endpoint.WithMetadata(new Microsoft.AspNetCore.Http.Metadata.AcceptsMetadata([accepts]));
                 }
             });
     }
