@@ -128,15 +128,7 @@ internal sealed class ProgramParts
     /// <summary>The method a statement calls first — <c>app.UseRouting()</c> is UseRouting, <c>builder.Services.AddX().AddY()</c> is AddX —; null when it calls none.</summary>
     public static string? Called(StatementSyntax statement)
     {
-        var expression = statement is ExpressionStatementSyntax { Expression: var value } ? value is AwaitExpressionSyntax awaited ? awaited.Expression : value : null;
-        InvocationExpressionSyntax? first = null;
-        while (expression is InvocationExpressionSyntax invocation)
-        {
-            first = invocation;
-            expression = invocation.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
-        }
-
-        return first?.Expression switch
+        return FirstCall(statement)?.Expression switch
         {
             MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
             IdentifierNameSyntax name => name.Identifier.ValueText,
