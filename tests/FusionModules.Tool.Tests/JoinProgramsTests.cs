@@ -159,6 +159,69 @@ public class JoinProgramsTests
     }
 
     [Test]
+    [Arguments("if (dev)\n    app.UseRouting().UseStaticFiles();\n", "if (dev)\n    { app.UseRouting(); app.UseStaticFiles(); }\n")]
+    [Arguments("if (dev) app.UseA().UseB(); else app.UseC().UseD();\n", "if (dev) { app.UseA(); app.UseB(); } else { app.UseC(); app.UseD(); }\n")]
+    [Arguments("if (a)\n    if (b)\n        app.UseA().UseB();\n", "if (a)\n    if (b)\n        { app.UseA(); app.UseB(); }\n")]
+    [Arguments("if (a) app.UseA();\nelse if (b) app.UseB().UseC();\n", "if (a) app.UseA();\nelse if (b) { app.UseB(); app.UseC(); }\n")]
+    [Arguments("if (a)\n{\n    if (b) app.UseA().UseB();\n    app.UseC().UseD();\n}\n", "if (a)\n{\n    if (b) { app.UseA(); app.UseB(); }\n    app.UseC(); app.UseD();\n}\n")]
+    public async Task SplitPipelineChains_UnderAConditionWithoutBraces_KeepsEveryCallUnderIt(string pipeline, string expected)
+    {
+        // A chain that is an if's statement: split as text, its second call was outside the condition.
+        static string Program(string body) => $"var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\nvar dev = app.Environment.IsDevelopment();\n{body}app.Run();\n";
+
+        var split = ProgramParts.SplitPipelineChains("Program.cs", Program(pipeline));
+
+        await Assert.That(split).IsEqualTo(Program(expected));
+    }
+
+    [Test]
+    public async Task SplitPipelineChains_AfterAUseThatReturnsAnotherBuilder_LeavesTheChain()
+    {
+        const string program = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseTenant().UseA();\napp.UseB().UseC();\napp.Run();\n";
+
+        var split = ProgramParts.SplitPipelineChains("Program.cs", program, name => name != "UseTenant");
+
+        await Assert.That(split).IsEqualTo("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseTenant().UseA();\napp.UseB(); app.UseC();\napp.Run();\n");
+    }
+
+    [Test]
+    public async Task AChainUnderADevelopmentConditionWithoutBraces_StaysUnderIt_InTheHost()
+    {
+        static string Service(string pipeline) => $"var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n{pipeline}\napp.Run();\n";
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Basket/Program.cs", Service("if (app.Environment.IsDevelopment())\n    app.UseRouting().UseStaticFiles();")));
+
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket")]));
+        var text = overlay.Text(fixture["Host/Program.cs"])!.Replace("\r\n", "\n");
+        var all = string.Join("\n", overlay.All().Where(item => item.Path.EndsWith(".cs", StringComparison.Ordinal)).Select(item => item.Text.Replace("\r\n", "\n")));
+
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(all).DoesNotContain("UseRouting");
+        // UseStaticFiles only under the condition: no statement of its own outside the if.
+        await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(all, @"IsDevelopment\(\)\)\s*\{\s*\w+\.UseStaticFiles\(\);\s*\}")).IsTrue().Because(all);
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(all, @"UseStaticFiles\(")).IsEqualTo(1).Because(all);
+    }
+
+    [Test]
+    public async Task TheSolutionsOwnUse_ThatReturnsAnotherBuilder_KeepsItsChain_AndIsAProblemAfterACallTheHostMakesOnce()
+    {
+        static string Service(string pipeline) => $"var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n{pipeline}\napp.Run();\n";
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Basket/Tenancy.cs", "public static class Tenancy\n{\n    public static TenantBuilder UseTenant(this IApplicationBuilder app) => new(app);\n}\n"),
+            ("Basket/Program.cs", Service("app.UseRouting().UseTenant().UseRules();")));
+
+        var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket")]));
+
+        // UseTenant hands back a TenantBuilder, so UseRules is not on the application and the chain is not split; it
+        // starts with UseRouting, which the host makes once: a problem at its line, not UseRules dropped or moved alone.
+        await Assert.That(held).IsFalse();
+        await Assert.That(report.Problems.Select(problem => $"{problem.Code} {problem.File}:{problem.Line}")).Contains("pipeline-chain Basket/Program.cs:3")
+            .Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+    }
+
+    [Test]
     public async Task APackagesCall_IsIdempotent_TwoAddCarterOne_TwoAddMassTransitBoth()
     {
         // Rule 11: run-aspnetcore's AddCarter() in each program; simple-store's AddMassTransit, configured each its own way.

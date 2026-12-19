@@ -134,9 +134,14 @@ internal sealed class ProgramParts
     /// itself or in an if's blocks — as one statement a call, each at its own line: <c>app.UseRouting(); app.UseStaticFiles();</c>.
     /// Each <c>Use…</c> returns the builder it was called on, so the calls are the same middleware in the same order; join then
     /// sees each, where it saw the first only and dropped the rest with it (UseRouting, which the host's UseModuleRouting() makes,
-    /// took UseStaticFiles away). A chain with any call not <c>Use…</c> stays as it is.
+    /// took UseStaticFiles away). A chain with any call not <c>Use…</c> stays as it is, and so does one with a <c>Use…</c>
+    /// that <paramref name="returnsItsBuilder"/> says returns something other than the builder it was called on — the
+    /// solution's own <c>UseX</c> that hands back another builder: there the next call is not on the application.
+    /// A chain that is an <c>if</c>'s or an <c>else</c>'s statement without braces becomes a block of its calls:
+    /// <c>if (dev) app.UseRouting().UseStaticFiles();</c> is <c>if (dev) { app.UseRouting(); app.UseStaticFiles(); }</c>,
+    /// not a second call outside the condition.
     /// </summary>
-    public static string SplitPipelineChains(string file, string text)
+    public static string SplitPipelineChains(string file, string text, Func<string, bool>? returnsItsBuilder = null)
     {
         var (parts, _, _) = Parse(file, text);
         if (parts is null)
@@ -163,7 +168,8 @@ internal sealed class ProgramParts
             }
 
             if (calls.Count < 2 || expression is not IdentifierNameSyntax { Identifier.ValueText: var receiver } || receiver != parts.App ||
-                !calls.All(item => item.Access.Name.Identifier.ValueText.StartsWith("Use", StringComparison.Ordinal)))
+                !calls.All(item => item.Access.Name.Identifier.ValueText.StartsWith("Use", StringComparison.Ordinal)) ||
+                (returnsItsBuilder is not null && !calls.Skip(1).All(item => returnsItsBuilder(item.Access.Name.Identifier.ValueText))))
             {
                 continue;
             }
@@ -182,6 +188,13 @@ internal sealed class ProgramParts
 
                 split.Append(access.Name.WithoutTrivia().ToFullString())
                     .Append(i == calls.Count - 1 ? call.ArgumentList.ToString() : call.ArgumentList.WithoutTrailingTrivia().ToFullString());
+            }
+
+            // The statement of an if, an else or a loop without braces: the calls stay under it only inside a block.
+            if (statement.Parent is not (BlockSyntax or GlobalStatementSyntax or SwitchSectionSyntax))
+            {
+                changes.Add(new Microsoft.CodeAnalysis.Text.TextChange(statement.Span, "{ " + split.Append("; }").ToString()));
+                continue;
             }
 
             changes.Add(new Microsoft.CodeAnalysis.Text.TextChange(outer.Span, split.ToString()));
