@@ -706,6 +706,25 @@ What `evaluate` does not see, and what its numbers do not prove.
   with its earlier self.
 - **The links that hold a cycle are an approximation.** A set, not the lightest.
 
+**What the history of a migration showed** ([experiment B](experiments/eshop.md#b-the-measures-along-the-manual-migration),
+evaluate at each of the 37 commits of eShop's manual migration to modules)
+- **Calls between processes are not links.** Services that call each other over HTTP, gRPC or a
+  broker look loosely coupled: the step that made those calls in-process raised the coupling of
+  the projects from 7.0 % to 8.4 % and lowered the cohesive links from 25.3 % to 23.0 %, while the
+  design did not get worse — the coupling was there and became visible. Compare a distributed
+  solution with its joined self only for what the join did not change; from the join on, the
+  history compares like with like.
+- **The propagation cost is a share of the types reached.** Removing code that was internal to
+  modules (MediatR's handlers, the event bus) took the types from 401 to 270 and raised the cost
+  from 1.69 % to 1.83 %: fewer types, the same links between the parts. Read it with the type count.
+- **The cohesive links fall when internal code goes.** The same removals took the share of links
+  inside projects from 24 % to 18.5 % while the coupling went down too (8.6 % to 5.6 %): a share
+  of the links, not a grade. A step that removes code is judged by the coupling and the radius,
+  which moved the right way (largest radius 10 to 9 projects, mean 2.7 to 2.0).
+- **Without an inventory, wiring is not code that runs.** The five first steps moved the services'
+  wiring into modules; `--no-inventory` saw no change at all. With an inventory a module's
+  `ConfigureServices` is an entry.
+
 **What the cut is**
 - **The cut is the best the tree allows, not the best there is.** Its modules are projects,
   folders, files and types the code already has; code that belongs together in different folders

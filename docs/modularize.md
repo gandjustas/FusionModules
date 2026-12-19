@@ -220,3 +220,20 @@ entry moves: the step has an `entry-…` decide for it.
   a message) is yours.
 - The steps are checked by their verification, not by the tool: a deviation from what a step
   predicts is a stop, not a fix-and-go-on.
+
+What [experiment A](experiments/eshop.md#a-the-boundaries-modularize-finds) showed on eShop:
+- **It splits finer than a team does.** Its modules stay inside the services' boundaries (no
+  proposed module crosses two services at the starting commit), but each service comes out as two
+  to five modules — the entries of one folder or file, with the libraries they share — and the
+  merges stop at 24 modules or more where the manual migration has seven. Modules of one service
+  are read as one candidate, merged by hand.
+- **A boundary the calls do not demand is not proposed.** Code that only one module's entries reach
+  goes with that module: eShop's payment service, called only by the order worker through a
+  contract, is proposed inside the worker's module; the checkout pages and Ordering's API, which
+  only they call, are one vertical. A boundary kept for another reason — a gateway, an owner, a
+  deployment — is the code as it is, or a declared one (0.11).
+- **Every program is a service to join.** A program meant to stay its own process (eShop's
+  WebhookClient, a demo client) is in phase 1 all the same; leave it out of `join` by hand.
+- **What the code as it is gets right, it says.** At the joined stages of the manual migration no
+  variant built from the features was on the front: the seven modules were as good as any on every
+  axis.

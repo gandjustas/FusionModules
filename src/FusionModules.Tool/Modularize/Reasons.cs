@@ -135,7 +135,7 @@ internal static class Reasons
         {
             Why = module.Kind switch
             {
-                "vertical" => $"its {Count(entries.Count, "entry", "entries")} reach {Count(own, "type")} no other module's entries reach" + (shared.Count > 0 ? $"; {Count(shared.Count, "type")} of it other modules use too" : ""),
+                "vertical" => $"its {Count(entries.Count, "entry", "entries")} {(entries.Count == 1 ? "reaches" : "reach")} {Count(own, "type")} no other module's entries reach" + (shared.Count > 0 ? $"; {Count(shared.Count, "type")} of it other modules use too" : ""),
                 "horizontal-module" => $"code the entries of {Count(sharedWith, "other module")} use, kept together by the project it is in",
                 "host" => "the program's own code: its cross-cutting entries (authentication, middleware, filters) and its wiring stay in the host",
                 _ => $"code the features use that holds no entry of its own: a library {Count(sharedWith, "module")} reference",

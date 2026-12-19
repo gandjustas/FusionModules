@@ -28,6 +28,8 @@ names answer "Unknown command" in the installed tool until the next release.
 - `--format html`: one page, offline, with the report inside it — graph, matrix, change impact,
   modules with their reasons, steps.
 - The JSON reports' schemas in [schemas/](schemas), checked against the reports the tests make.
+- [docs/experiments/eshop.md](docs/experiments/eshop.md): `modularize` against eShop's manual migration,
+  and `evaluate` at each of its 37 commits; what they showed is in the commands' Known limits.
 
 ### Changed
 
@@ -48,6 +50,10 @@ names answer "Unknown command" in the installed tool until the next release.
 - `join`: the method a statement calls first is read from its first call; central package versions
   are read in one place.
 - `evaluate`: an MVC controller's entries are its actions, not a filter.
+- `modularize`: a module grouped from a project's root folder is no longer named with a trailing
+  dot (`eShop.EventBusRabbitMQ.`); a module whose types are in a framework's namespace
+  (`Microsoft.AspNetCore.Hosting`) is named by its folder, and modules of the same name in
+  different projects by their project (`Identity.API.Extensions`) before a number.
 - The first two samples' READMEs run: their hosts multi-target, and `dotnet run` needs `-f`.
 
 ## 0.7.0 — 2026-12-17
