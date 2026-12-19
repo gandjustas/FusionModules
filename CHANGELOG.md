@@ -36,6 +36,9 @@ names answer "Unknown command" in the installed tool until the next release.
 - `join`: the method a statement calls first is read from its first call; central package versions
   are read in one place.
 - `evaluate`: an MVC controller's entries are its actions, not a filter.
+- `convert`: a solution whose restore fails, leaving FusionModules unresolved in its services, is a
+  failure (exit 2) that names the restore's errors; before, every service was "not taken — the
+  project does not reference FusionModules" and convert exited 0.
 - The first two samples' READMEs run: their hosts multi-target, and `dotnet run` needs `-f`.
 
 ## 0.7.0 — 2026-12-17
