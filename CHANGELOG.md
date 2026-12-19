@@ -1,0 +1,89 @@
+# Changelog
+
+Every package — FusionModules, FusionModules.EntityFrameworkCore, FusionModules.Testing and
+FusionModules.Tool — is released together, at one version. The rules of each release are in
+[AnalyzerReleases.Shipped.md](src/FusionModules.Analyzers/AnalyzerReleases.Shipped.md), the public
+API in each project's `PublicAPI.Shipped.txt`. Releases and their packages:
+[GitHub releases](https://github.com/gandjustas/FusionModules/releases).
+
+What is under **Unreleased** is on `master` and not on nuget.org yet: the commands and options it
+names answer "Unknown command" in the installed tool until the next release.
+
+## Unreleased
+
+### Added
+
+- `dotnet modules modularize` (preview): the modules a solution could have, the variants on a
+  front, and the steps to the one chosen ([docs/modularize.md](docs/modularize.md)).
+- `topology -o` writes what it prints as JSON.
+- MOD0004 also reports an extension method of a module's that the host calls through a namespace
+  it imports.
+- Each package carries a README of its own on nuget.org, its links pinned to the release's tag.
+- [docs/compatibility.md](docs/compatibility.md): SDKs, target frameworks, EF Core, the tool's
+  runtime.
+
+### Fixed
+
+- The analyzers and generators load in the compiler of .NET SDK 8 (Roslyn 4.8 to 4.11). Built
+  against Roslyn 5.3, 0.7.0 was refused there with CS9057, and a host's `ValidateModules()` did not
+  exist (CS1061). They are now built against Roslyn 4.8; C# 14's extension blocks are still
+  recognised under a compiler that has them.
+- `join`: a chain of `Use…` calls that is the statement of an `if` or an `else` without braces is
+  split into a block, so every call stays under its condition; before, the calls after the first
+  ran unconditionally.
+- `join`: a chain is split only after calls that return the application builder — a `Use…` of the
+  solution's own that returns another builder keeps its chain whole.
+- `join`: the method a statement calls first is read from its first call; central package versions
+  are read in one place.
+- `evaluate`: an MVC controller's entries are its actions, not a filter.
+- The first two samples' READMEs run: their hosts multi-target, and `dotnet run` needs `-f`.
+
+## 0.7.0 — 2026-12-17
+
+- `dotnet modules evaluate` (preview): reachability from the entry points, coupling and cohesion
+  at each level, change radius, Git history, `--compare` between two evaluations
+  ([docs/evaluate.md](docs/evaluate.md)).
+
+## 0.6.0 — 2026-12-15
+
+- `join` and `convert` without `--keep-contexts`: the contexts of one database become one context
+  of the host.
+
+## 0.5.0 — 2026-12-10
+
+- `dotnet modules join` (preview): the services of a solution into one host, each a module —
+  proved in a copy, or not written ([docs/join.md](docs/join.md)).
+
+## 0.4.3 — 2026-12-03
+
+- The tool reads compose files with YamlDotNet again; the repository's own analyzers tightened.
+
+## 0.4.2 — 2026-12-03
+
+- `FusionModules.Tool` packed and validated: `inventory`, `compare`, `topology` and `convert`
+  ([docs/convert.md](docs/convert.md), [docs/inventory.md](docs/inventory.md)).
+
+## 0.4.1 — 2026-11-20
+
+- MOD0017: a table or an entity mapped by two modules fails the host's build; EF Core's
+  `CheckModuleTableOwners` refuses the same at startup.
+
+## 0.4.0 — 2026-11-18
+
+- `net11.0`.
+- MOD0015 and MOD0016: a program and its contexts converted to a module; MOD0001 reports public
+  SignalR hubs and page models.
+
+## 0.3.0 — 2026-11-07
+
+- `FusionModules.EntityFrameworkCore`: the model composed from the loaded modules.
+- `FusionModules.Testing`: a host per topology for integration tests.
+- Topology checks at startup, and MOD0014 in the host's build.
+
+## 0.2.0 — 2026-11-07
+
+- New rules and the builder API; rules and public API recorded as shipped.
+
+## 0.1.0 – 0.1.2 — 2026-09-22 to 2026-09-24
+
+- `ModuleBase`, the first analyzers, the samples.

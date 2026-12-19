@@ -1,0 +1,26 @@
+name: A rule fires where it should not, or not where it should
+description: A false positive or a false negative of one of the MOD rules.
+labels: [analyzers]
+body:
+  - type: input
+    id: rule
+    attributes:
+      label: Rule and version
+      description: For example MOD0004, FusionModules 0.8.0.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The code
+      description: The smallest module and host that show it, and which project the diagnostic is (or should be) reported in.
+      render: csharp
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is wrong
+      description: What the rule's page in docs/rules says, and why this code is or is not what it describes.
+    validations:
+      required: true

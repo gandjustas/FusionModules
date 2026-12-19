@@ -1,0 +1,31 @@
+name: Bug
+description: Something in a package or the tool does not do what its documentation says.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Package and version
+      description: For example FusionModules 0.8.0, or FusionModules.Tool 0.8.0.
+    validations:
+      required: true
+  - type: input
+    id: sdk
+    attributes:
+      label: SDK
+      description: The output of `dotnet --version` in the project's folder, and the target framework.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: The smallest project that shows it
+      description: The files, or a link to a repository. What you ran, and its whole output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and where the documentation says so
+    validations:
+      required: true

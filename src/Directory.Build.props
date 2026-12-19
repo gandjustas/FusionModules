@@ -6,9 +6,24 @@
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 
-  <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)../README.md" Pack="true" PackagePath="\" Visible="false" />
-  </ItemGroup>
+  <!--
+    Each package carries a README of its own, about itself, with its links pinned to the source it
+    was built from: nuget.org is where people read it, and the repository's README describes master,
+    which may have commands the installed version does not (0.7.0 answered `modularize` with
+    "Unknown command"). {docs} becomes the tag of a release, or master for a prerelease.
+  -->
+  <Target Name="FusionModulesPackageReadme" BeforeTargets="_GetPackageFiles" DependsOnTargets="MinVer" Condition="'$(IsPackable)' == 'true'">
+    <PropertyGroup>
+      <_FusionModulesDocsRef>master</_FusionModulesDocsRef>
+      <_FusionModulesDocsRef Condition="'$(MinVerPreRelease)' == '' and '$(MinVerVersion)' != ''">v$(MinVerVersion)</_FusionModulesDocsRef>
+      <_FusionModulesReadme>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/README.md').Replace('{docs}', 'https://github.com/gandjustas/FusionModules/blob/$(_FusionModulesDocsRef)'))</_FusionModulesReadme>
+    </PropertyGroup>
+    <!-- Escaped, so the semicolons of the code in it do not split it into lines. -->
+    <WriteLinesToFile File="$(IntermediateOutputPath)package/README.md" Lines="$([MSBuild]::Escape($(_FusionModulesReadme)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <None Include="$(IntermediateOutputPath)package/README.md" Pack="true" PackagePath="\" Visible="false" />
+    </ItemGroup>
+  </Target>
 
   <!--
     What the package page says, and what the push itself needs. Kept here rather than in the
@@ -26,7 +41,7 @@
       member for member, and an attribute or a parameter's name is part of the contract.
     -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>0.6.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>0.7.0</PackageValidationBaselineVersion>
     <EnableStrictModeForCompatibleFrameworksInPackage>true</EnableStrictModeForCompatibleFrameworksInPackage>
     <ApiCompatEnableRuleAttributesMustMatch>true</ApiCompatEnableRuleAttributesMustMatch>
     <ApiCompatEnableRuleCannotChangeParameterName>true</ApiCompatEnableRuleCannotChangeParameterName>

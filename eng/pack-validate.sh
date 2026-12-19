@@ -88,6 +88,17 @@ check_companion() {
     done
 }
 
+# Each package's README is its own, with its links resolved: nuget.org shows it, and the repository's
+# README describes master, which may have commands the installed version does not.
+for id in FusionModules FusionModules.EntityFrameworkCore FusionModules.Testing FusionModules.Tool; do
+    path="$feed/$id.$version.nupkg"
+    [ -f "$path" ] || continue
+    readme="$(pwsh -NoProfile -Command "\$z = [IO.Compression.ZipFile]::OpenRead('$(native "$path")'); \$e = \$z.GetEntry('README.md'); if (\$e) { (New-Object IO.StreamReader(\$e.Open())).ReadToEnd() }" | tr -d '\r')"
+    if [ "$(head -1 <<<"$readme")" = "# $id" ]; then pass "$id: its own README"; else fail "$id: README.md is not the package's own (first line: $(head -1 <<<"$readme"))"; fi
+    if grep -q "{docs}" <<<"$readme"; then fail "$id: README links left unresolved"; fi
+    if grep -q "github.com/gandjustas/FusionModules/blob/" <<<"$readme"; then pass "$id: README links to the source it was built from"; else fail "$id: README has no link to its documentation"; fi
+done
+
 # The tool: its own entry point, and the probe it starts inside each application, beside it.
 tool_nupkg="$feed/FusionModules.Tool.$version.nupkg"
 if [ -f "$tool_nupkg" ]; then

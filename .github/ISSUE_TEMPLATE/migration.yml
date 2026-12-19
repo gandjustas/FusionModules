@@ -1,0 +1,33 @@
+name: Migration report (convert, join, evaluate, modularize)
+description: A `dotnet modules` command on a real solution did something wrong, or could not do what it should.
+labels: [tool]
+body:
+  - type: input
+    id: command
+    attributes:
+      label: Command, version and exit code
+      description: For example `dotnet modules join Shop.slnx --host Shop.Host`, FusionModules.Tool 0.8.0, exit 2.
+    validations:
+      required: true
+  - type: input
+    id: solution
+    attributes:
+      label: The solution
+      description: A link to it and the commit, if it is public; otherwise its shape (services, hosts, Aspire or compose, target frameworks).
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: The report file the command wrote, or its output. Remove anything private first.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For join and convert, whether the result builds, starts, and passes your tests, and what changed in its behavior.
+    validations:
+      required: true
