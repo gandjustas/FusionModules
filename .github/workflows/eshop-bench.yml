@@ -29,8 +29,14 @@ env:
 
 jobs:
   eshop:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Windows: eShop's ClientApp and HybridApp target android, ios and maccatalyst. Without their
+    # workloads the solution does not restore (on Linux the iOS ones cannot be installed), and the
+    # reference was recorded with them, on Windows.
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,6 +48,9 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+
+      - name: MAUI workload (eShop's clients)
+        run: dotnet workload install maui
 
       - name: Pack
         run: |

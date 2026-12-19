@@ -54,6 +54,9 @@ names answer "Unknown command" in the installed tool until the next release.
   dot (`eShop.EventBusRabbitMQ.`); a module whose types are in a framework's namespace
   (`Microsoft.AspNetCore.Hosting`) is named by its folder, and modules of the same name in
   different projects by their project (`Identity.API.Extensions`) before a number.
+- `convert`: a solution whose restore fails, leaving FusionModules unresolved in its services, is a
+  failure (exit 2) that names the restore's errors; before, every service was "not taken — the
+  project does not reference FusionModules" and convert exited 0.
 - The first two samples' READMEs run: their hosts multi-target, and `dotnet run` needs `-f`.
 
 ## 0.7.0 — 2026-12-17
