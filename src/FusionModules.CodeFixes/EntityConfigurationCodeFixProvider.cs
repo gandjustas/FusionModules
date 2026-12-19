@@ -18,7 +18,7 @@ public sealed class EntityConfigurationCodeFixProvider : CodeFixProvider
     internal const string Title = "Move entity configuration into IEntityTypeConfiguration classes";
 
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.EntityConfigurationCanMoveId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.EntityConfigurationCanMoveId);
 
     private static readonly FixAllProvider FixAll = new DocumentByDocumentFixAll(Title, nameof(EntityConfigurationCodeFixProvider), (document, cancellationToken) => EntityConfigurationSplit.SplitAsync(document, at: null, cancellationToken));
 

@@ -40,7 +40,7 @@ public sealed class UseModuleBaseCodeFixProvider : CodeFixProvider
 {
 
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.HostingStartupTypeMustBeModuleId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.HostingStartupTypeMustBeModuleId);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

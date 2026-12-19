@@ -14,8 +14,13 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- The analyzers' floor: see FusionModules.Analyzers.csproj. -->
+  <PropertyGroup>
+    <RoslynFloor>4.8.0</RoslynFloor>
+  </PropertyGroup>
+
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="$(RoslynFloor)" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 

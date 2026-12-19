@@ -39,7 +39,7 @@ public sealed class HostValidationAnalyzer : DiagnosticAnalyzer
     private const string GenericHostWebHostBuilderExtensionsMetadataName = "Microsoft.Extensions.Hosting.GenericHostWebHostBuilderExtensions";
 
     /// <inheritdoc />
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Diagnostics.HostDoesNotValidateModules];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Diagnostics.HostDoesNotValidateModules);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)

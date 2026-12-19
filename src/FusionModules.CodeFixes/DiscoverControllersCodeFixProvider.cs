@@ -30,7 +30,7 @@ public sealed class DiscoverControllersCodeFixProvider : CodeFixProvider
     private const string HostingNamespace = "Microsoft.Extensions.Hosting";
 
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.ControllersNotDiscoveredId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.ControllersNotDiscoveredId);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

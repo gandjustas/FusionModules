@@ -39,7 +39,7 @@ public sealed class UseBuilderOverloadCodeFixProvider : CodeFixProvider
     private const string HostingNamespace = "Microsoft.Extensions.Hosting";
 
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [MemberOverridesObsoleteMember];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(MemberOverridesObsoleteMember);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

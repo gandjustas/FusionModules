@@ -19,7 +19,7 @@ public sealed class RegisterModuleCodeFixProvider : CodeFixProvider
     private const string HostingStartupAttributeName = "Microsoft.AspNetCore.Hosting.HostingStartup";
 
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.ModuleMustBeRegisteredId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.ModuleMustBeRegisteredId);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

@@ -19,7 +19,7 @@ namespace FusionModules.CodeFixes;
 public sealed class RemoveStartupFilterRegistrationCodeFixProvider : CodeFixProvider
 {
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.RedundantStartupFilterId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.RedundantStartupFilterId);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

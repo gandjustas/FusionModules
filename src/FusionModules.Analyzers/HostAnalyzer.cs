@@ -19,13 +19,13 @@ public sealed class HostAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-    [
+    ImmutableArray.Create(
         Diagnostics.HostMustNotUseModuleTypes,
         Diagnostics.ApplicationPartMustNotNameModule,
         Diagnostics.LibraryMustNotUseModuleTypes,
         Diagnostics.ModulesRegisterOneServiceDifferently,
-        Diagnostics.ModulesOwnOneTable,
-    ];
+        Diagnostics.ModulesOwnOneTable
+    );
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)

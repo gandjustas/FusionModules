@@ -31,7 +31,7 @@ namespace FusionModules.Analyzers;
 public sealed class EntityConfigurationAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Diagnostics.EntityConfigurationCanMove];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Diagnostics.EntityConfigurationCanMove);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)

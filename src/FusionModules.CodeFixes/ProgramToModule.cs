@@ -1147,7 +1147,7 @@ internal static class ProgramToModule
                 INamespaceSymbol? ns = symbol switch
                 {
                     IMethodSymbol { ReducedFrom: not null } extension => extension.ContainingType.ContainingNamespace,
-                    IMethodSymbol { ContainingType.IsExtension: true } member => member.ContainingType.ContainingNamespace,
+                    IMethodSymbol member when ExtensionBlocks.IsExtension(member.ContainingType) => member.ContainingType.ContainingNamespace,
                     INamedTypeSymbol type when !IsQualified(name) => type.ContainingNamespace,
                     _ => null,
                 };

@@ -15,10 +15,10 @@ public sealed class ModuleUsageAnalyzer : DiagnosticAnalyzer
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-    [
+    ImmutableArray.Create(
         Diagnostics.ModuleMustNotReplacePipeline,
-        Diagnostics.RedundantStartupFilter,
-    ];
+        Diagnostics.RedundantStartupFilter
+    );
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)

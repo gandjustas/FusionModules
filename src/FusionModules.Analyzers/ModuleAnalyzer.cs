@@ -19,13 +19,13 @@ public sealed class ModuleAnalyzer : DiagnosticAnalyzer
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-    [
+    ImmutableArray.Create(
         Diagnostics.ModuleMustNotExposePublicTypes,
         Diagnostics.HostingStartupTypeMustBeModule,
         Diagnostics.ModuleMustBeRegistered,
         Diagnostics.HubClientTypeMustBeReachable,
-        Diagnostics.PackageNotReferenced,
-    ];
+        Diagnostics.PackageNotReferenced
+    );
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)

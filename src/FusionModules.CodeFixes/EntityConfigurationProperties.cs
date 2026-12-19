@@ -696,5 +696,5 @@ internal static class EntityConfigurationProperties
 
     /// <summary>Whether the project's language has extension properties: C# 14.</summary>
     private static bool Modern(Project project) =>
-        project.ParseOptions is CSharpParseOptions options && options.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
+        project.ParseOptions is CSharpParseOptions options && options.LanguageVersion.MapSpecifiedToEffectiveVersion() >= (LanguageVersion)1400; // CSharp14: the code fixes build against Roslyn 4.8, which does not name it
 }

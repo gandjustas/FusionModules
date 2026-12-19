@@ -21,7 +21,7 @@ namespace FusionModules.CodeFixes;
 public sealed class UseCreateBuilderCodeFixProvider : CodeFixProvider
 {
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.BuilderDoesNotLoadModulesId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.BuilderDoesNotLoadModulesId);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
