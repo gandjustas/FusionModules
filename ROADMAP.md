@@ -206,6 +206,14 @@ rounds of fixes the report did not ask for. In the order they cost the user:
 | `modules-before-join.json` (12 097 lines) out of the host's project: under `obj/`. | Kept as it is: a later run compares with it, and `obj/` is not committed — the baseline would be lost with a clean checkout |
 | Smaller: a pre-release tool in a repository with `packageSourceMapping` (docs); referencing FusionModules in the services (convert, phase 1 step 1); "functional behaviour ✓" only for what says so, else "your command passed"; the joined pipeline's second `UseAntiforgery`, and a forwarder to a module of the host itself. | All but referencing FusionModules in the services: `--prerelease` in the install docs; "your command"; the host's own `UseAntiforgery()` taken out; the forwarder named as the host's to itself |
 
+The third pass (0.10.1-preview.0.12, eShop from `58bff9c`, local branch `tool-migration-3`): convert's
+two markers, Catalog's pictures by its content root in `Program.cs` among them; join with seven
+`--setting` options stopped once, at WebApp's `http://basket-api` gRPC client, and joined the next run
+with the 8 markers of the owner's decisions (4 `join-name-registry`, 4 `join-default-scheme`). Catalog
+38/38, Ordering 11/11, Webhooks 2/2, Basket 2/2 functional tests, with no edit after join. What it
+found is fixed: a marker inside a multi-line statement; a host-program note's line counted before the
+unused usings were taken out.
+
 ## The redo — eShop migrated again with the tools
 
 Starts when 0.11's tools pass the bench; it needs no new FusionModules release of its own, but what
