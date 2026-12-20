@@ -230,6 +230,9 @@ internal static class Program
           --compare <file|dir>     An earlier evaluate.json, or its directory: what changed since.
           --underused-below <s>    A reference is thin when the dependent names less than this share
                                    of the types of the dependency it can see: 0.1 (default) or 10%.
+          --boundaries <file>      The declared boundaries (default .fusionmodules/boundaries.json, if
+                                   there is one): what crosses a separation. modularize does not merge
+                                   across them; check's level 'declared' keeps them.
           -v, --verbose            What the analysis does as it does it, on standard error.
 
         evaluate measures the structure of the code; topology checks whether hosts can merge.
@@ -237,7 +240,8 @@ internal static class Program
         baseline create: the dependencies between the modules of one level (projects by default) as
         they are, written to .fusionmodules/baseline.json beside the solution, to commit. Takes
         evaluate's input and inventory options. Exit code 0 written; 4 the input is wrong.
-          --level <l>              projects (default), folders, or a level's name as evaluate writes it.
+          --level <l>              projects (default), folders, declared (boundaries.json's modules),
+                                   or a level's name as evaluate writes it.
                                    Default: the configuration's.
           --config <file>          The configuration (default .fusionmodules/check.json, if there is one).
           -o, --output <file>      Where to write the baseline (default .fusionmodules/baseline.json).
@@ -639,7 +643,7 @@ internal static class Program
         var (log, verbose) = Logs(options.Analysis);
         var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
         var snapshot = Check.Snapshot.Of(analysis, baseline.Level, Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
-        var report = Check.Checker.Compare(snapshot, baseline, config, Version, analysis.Commit);
+        var report = Check.Checker.Compare(snapshot, baseline, Check.Checker.WithSeparations(config, analysis.Boundaries, snapshot.Level), Version, analysis.Commit);
         await WriteCheckAsync(options, report);
         return report.Passed ? 0 : 1;
     }
@@ -805,6 +809,7 @@ internal static class Program
                 case "--detail": options.Detail = OneOf(argument, Value(), "folders", "files", "types"); break;
                 case "--label": options.Label = Value(); break;
                 case "--compare": options.Compare = Value(); break;
+                case "--boundaries": options.Boundaries = Value(); break;
                 case "--underused-below": options.UnderusedBelow = Share(argument, Value()); break;
                 case "--inventory": options.InventoryFile = Value(); break;
                 case "--no-inventory": options.NoInventory = true; break;

@@ -37,6 +37,18 @@ internal static class EvaluateSummary
             }));
         }
 
+        if (document.Boundaries is { Violations.Count: > 0 } declared)
+        {
+            var first = declared.Violations[0];
+            candidates.Add((0, new Finding
+            {
+                Kind = "boundary-violation",
+                Text = $"The code crosses {Plural(declared.Violations.Count, "declared separation")}: {first.From} uses {first.To} ({Plural((int)first.Links, "link")}){(first.Why is { } why ? $", declared separate because {why}" : "")}.",
+                Do = $"remove those uses, or change {declared.File} if the separation no longer holds.",
+                Evidence = [.. declared.Violations.SelectMany(v => v.Places.Take(2).Select(p => $"{v.From} → {v.To}: {p}")).Take(5)],
+            }));
+        }
+
         if (document.Underused is { } usage)
         {
             var unused = usage.References.Where(r => r.Status == "unused").ToList();

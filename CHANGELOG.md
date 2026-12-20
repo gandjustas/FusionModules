@@ -18,6 +18,13 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Added
 
+- Declared boundaries, `.fusionmodules/boundaries.json` ([docs/boundaries.md](docs/boundaries.md)):
+  modules by namespace or project glob, pairs declared separate, and what is shared. `check` keeps
+  them at the new level `declared`, each separation a forbid rule both ways; `evaluate` reports the
+  separations crossed, with where, as its first finding; `modularize` does not merge the features
+  of two declared modules, names a module after the declared one most of its types are in, and
+  says when a module's types lie in several. `--boundaries <file>` for all of them;
+  `schemas/boundaries.schema.json`.
 - `convert` and `join` end their report with what they verified — build, start, endpoints, DI
   registrations, middleware order, hosted services, health checks, authentication schemes,
   DbContexts — and what no run verifies, and the guarantee given: "structural verification

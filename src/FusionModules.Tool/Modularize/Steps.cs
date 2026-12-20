@@ -1005,11 +1005,25 @@ internal static class Steps
     /// function's file; modules of one namespace each take their function's file after it (VSA's use cases of one namespace, eShop's
     /// Quickstart), then a number. A host keeps its name.
     /// </summary>
+    /// <summary>The declared module most of a module's types are in (.fusionmodules/boundaries.json): the architect's name for it; null when none has more than half.</summary>
+    internal static string? DeclaredName(ConstructionFacts facts, IReadOnlyCollection<int> types)
+    {
+        var declared = facts.Analysis.DeclaredOf;
+        if (declared.Length == 0 || types.Count == 0 || facts.Analysis.Boundaries is not { } boundaries)
+        {
+            return null;
+        }
+
+        return types.Where(t => declared[t] >= 0).GroupBy(t => declared[t]).OrderByDescending(g => g.Count()).FirstOrDefault() is { } most && most.Count() * 2 > types.Count
+            ? boundaries.Names[most.Key]
+            : null;
+    }
+
     internal static Dictionary<int, string> ProposedNames(ConstructionFacts facts, Variant variant)
     {
         var typesOf = facts.Tops.Where(variant.Of.ContainsKey).GroupBy(t => variant.Of[t]).ToDictionary(g => g.Key, g => g.ToList());
         var names = Enumerable.Range(0, variant.Modules.Count).ToDictionary(m => m, m => variant.Modules[m].Kind == "host" ? variant.Modules[m].Name
-            : ProposedName(facts, typesOf.GetValueOrDefault(m) ?? [], variant.Modules[m]));
+            : DeclaredName(facts, typesOf.GetValueOrDefault(m) ?? []) ?? ProposedName(facts, typesOf.GetValueOrDefault(m) ?? [], variant.Modules[m]));
         foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
         {
             foreach (var (m, name) in same)

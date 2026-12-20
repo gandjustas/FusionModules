@@ -459,7 +459,23 @@ internal static class Construction
             }
         }
 
-        bool Walled((int A, int B) key) => walls.TryGetValue(key.A, out var a) && walls.TryGetValue(key.B, out var b) && !a.SetEquals(b);
+        // The architect's walls: groups whose entries are in different declared modules (.fusionmodules/boundaries.json) are not merged.
+        var declared = facts.Analysis.DeclaredOf;
+        var declaredWalls = new Dictionary<int, HashSet<int>>();
+        if (declared.Length > 0)
+        {
+            foreach (var entry in facts.Entries.Where(e => declared[e.Top] >= 0))
+            {
+                foreach (var f in facts.FunctionsOf[entry.Top])
+                {
+                    declaredWalls.GetOrNew(group[f]).Add(declared[entry.Top]);
+                }
+            }
+        }
+
+        bool Walled((int A, int B) key) =>
+            (walls.TryGetValue(key.A, out var a) && walls.TryGetValue(key.B, out var b) && !a.SetEquals(b)) ||
+            (declaredWalls.TryGetValue(key.A, out var da) && declaredWalls.TryGetValue(key.B, out var db) && !da.SetEquals(db));
         return shares
             .Where(o => !Walled(o.Key))
             .Select(o => (o.Key, Gain: gain.GetValueOrDefault(o.Key), Overlap: o.Value,

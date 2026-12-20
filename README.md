@@ -243,6 +243,11 @@ every dependency added with the file and line that make it, and writes Markdown 
 request, JSON and SARIF. A [GitHub Action](.github/actions/check/action.yml) runs it, annotates the
 lines and comments on the pull request; Azure DevOps YAML is in [docs/check.md](docs/check.md).
 
+Where the architect has decided the boundaries, `.fusionmodules/boundaries.json` writes them down:
+modules by namespace or project, pairs that must not use each other, what anyone may use. `check`
+keeps them at the level `declared`, `evaluate` reports what crosses them, and `modularize` does not
+merge across them ([docs/boundaries.md](docs/boundaries.md)).
+
 ```
 dotnet modules baseline create MySolution.slnx --no-inventory
 dotnet modules check MySolution.slnx --no-inventory -o fusion-modules/check

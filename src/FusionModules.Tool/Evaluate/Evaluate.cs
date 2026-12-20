@@ -121,6 +121,7 @@ internal static class Evaluate
         document.Radius.Notes = analysis.TestNotes.Count > 0 ? [.. analysis.TestNotes] : null;
         document.Underused = ReferenceMeasures.Underused(analysis, options.UnderusedBelow);
         document.LevelMeasures = CutMeasures.Of(analysis);
+        document.Boundaries = BoundariesMeasure.Of(analysis);
         document.Summary = EvaluateSummary.Of(document);
         return document;
     }

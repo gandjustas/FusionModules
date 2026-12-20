@@ -135,6 +135,13 @@ says nothing under 20 counted commits, in a shallow clone, outside a repository,
 installed. History written in the old layout
 confirms the old layout: read it as a check that a variant is not worse, not as a score.
 
+## Declared boundaries
+
+With [`.fusionmodules/boundaries.json`](boundaries.md) beside the solution (or `--boundaries
+<file>`), two groups whose entries are in different declared modules are never merged; a proposed
+module most of whose types are in one declared module is named after it; and a module whose types
+lie in more than one says so in its reasons.
+
 ## Steps
 
 Steps are given for one variant (`--variant`, or the first point of the front past the code as it

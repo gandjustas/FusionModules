@@ -167,6 +167,12 @@ dotnet modules baseline create <solution> --no-inventory
 dotnet modules check <solution> --no-inventory
 ```
 
+When the boundaries were decided by name rather than by project — "Ordering never calls Catalog" —
+write them to `.fusionmodules/boundaries.json` (the repository's `docs/boundaries.md`): modules by
+namespace or project glob, `separate` pairs with `why`, and `shared` for what anyone may use. Then
+`evaluate` reports what crosses them, `modularize` does not merge across them, and `baseline create
+--level declared` makes `check` keep them, each separation a rule both ways.
+
 Offer it when the last step is done, with the forbid rules taken from what the user decided: the
 pairs to keep apart. Make the baseline again only when the user means the architecture to change.
 
