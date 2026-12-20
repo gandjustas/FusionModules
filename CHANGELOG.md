@@ -11,8 +11,6 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
-## 0.11.0 — 2026-12-20
-
 ### Fixed
 
 - convert's and join's verification: the item of `--verify-command` is "your command", not
@@ -37,11 +35,6 @@ names answer "Unknown command" in the installed tool until the next release.
   line in the program as written: eShop's forwarder was `Program.cs:143` of a program of 51 lines,
   counted before the usings the host does not use were taken out.
 - Docs: a pre-release tool is installed with `--prerelease` or `--version`.
-- The probe of a host whose entry point fails and disposes its container (`await using`) before the
-  probe reads the host's lifetime reports the endpoints read at the disposal, not an
-  `ObjectDisposedException` of its own and no endpoints.
-- A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
-  until its path is too long.
 
 ### Added
 
@@ -65,6 +58,19 @@ names answer "Unknown command" in the installed tool until the next release.
 - join: a policy scheme of the host's that forwards to a module's own scheme ends that module's
   `join-default-scheme` marker, with a line: eShop's redo wrote the forwarding by hand, and the
   next run wrote the four markers again.
+
+## 0.11.0 — 2026-12-20
+
+### Fixed
+
+- The probe of a host whose entry point fails and disposes its container (`await using`) before the
+  probe reads the host's lifetime reports the endpoints read at the disposal, not an
+  `ObjectDisposedException` of its own and no endpoints.
+- A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
+  until its path is too long.
+
+### Added
+
 - Declared boundaries, `.fusionmodules/boundaries.json` ([docs/boundaries.md](docs/boundaries.md)):
   modules by namespace or project glob, pairs declared separate, and what is shared. `check` keeps
   them at the new level `declared`, each separation a forbid rule both ways; `evaluate` reports the
