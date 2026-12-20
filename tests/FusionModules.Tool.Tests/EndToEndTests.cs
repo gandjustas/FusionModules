@@ -356,17 +356,25 @@ public class EndToEndTests
         var document = await RunAsync(fixture["Shop.slnx"], $"stop-{framework}-{Path.GetFileName(fixture.Root)}", "--framework", framework, "--timeout", "15");
         var hosts = document.Hosts.ToDictionary(h => h.Service, h => h.Runtime!, StringComparer.Ordinal);
 
+        // What the probe said of each host, where an assertion fails: ubuntu, net11.0 once had no endpoints of Disposing, and
+        // Endpoints!.Select said only "Value cannot be null".
+        string Said(string host) => string.Join("; ", hosts[host].Errors.Select(e => $"{e.Stage}: {e.Message}"));
+
         await Assert.That(hosts["Disposing"].Status).IsEqualTo("built");
+        await Assert.That(hosts["Disposing"].Endpoints).IsNotNull().Because(Said("Disposing"));
         await Assert.That(hosts["Disposing"].Endpoints!.Select(e => e.Route!)).IsEquivalentTo(["/disposing"]);
 
         await Assert.That(hosts["Hanging"].Status).IsEqualTo("timeout");
+        await Assert.That(hosts["Hanging"].Endpoints).IsNotNull().Because(Said("Hanging"));
         await Assert.That(hosts["Hanging"].Endpoints!.Select(e => e.Route!)).IsEquivalentTo(["/hanging"]);
         await Assert.That(hosts["Hanging"].EndpointsReadFrom).IsEqualTo("application");
 
         await Assert.That(hosts["Pipeline"].Status).IsEqualTo("built");
+        await Assert.That(hosts["Pipeline"].Endpoints).IsNotNull().Because(Said("Pipeline"));
         await Assert.That(hosts["Pipeline"].Endpoints!.Select(e => e.Route!)).IsEquivalentTo(["/pipeline"]);
 
         await Assert.That(hosts["Controllers"].Status).IsEqualTo("built");
+        await Assert.That(hosts["Controllers"].Endpoints).IsNotNull().Because(Said("Controllers"));
         var action = hosts["Controllers"].Endpoints!.Single();
         await Assert.That((action.Kind, action.Route, action.Handler)).IsEqualTo(("controller", "/api/items/{id:int}", "ItemsController.Get"));
         await Assert.That(action.Methods!).IsEquivalentTo(["GET"]);
