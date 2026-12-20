@@ -14,6 +14,46 @@ internal sealed partial class Joiner
 {
     private static readonly JsonDocumentOptions Reading = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
+    /// <summary>
+    /// The clients that call a gRPC module over http, without TLS: the settings' gRPC addresses that start with http://, and the
+    /// solution's code that gives a gRPC client or channel the address http://{module}. Tests aside.
+    /// </summary>
+    private List<(string Owner, CardPlace Place)> PlainGrpcClients(IReadOnlyList<string> owners, IReadOnlyList<string> settings)
+    {
+        var plain = new List<(string Owner, CardPlace Place)>();
+        foreach (var setting in settings)
+        {
+            // "<file>:<line> <key> <value>", as the problem's message lists them.
+            var parts = setting.Split(' ', 3);
+            var at = parts[0].LastIndexOf(':');
+            if (parts.Length == 3 && parts[2].StartsWith("http://", StringComparison.OrdinalIgnoreCase) && at > 0 &&
+                int.TryParse(parts[0][(at + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var line))
+            {
+                plain.Add((owners.FirstOrDefault(owner => parts[2].Contains(owner, StringComparison.OrdinalIgnoreCase)) ?? string.Join(", ", owners),
+                           new CardPlace { File = parts[0][..at], Line = line, Quote = $"{parts[1]} {parts[2]}" }));
+            }
+        }
+
+        foreach (var file in SourceTree.Files(root, "*.cs").Where(file => !Relative(file).Split('/').Any(part => part.EndsWith("Tests", StringComparison.OrdinalIgnoreCase))))
+        {
+            var lines = Files.ReadAllLines(file);
+            for (var index = 0; index < lines.Length; index++)
+            {
+                if (lines[index].TrimStart().StartsWith("//", StringComparison.Ordinal) || !lines[index].Contains("Grpc", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (var owner in owners.Where(owner => lines[index].Contains($"\"http://{owner}", StringComparison.OrdinalIgnoreCase)))
+                {
+                    plain.Add((owner, new CardPlace { File = Relative(file), Line = index + 1, Quote = lines[index].Trim() }));
+                }
+            }
+        }
+
+        return plain;
+    }
+
     /// <summary>The variables of a launch profile that are the host's own, whatever the services said.</summary>
     private static readonly HashSet<string> HostVariables = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -70,14 +110,39 @@ internal sealed partial class Joiner
                 }
             }
 
+            // --setting: the value given is the host's, and the modules' values of the key are not taken.
+            var into = sources.FirstOrDefault(source => source.Owner == "the host").Json ?? [];
+            var given = new List<string>();
+            foreach (var (key, value) in options.Settings)
+            {
+                var having = sources.Where(source => Leaves(source.Json).ContainsKey(key)).ToList();
+                if (having.Count == 0)
+                {
+                    continue;
+                }
+
+                var sample = having.Select(source => Leaf(source.Json, key)).FirstOrDefault(node => node is not null);
+                var had = string.Join(", ", having.Select(source => $"{source.Owner} had {Shown(key, Leaves(source.Json)[key])}").Distinct(StringComparer.Ordinal));
+                // Spelled as the settings spell it: --setting identity:audience=… is the Identity section's Audience.
+                var spelled = Leaves(having[0].Json).Keys.First(leaf => string.Equals(leaf, key, StringComparison.OrdinalIgnoreCase));
+                foreach (var (_, _, json) in having.Where(source => source.Owner != "the host"))
+                {
+                    RemoveLeaf(json, key);
+                }
+
+                SetLeaf(into, spelled, Typed(value, sample));
+                settingsGiven.Add(key);
+                given.Add(key);
+                report.Notes.Add($"{Relative(hostFile)}: {spelled} {Shown(key, value)}, given with --setting — {had}");
+            }
+
             if (!Conflicts(sources.Select(source => (source.Owner, source.File, Leaves(source.Json))).ToList(), SettingsPlace))
             {
                 held = false;
                 continue;
             }
 
-            var into = sources.FirstOrDefault(source => source.Owner == "the host").Json ?? [];
-            var added = new List<string>();
+            var added = new List<string>(given);
             foreach (var (_, _, json) in sources.Where(source => source.Owner != "the host"))
             {
                 Json.Merge(json, into, "", added);
@@ -90,11 +155,28 @@ internal sealed partial class Joiner
             }
         }
 
+        // A key given with --setting that no settings file names — read by the code alone, or by a package —: the host's
+        // appsettings.json gets it all the same, as the command line said.
+        var unseen = options.Settings.Keys.Where(key => !settingsGiven.Contains(key)).ToList();
+        if (unseen.Count > 0)
+        {
+            var file = Path.Combine(hostDirectory, "appsettings.json");
+            var json = (Files.Exists(file) ? Read(file) : null) ?? [];
+            foreach (var key in unseen)
+            {
+                SetLeaf(json, key, JsonValue.Create(options.Settings[key]));
+                report.Notes.Add($"{Relative(file)}: {key} {Shown(key, options.Settings[key])}, given with --setting — no settings file of the modules' or the host's names it");
+            }
+
+            Json.Write(file, json);
+        }
+
         // A module that maps gRPC services with no Kestrel protocols in its settings — its HTTP/2 came of its code or
         // of the AppHost (mgms' auth: WithMinigmzEndpoints, Http1AndHttp2 and a "grpc" endpoint) —: under a host without
         // TLS or Http2 its gRPC is not reachable either, and join wrote the new host no endpoint (round 6, question 1).
         var hostLaunch = Path.Combine(hostDirectory, "Properties", "launchSettings.json");
-        if (!hostHttp2 && !(Files.Exists(hostLaunch) && Files.ReadAllText(hostLaunch).Contains("https://", StringComparison.OrdinalIgnoreCase)))
+        var hostHttps = Files.Exists(hostLaunch) && Files.ReadAllText(hostLaunch).Contains("https://", StringComparison.OrdinalIgnoreCase);
+        if (!hostHttp2 && !hostHttps)
         {
             foreach (var (service, project) in modules.Where(module => http2.All(item => item.Owner != module.Host.Service)))
             {
@@ -126,6 +208,27 @@ internal sealed partial class Joiner
             // A problem, not a marker: a JSON file holds no comment, and the host would start with its gRPC
             // unreachable — eShop's basket over http://basket-api, run-aspnetcore's GrpcSettings:DiscountUrl (Р2).
             var owners = http2.Select(item => item.Owner).Distinct(StringComparer.Ordinal).ToList();
+
+            // An https endpoint of the host's serves HTTP/2 by TLS (Kestrel's Http1AndHttp2): the modules' gRPC is reachable there,
+            // and a client that calls it over http is not — eShop's WebApp called http://basket-api; the trial's owner made it
+            // https://basket-api, and join asked for an endpoint all the same, the module's Protocols in its settings (0.12).
+            if (hostHttps && !hostMade)
+            {
+                var plain = PlainGrpcClients(owners, clients);
+                if (plain.Count == 0)
+                {
+                    report.Notes.Add($"{string.Join(", ", owners)} served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint, over HTTP/2 by TLS — their clients call it by https");
+                    return LaunchVariables(hostPath, modules) && held;
+                }
+
+                foreach (var (owner, place) in plain)
+                {
+                    Problem("settings", place.File, $"this client calls {owner}'s gRPC over http, without TLS: the host has no endpoint with Http2, and serves HTTP/2 at its https endpoint only — here the call gets HTTP/1.1", "grpc-endpoint", place.Line,
+                        doing: $"Make the client at {place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)} call {owner} by https; then run join again.");
+                }
+
+                return false;
+            }
 
             // A host join makes has no settings of anyone's yet: its endpoints are join's to write, and a Do
             // naming its appsettings.json led to a dead end — the file is not there on exit 2, and a
@@ -502,10 +605,80 @@ internal sealed partial class Joiner
         // which it is join cannot tell, and one value of two databases' would merge them; both, as facts.
         if (reads.Count == 0)
         {
-            return $"Make each module read the value of {key} it needs where its code reads it, or, where a package reads it — one value in one process —, write one value at each place named here: no line of the solution's code names {key} or a section above it; then run join again.";
+            return $"Make each module read the value of {key} it needs where its code reads it, or, where a package reads it — one value in one process —, give it one: run join again with --setting {key}=<value>. No line of the solution's code names {key} or a section above it.";
         }
 
-        return $"Write one value of {key} at each place named here — the code that reads it or a section above it is the modules' shared code ({string.Join(", ", reads.Select(read => read.Place))}): it reads one value in one process, whichever module runs it; then run join again.";
+        return $"Give {key} one value: run join again with --setting {key}=<value> — the code that reads it or a section above it is the modules' shared code ({string.Join(", ", reads.Select(read => read.Place))}): it reads one value in one process, whichever module runs it.";
+    }
+
+    /// <summary>The keys of --setting a settings file named, and the host got in its file of that name.</summary>
+    private readonly HashSet<string> settingsGiven = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The node at a key ("Identity:Audience"), each part of it in any case; null where there is none.</summary>
+    private static JsonNode? Leaf(JsonObject json, string key)
+    {
+        JsonNode? node = json;
+        foreach (var part in key.Split(':'))
+        {
+            node = node is JsonObject obj ? obj.FirstOrDefault(pair => string.Equals(pair.Key, part, StringComparison.OrdinalIgnoreCase)).Value : null;
+        }
+
+        return node;
+    }
+
+    /// <summary>The key's leaf out of the object; what held it stays, if empty.</summary>
+    private static void RemoveLeaf(JsonObject json, string key)
+    {
+        var parts = key.Split(':');
+        if ((parts.Length == 1 ? json : Leaf(json, string.Join(':', parts[..^1]))) is JsonObject parent &&
+            parent.FirstOrDefault(pair => string.Equals(pair.Key, parts[^1], StringComparison.OrdinalIgnoreCase)).Key is { } name)
+        {
+            parent.Remove(name);
+        }
+    }
+
+    /// <summary>The key's leaf set, the objects on its way made where they are not.</summary>
+    private static void SetLeaf(JsonObject json, string key, JsonNode? value)
+    {
+        var parts = key.Split(':');
+        var current = json;
+        foreach (var part in parts[..^1])
+        {
+            var existing = current.FirstOrDefault(pair => string.Equals(pair.Key, part, StringComparison.OrdinalIgnoreCase));
+            if (existing.Value is JsonObject child)
+            {
+                current = child;
+                continue;
+            }
+
+            var made = new JsonObject();
+            current[existing.Key ?? part] = made;
+            current = made;
+        }
+
+        var leaf = current.FirstOrDefault(pair => string.Equals(pair.Key, parts[^1], StringComparison.OrdinalIgnoreCase)).Key ?? parts[^1];
+        current[leaf] = value;
+    }
+
+    /// <summary>The value as the settings had it: a string where they wrote one, else true, false or a number where it is one.</summary>
+    private static JsonNode? Typed(string value, JsonNode? sample)
+    {
+        if (sample is JsonValue existing && existing.GetValueKind() != System.Text.Json.JsonValueKind.String)
+        {
+            try
+            {
+                if (JsonNode.Parse(value) is JsonValue parsed)
+                {
+                    return parsed;
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Then a string, as given.
+            }
+        }
+
+        return JsonValue.Create(value);
     }
 
     /// <summary>The modules whose settings are being joined: whose own code a key's read is in.</summary>

@@ -466,17 +466,19 @@ public class CompatibilityTests
     }
 
     [Test]
-    public async Task AModuleFindingFilesByItsContentRoot_IsAMarker_ButItsProgram()
+    public async Task AModuleFindingFilesByItsContentRoot_IsAMarker_ItsProgramToo_ButItsConfiguration()
     {
+        // 0.12's trial: eShop's Catalog read its pictures by the content root at Program.cs:20, in a lambda join moved into its
+        // module — join's problem, a round after convert's. The program's SetBasePath is the configuration's, join's to take.
         using var solution = new Solution();
         solution.Write("Alpha/Pictures.cs", "class Pictures(IWebHostEnvironment env)\n{\n    public string Folder => Path.Combine(env.ContentRootPath, \"Pics\");\n}\n");
-        solution.Write("Alpha/Program.cs", "var root = builder.Environment.ContentRootPath;\n");
+        solution.Write("Alpha/Program.cs", "builder.Configuration.SetBasePath(builder.Environment.ContentRootPath);\nbuilder.Services.AddKeyedSingleton<IFileProvider>(\"pics\", (services, _) =>\n    new PhysicalFileProvider(Path.Combine(services.GetRequiredService<IWebHostEnvironment>().ContentRootPath, \"Pics\")));\n");
 
         solution.Write("Alpha/Module.cs", "using FusionModules;\n\nnamespace Shop.Alpha;\n\ninternal sealed class Module : ModuleBase\n{\n}\n");
 
         var card = solution.Find(solution.Inventory(new CollisionsInfo())).Single(card => card.Kind == "content-root");
 
-        await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Alpha/Pictures.cs:3"]);
+        await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Alpha/Pictures.cs:3", "Alpha/Program.cs:3"]);
         // eShop (round 4, 3.1): typeof(Module) did not compile in another namespace; the files' copy to the output was not said.
         // Round 5, eShop D4: Catalog.API.Module did not either, in eShop.Catalog.API.Infrastructure — global:: it is.
         await Assert.That(card.Choice).Contains("typeof(global::Shop.Alpha.Module)").And.Contains("CopyToOutputDirectory=\"PreserveNewest\"");

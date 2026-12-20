@@ -18,7 +18,7 @@ The contract:
    edit is yours.
 
 ```
-dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
 ```
 
 | Option | |
@@ -28,6 +28,7 @@ dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--keep
 | `--dry-run` | Everything but the writing; the same output and exit code. When convert would still write its result, join checks nothing: exit 2, "run convert first". |
 | `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, notes, the verification, convert's report. |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with join's result before it is written; not exit 0, nothing is written. See [What was verified](#what-was-verified). |
+| `--setting <key>=<value>` | Repeatable. The one value of a key in one process: the host's settings get it, in each file of the name where a module or the host had the key (or `appsettings.json`, where none had it), and the modules' values of it are no conflict. `Identity__Url` is `Identity:Url`; a key the settings hold as `true`, `false` or a number stays one. See [What join does](#what-join-does), step 4. |
 
 The other options are the inventory's (`--no-docker`, `--work-dir`, `--timeout`, `--env`, …): join
 takes its inventories itself.
@@ -57,7 +58,7 @@ What was verified:
   ✓ health checks
   ✓ authentication schemes
   ✓ DbContexts
-  ✓ functional behaviour: dotnet test tests/Functional: exit 0
+  ✓ your command: dotnet test tests/Functional: exit 0
   ? middleware behaviour — not verified: the order is compared, not what each middleware does with a request
   ? authentication behaviour — not verified: the schemes are compared, not which user a request is
   ? data and migrations — not verified: no database is opened: data is not moved, migrations are not run
@@ -177,9 +178,10 @@ a problem as for any join; nothing is written until it holds.
      the key (by its name or its section's, constants resolved; tests' code aside): read by a
      module's own code, each module reads the value it needs at those reads; read by libraries of
      some modules each, each library reads its modules' value where it reads it; read only by code
-     the modules share, or only its section is, one value at each place — that code reads one in a
-     process, whichever module runs it; read by no line, both: each module reads its own where its
-     code reads it, or, where a package reads it, one value.
+     the modules share, or only its section is, one value — that code reads one in a process,
+     whichever module runs it; read by no line, both: each module reads its own where its code
+     reads it, or, where a package reads it, one value. One value is given on the command line,
+     `--setting <key>=<value>`, not edited at each place: eShop's seven keys were 23 edits.
    - A module's `Kestrel` section is not taken — endpoints and protocols are the host's —, and a
      line says so (a gRPC service's `Http2` would make the host HTTP/2 only).
    - A module that served gRPC without TLS (`Protocols: Http2`) while the host has no endpoint with
@@ -191,6 +193,10 @@ a problem as for any join; nothing is written until it holds.
        addresses in the settings.
      - A given host is a problem at the `Protocols` line, naming the clients' addresses; its Do is
        the endpoint to add to the host's `appsettings.json`.
+     - A given host whose launch profile has an https address serves HTTP/2 there, by TLS: the
+       modules' gRPC is reachable at it. A client that calls a gRPC module by `http://<service>` —
+       in the settings or in the code (`AddGrpcClient`, `GrpcChannel`) — is a problem at its line:
+       call it by https. With none, a line.
      - Where an Aspire AppHost runs the host: Aspire makes an endpoint of the host's resource of each
        `Kestrel:Endpoints` entry in its `appsettings.json` — `http` for a scheme's only entry, the
        entry's name where two are http —, with transport `http2` where the entry's `Protocols` is
@@ -231,8 +237,13 @@ a problem as for any join; nothing is written until it holds.
      what stood after them (middleware that reads the user or the chosen endpoint, `Map…`) after it;
      a service that calls neither has its middleware after them, where `WebApplication` puts them;
      then `UseEndpoints`; last what ends the pipeline (Ocelot, a SPA, a terminal `Run`);
-   - what a service put between `UseRouting` and `UseAuthentication` (progcoder's
-     `UseSerilogReqLogging`, `UseHealthChecks`, a `UseIdentityServer`) stays between them: the host writes
+   - what one service alone put between `UseRouting` and `UseAuthentication` (eShop's
+     `UseIdentityServer`) goes into its module's `ConfigureRouting`, which the host's
+     `UseModuleRouting()` calls between them while the module is in the process — a host started
+     with other modules does not run it, nor need its services. Where the service has no module
+     class to write it in, or the middleware uses a local of its program, it goes to the host as below;
+   - what several services put between `UseRouting` and `UseAuthentication` (progcoder's
+     `UseSerilogReqLogging`, `UseHealthChecks`) stays between them, once: the host writes
      `UseModuleRouting(authentication: false, authorization: false, antiforgery: false)`, that
      middleware, then the `UseAuthentication()`, `UseAuthorization()` and `UseAntiforgery()` those
      services called — antiforgery never before authentication. It takes the place of the
@@ -310,7 +321,10 @@ a problem as for any join; nothing is written until it holds.
 7. **Around it.**
    - **Tests.** `WebApplicationFactory<Program>` becomes `ModularWebApplicationFactory<host::Program>`
      with the module's name. The test project references the host and FusionModules.Testing (its
-     `PackageVersion` beside FusionModules' under central package management).
+     `PackageVersion` beside FusionModules' under central package management). The fixture gives
+     the host what the AppHost gives the host's resource by `WithEnvironment` — the host's own code
+     reads it, and the test starts the host now: a string as it is, an endpoint as
+     `http://localhost`; a parameter or a secret has no value a test knows, and is a line.
    - **AppHost.** The services' resources become one resource of the host, with what they had. The
      host's resource is named as Aspire takes it (`SimpleStore.Host` → `simplestore-host`).
    - **Not joined.** A service that references FusionModules and has no module — convert makes an
@@ -402,9 +416,16 @@ join writes MODULE-JOIN comments of its own kinds:
   `join-health-check`, `join-authentication-scheme`, `join-dbcontext`, `join-error`,
   `join-status`, `join-environment`, `join-model`, and `join-difference` for the rest;
 - `join-default-scheme` — the module's endpoints and code that name no scheme authenticate with
-  the host's default scheme (step 5);
+  the host's default scheme (step 5). Where the host's default is a policy scheme of its own code
+  whose selector names the module's scheme (a literal or a scheme constant, in the
+  `AddPolicyScheme` call or in a method of the host's it calls), which requests get it is the
+  owner's decision: a line, no marker;
 - `join-consumer-endpoint` — two modules' MassTransit consumers of one class name, which on one
   bus are one receive endpoint;
+- `join-name-registry` — two modules' types of one name, given to a generic method of the
+  solution's own that keys a registry by `typeof(T).Name` (eShop's `AddSubscription<T, TH>`): one
+  process holds one type of a name, and what the other modules registered for theirs is never
+  called;
 - `join-twice` — a call the host's program makes too, in a method join moved into a module;
 - `join-not-joined` — a service with no module (step 7);
 - `join-not-compared` — a module whose service did not start under the probe after convert.

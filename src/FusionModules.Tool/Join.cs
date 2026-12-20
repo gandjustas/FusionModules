@@ -27,6 +27,12 @@ internal sealed class JoinOptions
 
     /// <summary>A command run in a copy with the result before it is written (dotnet test …): not exit 0, nothing is written.</summary>
     public string? VerifyCommand { get; set; }
+
+    /// <summary>
+    /// --setting key=value, repeatable: the one value of a key in one process — the host's settings get it, and the
+    /// modules' values of it are no conflict. eShop's redo: seven keys of two values each, 23 places edited by hand.
+    /// </summary>
+    public Dictionary<string, string> Settings { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -118,7 +124,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     internal bool HostMade { get => hostMade; set => hostMade = value; }
 
     /// <summary>Tests: a joiner over a solution's directory, its steps called one by one.</summary>
-    internal static Joiner Over(string root) => new(new JoinOptions(), _ => { }) { root = root };
+    internal static Joiner Over(string root, JoinOptions? options = null) => new(options ?? new JoinOptions(), _ => { }) { root = root };
 
     /// <summary>Tests: what the steps called so far said.</summary>
     internal JoinReport Report => report;
@@ -476,6 +482,23 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         var hostLines = Markers.LineMap(hostBeforeMarkers, Files.Exists(hostProgramPath) ? Files.ReadAllLines(hostProgramPath) : []);
+
+        // The notes at a line of the host's program, at the line it has now that its quote is on.
+        if (hostProgramNotes.Count > 0 && Files.Exists(hostProgramPath))
+        {
+            var written = Files.ReadAllLines(hostProgramPath);
+            var prefix = Relative(hostProgramPath) + ":";
+            foreach (var (index, quote) in hostProgramNotes)
+            {
+                var note = report.Notes[index];
+                var dash = note.IndexOf(" — ", StringComparison.Ordinal);
+                var line = Array.FindIndex(written, candidate => candidate.Trim() == quote) + 1;
+                if (line > 0 && dash > prefix.Length && note.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    report.Notes[index] = prefix + line.ToString(CultureInfo.InvariantCulture) + note[dash..];
+                }
+            }
+        }
 
         report.Markers = [.. Markers.Read(root).Where(marker => Markers.IsJoins(marker.Kind))];
 

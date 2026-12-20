@@ -17,9 +17,9 @@ public class JoinProgramsTests
         (new HostInfo { Service = name, Project = $"{name}/{name}.csproj" }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name });
 
     /// <summary>A step run over the fixture in an overlay: what it returned, the overlay, the joiner's report.</summary>
-    private static (bool Held, Overlay Overlay, JoinReport Report) Run(Fixture fixture, Func<Joiner, bool> step)
+    private static (bool Held, Overlay Overlay, JoinReport Report) Run(Fixture fixture, Func<Joiner, bool> step, JoinOptions? options = null)
     {
-        var joiner = Joiner.Over(fixture.Root);
+        var joiner = Joiner.Over(fixture.Root, options);
         var overlay = new Overlay();
         Files.Overlay = overlay;
         try
@@ -289,7 +289,7 @@ public class JoinProgramsTests
     }
 
     [Test]
-    public async Task OneTextWithALocalThatHoldsTheSameInEachProgram_ItsDoNamesTheExpression()
+    public async Task OneTextWithALocalThatHoldsTheSameInEachProgram_IsOneLocalAndOneCall()
     {
         // eShop c10 (8): AddDefaultOpenApi(withApiVersioning) in Catalog, Ordering and Webhooks, each 'withApiVersioning' the same
         // AddApiVersioning(…). c8 said "in place of 'withApiVersioning', the expression it holds"; c10 said "with what every module
@@ -302,14 +302,15 @@ public class JoinProgramsTests
             ("Ordering.API/Program.cs", Service),
             ("Webhooks.API/Program.cs", Service));
 
-        var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Catalog.API"), Module("Ordering.API"), Module("Webhooks.API")]));
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Catalog.API"), Module("Ordering.API"), Module("Webhooks.API")]));
+        var text = overlay.Text(fixture["Host/Program.cs"])!;
 
-        await Assert.That(held).IsFalse();
-        await Assert.That(report.Problems.Select(problem => problem.File ?? string.Empty)).IsEquivalentTo(["Catalog.API/Program.cs", "Ordering.API/Program.cs", "Webhooks.API/Program.cs"]);
-        foreach (var problem in report.Problems)
-        {
-            await Assert.That(problem.Do).IsEqualTo("Make AddDefaultOpenApi called once in the host, with 'withApiVersioning' written as the expression it holds, the same in each program: builder.Services.AddApiVersioning(options => { options.ReportApiVersions = true; }); then run join again.");
-        }
+        // 0.12's trial: the edit c10's Do asked for, by hand, in three programs. The same declaration is one value: join keeps one.
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"var withApiVersioning\w* = ")).IsEqualTo(1).Because(text);
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"AddDefaultOpenApi\(withApiVersioning\)")).IsEqualTo(1).Because(text);
+        await Assert.That(report.Notes).Contains(note => note.StartsWith("Ordering.API/Program.cs:4: 'withApiVersioning' is declared as at Catalog.API/Program.cs:4, the same value — one local in the host", StringComparison.Ordinal))
+            .Because(string.Join("\n", report.Notes));
     }
 
     [Test]
@@ -330,6 +331,38 @@ public class JoinProgramsTests
         await Assert.That(lines).Contains(line => line.StartsWith("OrderWorker/Program.cs(2,1): join program: AddApplicationServices is called here with the same arguments as at CatalogWorker/Program.cs:2, but other calls chained to it", StringComparison.Ordinal));
         await Assert.That(lines).DoesNotContain(line => line.Contains("other arguments", StringComparison.Ordinal));
         await Assert.That(report.Problems[0].Do).Contains("called once in the host, with what every module needs of it");
+    }
+
+    [Test]
+    public async Task AModulesOwnMiddlewareBetweenRoutingAndAuthentication_GoesIntoItsConfigureRouting_SharedStaysInTheHost()
+    {
+        // eShop's redo (0.12): Identity's UseIdentityServer went into the host's program, between routing and authentication,
+        // unconditionally — and the host started with Catalog alone, as join's own test fixtures start it, failed for want of
+        // IdentityServerOptions. Into Identity's module, which the host's UseModuleRouting() calls while the module is there.
+        // UseSerilogRequestLogging, in both programs, is the host's: once, where it was.
+        const string Host = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\nawait app.RunAsync();\n";
+        const string Identity = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseStaticFiles();\napp.UseRouting();\napp.UseSerilogRequestLogging();\napp.UseIdentityServer();\napp.UseAuthorization();\napp.MapGet(\"/account\", () => 1);\napp.Run();\n";
+        const string Catalog = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseRouting();\napp.UseSerilogRequestLogging();\napp.UseAuthentication();\napp.UseAuthorization();\napp.MapGet(\"/items\", () => 2);\napp.Run();\n";
+        const string IdentityModule = "using FusionModules;\n\nnamespace Identity;\n\ninternal sealed class Module : ModuleBase\n{\n}\n";
+        const string CatalogModule = "using FusionModules;\n\nnamespace Catalog;\n\ninternal sealed class Module : ModuleBase\n{\n}\n";
+
+        using var fixture = new Fixture(("Host/Program.cs", Host), ("Identity/Program.cs", Identity), ("Identity/Module.cs", IdentityModule),
+            ("Catalog/Program.cs", Catalog), ("Catalog/Module.cs", CatalogModule));
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Identity"), Module("Catalog")]));
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+
+        var module = overlay.Text(fixture["Identity/Module.cs"])!;
+        await Assert.That(module).Contains("    protected override void ConfigureRouting(IApplicationBuilder app)\n    {\n        app.UseIdentityServer();\n    }\n").Because(module);
+        await Assert.That(overlay.Text(fixture["Catalog/Module.cs"]) ?? CatalogModule).DoesNotContain("ConfigureRouting");
+
+        var text = overlay.Text(fixture["Host/Program.cs"])!;
+        int At(string what) => text.IndexOf(what, StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("UseIdentityServer").Because(text);
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"UseSerilogRequestLogging\(")).IsEqualTo(1).Because(text);
+        await Assert.That(At("app.UseModuleRouting(authentication: false, authorization: false, antiforgery: false);")).IsGreaterThan(0)
+            .And.IsLessThan(At("app.UseSerilogRequestLogging();")).Because(text);
+        await Assert.That(At("app.UseSerilogRequestLogging();")).IsLessThan(At("app.UseAuthentication();")).Because(text);
+        await Assert.That(report.Notes).Contains(note => note.StartsWith("Identity/Program.cs:7: into a new override of ConfigureRouting in Module, Identity/Module.cs", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1691,15 +1724,21 @@ public class JoinProgramsTests
     public async Task ALocalTheHostHasToo_IsTheServicesOwnName()
     {
         using var fixture = new Fixture(
-            ("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar configuration = builder.Configuration;\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n"),
-            ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar configuration = builder.Configuration;\nbuilder.Services.AddSingleton(configuration[\"Basket:Name\"] ?? \"\");\nvar app = builder.Build();\napp.Run();\n"));
+            ("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar configuration = builder.Configuration.GetSection(\"Host\");\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n"),
+            ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar configuration = builder.Configuration;\nbuilder.Services.AddSingleton(configuration[\"Basket:Name\"] ?? \"\");\nvar app = builder.Build();\napp.Run();\n"),
+            ("Catalog/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar names = new List<string>();\nnames.Add(\"catalog\");\nvar configuration = builder.Configuration;\nbuilder.Services.AddSingleton(names);\nvar app = builder.Build();\napp.Run();\n"),
+            ("Ordering/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar names = new List<string>();\nnames.Add(\"ordering\");\nbuilder.Services.AddSingleton(names);\nvar app = builder.Build();\napp.Run();\n"));
 
-        var (held, overlay, _) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket")]));
+        var (held, overlay, _) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket"), Module("Catalog"), Module("Ordering")]));
         var text = overlay.Text(fixture["Host/Program.cs"])!;
 
         await Assert.That(held).IsTrue();
         await Assert.That(text).Contains("var configurationBasket = builder.Configuration;");
         await Assert.That(text).Contains("builder.Services.AddSingleton(configurationBasket[\"Basket:Name\"] ?? \"\");");
+
+        // The same text of the builder's is one value (0.12): Catalog's configuration is Basket's. A new object is each its own.
+        await Assert.That(text).DoesNotContain("configurationCatalog").Because(text);
+        await Assert.That(text).Contains("var namesOrdering = new List<string>();").And.Contains("namesOrdering.Add(\"ordering\");").Because(text);
     }
 
     [Test]
@@ -1762,6 +1801,24 @@ public class JoinProgramsTests
             return joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket")]);
         });
         await Assert.That(rerun.Notes).Contains(note => note.Contains("Identity.Application by AddIdentity at Identity/Module.cs:9", StringComparison.Ordinal)).Because(string.Join("\n", rerun.Notes));
+    }
+
+    [Test]
+    public async Task AHostsOwnUseAntiforgery_BeforeTheUseModuleRoutingJoinWrites_IsTakenOut()
+    {
+        // eShop's WebApp (0.12's trial): its UseAntiforgery() stood before the UseModuleRouting() join wrote — before routing it
+        // sees no endpoint — and UseModuleRouting() added antiforgery again: two in one pipeline.
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddRazorComponents();\nvar app = builder.Build();\n\napp.UseAntiforgery();\n\napp.UseStaticFiles();\napp.MapRazorComponents<App>();\n\napp.Run();\n"),
+            ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Ordering/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.MapGet(\"/orders\", () => \"o\");\napp.Run();\n"));
+
+        var (_, overlay, report) = Run(fixture, step => step.Programs(fixture["Host/Host.csproj"], [Module("Ordering")]));
+        var text = overlay.Text(fixture["Host/Program.cs"])!;
+
+        await Assert.That(text).DoesNotContain("UseAntiforgery").And.Contains("app.UseModuleRouting();").And.Contains("\n\napp.UseStaticFiles();");
+        await Assert.That(report.Notes).Contains(note => note.StartsWith("Host/Program.cs:5: app.UseAntiforgery() taken out", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
     }
 
     [Test]
@@ -1913,6 +1970,18 @@ public class JoinProgramsTests
         // A module whose places name its scheme has none left to the default: no marker.
         await File.WriteAllTextAsync(fixture["Identity/Quickstart/ConsentController.cs"], "[Authorize(AuthenticationSchemes = \"Identity.Application\")]\npublic sealed class ConsentController : Controller\n{\n}\n");
         await Assert.That(Markers().Select(card => card.Services.Single())).IsEquivalentTo(["Basket"]);
+
+        // eShop's redo (0.12): a policy whose selector — through a method of the host's — forwards to the modules' own schemes is
+        // the owner's decision for their requests; the rerun wrote the markers again. Lines, no marker.
+        await File.WriteAllTextAsync(fixture["Identity/Quickstart/ConsentController.cs"], "[Authorize]\npublic sealed class ConsentController : Controller\n{\n}\n");
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], Host("            options.DefaultScheme = \"WebAppCookies\";\n            options.DefaultAuthenticateScheme = \"eShop\";\n        }).AddPolicyScheme(\"eShop\", \"eShop\", policy => policy.ForwardDefaultSelector = context => SchemeOf(context, \"WebAppCookies\")).AddAuthentication(options =>\n        {")
+            .Replace("\n}", "\n\n    private static string SchemeOf(HttpContext context, string storefront) =>\n        context.Request.Path.StartsWithSegments(\"/api\") ? JwtBearerDefaults.AuthenticationScheme\n        : context.Request.Path.StartsWithSegments(\"/Account\") ? IdentityConstants.ApplicationScheme : storefront;\n}", StringComparison.Ordinal));
+        var forwarded = Joiner.Over(fixture.Root);
+        var (_, _, said) = Run(fixture, step => { forwarded = step; step.Joining = joined; return step.Programs(fixture["Host/Host.csproj"], []); });
+        await Assert.That(forwarded.LeftOut.Where(card => card.Kind == "join-default-scheme").Select(card => card.Services.Single())).IsEmpty()
+            .Because(string.Join(" | ", forwarded.LeftOut.Select(card => card.Title)));
+        await Assert.That(said.Notes).Contains(note => note.StartsWith("Identity's default scheme was Identity.Application (Identity/Module.cs:9); the host's is the policy scheme eShop", StringComparison.Ordinal));
+        await Assert.That(said.Notes).Contains(note => note.StartsWith("Basket's default scheme was Bearer", StringComparison.Ordinal) && note.Contains("which forwards to Bearer", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1975,6 +2044,54 @@ public class JoinProgramsTests
             "Communication/EventHandlers/OrderCreatedIntegrationEventHandler.cs:9 public sealed class OrderCreatedIntegrationEventHandler(",
             "Inventory/EventHandlers/OrderCreatedIntegrationEventHandler.cs:3 public sealed class OrderCreatedIntegrationEventHandler(",
         ]);
+    }
+
+    [Test]
+    public async Task TwoModulesTypesOfOneName_InARegistryKeyedByTypeName_AreAMarker_OneSharedTypeIsNot()
+    {
+        // eShop's redo (0.12): AddSubscription<T, TH> keeps EventTypes[typeof(T).Name] = typeof(T); Catalog and Webhooks each
+        // declare their own OrderStatusChangedToPaidIntegrationEvent. In one process the last one wins, and the other module's
+        // handler is never called. join said nothing.
+        const string Bus = "namespace EventBus;\n\npublic static class EventBusBuilderExtensions\n{\n    public static IEventBusBuilder AddSubscription<T, TH>(this IEventBusBuilder builder)\n        where TH : class, IIntegrationEventHandler<T>\n    {\n        builder.Services.AddKeyedTransient<IIntegrationEventHandler, TH>(typeof(T));\n        builder.Services.Configure<EventBusSubscriptionInfo>(o =>\n        {\n            o.EventTypes[typeof(T).Name] = typeof(T);\n        });\n        return builder;\n    }\n}\n";
+        const string Referencing = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\EventBus\\EventBus.csproj\" />\n  </ItemGroup>\n</Project>\n";
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Host/Host.csproj", Referencing.Replace("</ItemGroup>", "  <ProjectReference Include=\"..\\Catalog\\Catalog.csproj\" />\n  </ItemGroup>", StringComparison.Ordinal)),
+            ("Host/Events.cs", "namespace Host;\n\npublic record OrderShippedIntegrationEvent(int OrderId);\n\npublic static class HostEvents\n{\n    public static void AddHostEvents(this IEventBusBuilder bus) =>\n        bus.AddSubscription<OrderShippedIntegrationEvent, ShippedToast>();\n}\n"),
+            ("EventBus/EventBus.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
+            ("EventBus/EventBusBuilderExtensions.cs", Bus),
+            ("Catalog/Catalog.csproj", Referencing),
+            ("Catalog/Events/OrderStatusChangedToPaidIntegrationEvent.cs", "namespace Catalog.Events;\n\npublic record OrderStatusChangedToPaidIntegrationEvent(int OrderId);\n"),
+            ("Catalog/Extensions.cs", "public static class Extensions\n{\n    public static void AddEvents(this IEventBusBuilder bus)\n    {\n        bus.AddSubscription<Events.OrderStatusChangedToPaidIntegrationEvent, PaidHandler>()\n           .AddSubscription<OrderCancelled, CancelledHandler>();\n    }\n}\n"),
+            ("Catalog/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
+            ("Webhooks/Webhooks.csproj", Referencing),
+            ("Webhooks/Events/OrderStatusChangedToPaidIntegrationEvent.cs", "namespace Webhooks.Events;\n\npublic record OrderStatusChangedToPaidIntegrationEvent(int OrderId, string BuyerName);\n"),
+            ("Webhooks/Events/OrderShippedIntegrationEvent.cs", "namespace Webhooks.Events;\n\npublic record OrderShippedIntegrationEvent(int OrderId, string Address);\n"),
+            ("Webhooks/Extensions.cs", "public static class Extensions\n{\n    public static void AddEvents(this IEventBusBuilder bus)\n    {\n        bus.AddSubscription<OrderStatusChangedToPaidIntegrationEvent, PaidWebhook>();\n        bus.AddSubscription<OrderShippedIntegrationEvent, ShippedWebhook>();\n    }\n}\n"),
+            ("Webhooks/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"));
+
+        var joiner = Joiner.Over(fixture.Root);
+        Run(fixture, step => { joiner = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Webhooks")]); });
+
+        // The host's own code subscribes too (eShop's WebApp): its OrderShippedIntegrationEvent and Webhooks' are two types.
+        var shipped = joiner.LeftOut.Single(found => found.Key == "join-name-registry|OrderShippedIntegrationEvent");
+        await Assert.That(shipped.Title).StartsWith("OrderShippedIntegrationEvent is a type of Webhooks and Host (the host):");
+        await Assert.That(shipped.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Webhooks/Extensions.cs:6", "Host/Events.cs:8"]);
+
+        var card = joiner.LeftOut.Single(found => found.Key == "join-name-registry|OrderStatusChangedToPaidIntegrationEvent");
+        await Assert.That(card.Title).IsEqualTo("OrderStatusChangedToPaidIntegrationEvent is a type of Catalog and Webhooks: AddSubscription keys its registry by typeof(T).Name (EventBus/EventBusBuilderExtensions.cs:11), and one process holds one type of a name");
+        await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Catalog/Extensions.cs:5", "Webhooks/Extensions.cs:5"]);
+        await Assert.That(card.Why).Contains("is never called");
+
+        // One type both modules use — a contracts project, as the manual migration made eShop.Contracts —: no marker.
+        File.Delete(fixture["Webhooks/Events/OrderStatusChangedToPaidIntegrationEvent.cs"]);
+        File.Delete(fixture["Catalog/Events/OrderStatusChangedToPaidIntegrationEvent.cs"]);
+        File.Delete(fixture["Webhooks/Events/OrderShippedIntegrationEvent.cs"]);
+        File.Delete(fixture["Host/Events.cs"]);
+        await File.WriteAllTextAsync(fixture["EventBus/Contracts.cs"], "namespace Contracts;\n\npublic record OrderStatusChangedToPaidIntegrationEvent(int OrderId);\n");
+        var shared = Joiner.Over(fixture.Root);
+        Run(fixture, step => { shared = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Webhooks")]); });
+        await Assert.That(shared.LeftOut).DoesNotContain(found => found.Kind == "join-name-registry");
     }
 
     [Test]
@@ -2269,7 +2386,7 @@ public class JoinProgramsTests
         var (_, _, report) = Run(fixture, joiner => joiner.Settings(fixture["Host/Host.csproj"], [Module("Basket"), Module("Ordering")]));
         var shared = report.Problems.Single().Do;
 
-        await Assert.That(shared).StartsWith("Write one value of EventBus:SubscriptionClientName at each place named here — the code that reads it or a section above it is the modules' shared code (").And.Contains("EventBus/Bus.cs:4").And.DoesNotContain("BusTests");
+        await Assert.That(shared).StartsWith("Give EventBus:SubscriptionClientName one value: run join again with --setting EventBus:SubscriptionClientName=<value> — the code that reads it or a section above it is the modules' shared code (").And.Contains("EventBus/Bus.cs:4").And.DoesNotContain("BusTests");
 
         // A module's own code reads it: a key of its own, at that read.
         await File.WriteAllTextAsync(fixture["Ordering/Consumer.cs"], "class Consumer\n{\n    string Name(IConfiguration c) => c[\"EventBus:SubscriptionClientName\"];\n}\n");
@@ -2318,9 +2435,40 @@ public class JoinProgramsTests
                  })
         {
             var problem = report.Problems.Single(candidate => candidate.Message.StartsWith(key, StringComparison.Ordinal));
-            await Assert.That(problem.Do).StartsWith($"Write one value of {key} at each place named here — the code that reads it or a section above it is the modules' shared code (")
+            await Assert.That(problem.Do).StartsWith($"Give {key} one value: run join again with --setting {key}=<value> — the code that reads it or a section above it is the modules' shared code (")
                 .And.Contains(place).And.Contains("it reads one value in one process, whichever module runs it").And.DoesNotContain("Make each module");
         }
+
+        // As the Do says (the redo, 0.12: seven keys, 23 places by hand): each key given once, the host's settings have it, the
+        // modules' values are no conflict. A key the settings have as a boolean stays one; a key no file names is written too.
+        await File.WriteAllTextAsync(fixture["Webhooks.API/appsettings.json"], Settings("Webhooks", "webhooks").Replace("\"Identity\": {", "\"Identity\": { \"ValidateAudience\": true,", StringComparison.Ordinal));
+        var options = new JoinOptions();
+        options.Settings["EventBus:SubscriptionClientName"] = "eShop";
+        options.Settings["identity:audience"] = "eshop";
+        options.Settings["OpenApi:Auth:AppName"] = "eShop";
+        options.Settings["Identity:ValidateAudience"] = "false";
+        options.Settings["Storefront:Title"] = "eShop";
+        var (given, overlay, joined) = Run(fixture, joiner => joiner.Settings(fixture["Host/Host.csproj"], [Module("Ordering.API"), Module("Webhooks.API")]), options);
+
+        await Assert.That(given).IsTrue().Because(string.Join("\n", joined.Problems.Select(problem => problem.OneLine)));
+        var host = System.Text.Json.Nodes.JsonNode.Parse(overlay.Text(fixture["Host/appsettings.json"])!)!;
+        await Assert.That((string?)host["EventBus"]!["SubscriptionClientName"]).IsEqualTo("eShop");
+        await Assert.That((string?)host["Identity"]!["Audience"]).IsEqualTo("eshop");
+        await Assert.That((string?)host["OpenApi"]!["Auth"]!["AppName"]).IsEqualTo("eShop");
+        await Assert.That(host["Identity"]!["ValidateAudience"]!.GetValueKind()).IsEqualTo(System.Text.Json.JsonValueKind.False);
+        await Assert.That((string?)host["Storefront"]!["Title"]).IsEqualTo("eShop");
+        await Assert.That(joined.Notes).Contains(note => note.Contains("EventBus:SubscriptionClientName 'eShop', given with --setting — Ordering.API had 'Ordering', Webhooks.API had 'Webhooks'", StringComparison.Ordinal)).Because(string.Join("\n", joined.Notes));
+        await Assert.That(joined.Notes).Contains(note => note.Contains("Identity:Audience 'eshop', given with --setting", StringComparison.Ordinal));
+        await Assert.That(joined.Notes).Contains(note => note.Contains("Storefront:Title 'eShop', given with --setting — no settings file", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task TheSettingOption_TakesKeyEqualsValue_AsConfigurationReadsTheKey()
+    {
+        var options = Program.ParseJoin(["--host", "Host", "--setting", "Identity__Audience=eshop", "--setting", "A:B=x=y"]);
+        await Assert.That(options.Settings["Identity:Audience"]).IsEqualTo("eshop");
+        await Assert.That(options.Settings["a:b"]).IsEqualTo("x=y");
+        await Assert.That(() => Program.ParseJoin(["--host", "Host", "--setting", "novalue"])).Throws<Program.UsageException>();
     }
 
     [Test]
@@ -2379,7 +2527,7 @@ public class JoinProgramsTests
 
         await Assert.That(held).IsFalse();
         var bus = report.Problems.Single(problem => problem.Message.StartsWith("EventBus:SubscriptionClientName", StringComparison.Ordinal));
-        await Assert.That(bus.Do).StartsWith("Write one value of EventBus:SubscriptionClientName at each place named here — ").And.Contains("EventBus/Bus.cs:5");
+        await Assert.That(bus.Do).StartsWith("Give EventBus:SubscriptionClientName one value: run join again with --setting EventBus:SubscriptionClientName=<value> — ").And.Contains("EventBus/Bus.cs:5");
         var openApi = report.Problems.Single(problem => problem.Message.StartsWith("OpenApi:Auth:AppName", StringComparison.Ordinal));
         await Assert.That(openApi.Do).Contains("Defaults/OpenApi.cs:5").And.DoesNotContain("no line of the solution's code names");
     }
@@ -2467,6 +2615,34 @@ public class JoinProgramsTests
 
         await Assert.That(joiner.Report.Notes).HasSingleItem();
         await Assert.That(joiner.Report.Notes[0]).StartsWith("Host/Properties/launchSettings.json: git ignores it (").And.Contains("**/Properties/launchSettings.json").And.Contains("git add -f");
+    }
+
+    [Test]
+    public async Task AGrpcModule_UnderAHostWithAnHttpsEndpoint_IsAProblemOfItsPlainHttpClientsOnly()
+    {
+        // 0.12's trial: eShop's WebApp has an https endpoint, which serves HTTP/2 by TLS. Its client called http://basket-api;
+        // made https://basket-api, join still asked for "an endpoint that serves the modules' gRPC over HTTP/2" — Basket's
+        // Protocols Http2 in its settings —, and the owner took Basket's Kestrel section out by hand.
+        using var fixture = new Fixture(
+            ("Host/appsettings.json", "{\n  \"AllowedHosts\": \"*\"\n}\n"),
+            ("Host/Properties/launchSettings.json", "{\n  \"profiles\": {\n    \"https\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:7298;http://localhost:5045\" }\n  }\n}\n"),
+            ("Host/Extensions.cs", "public static class Extensions\n{\n    public static void AddClients(this IServiceCollection services)\n    {\n        services.AddGrpcClient<Basket.BasketClient>(o => o.Address = new(\"http://basket-api\"));\n    }\n}\n"),
+            ("Basket/appsettings.json", "{\n  \"Kestrel\": { \"EndpointDefaults\": { \"Protocols\": \"Http2\" } }\n}\n"));
+
+        var joiner = Joiner.Over(fixture.Root);
+        var (held, _, _) = Run(fixture, step => { joiner = step; return step.Settings(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]); });
+
+        await Assert.That(held).IsFalse();
+        var problem = joiner.Report.Problems.Single();
+        await Assert.That($"{problem.Stage} {problem.Code} {problem.File}:{problem.Line}").IsEqualTo("settings grpc-endpoint Host/Extensions.cs:5");
+        await Assert.That(problem.Do).IsEqualTo("Make the client at Host/Extensions.cs:5 call basket-api by https; then run join again.");
+
+        // By https: the host's https endpoint serves it — a line, no problem, the module's Protocols not taken as before.
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], "public static class Extensions\n{\n    public static void AddClients(this IServiceCollection services)\n    {\n        services.AddGrpcClient<Basket.BasketClient>(o => o.Address = new(\"https://basket-api\"));\n    }\n}\n");
+        var https = Joiner.Over(fixture.Root);
+        var (served, _, report) = Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]); });
+        await Assert.That(served).IsTrue().Because(string.Join("\n", report.Problems.Select(item => item.OneLine)));
+        await Assert.That(report.Notes).Contains(note => note.StartsWith("basket-api served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint", StringComparison.Ordinal));
     }
 
     [Test]
@@ -2574,14 +2750,15 @@ public class JoinProgramsTests
         await Assert.That(problem.Message).Contains("gRPC services mapped with HTTP/2 set by their code or the AppHost");
         await Assert.That(problem.Do).IsEqualTo("Give the host an endpoint that serves the modules' gRPC over HTTP/2, and point the clients' addresses at it; then run join again.");
 
-        // eShop 8 (round 7, 2.5): a host whose launch profile serves https too, a module of Kestrel Protocols Http2 (basket-api's)
-        // — the example names its https entry.
+        // eShop 8 (round 7, 2.5): a host whose launch profile serves https too, a module of Kestrel Protocols Http2 (basket-api's).
+        // 0.12: its https endpoint serves HTTP/2 by TLS — no client here calls by http: a line, no problem.
         var authSettings = await File.ReadAllTextAsync(fixture["Auth/appsettings.json"]);
         await File.WriteAllTextAsync(fixture["Auth/appsettings.json"], "{\n  \"Kestrel\": { \"EndpointDefaults\": { \"Protocols\": \"Http2\" } }\n}\n");
         fixture.Write("Host/Properties/launchSettings.json", "{ \"profiles\": { \"https\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:7298;http://localhost:5045\" } } }\n");
         var https = Joiner.Over(fixture.Root);
         Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [Module("Auth"), Module("Admin")]); });
-        await Assert.That(https.Report.Problems.Single().Do).DoesNotContain("Https");
+        await Assert.That(https.Report.Problems).IsEmpty();
+        await Assert.That(https.Report.Notes).Contains(note => note.Contains("the host serves it at its https endpoint", StringComparison.Ordinal));
         File.Delete(fixture["Host/Properties/launchSettings.json"]);
         await File.WriteAllTextAsync(fixture["Auth/appsettings.json"], authSettings);
 

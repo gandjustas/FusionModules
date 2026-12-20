@@ -40,6 +40,10 @@ to the `nuget.config` with a mapping for `FusionModules*` instead, and install w
 </packageSourceMapping>
 ```
 
+A pre-release version (`0.12.0-preview.1`) is installed only when asked for: `dotnet tool install
+FusionModules.Tool --prerelease`, or `--version <version>`; `dotnet tool update` takes the same
+options.
+
 The tool targets `net10.0` and rolls forward onto any later runtime. The applications it reads may
 target `net8.0`, `net9.0`, `net10.0` or `net11.0` and run in their own runtime, which must be installed, as it
 would be to run them. An application on `net5.0` to `net7.0` (or `netcoreapp3.x`) is probed rolled

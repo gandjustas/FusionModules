@@ -94,6 +94,24 @@ internal sealed partial class Joiner
             .SelectMany(branch => ((BlockSyntax)branch.Statement).Statements.Select(inner => $"{Normalize(branch.Condition.ToString())}\u0002{Normalize(inner.ToString())}"))
             .ToHashSet(StringComparer.Ordinal);
         var locals = Declared(hostStatements).ToHashSet(StringComparer.Ordinal);
+
+        // The host's locals by the name each program wrote, with the name each has in the host, its value and its place: a program's
+        // declaration of the same value — the same text, the same methods — is that local, not a renamed second (eShop's
+        // withApiVersioning in three programs; 0.12's trial).
+        var declaredAs = new Dictionary<string, List<(string Name, string Value, string Origin)>>(StringComparer.Ordinal);
+        void Declares(LocalDeclarationStatementSyntax declaration, IReadOnlyDictionary<string, string> renamed, IReadOnlyList<string> reached, string origin)
+        {
+            if (declaration.Declaration.Variables is [{ Initializer.Value: { } value } variable])
+            {
+                var name = variable.Identifier.ValueText;
+                (declaredAs.TryGetValue(name, out var all) ? all : declaredAs[name] = []).Add((renamed.GetValueOrDefault(name) ?? name, Normalize(Renamed(value, renamed)) + Identity(declaration, reached), origin));
+            }
+        }
+
+        foreach (var declaration in hostStatements.OfType<LocalDeclarationStatementSyntax>())
+        {
+            Declares(declaration, new Dictionary<string, string>(StringComparer.Ordinal), hostReach, $"{Relative(hostProgram)}:{ProgramParts.Line(declaration).ToString(CultureInfo.InvariantCulture)}");
+        }
         var ownCalls = new Dictionary<string, (string Normalized, string Original, string Arguments, string Origin, string File, int Line, string Text)>(StringComparer.Ordinal);
 
         // Each program's statements of a section in its order, the ones another program placed first among them: the
@@ -109,6 +127,11 @@ internal sealed partial class Joiner
         var movedOwn = new List<(string Service, string Name, List<string> Reach)>();
         var allReach = modules.Concat(joining).SelectMany(module => Reach(Path.Combine(root, module.Project.Path))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var held = true;
+
+        // What a service had between routing and authentication (eShop's UseIdentityServer): its module's ConfigureRouting,
+        // which the host's UseModuleRouting() calls while the module is in the process. In the host's program, a host
+        // started with other modules alone — join's own test fixtures — failed for want of its services (0.12).
+        var routingIntoModule = new List<(string Directory, string App, StatementSyntax Statement, Moved Moved, IReadOnlyList<UsingDirectiveSyntax> Usings, string Service)>();
         foreach (var (service, project) in modules)
         {
             var program = Path.Combine(root, Path.GetDirectoryName(project.Path) ?? "", "Program.cs");
@@ -138,12 +161,28 @@ internal sealed partial class Joiner
             // or a service before has too is the service's own name.
             var renames = new Dictionary<string, string>(StringComparer.Ordinal) { [parts.Builder] = host.Builder, [parts.App] = host.App };
             var suffix = Regex.Replace(service.Service, "[^A-Za-z0-9]", string.Empty);
+            var reach = Reach(Path.Combine(root, project.Path));
             foreach (var local in Declared(parts.Kept).Where(locals.Contains))
             {
+                // One variable, declared with the same text the host's is, of the builder — one in the host, its registrations
+                // idempotent (rule 11) —: the same value, one local. Not `new List<string>()`, which would be one object of two.
+                if (parts.Kept.OfType<LocalDeclarationStatementSyntax>().FirstOrDefault(declaration => declaration.Declaration.Variables is [{ Initializer.Value: { } } only] && only.Identifier.ValueText == local) is { } same &&
+                    OfBuilder(same.Declaration.Variables[0].Initializer!.Value) == parts.Builder &&
+                    declaredAs.TryGetValue(local, out var all) &&
+                    all.FirstOrDefault(earlier => earlier.Value == Normalize(Renamed(same.Declaration.Variables[0].Initializer!.Value, renames)) + Identity(same, reach)) is { Name: not null } match)
+                {
+                    report.Notes.Add($"{Relative(program)}:{ProgramParts.Line(same).ToString(CultureInfo.InvariantCulture)}: '{local}' is declared as at {match.Origin}, the same value — one local in the host{(match.Name == local ? string.Empty : $", {match.Name}")}");
+                    if (match.Name != local)
+                    {
+                        renames[local] = match.Name;
+                    }
+
+                    continue;
+                }
+
                 renames[local] = local + (suffix.Length > 0 ? char.ToUpperInvariant(suffix[0]) + suffix[1..] : "Module");
             }
 
-            var reach = Reach(Path.Combine(root, project.Path));
             var hostHad = before.Count + registrations.Count + pipeline.Count + after.Count;
             var registering = ModulePlace(Path.GetDirectoryName(program)!, "ConfigureServices");
             var ownNames = OwnNames(Path.GetDirectoryName(program)!);
@@ -252,6 +291,14 @@ internal sealed partial class Joiner
                         normalized = Normalize(text);
                         report.Notes.Add($"{origin}: {ambiguous} is declared by more than one module's code — into {service.Service}'s module, where the call is its own");
                         intoModule.Add((statement, new Moved(text, origin, normalized, into)));
+                        continue;
+                    }
+
+                    // Middleware between routing and authentication, of the application and nothing else of the program's.
+                    if (section == pipeline && sideOf(original) == 1 && ProgramParts.Stage(text) == 0 && ProgramParts.Middleware(text) &&
+                        !statement.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText != parts.App && Declared(parts.Kept).Contains(token.ValueText, StringComparer.Ordinal)))
+                    {
+                        routingIntoModule.Add((Path.GetDirectoryName(program)!, parts.App, statement, new Moved(text, origin, Normalize(text), ModulePlace(Path.GetDirectoryName(program)!, "ConfigureRouting")), parts.Root.Usings, service.Service));
                         continue;
                     }
 
@@ -423,6 +470,7 @@ internal sealed partial class Joiner
                     if (statement is LocalDeclarationStatementSyntax declaration)
                     {
                         locals.UnionWith(declaration.Declaration.Variables.Select(variable => renames.GetValueOrDefault(variable.Identifier.ValueText) ?? variable.Identifier.ValueText));
+                        Declares(declaration, renames, reach, origin);
                     }
 
                     if (name is not null)
@@ -561,13 +609,37 @@ internal sealed partial class Joiner
             }
         }
 
+        // Into each module, what was its service's alone; what several services had stays in the host's pipeline, once,
+        // between routing and authentication, as before — in a module each, it would run once a module.
+        var shared = routingIntoModule.GroupBy(item => item.Moved.Normalized, StringComparer.Ordinal).Where(group => group.Select(item => item.Service).Distinct(StringComparer.Ordinal).Count() > 1)
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        var intoHost = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in routingIntoModule.GroupBy(item => item.Directory, StringComparer.OrdinalIgnoreCase))
+        {
+            var alone = group.Where(item => !shared.Contains(item.Moved.Normalized)).ToList();
+            if (alone.Count > 0 && AddToModule(group.Key, alone[0].App, [.. alone.Select(item => item.Statement)], alone[0].Usings, "ConfigureRouting", "IApplicationBuilder", "app"))
+            {
+                report.Notes.Add($"{string.Join(", ", alone.Select(item => item.Moved.Origin))}: into {alone[0].Moved.Into} — between routing and authentication, in the host's UseModuleRouting(), while the module is in the process");
+            }
+            else
+            {
+                alone.Clear();
+            }
+
+            foreach (var item in group.Where(item => !alone.Contains(item) && intoHost.Add(item.Moved.Normalized)))
+            {
+                pipeline.Add(item.Moved);
+                pipelineSides[item.Moved] = 1;
+            }
+        }
+
         Twice(movedOwn,[.. hostStatements.Select(statement => statement.ToString()), .. registrations.Select(moved => moved.Text)], hostProgram);
         ProcessWide(hostStatements, [.. before, .. registrations, .. pipeline, .. after], locals, hostProgram, modules);
         TwiceInThePipeline(hostStatements, pipeline, registrations, hostProgram,
             [.. joined.SelectMany(module => ModuleConfigure(Path.GetDirectoryName(Path.Combine(root, module.Project.Path))!))]);
         LibraryTwice(joined);
         EntryAssembly(allReach);
-        OneOfAName(joined);
+        OneOfAName(joined, hostPath);
         List<(string Text, string Origin)> registered = [.. registrations.Select(item => (item.Text, item.Origin)), .. hostStatements.Select(statement => (statement.ToString(), hostProgram)), .. ModuleRegistrations(joined)];
         antiforgeryRegistered = registered.Concat(OwnBodies(registered, deep: true)).Any(item => AntiforgeryServices().IsMatch(item.Text));
         WriteHostProgram(hostProgram, host, before, registrations, pipeline, after, usings);
@@ -808,6 +880,12 @@ internal sealed partial class Joiner
         var hostDirectory = Path.GetDirectoryName(hostProgram)!;
         var policy = Regex.IsMatch(string.Concat(SourceTree.Files(hostDirectory, "*.cs").Select(Files.ReadAllText)), $@"\.AddPolicyScheme\(\s*{Regex.Escape(host.Raw!)}\s*,");
 
+        // The schemes the policy forwards to, as its code names them — its selector, and the host's methods the selector calls.
+        // A module's own among them is the owner's decision for that module's requests: eShop's redo forwarded a bearer token,
+        // /api and gRPC to Bearer, Identity's pages to Identity.Application, the rest to the storefront's cookie — and join wrote
+        // its four markers again on the next run (0.12).
+        var forwards = policy ? PolicyForwards(hostDirectory, host.Raw!) : new HashSet<string>(StringComparer.Ordinal);
+
         // The host's own code, where it registered a default of its own (eShop's WebApp: WebAppCookies, its pages' [Authorize]
         // and the storefront's GetTokenAsync("access_token") of the default scheme — under AddIdentity's Identity.Application in
         // one host, silent; round 7, 1.3): compared as a module's service is.
@@ -897,6 +975,12 @@ internal sealed partial class Joiner
                 continue;
             }
 
+            if (forwards.Contains(service.Scheme))
+            {
+                report.Notes.Add($"{serviceName}'s default scheme was {service.Scheme} ({service.Origin}); the host's is the policy scheme {host.Scheme} ({InHost(host.Origin!)}), which forwards to {service.Scheme} — which of {serviceName}'s requests get it is the policy's, the owner's decision");
+                continue;
+            }
+
             var module = (Host: new HostInfo { Service = serviceName }, Project: (ProjectInfo?)null);
 
             var (file, line) = host.Origin!.LastIndexOf(':') is var at and > 0 && int.TryParse(host.Origin[(at + 1)..], CultureInfo.InvariantCulture, out var number) ? (host.Origin[..at], number) : (host.Origin, 0);
@@ -921,6 +1005,46 @@ internal sealed partial class Joiner
                 Places = [at0, .. relying],
             });
         }
+    }
+
+    /// <summary>
+    /// The schemes a policy scheme of the host's code forwards to, by name: the string literals and the scheme constants
+    /// (CookieAuthenticationDefaults.AuthenticationScheme is Cookies) of its AddPolicyScheme call, and of the bodies of the
+    /// host's own methods it calls, two levels down (eShop's ForwardDefaultSelector = context => SchemeOf(context, …)).
+    /// </summary>
+    private static HashSet<string> PolicyForwards(string hostDirectory, string raw)
+    {
+        var forwards = new HashSet<string>(StringComparer.Ordinal);
+        var roots = SourceTree.Files(hostDirectory, "*.cs").Where(Files.Exists).Select(file => CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot()).ToList();
+        var methods = roots.SelectMany(root => root.DescendantNodes().OfType<MethodDeclarationSyntax>()).ToLookup(method => method.Identifier.ValueText, StringComparer.Ordinal);
+        var read = new List<SyntaxNode>(roots.SelectMany(root => root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddPolicyScheme" } &&
+                           call.ArgumentList.Arguments.FirstOrDefault()?.ToString().Trim() == raw.Trim()));
+        for (var level = 0; level < 3 && read.Count > 0; level++)
+        {
+            var next = new List<SyntaxNode>();
+            foreach (var node in read)
+            {
+                foreach (var literal in node.DescendantNodes().OfType<LiteralExpressionSyntax>().Where(literal => literal.IsKind(SyntaxKind.StringLiteralExpression)))
+                {
+                    forwards.Add(literal.Token.ValueText);
+                }
+
+                foreach (var constant in node.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+                {
+                    forwards.Add(SchemeName(constant.ToString()));
+                }
+
+                next.AddRange(node.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                    .Select(call => call.Expression switch { IdentifierNameSyntax name => name.Identifier.ValueText, MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText, _ => null })
+                    .OfType<string>().SelectMany(name => methods[name]).Where(method => !read.Contains(method)));
+            }
+
+            read = next;
+        }
+
+        forwards.Remove(SchemeName(raw));
+        return forwards;
     }
 
     /// <summary>
@@ -1240,11 +1364,14 @@ internal sealed partial class Joiner
     /// its class name, so two modules' OrderCreatedConsumer are one receive endpoint; AddGrpcClient&lt;T&gt; adds the typed
     /// client T with TryAddTransient, so a second module's T is the first's client — its name, its address. A line each.
     /// </summary>
-    private void OneOfAName(IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
+    private void OneOfAName(IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules, string? hostPath = null)
     {
         var consumers = new List<(string Name, string Place, string Module)>();
         var clients = new List<(string Name, string Place, string Module)>();
         var texts = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var registries = new Dictionary<string, (int Index, string Place)>(StringComparer.Ordinal);
+        var generic = new List<(string Module, string File, string Text)>();
+        var declared = new Dictionary<(string Module, string Name), HashSet<string>>(EqualityComparer<(string Module, string Name)>.Default);
         foreach (var (service, project) in modules)
         {
             foreach (var file in Reach(Path.Combine(root, project.Path)).SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists))
@@ -1252,6 +1379,8 @@ internal sealed partial class Joiner
                 var lines = Files.ReadAllLines(file);
                 var whole = string.Join('\n', lines);
                 (texts.TryGetValue(service.Service, out var known) ? known : texts[service.Service] = []).Add(whole);
+
+                NameKeyedScan(service.Service, file, whole);
 
                 // A class's declaration by its syntax, not a line: progcoder's consumers have their primary constructor's
                 // parameters on lines of their own, ": IConsumer<…>" on the next — two pairs of one name, silent (round 7, 1.4).
@@ -1281,6 +1410,51 @@ internal sealed partial class Joiner
                         clients.Add((GeneratedBy(file) is { } generator ? $"{name}|{generator}" : name, place, service.Service));
                     }
                 }
+            }
+        }
+
+        void NameKeyedScan(string owner, string file, string whole)
+        {
+            // A registry the solution's own code keys by a type's name — eShop's AddSubscription<T, TH>,
+            // EventTypes[typeof(T).Name] = typeof(T) —, the types of that name each module declares, and the calls.
+            if (NameKeyed().IsMatch(whole))
+            {
+                foreach (var method in CSharpSyntaxTree.ParseText(whole).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.TypeParameterList is not null))
+                {
+                    var parameters = method.TypeParameterList!.Parameters.Select(parameter => parameter.Identifier.ValueText).ToList();
+                    foreach (var access in method.DescendantNodes().OfType<ElementAccessExpressionSyntax>())
+                    {
+                        if (access.ArgumentList.Arguments is [{ Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Name", Expression: TypeOfExpressionSyntax { Type: IdentifierNameSyntax keyed } } }] &&
+                            parameters.IndexOf(keyed.Identifier.ValueText) is >= 0 and var index)
+                        {
+                            registries.TryAdd(method.Identifier.ValueText, (index, $"{Relative(file)}:{(access.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}"));
+                        }
+                    }
+                }
+            }
+
+            if (whole.Contains('<', StringComparison.Ordinal))
+            {
+                generic.Add((owner, file, whole));
+            }
+
+            foreach (Match declaration in TypeDeclarationName().Matches(whole))
+            {
+                var key = (owner, declaration.Groups["name"].Value);
+                (declared.TryGetValue(key, out var places) ? places : declared[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(file);
+            }
+        }
+
+        // And the host's own code, not its modules': eShop's WebApp subscribes to four of the events, each its own type, and
+        // the redo's second pass saw one marker where there were four (0.12).
+        if (hostPath is not null)
+        {
+            var moduleDirectories = modules.Select(module => Path.GetDirectoryName(Path.GetFullPath(Path.Combine(root, module.Project.Path)))!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var hostName = $"{Path.GetFileNameWithoutExtension(hostPath)} (the host)";
+            foreach (var file in Reach(Path.GetFullPath(hostPath)).Where(directory => !moduleDirectories.Contains(directory))
+                         .SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists))
+            {
+                NameKeyedScan(hostName, file, Files.ReadAllText(file).ReplaceLineEndings("\n"));
             }
         }
 
@@ -1318,11 +1492,66 @@ internal sealed partial class Joiner
             });
         }
 
+        // eShop's redo (0.12): 13 integration events declared in two to four modules each, four subscribed in several. In one
+        // process the registry holds one type of a name, the last added; the bus resolves the name to it, and the handlers the
+        // other modules registered for their own type of that name are never called — no error, no line. join said
+        // "structural verification passed", and its settings step asked for one EventBus:SubscriptionClientName.
+        var registered = new List<(string Name, string Place, string Module, string Method)>();
+        foreach (var (module, file, text) in generic)
+        {
+            foreach (Match call in GenericCall().Matches(text))
+            {
+                if (registries.TryGetValue(call.Groups["method"].Value, out var registry) &&
+                    call.Groups["arguments"].Value.Split(',') is var arguments && arguments.Length > registry.Index)
+                {
+                    var line = text.AsSpan(0, call.Index).Count('\n') + 1;
+                    registered.Add((arguments[registry.Index].Trim().Split('.')[^1], $"{Relative(file)}:{line.ToString(CultureInfo.InvariantCulture)}", module, call.Groups["method"].Value));
+                }
+            }
+        }
+
+        foreach (var group in registered.DistinctBy(item => (item.Name, item.Place, item.Module)).GroupBy(item => (item.Name, item.Method)))
+        {
+            var owners = group.Select(item => item.Module).Distinct(StringComparer.Ordinal).ToList();
+            var types = owners.SelectMany(owner => declared.TryGetValue((owner, group.Key.Name), out var found) ? found : Enumerable.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (owners.Count < 2 || types.Count < 2 || group.Select(item => item.Place).Distinct(StringComparer.Ordinal).Count() < 2)
+            {
+                continue;
+            }
+
+            var registry = registries[group.Key.Method];
+            LeftOut.Add(new Card
+            {
+                Kind = Markers.JoinKind + "name-registry",
+                Key = $"{Markers.JoinKind}name-registry|{group.Key.Name}",
+                Title = $"{group.Key.Name} is a type of {string.Join(" and ", owners)}: {group.Key.Method} keys its registry by typeof(T).Name ({registry.Place}), and one process holds one type of a name",
+                Why = $"{string.Join("; ", group.Select(item => $"{item.Module} at {item.Place}").Distinct(StringComparer.Ordinal))}; the types: {string.Join(", ", types.Select(Relative))}. The last {group.Key.Method} of the name wins: the name resolves to that module's type, and what the other modules registered for their own {group.Key.Name} is never called — silently.",
+                Choice = $"Make the modules use one {group.Key.Name} (a project of contracts they share), or key the registry at {registry.Place} by what two types do not share (typeof(T).FullName); then run join again.",
+                OwnersEdit = true,
+                Services = [with(global::System.StringComparer.Ordinal), .. owners],
+                Places = [.. group.DistinctBy(item => item.Place, StringComparer.Ordinal).Select(item =>
+                {
+                    var colon = item.Place.LastIndexOf(':');
+                    var line = int.Parse(item.Place[(colon + 1)..], CultureInfo.InvariantCulture);
+                    return new CardPlace { File = item.Place[..colon], Line = line, Quote = Files.ReadAllLines(Path.Combine(root, item.Place[..colon])).ElementAtOrDefault(line - 1)?.Trim() ?? string.Empty };
+                })],
+            });
+        }
+
         foreach (var group in Twice(clients))
         {
             report.Notes.Add($"the typed gRPC client {group.Key.Split('|')[0]} is added by {string.Join(" and ", group.Select(item => $"{item.Module} at {item.Place}").Distinct(StringComparer.Ordinal))} — AddGrpcClient<T> adds T with TryAddTransient: in one container the first one's client (its name, its address) is every module's {group.Key.Split('|')[0]}; give the others a client type of their own, or resolve it by its name (GrpcClientFactory.CreateClient<T>(name))");
         }
     }
+
+    [GeneratedRegex(@"\[\s*typeof\s*\(\s*\w+\s*\)\s*\.\s*Name\s*\]")]
+    private static partial Regex NameKeyed();
+
+    [GeneratedRegex(@"\.\s*(?<method>\w+)\s*<(?<arguments>[\w.,\s]+)>\s*\(", RegexOptions.ExplicitCapture)]
+    private static partial Regex GenericCall();
+
+    [GeneratedRegex(@"\b(class|record|struct)\s+(?<name>\w+)", RegexOptions.ExplicitCapture)]
+    private static partial Regex TypeDeclarationName();
 
     /// <summary>The project file nearest a source file, where it generates gRPC code from a .proto of its own (a Protobuf item); else null.</summary>
     private string? GeneratedBy(string file)
@@ -1857,6 +2086,17 @@ internal sealed partial class Joiner
         // and authentication, the three-part form takes its place (progcoder's Monolith, c9 fixes). A host's own is the owner's.
         var replaced = routing is not null && report.HostCreated && between.Count > 0 &&
                        routing.ToString().Trim() == $"{host.App}.UseModuleRouting();" ? routing : null;
+
+        // The host's own UseAntiforgery(), in a program that leaves routing to WebApplication: before the UseModuleRouting()
+        // join writes, it sees no endpoint and checks nothing, and UseModuleRouting() — or the three-part form's — adds
+        // antiforgery after authentication. eShop's WebApp (0.12's trial): two UseAntiforgery() in the joined pipeline.
+        var ownAntiforgery = routing is null && !hostStatements.Any(statement => ProgramParts.Called(statement) == "UseRouting")
+            ? hostStatements.Where(statement => statement.ToString().Trim() == $"{host.App}.UseAntiforgery();").ToList()
+            : [];
+        foreach (var statement in ownAntiforgery)
+        {
+            report.Notes.Add($"{Relative(file)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}: {host.App}.UseAntiforgery() taken out — before UseModuleRouting() it sees no endpoint; UseModuleRouting() adds antiforgery after authentication");
+        }
         if (routing is null || replaced is not null)
         {
             // FusionModules' extension: a host of its own may not import it (ms-sample's ModulesHost).
@@ -1880,7 +2120,7 @@ internal sealed partial class Joiner
                 // code registers it (MVC with views, Razor Pages, Razor components) — UseModuleRouting's own would stand
                 // before authentication here, its tokens checked without the user. A module without it is not affected:
                 // the middleware checks only endpoints that ask for it.
-                if (antiforgeryRegistered)
+                if (antiforgeryRegistered || ownAntiforgery.Count > 0)
                 {
                     betweenAuthentication.Add("UseAntiforgery");
                 }
@@ -1946,6 +2186,11 @@ internal sealed partial class Joiner
             edits.Add((host.Run.FullSpan.End, (text[..host.Run.FullSpan.End].EndsWith('\n') ? string.Empty : newLine) + Block(after)));
         }
 
+        foreach (var statement in ownAntiforgery)
+        {
+            edits.Add((statement.FullSpan.End, string.Empty));
+        }
+
         // From the end, so that the earlier positions stand.
         foreach (var (position, inserted) in edits.OrderByDescending(edit => edit.Position))
         {
@@ -1953,6 +2198,11 @@ internal sealed partial class Joiner
             if (replaced is not null && position == replaced.FullSpan.End && inserted.Length == 0)
             {
                 text = text.Remove(replaced.SpanStart, replaced.FullSpan.End - replaced.SpanStart);
+            }
+
+            if (inserted.Length == 0 && ownAntiforgery.FirstOrDefault(statement => statement.FullSpan.End == position) is { } own)
+            {
+                text = text.Remove(own.FullSpan.Start, own.FullSpan.Length);
             }
         }
 
@@ -2131,6 +2381,16 @@ internal sealed partial class Joiner
             .ToList();
         return statement.ReplaceTokens(tokens, (token, _) => SyntaxFactory.Identifier(token.LeadingTrivia, renames[token.ValueText], token.TrailingTrivia)).ToString();
     }
+
+    /// <summary>The leftmost name of a chain of calls and members: builder of builder.Services.AddApiVersioning(…).</summary>
+    private static string? OfBuilder(ExpressionSyntax? expression) => expression switch
+    {
+        IdentifierNameSyntax name => name.Identifier.ValueText,
+        MemberAccessExpressionSyntax access => OfBuilder(access.Expression),
+        InvocationExpressionSyntax call => OfBuilder(call.Expression),
+        ElementAccessExpressionSyntax element => OfBuilder(element.Expression),
+        _ => null,
+    };
 
     /// <summary>The locals statements declare at their top level.</summary>
     private static IEnumerable<string> Declared(IEnumerable<StatementSyntax> statements) =>

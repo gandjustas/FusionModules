@@ -11,6 +11,54 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Fixed
+
+- convert's and join's verification: the item of `--verify-command` is "your command", not
+  "functional behaviour": a command of unit tests passed is not the application's behaviour.
+- join: the host's own `UseAntiforgery()`, in a program that leaves routing to `WebApplication`, is
+  taken out where join writes `UseModuleRouting()`: before routing it saw no endpoint, and the
+  joined pipeline had two (eShop's WebApp).
+- join: a host's `MapForwarder` to a module of its own is named as one — the request leaves the
+  process and comes back to the module's path — not as an address that points at another service.
+- join: a local two programs declare with the same value of the builder's — eShop's
+  `withApiVersioning`, `AddApiVersioning(…)` in three programs — is one local in the host, and the
+  call that uses it one call: no `own-call` problem to edit by hand. A local of another value, or
+  a new object (`new List<string>()`), is still each program's own.
+- convert: the `content-root` marker names the program's reads too — join moves them into the host
+  or the module, and stopped on them a round after convert's (eShop's Catalog pictures).
+- join: a gRPC module under a host with an https endpoint — HTTP/2 by TLS — is a problem of the
+  clients that call it by `http://` only, at their lines; none, a line. The module's
+  `Protocols: Http2` asked for an Http2 endpoint even after the clients called by https.
+- A MODULE-JOIN marker whose place is a line inside a statement stands above the statement, not
+  between its lines (eShop's content-root marker in Catalog's `AddKeyedSingleton(…)`).
+- join: a line of the host's program named in a note ("points at", "MapForwarder to") is its
+  line in the program as written: eShop's forwarder was `Program.cs:143` of a program of 51 lines,
+  counted before the usings the host does not use were taken out.
+- Docs: a pre-release tool is installed with `--prerelease` or `--version`.
+
+### Added
+
+- `ModuleBase.ConfigureRouting(IApplicationBuilder)`: a module's middleware between routing and
+  authentication (`UseIdentityServer`, middleware that reads the chosen endpoint). The host's
+  `UseModuleRouting()` calls it for every module in the process; a module that overrides it in a
+  host without `UseModuleRouting()` fails at startup and says so ([docs/runtime.md](docs/runtime.md)).
+  join writes what one service alone had there into its module's `ConfigureRouting`, not the
+  host's program: eShop's host, started with Catalog alone in its functional tests, no longer
+  fails for want of Identity's services.
+- join: a `join-name-registry` marker where two modules give their own types of one name to a
+  generic method of the solution's that keys a registry by `typeof(T).Name` — eShop's
+  `AddSubscription<T, TH>`, whose `EventTypes[typeof(T).Name]` holds one type of a name in one
+  process, so the other modules' handlers of the event were never called, without a word.
+- join: a module's test fixture gives the host the settings the AppHost gives the host's resource
+  (`IdentityUrl`, `CallBackUrl` in eShop; an endpoint as `http://localhost`): the host's own
+  code reads them, and the module's functional tests start the host now.
+- `join --setting <key>=<value>` (repeatable): the one value of a key in one process. The host's
+  settings get it and the modules' values of it are no conflict; the key-conflict Do names the
+  option where one value is the answer (code the modules share reads the key, or a package does).
+- join: a policy scheme of the host's that forwards to a module's own scheme ends that module's
+  `join-default-scheme` marker, with a line: eShop's redo wrote the forwarding by hand, and the
+  next run wrote the four markers again.
+
 ## 0.11.0 — 2026-12-20
 
 ### Fixed
