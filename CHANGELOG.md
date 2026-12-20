@@ -20,6 +20,14 @@ names answer "Unknown command" in the installed tool until the next release.
 - `--format html`: one page, offline, with the report inside it — graph, matrix, change impact,
   modules with their reasons, steps.
 - The JSON reports' schemas in [schemas/](schemas), checked against the reports the tests make.
+- `dotnet modules baseline create` and `dotnet modules check` ([docs/check.md](docs/check.md)): the
+  dependencies between the modules of a level, committed in `.fusionmodules/baseline.json`, and the
+  code compared with them. Fails (exit 1) on a dependency that makes or grows a cycle, on a new
+  dependency `.fusionmodules/check.json` forbids, and on a threshold it sets; lists every dependency
+  added with its file and line. Markdown, JSON and SARIF.
+- A GitHub Action, [.github/actions/check](.github/actions/check/action.yml): the check's summary
+  on the job, annotations on the lines, a comment on the pull request. This repository checks
+  itself with it.
 - [docs/experiments/eshop.md](docs/experiments/eshop.md): `modularize` against eShop's manual migration,
   and `evaluate` at each of its 37 commits; what they showed is in the commands' Known limits.
 

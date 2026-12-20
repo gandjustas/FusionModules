@@ -23,6 +23,9 @@ public class ReportSchemaTests
     [Test]
     [Arguments("evaluate")]
     [Arguments("modularize")]
+    [Arguments("baseline")]
+    [Arguments("check")]
+    [Arguments("check-config")]
     public async Task TheSchemaInTheRepository_IsTheReportsTypes(string kind)
     {
         var made = ReportSchemas.Of(kind);
@@ -48,6 +51,33 @@ public class ReportSchemaTests
         ("Core/Clock.cs", "namespace App.Core; public static class Clock { public static string Now() => \"now\"; }"),
         ("Core/Calendar.cs", "namespace App.Core; public class Calendar { public string Day => \"day\"; }"),
     ];
+
+    [Test]
+    public async Task ACheckReport_ItsBaseline_AndAConfiguration_AreValidByTheirSchemas()
+    {
+        var baseline = new Check.BaselineDocument
+        {
+            Tool = "1.0.0", Commit = "abc", Modules = ["A", "B"],
+            Dependencies = [new Check.BaselineDependency { From = "A", To = "B", Links = 2 }],
+            Measures = new Check.CheckMeasures { Modules = 2, Dependencies = 1, Coupling = 0.1, CohesiveLinks = 0.9 },
+        };
+        var report = new Check.CheckReport
+        {
+            Tool = "1.0.0", Passed = false, BaselineCommit = "abc",
+            Findings = [new Check.CheckFinding { Rule = "new-cycle", Text = "A new cycle", Dependencies = [new Check.DependencyChange { From = "B", To = "A", Links = 1, Places = [new Check.CodePlace { File = "B/X.cs", Line = 3 }], PlacesTotal = 1 }] }],
+            Added = [new Check.DependencyChange { From = "B", To = "A", Links = 1 }],
+            Measures = [new Check.MeasureDelta { Name = "coupling", Before = 0.1, After = 0.2 }, new Check.MeasureDelta { Name = "propagationCost" }],
+        };
+        var config = new Check.CheckConfig
+        {
+            Forbid = [new Check.ForbiddenDependency { From = "B", To = "A", Why = "layers" }],
+            Thresholds = new Check.CheckThresholds { Coupling = new Check.Limit { MaxIncrease = 0.01 } },
+        };
+
+        await Assert.That(await ValidateAsync("baseline", baseline)).IsEmpty();
+        await Assert.That(await ValidateAsync("check", report)).IsEmpty();
+        await Assert.That(await ValidateAsync("check-config", config)).IsEmpty();
+    }
 
     private static async Task<IReadOnlyList<string>> ValidateAsync(string kind, object document)
     {

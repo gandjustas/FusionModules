@@ -1,0 +1,114 @@
+name: FusionModules architecture check
+description: >
+  dotnet modules check: the code against its committed baseline. Fails on a dependency that makes or
+  grows a cycle, on a new dependency .fusionmodules/check.json forbids, and on a threshold it sets;
+  writes the summary to the job, annotates the lines that added each dependency, and can comment on
+  the pull request.
+
+inputs:
+  solution:
+    description: The solution, project or folder to check, as for dotnet modules evaluate.
+    required: true
+  args:
+    description: >
+      More options for check, as the baseline was made with them: --no-inventory, --include,
+      --exclude, --baseline, --config.
+    default: ''
+  tool:
+    description: >
+      The command that runs the tool. Empty (the default) installs FusionModules.Tool from NuGet,
+      at tool-version, and runs dotnet-modules.
+    default: ''
+  tool-version:
+    description: The FusionModules.Tool version to install; empty takes the latest release.
+    default: ''
+  annotate:
+    description: Annotate each finding on the lines that make its dependencies.
+    default: 'true'
+  comment:
+    description: >
+      Post the summary as a comment on the pull request, updating the one posted before. Needs
+      pull-requests write permission, which a pull request from a fork does not get.
+    default: 'false'
+  token:
+    description: The token the comment is posted with.
+    default: ${{ github.token }}
+
+outputs:
+  passed:
+    description: true when the check found no error.
+    value: ${{ steps.check.outputs.passed }}
+  report:
+    description: The directory with check.md, check.json and check.sarif.
+    value: ${{ steps.check.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the tool
+      if: inputs.tool == ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.tool-version }}
+      run: |
+        dotnet tool install --global FusionModules.Tool ${VERSION:+--version "$VERSION"}
+
+    - name: Check
+      id: check
+      shell: bash
+      env:
+        TOOL: ${{ inputs.tool }}
+        SOLUTION: ${{ inputs.solution }}
+        ARGS: ${{ inputs.args }}
+        REPORT: ${{ runner.temp }}/fusionmodules-check
+      run: |
+        command=${TOOL:-dotnet-modules}
+        set +e
+        # $command and $ARGS split into words on purpose: a command line and a list of options.
+        $command check "$SOLUTION" $ARGS -o "$REPORT"
+        code=$?
+        set -e
+        echo "report=$REPORT" >> "$GITHUB_OUTPUT"
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$code" = 0 ]; then echo "passed=true" >> "$GITHUB_OUTPUT"; else echo "passed=false" >> "$GITHUB_OUTPUT"; fi
+        if [ -f "$REPORT/check.md" ]; then cat "$REPORT/check.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+    - name: Annotate
+      if: inputs.annotate == 'true' && hashFiles(format('{0}/check.json', steps.check.outputs.report)) != ''
+      shell: bash
+      env:
+        REPORT: ${{ steps.check.outputs.report }}
+      run: |
+        # One annotation per place of each finding; a threshold has no place and is annotated on the run.
+        jq -r '
+          def esc: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+          .findings[] as $f
+          | ([$f.dependencies[]?.places[]?] | if length == 0 then [null] else . end)[]
+          | "::\($f.severity)"
+            + (if . == null then " " else " file=\(.file),line=\(.line)," end)
+            + "title=Architecture check (\($f.rule))::\($f.text | esc)"
+        ' "$REPORT/check.json"
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && hashFiles(format('{0}/check.md', steps.check.outputs.report)) != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPORT: ${{ steps.check.outputs.report }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        marker='<!-- fusionmodules-check -->'
+        { echo "$marker"; cat "$REPORT/check.md"; } > "$REPORT/comment.md"
+        id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail -n 1)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$REPORT/comment.md" > /dev/null
+        else
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$REPORT/comment.md" > /dev/null
+        fi
+
+    - name: Verdict
+      shell: bash
+      env:
+        CODE: ${{ steps.check.outputs.code }}
+      run: exit "$CODE"

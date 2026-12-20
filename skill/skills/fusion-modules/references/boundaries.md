@@ -153,6 +153,23 @@ next step, not after three more.
 This is beside the gates of [Verification](verify.md), not instead of them: the measures say the
 structure is better, the route inventory and the smoke tests say the application is the same.
 
+## Then keep them
+
+Once the modules are there, `dotnet modules check` (preview; the repository's `docs/check.md`) keeps
+them from drifting. `baseline create` writes the dependencies between the modules of a level to
+`.fusionmodules/baseline.json`; `.fusionmodules/check.json` forbids the dependencies the boundaries
+rule out (`from` and `to` are globs over module names, each rule with its `why`). Both are
+committed, and the check runs on every pull request: exit 1 on a dependency that makes or grows a
+cycle or that a rule forbids, with the file and line that made it.
+
+```bash
+dotnet modules baseline create <solution> --no-inventory
+dotnet modules check <solution> --no-inventory
+```
+
+Offer it when the last step is done, with the forbid rules taken from what the user decided: the
+pairs to keep apart. Make the baseline again only when the user means the architecture to change.
+
 ## Limits to keep in mind
 
 - C# only, and calls only: what reflection reaches is not a link.

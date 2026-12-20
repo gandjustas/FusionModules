@@ -233,6 +233,24 @@ dotnet modules modularize MySolution.slnx -o fusion-modules/plan --variant merge
 - **0** — the report is written, "nothing to propose" and "the hosts will not merge" included.
 - **4** — nothing written: a wrong command line, or the input `evaluate` would refuse.
 
+### `dotnet modules check` (preview)
+
+Once the boundaries are drawn, `check` keeps them. `baseline create` writes the dependencies between
+the modules of a level (projects by default) to `.fusionmodules/baseline.json`, to commit; `check`
+compares the code with it on every pull request and fails on a dependency that makes or grows a
+cycle, on a new dependency `.fusionmodules/check.json` forbids, and on a threshold it sets. It lists
+every dependency added with the file and line that make it, and writes Markdown for the pull
+request, JSON and SARIF. A [GitHub Action](.github/actions/check/action.yml) runs it, annotates the
+lines and comments on the pull request; Azure DevOps YAML is in [docs/check.md](docs/check.md).
+
+```
+dotnet modules baseline create MySolution.slnx --no-inventory
+dotnet modules check MySolution.slnx --no-inventory -o fusion-modules/check
+```
+
+- **0** — passed. **1** — failed: a finding of severity error. **4** — nothing compared: a wrong
+  command line, configuration or baseline.
+
 ### `dotnet modules join` (preview)
 
 Once convert exits 0, `join` puts the converted services into one host, each as a module: it makes

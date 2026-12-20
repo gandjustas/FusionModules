@@ -93,6 +93,8 @@ internal static class Program
                dotnet modules topology <inventory.json> [<service>...] [--pairs] [-o <file.json>]
                dotnet modules evaluate [path] [options]
                dotnet modules modularize [path] [options]
+               dotnet modules baseline create [path] [options]
+               dotnet modules check [path] [options]
                dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
                dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
@@ -212,10 +214,10 @@ internal static class Program
           --exclude <glob>         Leave these projects out. Repeatable.
           --objective <o>          pareto (default): the cut with the most cohesive links; modularity
                                    or mq: the best acyclic cut by that measure.
-          --format <md|json>       What to write. Repeatable. Default: md to standard output; both
-                                   into a directory.
-          -o, --output <file|dir>  A file for one format, or a directory for evaluate.md and
-                                   evaluate.json.
+          --format <md|json|html>  What to write. Repeatable. Default: md to standard output; md and
+                                   json into a directory. html: one page, offline, the report inside.
+          -o, --output <file|dir>  A file for one format, or a directory for evaluate.md,
+                                   evaluate.json (and evaluate.html).
           --detail <d>             How far down the Markdown shows the forest: folders (default),
                                    files or types.
           --label <text>           Name this evaluation: a step of a migration.
@@ -225,6 +227,25 @@ internal static class Program
           -v, --verbose            What the analysis does as it does it, on standard error.
 
         evaluate measures the structure of the code; topology checks whether hosts can merge.
+
+        baseline create: the dependencies between the modules of one level (projects by default) as
+        they are, written to .fusionmodules/baseline.json beside the solution, to commit. Takes
+        evaluate's input and inventory options. Exit code 0 written; 4 the input is wrong.
+          --level <l>              projects (default), folders, or a level's name as evaluate writes it.
+                                   Default: the configuration's.
+          --config <file>          The configuration (default .fusionmodules/check.json, if there is one).
+          -o, --output <file>      Where to write the baseline (default .fusionmodules/baseline.json).
+
+        check: the code against the baseline. Fails on a dependency that makes or grows a cycle, on a
+        new dependency the configuration forbids, and on a measure past a threshold the configuration
+        sets; lists every dependency added, where the code makes it, and the measures' deltas. Takes
+        the input and inventory options the baseline was made with. Exit code 0 passed; 1 failed;
+        4 the command line, the configuration or the baseline is wrong.
+          --baseline <file>        The baseline (default .fusionmodules/baseline.json).
+          --config <file>          The configuration (default .fusionmodules/check.json, if there is one).
+          --format <md|json|sarif> What to write. Repeatable. Default: md to standard output; all three
+                                   into a directory (check.md, check.json, check.sarif).
+          -o, --output <file|dir>  A file for one format, or a directory.
 
         modularize: the modules the code could have — built from the features its entries serve — on a
         front of variants, from the code as it is to small modules; the way to one host first, then the
@@ -296,6 +317,8 @@ internal static class Program
                 "markers" => MarkersCommand(args[1..]),
                 "evaluate" => await EvaluateAsync(ParseEvaluate(args[1..])),
                 "modularize" => await ModularizeAsync(ParseModularize(args[1..])),
+                "baseline" => await BaselineAsync(ParseCheck(args[1..], baseline: true)),
+                "check" => await CheckAsync(ParseCheck(args[1..], baseline: false)),
                 _ => throw new UsageException($"Unknown command '{args[0]}'."),
             };
         }
@@ -310,7 +333,7 @@ internal static class Program
             Console.WriteLine(Usage);
             return 0;
         }
-        catch (Exception exception) when (exception is InventoryInputException or AnalysisException)
+        catch (Exception exception) when (exception is InventoryInputException or AnalysisException or Check.CheckInputException)
         {
             await Console.Error.WriteLineAsync(exception.Message);
             return InputError(args);
@@ -318,7 +341,7 @@ internal static class Program
     }
 
     /// <summary>An input error's exit code: convert's 1 says markers are left, so its input errors are 4, and those of join, evaluate and modularize with them; the other commands' are 1.</summary>
-    private static int InputError(string[] args) => args.Length > 0 && args[0] is "convert" or "join" or "evaluate" or "modularize" ? 4 : 1;
+    private static int InputError(string[] args) => args.Length > 0 && args[0] is "convert" or "join" or "evaluate" or "modularize" or "baseline" or "check" ? 4 : 1;
 
     internal static string Version =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
@@ -540,6 +563,127 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    /// <summary>baseline create's and check's options: their own, then evaluate's input and inventory options.</summary>
+    internal static Check.CheckOptions ParseCheck(string[] args, bool baseline)
+    {
+        if (baseline && (args.Length == 0 || args[0] != "create"))
+        {
+            throw new UsageException("baseline takes one subcommand: baseline create [path] [options].");
+        }
+
+        var options = new Check.CheckOptions();
+        var rest = new List<string>();
+        for (var i = baseline ? 1 : 0; i < args.Length; i++)
+        {
+            var argument = args[i];
+            string Value() => NextValue(args, ref i);
+            switch (argument)
+            {
+                case "--level" when baseline: options.Level = Value(); break;
+                case "--config": options.Config = Value(); break;
+                case "--baseline" when !baseline: options.Baseline = Value(); break;
+                case "--format" when !baseline: options.Formats.Add(OneOf(argument, Value(), "md", "json", "sarif")); break;
+                case "-o" or "--output": options.Output = Value(); break;
+                case "--objective" or "--detail" or "--compare" or "--label" or "--underused-below" or "--format" or "--level" or "--baseline":
+                    throw new UsageException($"{argument} is not {(baseline ? "baseline create" : "check")}'s.");
+                default: rest.Add(argument); break;
+            }
+        }
+
+        options.Analysis = ParseEvaluate([.. rest]);
+        if (!baseline && options.Output is { } output && Path.GetExtension(output) is ".md" or ".json" or ".sarif" && options.Formats.Count > 1)
+        {
+            throw new UsageException($"{output} is one file: give one --format, or a directory.");
+        }
+
+        return options;
+    }
+
+    private static async Task<int> BaselineAsync(Check.CheckOptions options)
+    {
+        var input = options.Analysis.Inventory.Path;
+        var config = await Check.Checker.ReadConfigAsync(options.Config, input);
+        var (log, verbose) = Logs(options.Analysis);
+        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
+        var snapshot = Check.Snapshot.Of(analysis, options.Level ?? config.Level, Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
+        var baseline = snapshot.Baseline(Version, analysis.Commit, InventoryMode(options.Analysis));
+        var file = options.Output ?? Path.Combine(Check.Checker.Folder(input), Check.Checker.BaselineFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(baseline, JsonFormat.Options).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n");
+        Console.WriteLine($"Baseline written to {file}: {baseline.Level}, {baseline.Modules.Count} modules, {baseline.Dependencies.Count} dependencies, {baseline.Cycles.Count} cycle(s).");
+        return 0;
+    }
+
+    private static async Task<int> CheckAsync(Check.CheckOptions options)
+    {
+        // Read first: a wrong configuration or a missing baseline should not cost the analysis.
+        var input = options.Analysis.Inventory.Path;
+        var config = await Check.Checker.ReadConfigAsync(options.Config, input);
+        var baseline = await Check.Checker.ReadBaselineAsync(options.Baseline, input);
+        var mode = InventoryMode(options.Analysis);
+        if (baseline.Inventory != mode)
+        {
+            throw new Check.CheckInputException($"The baseline was made with the inventory '{baseline.Inventory}' and this run's is '{mode}': abstract calls resolve otherwise, and the dependencies would differ for it. Run check as the baseline was made ({(baseline.Inventory == "none" ? "--no-inventory" : baseline.Inventory == "file" ? "--inventory <file>" : "without --no-inventory")}), or make the baseline again.");
+        }
+
+        var (log, verbose) = Logs(options.Analysis);
+        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
+        var snapshot = Check.Snapshot.Of(analysis, baseline.Level, Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
+        var report = Check.Checker.Compare(snapshot, baseline, config, Version, analysis.Commit);
+        await WriteCheckAsync(options, report);
+        return report.Passed ? 0 : 1;
+    }
+
+    private static string InventoryMode(EvaluateOptions options) => options.NoInventory ? "none" : options.InventoryFile is not null ? "file" : "probe";
+
+    private static async Task WriteCheckAsync(Check.CheckOptions options, Check.CheckReport report)
+    {
+        string Text(string format)
+        {
+            if (format == "json")
+            {
+                return JsonSerializer.Serialize(report, JsonFormat.Options) + "\n";
+            }
+
+            if (format == "sarif")
+            {
+                return Check.CheckWriters.Sarif(report);
+            }
+
+            using var writer = new StringWriter();
+            Check.CheckWriters.Markdown(writer, report);
+            return writer.ToString();
+        }
+
+        if (options.Output is null)
+        {
+            Console.Write(Text(options.Formats.FirstOrDefault() ?? "md"));
+            return;
+        }
+
+        var extension = Path.GetExtension(options.Output).TrimStart('.');
+        if (extension is "md" or "json" or "sarif")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(options.Output))!);
+            await File.WriteAllTextAsync(options.Output, Text(options.Formats.FirstOrDefault() ?? extension));
+        }
+        else
+        {
+            Directory.CreateDirectory(options.Output);
+            foreach (var format in options.Formats.Count > 0 ? options.Formats.Distinct(StringComparer.Ordinal) : ["md", "json", "sarif"])
+            {
+                await File.WriteAllTextAsync(Path.Combine(options.Output, $"check.{format}"), Text(format));
+            }
+        }
+
+        // The report went to files: the verdict and the findings on the console.
+        Console.WriteLine($"Architecture check {(report.Passed ? "passed" : "failed")}: {report.Findings.Count(f => f.Severity == "error")} error(s), {report.Findings.Count(f => f.Severity == "warning")} warning(s), {report.Added.Count} dependencies added.");
+        foreach (var finding in report.Findings)
+        {
+            Console.WriteLine($"  {finding.Severity}: {finding.Text}");
+        }
     }
 
     /// <summary>modularize's options: its own, then evaluate's — but those that choose evaluate's own report.</summary>
