@@ -49,6 +49,32 @@ public class SummaryTests
         await Assert.That(document.Summary!.FirstStep!.Command).Contains("modularize");
     }
 
+    [Test]
+    public async Task TheNextCommand_NamesTheInputFromTheCurrentFolder_AndKeepsNoInventory()
+    {
+        // A review of 0.12: evaluate Host/Host.csproj --no-inventory suggested "modularize Host.csproj" — not found, exit 4.
+        var document = Evaluation([Library("L1", [], ("A.cs", "namespace N1; public class A { public static int V() => 1; }")), Program("App", ["L1"], ("Program.cs", "N1.A.V();"))]);
+        document.Input = Path.Combine(Environment.CurrentDirectory, "Host", "Host.csproj");
+
+        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize {Path.Combine("Host", "Host.csproj")} --no-inventory");
+
+        document.Input = Path.Combine(Environment.CurrentDirectory, "My Shop", "Shop.slnx");
+        document.Inventory.Source = "probe";
+        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize \"{Path.Combine("My Shop", "Shop.slnx")}\"");
+    }
+
+    [Test]
+    public async Task HostsWithoutTheInventory_AreFoundAndNotRun_NotProbed()
+    {
+        var document = Evaluation([Program("App", [], ("Program.cs", "return;"))]);
+        document.Inventory.Hosts = [new HostState("app", "App", "ok", null)];
+
+        await Assert.That(EvaluateSummary.Of(document).Size).Contains("1 host found and not run (no inventory: the source alone)").And.DoesNotContain("probed");
+
+        document.Inventory.Source = "probe";
+        await Assert.That(EvaluateSummary.Of(document).Size).Contains("1 host probed").And.DoesNotContain("no inventory");
+    }
+
     private static (string File, string Source)[] Features() =>
     [
         ("Program.cs", "return;"),

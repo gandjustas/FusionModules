@@ -11,6 +11,14 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Fixed
+
+- evaluate: the next command it suggests names the input from the current folder and keeps
+  `--no-inventory` — `evaluate Host/Host.csproj --no-inventory` suggested `modularize Host.csproj`,
+  which was not found (exit 4).
+- evaluate: without the inventory its summary says the hosts were found and not run, not
+  "probed".
+
 ## 0.12.0 — 2026-12-20
 
 ### Fixed
