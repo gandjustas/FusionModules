@@ -14,6 +14,46 @@ internal sealed partial class Joiner
 {
     private static readonly JsonDocumentOptions Reading = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
+    /// <summary>
+    /// The clients that call a gRPC module over http, without TLS: the settings' gRPC addresses that start with http://, and the
+    /// solution's code that gives a gRPC client or channel the address http://{module}. Tests aside.
+    /// </summary>
+    private List<(string Owner, CardPlace Place)> PlainGrpcClients(IReadOnlyList<string> owners, IReadOnlyList<string> settings)
+    {
+        var plain = new List<(string Owner, CardPlace Place)>();
+        foreach (var setting in settings)
+        {
+            // "<file>:<line> <key> <value>", as the problem's message lists them.
+            var parts = setting.Split(' ', 3);
+            var at = parts[0].LastIndexOf(':');
+            if (parts.Length == 3 && parts[2].StartsWith("http://", StringComparison.OrdinalIgnoreCase) && at > 0 &&
+                int.TryParse(parts[0][(at + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var line))
+            {
+                plain.Add((owners.FirstOrDefault(owner => parts[2].Contains(owner, StringComparison.OrdinalIgnoreCase)) ?? string.Join(", ", owners),
+                           new CardPlace { File = parts[0][..at], Line = line, Quote = $"{parts[1]} {parts[2]}" }));
+            }
+        }
+
+        foreach (var file in SourceTree.Files(root, "*.cs").Where(file => !Relative(file).Split('/').Any(part => part.EndsWith("Tests", StringComparison.OrdinalIgnoreCase))))
+        {
+            var lines = Files.ReadAllLines(file);
+            for (var index = 0; index < lines.Length; index++)
+            {
+                if (lines[index].TrimStart().StartsWith("//", StringComparison.Ordinal) || !lines[index].Contains("Grpc", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (var owner in owners.Where(owner => lines[index].Contains($"\"http://{owner}", StringComparison.OrdinalIgnoreCase)))
+                {
+                    plain.Add((owner, new CardPlace { File = Relative(file), Line = index + 1, Quote = lines[index].Trim() }));
+                }
+            }
+        }
+
+        return plain;
+    }
+
     /// <summary>The variables of a launch profile that are the host's own, whatever the services said.</summary>
     private static readonly HashSet<string> HostVariables = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -135,7 +175,8 @@ internal sealed partial class Joiner
         // of the AppHost (mgms' auth: WithMinigmzEndpoints, Http1AndHttp2 and a "grpc" endpoint) —: under a host without
         // TLS or Http2 its gRPC is not reachable either, and join wrote the new host no endpoint (round 6, question 1).
         var hostLaunch = Path.Combine(hostDirectory, "Properties", "launchSettings.json");
-        if (!hostHttp2 && !(Files.Exists(hostLaunch) && Files.ReadAllText(hostLaunch).Contains("https://", StringComparison.OrdinalIgnoreCase)))
+        var hostHttps = Files.Exists(hostLaunch) && Files.ReadAllText(hostLaunch).Contains("https://", StringComparison.OrdinalIgnoreCase);
+        if (!hostHttp2 && !hostHttps)
         {
             foreach (var (service, project) in modules.Where(module => http2.All(item => item.Owner != module.Host.Service)))
             {
@@ -167,6 +208,27 @@ internal sealed partial class Joiner
             // A problem, not a marker: a JSON file holds no comment, and the host would start with its gRPC
             // unreachable — eShop's basket over http://basket-api, run-aspnetcore's GrpcSettings:DiscountUrl (Р2).
             var owners = http2.Select(item => item.Owner).Distinct(StringComparer.Ordinal).ToList();
+
+            // An https endpoint of the host's serves HTTP/2 by TLS (Kestrel's Http1AndHttp2): the modules' gRPC is reachable there,
+            // and a client that calls it over http is not — eShop's WebApp called http://basket-api; the trial's owner made it
+            // https://basket-api, and join asked for an endpoint all the same, the module's Protocols in its settings (0.12).
+            if (hostHttps && !hostMade)
+            {
+                var plain = PlainGrpcClients(owners, clients);
+                if (plain.Count == 0)
+                {
+                    report.Notes.Add($"{string.Join(", ", owners)} served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint, over HTTP/2 by TLS — their clients call it by https");
+                    return LaunchVariables(hostPath, modules) && held;
+                }
+
+                foreach (var (owner, place) in plain)
+                {
+                    Problem("settings", place.File, $"this client calls {owner}'s gRPC over http, without TLS: the host has no endpoint with Http2, and serves HTTP/2 at its https endpoint only — here the call gets HTTP/1.1", "grpc-endpoint", place.Line,
+                        doing: $"Make the client at {place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)} call {owner} by https; then run join again.");
+                }
+
+                return false;
+            }
 
             // A host join makes has no settings of anyone's yet: its endpoints are join's to write, and a Do
             // naming its appsettings.json led to a dead end — the file is not there on exit 2, and a

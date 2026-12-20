@@ -193,6 +193,10 @@ a problem as for any join; nothing is written until it holds.
        addresses in the settings.
      - A given host is a problem at the `Protocols` line, naming the clients' addresses; its Do is
        the endpoint to add to the host's `appsettings.json`.
+     - A given host whose launch profile has an https address serves HTTP/2 there, by TLS: the
+       modules' gRPC is reachable at it. A client that calls a gRPC module by `http://<service>` —
+       in the settings or in the code (`AddGrpcClient`, `GrpcChannel`) — is a problem at its line:
+       call it by https. With none, a line.
      - Where an Aspire AppHost runs the host: Aspire makes an endpoint of the host's resource of each
        `Kestrel:Endpoints` entry in its `appsettings.json` — `http` for a scheme's only entry, the
        entry's name where two are http —, with transport `http2` where the entry's `Protocols` is

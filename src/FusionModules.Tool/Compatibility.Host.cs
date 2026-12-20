@@ -17,13 +17,17 @@ internal static partial class Compatibility
         foreach (var module in modules)
         {
             var places = new List<CardPlace>();
-            // Not the program: one host runs the module, not the program's own lines.
-            foreach (var file in files.Own(module.Service).Where(file => !Path.GetFileName(file).Equals("Program.cs", StringComparison.OrdinalIgnoreCase)))
+            // The program's too: join moves its statements into the host's program or the module, where the content root is the
+            // host's — eShop's Catalog pictures at Program.cs:20 were join's problem, after convert's round (0.12's trial). Not
+            // the configuration's SetBasePath, which join takes as the host's configuration.
+            foreach (var file in files.Own(module.Service))
             {
+                var program = Path.GetFileName(file).Equals("Program.cs", StringComparison.OrdinalIgnoreCase);
                 var lines = files.Lines(file);
                 for (var i = 0; i < lines.Length; i++)
                 {
-                    if (!lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal) && ContentRootUse.IsMatch(lines[i]))
+                    if (!lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal) && ContentRootUse.IsMatch(lines[i]) &&
+                        !(program && lines[i].Contains("SetBasePath(", StringComparison.Ordinal)))
                     {
                         places.Add(Waiting(view, file, i, lines[i]));
                     }

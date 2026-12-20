@@ -2618,6 +2618,34 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task AGrpcModule_UnderAHostWithAnHttpsEndpoint_IsAProblemOfItsPlainHttpClientsOnly()
+    {
+        // 0.12's trial: eShop's WebApp has an https endpoint, which serves HTTP/2 by TLS. Its client called http://basket-api;
+        // made https://basket-api, join still asked for "an endpoint that serves the modules' gRPC over HTTP/2" — Basket's
+        // Protocols Http2 in its settings —, and the owner took Basket's Kestrel section out by hand.
+        using var fixture = new Fixture(
+            ("Host/appsettings.json", "{\n  \"AllowedHosts\": \"*\"\n}\n"),
+            ("Host/Properties/launchSettings.json", "{\n  \"profiles\": {\n    \"https\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:7298;http://localhost:5045\" }\n  }\n}\n"),
+            ("Host/Extensions.cs", "public static class Extensions\n{\n    public static void AddClients(this IServiceCollection services)\n    {\n        services.AddGrpcClient<Basket.BasketClient>(o => o.Address = new(\"http://basket-api\"));\n    }\n}\n"),
+            ("Basket/appsettings.json", "{\n  \"Kestrel\": { \"EndpointDefaults\": { \"Protocols\": \"Http2\" } }\n}\n"));
+
+        var joiner = Joiner.Over(fixture.Root);
+        var (held, _, _) = Run(fixture, step => { joiner = step; return step.Settings(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]); });
+
+        await Assert.That(held).IsFalse();
+        var problem = joiner.Report.Problems.Single();
+        await Assert.That($"{problem.Stage} {problem.Code} {problem.File}:{problem.Line}").IsEqualTo("settings grpc-endpoint Host/Extensions.cs:5");
+        await Assert.That(problem.Do).IsEqualTo("Make the client at Host/Extensions.cs:5 call basket-api by https; then run join again.");
+
+        // By https: the host's https endpoint serves it — a line, no problem, the module's Protocols not taken as before.
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], "public static class Extensions\n{\n    public static void AddClients(this IServiceCollection services)\n    {\n        services.AddGrpcClient<Basket.BasketClient>(o => o.Address = new(\"https://basket-api\"));\n    }\n}\n");
+        var https = Joiner.Over(fixture.Root);
+        var (served, _, report) = Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]); });
+        await Assert.That(served).IsTrue().Because(string.Join("\n", report.Problems.Select(item => item.OneLine)));
+        await Assert.That(report.Notes).Contains(note => note.StartsWith("basket-api served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint", StringComparison.Ordinal));
+    }
+
+    [Test]
     public async Task AModulesKestrelSection_StaysOutOfTheHostsSettings_InALine_AndAGrpcModuleWithoutTheHostsHttp2_IsAProblem()
     {
         // run-aspnetcore's Discount.Grpc: Kestrel:EndpointDefaults:Protocols Http2 would make the whole host HTTP/2 only.
@@ -2722,14 +2750,15 @@ public class JoinProgramsTests
         await Assert.That(problem.Message).Contains("gRPC services mapped with HTTP/2 set by their code or the AppHost");
         await Assert.That(problem.Do).IsEqualTo("Give the host an endpoint that serves the modules' gRPC over HTTP/2, and point the clients' addresses at it; then run join again.");
 
-        // eShop 8 (round 7, 2.5): a host whose launch profile serves https too, a module of Kestrel Protocols Http2 (basket-api's)
-        // — the example names its https entry.
+        // eShop 8 (round 7, 2.5): a host whose launch profile serves https too, a module of Kestrel Protocols Http2 (basket-api's).
+        // 0.12: its https endpoint serves HTTP/2 by TLS — no client here calls by http: a line, no problem.
         var authSettings = await File.ReadAllTextAsync(fixture["Auth/appsettings.json"]);
         await File.WriteAllTextAsync(fixture["Auth/appsettings.json"], "{\n  \"Kestrel\": { \"EndpointDefaults\": { \"Protocols\": \"Http2\" } }\n}\n");
         fixture.Write("Host/Properties/launchSettings.json", "{ \"profiles\": { \"https\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:7298;http://localhost:5045\" } } }\n");
         var https = Joiner.Over(fixture.Root);
         Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [Module("Auth"), Module("Admin")]); });
-        await Assert.That(https.Report.Problems.Single().Do).DoesNotContain("Https");
+        await Assert.That(https.Report.Problems).IsEmpty();
+        await Assert.That(https.Report.Notes).Contains(note => note.Contains("the host serves it at its https endpoint", StringComparison.Ordinal));
         File.Delete(fixture["Host/Properties/launchSettings.json"]);
         await File.WriteAllTextAsync(fixture["Auth/appsettings.json"], authSettings);
 
