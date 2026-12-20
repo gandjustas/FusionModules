@@ -289,7 +289,7 @@ public class JoinProgramsTests
     }
 
     [Test]
-    public async Task OneTextWithALocalThatHoldsTheSameInEachProgram_ItsDoNamesTheExpression()
+    public async Task OneTextWithALocalThatHoldsTheSameInEachProgram_IsOneLocalAndOneCall()
     {
         // eShop c10 (8): AddDefaultOpenApi(withApiVersioning) in Catalog, Ordering and Webhooks, each 'withApiVersioning' the same
         // AddApiVersioning(…). c8 said "in place of 'withApiVersioning', the expression it holds"; c10 said "with what every module
@@ -302,14 +302,15 @@ public class JoinProgramsTests
             ("Ordering.API/Program.cs", Service),
             ("Webhooks.API/Program.cs", Service));
 
-        var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Catalog.API"), Module("Ordering.API"), Module("Webhooks.API")]));
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Catalog.API"), Module("Ordering.API"), Module("Webhooks.API")]));
+        var text = overlay.Text(fixture["Host/Program.cs"])!;
 
-        await Assert.That(held).IsFalse();
-        await Assert.That(report.Problems.Select(problem => problem.File ?? string.Empty)).IsEquivalentTo(["Catalog.API/Program.cs", "Ordering.API/Program.cs", "Webhooks.API/Program.cs"]);
-        foreach (var problem in report.Problems)
-        {
-            await Assert.That(problem.Do).IsEqualTo("Make AddDefaultOpenApi called once in the host, with 'withApiVersioning' written as the expression it holds, the same in each program: builder.Services.AddApiVersioning(options => { options.ReportApiVersions = true; }); then run join again.");
-        }
+        // 0.12's trial: the edit c10's Do asked for, by hand, in three programs. The same declaration is one value: join keeps one.
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"var withApiVersioning\w* = ")).IsEqualTo(1).Because(text);
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"AddDefaultOpenApi\(withApiVersioning\)")).IsEqualTo(1).Because(text);
+        await Assert.That(report.Notes).Contains(note => note.StartsWith("Ordering.API/Program.cs:4: 'withApiVersioning' is declared as at Catalog.API/Program.cs:4, the same value — one local in the host", StringComparison.Ordinal))
+            .Because(string.Join("\n", report.Notes));
     }
 
     [Test]
@@ -1723,15 +1724,21 @@ public class JoinProgramsTests
     public async Task ALocalTheHostHasToo_IsTheServicesOwnName()
     {
         using var fixture = new Fixture(
-            ("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar configuration = builder.Configuration;\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n"),
-            ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar configuration = builder.Configuration;\nbuilder.Services.AddSingleton(configuration[\"Basket:Name\"] ?? \"\");\nvar app = builder.Build();\napp.Run();\n"));
+            ("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar configuration = builder.Configuration.GetSection(\"Host\");\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n"),
+            ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar configuration = builder.Configuration;\nbuilder.Services.AddSingleton(configuration[\"Basket:Name\"] ?? \"\");\nvar app = builder.Build();\napp.Run();\n"),
+            ("Catalog/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar names = new List<string>();\nnames.Add(\"catalog\");\nvar configuration = builder.Configuration;\nbuilder.Services.AddSingleton(names);\nvar app = builder.Build();\napp.Run();\n"),
+            ("Ordering/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar names = new List<string>();\nnames.Add(\"ordering\");\nbuilder.Services.AddSingleton(names);\nvar app = builder.Build();\napp.Run();\n"));
 
-        var (held, overlay, _) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket")]));
+        var (held, overlay, _) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket"), Module("Catalog"), Module("Ordering")]));
         var text = overlay.Text(fixture["Host/Program.cs"])!;
 
         await Assert.That(held).IsTrue();
         await Assert.That(text).Contains("var configurationBasket = builder.Configuration;");
         await Assert.That(text).Contains("builder.Services.AddSingleton(configurationBasket[\"Basket:Name\"] ?? \"\");");
+
+        // The same text of the builder's is one value (0.12): Catalog's configuration is Basket's. A new object is each its own.
+        await Assert.That(text).DoesNotContain("configurationCatalog").Because(text);
+        await Assert.That(text).Contains("var namesOrdering = new List<string>();").And.Contains("namesOrdering.Add(\"ordering\");").Because(text);
     }
 
     [Test]

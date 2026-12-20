@@ -94,6 +94,24 @@ internal sealed partial class Joiner
             .SelectMany(branch => ((BlockSyntax)branch.Statement).Statements.Select(inner => $"{Normalize(branch.Condition.ToString())}\u0002{Normalize(inner.ToString())}"))
             .ToHashSet(StringComparer.Ordinal);
         var locals = Declared(hostStatements).ToHashSet(StringComparer.Ordinal);
+
+        // The host's locals by the name each program wrote, with the name each has in the host, its value and its place: a program's
+        // declaration of the same value — the same text, the same methods — is that local, not a renamed second (eShop's
+        // withApiVersioning in three programs; 0.12's trial).
+        var declaredAs = new Dictionary<string, List<(string Name, string Value, string Origin)>>(StringComparer.Ordinal);
+        void Declares(LocalDeclarationStatementSyntax declaration, IReadOnlyDictionary<string, string> renamed, IReadOnlyList<string> reached, string origin)
+        {
+            if (declaration.Declaration.Variables is [{ Initializer.Value: { } value } variable])
+            {
+                var name = variable.Identifier.ValueText;
+                (declaredAs.TryGetValue(name, out var all) ? all : declaredAs[name] = []).Add((renamed.GetValueOrDefault(name) ?? name, Normalize(Renamed(value, renamed)) + Identity(declaration, reached), origin));
+            }
+        }
+
+        foreach (var declaration in hostStatements.OfType<LocalDeclarationStatementSyntax>())
+        {
+            Declares(declaration, new Dictionary<string, string>(StringComparer.Ordinal), hostReach, $"{Relative(hostProgram)}:{ProgramParts.Line(declaration).ToString(CultureInfo.InvariantCulture)}");
+        }
         var ownCalls = new Dictionary<string, (string Normalized, string Original, string Arguments, string Origin, string File, int Line, string Text)>(StringComparer.Ordinal);
 
         // Each program's statements of a section in its order, the ones another program placed first among them: the
@@ -143,12 +161,28 @@ internal sealed partial class Joiner
             // or a service before has too is the service's own name.
             var renames = new Dictionary<string, string>(StringComparer.Ordinal) { [parts.Builder] = host.Builder, [parts.App] = host.App };
             var suffix = Regex.Replace(service.Service, "[^A-Za-z0-9]", string.Empty);
+            var reach = Reach(Path.Combine(root, project.Path));
             foreach (var local in Declared(parts.Kept).Where(locals.Contains))
             {
+                // One variable, declared with the same text the host's is, of the builder — one in the host, its registrations
+                // idempotent (rule 11) —: the same value, one local. Not `new List<string>()`, which would be one object of two.
+                if (parts.Kept.OfType<LocalDeclarationStatementSyntax>().FirstOrDefault(declaration => declaration.Declaration.Variables is [{ Initializer.Value: { } } only] && only.Identifier.ValueText == local) is { } same &&
+                    OfBuilder(same.Declaration.Variables[0].Initializer!.Value) == parts.Builder &&
+                    declaredAs.TryGetValue(local, out var all) &&
+                    all.FirstOrDefault(earlier => earlier.Value == Normalize(Renamed(same.Declaration.Variables[0].Initializer!.Value, renames)) + Identity(same, reach)) is { Name: not null } match)
+                {
+                    report.Notes.Add($"{Relative(program)}:{ProgramParts.Line(same).ToString(CultureInfo.InvariantCulture)}: '{local}' is declared as at {match.Origin}, the same value — one local in the host{(match.Name == local ? string.Empty : $", {match.Name}")}");
+                    if (match.Name != local)
+                    {
+                        renames[local] = match.Name;
+                    }
+
+                    continue;
+                }
+
                 renames[local] = local + (suffix.Length > 0 ? char.ToUpperInvariant(suffix[0]) + suffix[1..] : "Module");
             }
 
-            var reach = Reach(Path.Combine(root, project.Path));
             var hostHad = before.Count + registrations.Count + pipeline.Count + after.Count;
             var registering = ModulePlace(Path.GetDirectoryName(program)!, "ConfigureServices");
             var ownNames = OwnNames(Path.GetDirectoryName(program)!);
@@ -436,6 +470,7 @@ internal sealed partial class Joiner
                     if (statement is LocalDeclarationStatementSyntax declaration)
                     {
                         locals.UnionWith(declaration.Declaration.Variables.Select(variable => renames.GetValueOrDefault(variable.Identifier.ValueText) ?? variable.Identifier.ValueText));
+                        Declares(declaration, renames, reach, origin);
                     }
 
                     if (name is not null)
@@ -2346,6 +2381,16 @@ internal sealed partial class Joiner
             .ToList();
         return statement.ReplaceTokens(tokens, (token, _) => SyntaxFactory.Identifier(token.LeadingTrivia, renames[token.ValueText], token.TrailingTrivia)).ToString();
     }
+
+    /// <summary>The leftmost name of a chain of calls and members: builder of builder.Services.AddApiVersioning(…).</summary>
+    private static string? OfBuilder(ExpressionSyntax? expression) => expression switch
+    {
+        IdentifierNameSyntax name => name.Identifier.ValueText,
+        MemberAccessExpressionSyntax access => OfBuilder(access.Expression),
+        InvocationExpressionSyntax call => OfBuilder(call.Expression),
+        ElementAccessExpressionSyntax element => OfBuilder(element.Expression),
+        _ => null,
+    };
 
     /// <summary>The locals statements declare at their top level.</summary>
     private static IEnumerable<string> Declared(IEnumerable<StatementSyntax> statements) =>

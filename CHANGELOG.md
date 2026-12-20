@@ -20,6 +20,10 @@ names answer "Unknown command" in the installed tool until the next release.
   joined pipeline had two (eShop's WebApp).
 - join: a host's `MapForwarder` to a module of its own is named as one — the request leaves the
   process and comes back to the module's path — not as an address that points at another service.
+- join: a local two programs declare with the same value of the builder's — eShop's
+  `withApiVersioning`, `AddApiVersioning(…)` in three programs — is one local in the host, and the
+  call that uses it one call: no `own-call` problem to edit by hand. A local of another value, or
+  a new object (`new List<string>()`), is still each program's own.
 - Docs: a pre-release tool is installed with `--prerelease` or `--version`.
 - A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
   until its path is too long.
