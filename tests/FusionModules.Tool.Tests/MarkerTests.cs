@@ -53,6 +53,35 @@ public class MarkerTests
     }
 
     [Test]
+    public async Task AMarkerWhosePlaceIsALineInsideAStatement_StandsAboveTheStatement()
+    {
+        // eShop's third pass (0.12): the content-root marker of Catalog's Program.cs:29 stood between the lines of its statement.
+        using var temporary = TemporaryDirectory.Create();
+        var root = temporary.FullPath.Value;
+        var file = Path.Combine(root, "Program.cs");
+        await File.WriteAllTextAsync(file, "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddKeyedSingleton<IFileProvider>(\"pics\", (services, _) =>\n    new PhysicalFileProvider(Path.Combine(\n        services.GetRequiredService<IWebHostEnvironment>().ContentRootPath, \"Pics\")));\nvar app = builder.Build();\n");
+        var card = new Card
+        {
+            Kind = "content-root",
+            Key = "content-root|catalog",
+            Title = "catalog finds files by its content root",
+            Why = "One host's content root is the host's folder.",
+            Choice = "Find them by the module's assembly.",
+            Places = [new CardPlace { File = "Program.cs", Line = 4, Quote = "services.GetRequiredService<IWebHostEnvironment>().ContentRootPath, \"Pics\")));" }],
+        };
+
+        Markers.Insert(root, [card]);
+        var lines = await File.ReadAllLinesAsync(file);
+        var marker = Markers.Read(root).Single();
+
+        await Assert.That(lines[1]).StartsWith("// MODULE-JOIN(content-root)");
+        await Assert.That(lines[marker.EndLine]).StartsWith("builder.Services.AddKeyedSingleton<IFileProvider>(").Because(string.Join("\n", lines));
+        // It names the place where it is now, below the marker.
+        var place = Array.FindIndex(lines, line => line.Contains("ContentRootPath", StringComparison.Ordinal) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal)) + 1;
+        await Assert.That(marker.Text).Contains($"Program.cs:{place}");
+    }
+
+    [Test]
     public async Task ACardWhoseFirstPlaceIsARazorPage_StandsAtItsFirstPlaceInCSharp()
     {
         // eShop D1 (round 6, 1.10): route-collision / of two `@page "/"` — Home.razor:1 first, Program.cs:24 next — was

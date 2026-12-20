@@ -29,6 +29,8 @@ names answer "Unknown command" in the installed tool until the next release.
 - join: a gRPC module under a host with an https endpoint — HTTP/2 by TLS — is a problem of the
   clients that call it by `http://` only, at their lines; none, a line. The module's
   `Protocols: Http2` asked for an Http2 endpoint even after the clients called by https.
+- A MODULE-JOIN marker whose place is a line inside a statement stands above the statement, not
+  between its lines (eShop's content-root marker in Catalog's `AddKeyedSingleton(…)`).
 - Docs: a pre-release tool is installed with `--prerelease` or `--version`.
 - A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
   until its path is too long.

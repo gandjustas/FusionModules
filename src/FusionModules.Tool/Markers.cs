@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool;
 
@@ -247,9 +250,41 @@ internal static partial class Markers
 
         var anchored = cards.Where(card => card.Places.FirstOrDefault() is { Line: > 0 } place && place.File.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && Files.Exists(Path.Combine(root, place.File))).ToList();
 
+        // Each marker above the statement its first place is in, not inside it: eShop's content-root marker stood between the
+        // lines of Catalog's AddKeyedSingleton(…, (services, _) => new PhysicalFileProvider(Path.Combine(…ContentRootPath…))) (0.12).
+        var above = new Dictionary<Card, int>();
+        foreach (var group in anchored.GroupBy(card => card.Places[0].File, StringComparer.OrdinalIgnoreCase))
+        {
+            var text = Files.ReadAllText(Path.Combine(root, group.Key));
+            var tree = CSharpSyntaxTree.ParseText(text);
+            var source = tree.GetText();
+            foreach (var card in group)
+            {
+                above[card] = card.Places[0].Line;
+                if (card.Places[0].Line > source.Lines.Count)
+                {
+                    continue;
+                }
+
+                var line = source.Lines[card.Places[0].Line - 1];
+                var first = line.ToString().Length - line.ToString().TrimStart().Length;
+                var token = tree.GetRoot().FindToken(line.Start + first);
+                if (token.Parent?.AncestorsAndSelf().FirstOrDefault(node =>
+                        (node is StatementSyntax and not BlockSyntax) ||
+                        (node is MemberDeclarationSyntax and not BaseTypeDeclarationSyntax and not BaseNamespaceDeclarationSyntax)) is { } statement)
+                {
+                    var start = source.Lines.GetLineFromPosition(statement.SpanStart).LineNumber + 1;
+                    if (start < card.Places[0].Line)
+                    {
+                        above[card] = start;
+                    }
+                }
+            }
+        }
+
         // How many lines each marker takes does not depend on the numbers in it.
         var sizes = anchored.ToDictionary(card => card, card => Lines(card, (_, line) => line, Last).Count);
-        int Mapped(string file, int line) => line + anchored.Where(card => string.Equals(card.Places[0].File, file, StringComparison.OrdinalIgnoreCase) && card.Places[0].Line <= line).Sum(card => sizes[card]);
+        int Mapped(string file, int line) => line + anchored.Where(card => string.Equals(card.Places[0].File, file, StringComparison.OrdinalIgnoreCase) && above[card] <= line).Sum(card => sizes[card]);
 
         var written = new List<string>();
         foreach (var group in anchored.GroupBy(card => card.Places[0].File, StringComparer.OrdinalIgnoreCase))
@@ -258,9 +293,9 @@ internal static partial class Markers
             var text = Files.ReadAllText(path);
             var newLine = NewLineOf(text);
             var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').ToList();
-            foreach (var card in group.OrderByDescending(card => card.Places[0].Line).ThenByDescending(card => card.Key, StringComparer.Ordinal))
+            foreach (var card in group.OrderByDescending(card => above[card]).ThenByDescending(card => card.Key, StringComparer.Ordinal))
             {
-                var at = card.Places[0].Line - 1;
+                var at = above[card] - 1;
                 if (at >= lines.Count)
                 {
                     continue;
