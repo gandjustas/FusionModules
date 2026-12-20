@@ -261,13 +261,19 @@ solution builds, the host starts, and it composes what the services composed aft
 and only then writes it, all at once.
 
 ```
-dotnet modules join MySolution.slnx --host src/MySolution.Host
+dotnet modules join MySolution.slnx --host src/MySolution.Host --verify-command "dotnet test tests/Functional"
 ```
+
+The report ends with what was verified (✓) and what was not (?): build, start, endpoints, DI
+registrations, middleware order, hosted services, health checks, authentication schemes and
+DbContexts are compared; middleware behaviour, authentication behaviour, data, brokers and
+deployment files are not. `--verify-command` runs your tests on the result before it is written
+([docs/join.md](docs/join.md#what-was-verified)).
 
 - **0** — joined; the host builds, starts and composes what its modules' services did.
 - **1** — joined and written, with `MODULE-JOIN(join-…)` markers where the host composes something
   otherwise; or convert left markers and join did nothing. Do what each says, run join again.
-- **2** — nothing written, convert's result neither: each problem is a line with its file, line,
+- **2** — nothing written, convert's result neither (your command failed too): each problem is a line with its file, line,
   fact and one `Do:`. Do it, run join again.
 - **4** — the command line is wrong.
 

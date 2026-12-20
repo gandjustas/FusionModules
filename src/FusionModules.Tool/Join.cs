@@ -24,6 +24,9 @@ internal sealed class JoinOptions
 
     /// <summary>--report: the report as JSON, here.</summary>
     public string? Report { get; set; }
+
+    /// <summary>A command run in a copy with the result before it is written (dotnet test …): not exit 0, nothing is written.</summary>
+    public string? VerifyCommand { get; set; }
 }
 
 /// <summary>
@@ -79,6 +82,9 @@ internal sealed class JoinReport
     public int? ConvertExitCode { get; set; }
 
     public int ExitCode { get; set; }
+
+    /// <summary>What the run verified and what it did not; null when the command line was wrong.</summary>
+    public VerificationReport? Verification { get; set; }
 }
 
 /// <summary>
@@ -144,6 +150,8 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         {
             Files.Overlay = null;
         }
+
+        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost), report.Differences, commandRun, differencesFail: false);
 
         // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was.
         foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()), cancellationToken))
@@ -397,6 +405,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         SourceCopy.Make(root, copy, overlay);
 
         var copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
+        builtCopy = false;
         log("Building the joined solution, in a copy");
         if (!await BuildAsync(copiedSolution, copy, root, workspace, "verify", cancellationToken))
         {
@@ -423,9 +432,25 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         Fault("verify");
+        builtCopy = true;
         DeclareMerge(expected);
         List<(HostInfo Host, ProjectInfo Project)> compared = [.. modules.Concat(joinedBefore.Where(_ => baseline is not null))];
-        if (!await CompareAsync(expected, compared, copiedSolution, copy, hostPath, cancellationToken) || !held)
+        var composed = await CompareAsync(expected, compared, copiedSolution, copy, hostPath, cancellationToken);
+        if (composed)
+        {
+            startedHost = true;
+            comparedHost = held ? true : null;
+        }
+        else if (report.Problems.Any(problem => problem is { Stage: "verify", Code: "build" }))
+        {
+            builtCopy = false;
+        }
+        else
+        {
+            startedHost = false;
+        }
+
+        if (!composed || !held)
         {
             // Under the programs' and settings' problems, what the host composes otherwise is theirs as much as anyone's.
             report.Differences.Clear();
@@ -488,6 +513,18 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         report.Changed = [.. overlay.Changed().Select(change => Relative(change.Path))];
         report.Deleted = [.. overlay.Removed().Select(Relative)];
         await IgnoredAsync([.. overlay.Changed().Select(change => change.Path)], cancellationToken);
+        // The user's command, on what would be written: not exit 0, nothing is.
+        if (options.VerifyCommand is { } command)
+        {
+            commandRun = await Verification.RunCommandAsync(command, root, overlay, workDirectory, log, cancellationToken);
+            if (commandRun.ExitCode != 0)
+            {
+                Problem("verify-command", Relative(solution), commandRun.TimedOut ? $"your command did not finish in {Verification.CommandTimeout.TotalMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture)} minutes: {command}" : $"your command failed (exit {commandRun.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture)}): {command}", "verify-command", 1,
+                    doing: "It ran in a copy of the solution with join's result; its last lines are under 'What was verified'. Fix what it found, or run join without --verify-command to write the result and look at it.");
+                return 2;
+            }
+        }
+
         Fault("write");
         if (!options.DryRun)
         {
@@ -1099,6 +1136,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         return true;
     }
 
+    // How far join's own checks got, for the verification at the end of the report.
+    private bool? builtCopy;
+    private bool? startedHost;
+    private bool? comparedHost;
+    private VerifyCommandReport? commandRun;
+
     private void Problem(string stage, string? file, string message, string code, int? line = null, int? column = null, string? doing = null)
     {
         // A place in the user's tree: a line join rewrote in memory is the line on disk it came from
@@ -1348,6 +1391,11 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         foreach (var problem in report.Problems)
         {
             await writer.WriteLineAsync(problem.OneLine);
+        }
+
+        if (report.Verification is { } verification && report.ConvertExitCode is null or 0)
+        {
+            await Verification.WriteAsync(writer, verification);
         }
 
         if (last)

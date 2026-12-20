@@ -11,6 +11,20 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Fixed
+
+- A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
+  until its path is too long.
+
+### Added
+
+- `convert` and `join` end their report with what they verified — build, start, endpoints, DI
+  registrations, middleware order, hosted services, health checks, authentication schemes,
+  DbContexts — and what no run verifies, and the guarantee given: "structural verification
+  passed", with differences, or not verified ([docs/join.md](docs/join.md#what-was-verified)).
+- `--verify-command <cmd>` on `convert` and `join`: your command, run in a copy with the result
+  before it is written; not exit 0, nothing is written (exit 2).
+
 ## 0.10.0 — 2026-12-20
 
 ### Added

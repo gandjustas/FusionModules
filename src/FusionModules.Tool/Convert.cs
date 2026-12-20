@@ -29,6 +29,9 @@ internal sealed class ConvertOptions
     /// <summary>--report: the report as JSON, here.</summary>
     public string? Report { get; set; }
 
+    /// <summary>--verify-command: run in a copy with the result before it is written (dotnet test …); not exit 0, nothing is written.</summary>
+    public string? VerifyCommand { get; set; }
+
     /// <summary>--keep-contexts: leave the services' DbContexts as they are — no MOD0016.</summary>
     public bool KeepContexts { get; set; }
 
@@ -159,6 +162,9 @@ internal sealed class ConvertReport
 
     /// <summary>What convert edited itself where a marker would have stood: each card, a line.</summary>
     public List<string> Settled { get; set; } = [];
+
+    /// <summary>What the run verified and what it did not; null when it changed nothing or stopped before converting.</summary>
+    public VerificationReport? Verification { get; set; }
 
     /// <summary>The service types convert registered keyed by each module's service, and the edit built.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -308,6 +314,30 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             await VerifyAsync(before, plan, overlay, settling, report, cancellationToken);
             report.Markers = [.. Markers.Read(before.Root).Where(marker => Markers.IsConverts(marker.Kind))];
             report.Changed = [.. overlay.Changed().Select(change => ProcessFacts.Relative(before.Root, change.Path))];
+
+            // The user's command, on what would be written — not inside join, which runs it on its own result.
+            VerifyCommandReport? command = null;
+            if (report.Failures.Count == 0 && options.Into is null && options.VerifyCommand is { } verifyCommand && report.Changed.Count > 0)
+            {
+                command = await Verification.RunCommandAsync(verifyCommand, before.Root, overlay, options.Inventory.WorkDirectory ?? Workspace.DefaultFor(before.Input.Path), log, cancellationToken);
+                if (command.ExitCode != 0)
+                {
+                    report.Failures.Add(command.TimedOut
+                        ? $"your command did not finish in {Verification.CommandTimeout.TotalMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture)} minutes: {verifyCommand}"
+                        : $"your command failed (exit {command.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture)}) in a copy with convert's result: {verifyCommand}");
+                }
+            }
+
+            if (report.Changed.Count > 0 || report.Failures.Count > 0)
+            {
+                var compared = report.Same is not null;
+                report.Verification = Verification.Of(
+                    new VerifiedStages(report.Built, compared ? true : null, compared ? true : null),
+                    report.Services.SelectMany(service => service.Differences),
+                    command,
+                    differencesFail: true);
+            }
+
             if (report.Failures.Count == 0 && !options.DryRun && options.Into is null)
             {
                 // ms-sample D10, simple-store: "Wrote 0 files." beside "(nothing written)".
@@ -690,6 +720,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                     report.Failures.Add(problem ?? $"{project} does not compile once converted: {string.Join("; ", errors.Take(5))}");
                 }
 
+                report.Built = false;
                 Phase(report, "compile");
                 return;
             }

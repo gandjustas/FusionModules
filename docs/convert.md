@@ -63,11 +63,14 @@ all.
 |---|---|---|
 | 0 | Converted. Nothing is left to do before [join](join.md). | Everything |
 | 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. | Everything |
-| 2 | Not converted: a host did not build before, the conversion does not compile, or a host composes something else after it. | Nothing |
+| 2 | Not converted: a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
 | 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
 
 The console lists every marker with its places, `file:line`, under **Before join**. With code 2
-it says why instead: the build or compile errors by file, or each host's differences.
+it says why instead: the build or compile errors by file, or each host's differences. The report
+ends with what was verified (✓) and what was not (?), and the guarantee given, as join's does:
+[What was verified](join.md#what-was-verified). A difference is ✗ here — convert writes nothing then
+— where join marks it.
 
 ## Options
 
@@ -77,6 +80,7 @@ it says why instead: the build or compile errors by file, or each host's differe
 | `--keep-contexts` | No MOD0016: the `DbContext`s stay as they are. |
 | `--report <file>` | The report as JSON: services, edits, markers, failures, phases. |
 | `--before <inventory.json>` | An inventory taken before, used instead of a new one when no C# source changed since. |
+| `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with convert's result before it is written; not exit 0, nothing is written (exit 2). |
 | `--verify` | Accepted, changes nothing: convert always compiles, probes and compares. |
 | inventory's options | `--no-docker`, `--work-dir`, `--parallel`, `--configuration` and the others ([inventory.md](inventory.md#usage)). |
 

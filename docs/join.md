@@ -18,7 +18,7 @@ The contract:
    edit is yours.
 
 ```
-dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
 ```
 
 | Option | |
@@ -26,7 +26,8 @@ dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [-
 | `--host <project>` | The host: a project file, or a directory to make one in — relative to the current directory, as every path of the command line. A host that is not there is made: a web project of the modules' highest framework, its program, and its launch profile. It is added to the solution. |
 | `--keep-contexts` | Each module keeps its own `DbContext`: convert does not take them apart (no MOD0016) and join does not merge them. Without it, convert takes them apart and join merges the contexts of one database it can prove are one ([DbContexts](#dbcontexts)). |
 | `--dry-run` | Everything but the writing; the same output and exit code. When convert would still write its result, join checks nothing: exit 2, "run convert first". |
-| `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, notes, convert's report. |
+| `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, notes, the verification, convert's report. |
+| `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with join's result before it is written; not exit 0, nothing is written. See [What was verified](#what-was-verified). |
 
 The other options are the inventory's (`--no-docker`, `--work-dir`, `--timeout`, `--env`, …): join
 takes its inventories itself.
@@ -37,8 +38,49 @@ takes its inventories itself.
 |---|---|---|
 | 0 | Joined. The host builds, starts, and composes what its modules' services composed after convert. | Everything |
 | 1 | Joined and written, with MODULE-JOIN markers. Either the host composes something otherwise (join's markers, kinds `join-…`), or convert left markers (then join did nothing; its report is printed whole). | Everything (with convert's markers: convert's result only) |
-| 2 | Nothing written. The solution does not build; convert did not convert; a key has two values; a program cannot move; the joined solution does not build; the host does not start. | Nothing: convert's result is held in memory with join's and written only with it; `git status` is as before the run. The last line says how many files of convert's were not written: the next run converts again |
+| 2 | Nothing written. `--verify-command` failed; the solution does not build; convert did not convert; a key has two values; a program cannot move; the joined solution does not build; the host does not start. | Nothing: convert's result is held in memory with join's and written only with it; `git status` is as before the run. The last line says how many files of convert's were not written: the next run converts again |
 | 4 | The command line or its input is wrong. | Nothing |
+
+## What was verified
+
+The report ends with what the run checked and what it did not, every time, and the guarantee it
+gives — in the console, and as `verification` in the `--report` JSON:
+
+```
+What was verified:
+  ✓ builds
+  ✓ host starts
+  ✓ endpoints
+  ✓ DI registrations
+  ✓ middleware order
+  ✓ hosted services
+  ✓ health checks
+  ✓ authentication schemes
+  ✓ DbContexts
+  ✓ functional behaviour: dotnet test tests/Functional: exit 0
+  ? middleware behaviour — not verified: the order is compared, not what each middleware does with a request
+  ? authentication behaviour — not verified: the schemes are compared, not which user a request is
+  ? data and migrations — not verified: no database is opened: data is not moved, migrations are not run
+  ? message brokers — not verified: no message is sent or received
+  ? configuration per environment — not verified: the host is probed in one environment, with its settings as they are
+  ? deployment files — not verified: compose, Dockerfiles, Kubernetes manifests and gateways are named, not run
+Structural verification passed; your command passed.
+```
+
+✓ verified, ≠ differs (join: marked in the code, exit 1), ✗ failed, · not reached (an earlier
+check failed), ? not verified by any run. The guarantee (`guarantee` in the JSON) is `structural`
+(built, started, composes the same), `structural-with-differences` (join, exit 1: but for what the
+markers name) or `none`.
+
+**`--verify-command <cmd>`** runs your own command — the functional tests, a smoke script — in a
+copy of the solution with the result, before anything is written: `cmd /c` on Windows, `/bin/sh -c`
+elsewhere, from the solution's directory, for at most 60 minutes. Not exit 0, nothing is written
+(exit 2), and its last lines are in the report. The copy has the sources without `bin`, `obj` and
+`.git`: the command builds what it runs.
+
+```
+dotnet modules join MySolution.slnx --host src/Host --verify-command "dotnet test tests/Functional"
+```
 
 ## DbContexts
 

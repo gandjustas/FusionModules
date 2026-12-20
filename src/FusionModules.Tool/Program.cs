@@ -95,8 +95,8 @@ internal static class Program
                dotnet modules modularize [path] [options]
                dotnet modules baseline create [path] [options]
                dotnet modules check [path] [options]
-               dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
-               dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+               dotnet modules convert [path] [--before <inventory.json>] [--verify-command <cmd>] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
+               dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
 
         inventory: what a solution deploys and what each host composes, as JSON.
@@ -157,6 +157,9 @@ internal static class Program
           --dry-run                Everything but the writing.
           --keep-contexts          Leave the services' DbContexts as they are (no MOD0016).
           --report <file>          The report as JSON too.
+          --verify-command <cmd>   Run this command (dotnet test …) in a copy of the solution with the
+                                   result, before writing it; not exit 0, nothing is written (exit 2).
+        The report ends with what was verified (✓) and what was not (?), and the guarantee given.
         A collision of the services that stops one host's start, and that convert cannot settle with
         an edit of its own, it writes in the code as a MODULE-JOIN comment above the statement it
         concerns, and lists each one in a line. What would behave otherwise in one host without
@@ -178,6 +181,9 @@ internal static class Program
                                    merges those of one database it can prove are one.
           --dry-run                Everything but the writing.
           --report <file>          The report as JSON too.
+          --verify-command <cmd>   Run this command (dotnet test …) in a copy of the solution with the
+                                   result, before writing it; not exit 0, nothing is written (exit 2).
+        The report ends with what was verified (✓) and what was not (?), and the guarantee given.
         What the host composes otherwise is a MODULE-JOIN(join-…) comment at its cause; compose files,
         Dockerfiles, gateways' addresses that point at a joined service are lines, not edits. The
         services' inventory after convert is kept in <host>/Properties/modules-before-join.json:
@@ -439,6 +445,7 @@ internal static class Program
                 case "--host" when i + 1 < args.Length: options.Host = args[++i]; break;
                 case "--host": throw new UsageException("--host takes the host's project, or a directory to make it in.");
                 case "--report" when i + 1 < args.Length: options.Report = args[++i]; break;
+                case "--verify-command" when i + 1 < args.Length: options.VerifyCommand = args[++i]; break;
                 case "--dry-run": options.DryRun = true; break;
                 case "--keep-contexts": options.KeepContexts = true; break;
                 case "-o" or "--output" or "--compare" or "--statements" or "--static" or "--before" or "--verify":
@@ -508,6 +515,7 @@ internal static class Program
             {
                 case "--before" when i + 1 < args.Length: options.Before = args[++i]; break;
                 case "--report" when i + 1 < args.Length: options.Report = args[++i]; break;
+                case "--verify-command" when i + 1 < args.Length: options.VerifyCommand = args[++i]; break;
                 case "--verify": options.Verify = true; break;
                 case "--dry-run": options.DryRun = true; break;
                 case "--keep-contexts": options.KeepContexts = true; break;

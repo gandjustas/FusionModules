@@ -177,6 +177,11 @@ internal sealed partial class Converter
             await writer.WriteLineAsync(same ? "Every host composes what it did before, but for the startup work that moved." : "Some hosts compose something else: see 'differs'.");
         }
 
+        if (report.Verification is { } verification)
+        {
+            await Verification.WriteAsync(writer, verification);
+        }
+
         if (json is not null)
         {
             await File.WriteAllTextAsync(json, JsonSerializer.Serialize(report, JsonFormat.Options));
