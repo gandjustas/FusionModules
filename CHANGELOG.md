@@ -13,6 +13,9 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Fixed
 
+- The probe of a host whose entry point fails and disposes its container (`await using`) before the
+  probe reads the host's lifetime reports the endpoints read at the disposal, not an
+  `ObjectDisposedException` of its own and no endpoints.
 - A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
   until its path is too long.
 
