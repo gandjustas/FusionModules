@@ -333,6 +333,38 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task AModulesOwnMiddlewareBetweenRoutingAndAuthentication_GoesIntoItsConfigureRouting_SharedStaysInTheHost()
+    {
+        // eShop's redo (0.12): Identity's UseIdentityServer went into the host's program, between routing and authentication,
+        // unconditionally — and the host started with Catalog alone, as join's own test fixtures start it, failed for want of
+        // IdentityServerOptions. Into Identity's module, which the host's UseModuleRouting() calls while the module is there.
+        // UseSerilogRequestLogging, in both programs, is the host's: once, where it was.
+        const string Host = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\nawait app.RunAsync();\n";
+        const string Identity = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseStaticFiles();\napp.UseRouting();\napp.UseSerilogRequestLogging();\napp.UseIdentityServer();\napp.UseAuthorization();\napp.MapGet(\"/account\", () => 1);\napp.Run();\n";
+        const string Catalog = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseRouting();\napp.UseSerilogRequestLogging();\napp.UseAuthentication();\napp.UseAuthorization();\napp.MapGet(\"/items\", () => 2);\napp.Run();\n";
+        const string IdentityModule = "using FusionModules;\n\nnamespace Identity;\n\ninternal sealed class Module : ModuleBase\n{\n}\n";
+        const string CatalogModule = "using FusionModules;\n\nnamespace Catalog;\n\ninternal sealed class Module : ModuleBase\n{\n}\n";
+
+        using var fixture = new Fixture(("Host/Program.cs", Host), ("Identity/Program.cs", Identity), ("Identity/Module.cs", IdentityModule),
+            ("Catalog/Program.cs", Catalog), ("Catalog/Module.cs", CatalogModule));
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Identity"), Module("Catalog")]));
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+
+        var module = overlay.Text(fixture["Identity/Module.cs"])!;
+        await Assert.That(module).Contains("    protected override void ConfigureRouting(IApplicationBuilder app)\n    {\n        app.UseIdentityServer();\n    }\n").Because(module);
+        await Assert.That(overlay.Text(fixture["Catalog/Module.cs"]) ?? CatalogModule).DoesNotContain("ConfigureRouting");
+
+        var text = overlay.Text(fixture["Host/Program.cs"])!;
+        int At(string what) => text.IndexOf(what, StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("UseIdentityServer").Because(text);
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"UseSerilogRequestLogging\(")).IsEqualTo(1).Because(text);
+        await Assert.That(At("app.UseModuleRouting(authentication: false, authorization: false, antiforgery: false);")).IsGreaterThan(0)
+            .And.IsLessThan(At("app.UseSerilogRequestLogging();")).Because(text);
+        await Assert.That(At("app.UseSerilogRequestLogging();")).IsLessThan(At("app.UseAuthentication();")).Because(text);
+        await Assert.That(report.Notes).Contains(note => note.StartsWith("Identity/Program.cs:7: into a new override of ConfigureRouting in Module, Identity/Module.cs", StringComparison.Ordinal));
+    }
+
+    [Test]
     public async Task EachMiddleware_StandsOnTheSideOfRoutingAndAuthentication_ItStoodOnInItsProgram()
     {
         // mgms Д6 (c9): UseModuleRouting() was written after every service's middleware; veg's UseRPS, after UseAuthentication in
@@ -1975,6 +2007,45 @@ public class JoinProgramsTests
             "Communication/EventHandlers/OrderCreatedIntegrationEventHandler.cs:9 public sealed class OrderCreatedIntegrationEventHandler(",
             "Inventory/EventHandlers/OrderCreatedIntegrationEventHandler.cs:3 public sealed class OrderCreatedIntegrationEventHandler(",
         ]);
+    }
+
+    [Test]
+    public async Task TwoModulesTypesOfOneName_InARegistryKeyedByTypeName_AreAMarker_OneSharedTypeIsNot()
+    {
+        // eShop's redo (0.12): AddSubscription<T, TH> keeps EventTypes[typeof(T).Name] = typeof(T); Catalog and Webhooks each
+        // declare their own OrderStatusChangedToPaidIntegrationEvent. In one process the last one wins, and the other module's
+        // handler is never called. join said nothing.
+        const string Bus = "namespace EventBus;\n\npublic static class EventBusBuilderExtensions\n{\n    public static IEventBusBuilder AddSubscription<T, TH>(this IEventBusBuilder builder)\n        where TH : class, IIntegrationEventHandler<T>\n    {\n        builder.Services.AddKeyedTransient<IIntegrationEventHandler, TH>(typeof(T));\n        builder.Services.Configure<EventBusSubscriptionInfo>(o =>\n        {\n            o.EventTypes[typeof(T).Name] = typeof(T);\n        });\n        return builder;\n    }\n}\n";
+        const string Referencing = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\EventBus\\EventBus.csproj\" />\n  </ItemGroup>\n</Project>\n";
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("EventBus/EventBus.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
+            ("EventBus/EventBusBuilderExtensions.cs", Bus),
+            ("Catalog/Catalog.csproj", Referencing),
+            ("Catalog/Events/OrderStatusChangedToPaidIntegrationEvent.cs", "namespace Catalog.Events;\n\npublic record OrderStatusChangedToPaidIntegrationEvent(int OrderId);\n"),
+            ("Catalog/Extensions.cs", "public static class Extensions\n{\n    public static void AddEvents(this IEventBusBuilder bus)\n    {\n        bus.AddSubscription<Events.OrderStatusChangedToPaidIntegrationEvent, PaidHandler>()\n           .AddSubscription<OrderCancelled, CancelledHandler>();\n    }\n}\n"),
+            ("Catalog/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
+            ("Webhooks/Webhooks.csproj", Referencing),
+            ("Webhooks/Events/OrderStatusChangedToPaidIntegrationEvent.cs", "namespace Webhooks.Events;\n\npublic record OrderStatusChangedToPaidIntegrationEvent(int OrderId, string BuyerName);\n"),
+            ("Webhooks/Extensions.cs", "public static class Extensions\n{\n    public static void AddEvents(this IEventBusBuilder bus)\n    {\n        bus.AddSubscription<OrderStatusChangedToPaidIntegrationEvent, PaidWebhook>();\n    }\n}\n"),
+            ("Webhooks/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"));
+
+        var joiner = Joiner.Over(fixture.Root);
+        Run(fixture, step => { joiner = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Webhooks")]); });
+
+        var card = joiner.LeftOut.Single(found => found.Kind == "join-name-registry");
+        await Assert.That(card.Key).IsEqualTo("join-name-registry|OrderStatusChangedToPaidIntegrationEvent");
+        await Assert.That(card.Title).IsEqualTo("OrderStatusChangedToPaidIntegrationEvent is a type of Catalog and Webhooks: AddSubscription keys its registry by typeof(T).Name (EventBus/EventBusBuilderExtensions.cs:11), and one process holds one type of a name");
+        await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Catalog/Extensions.cs:5", "Webhooks/Extensions.cs:5"]);
+        await Assert.That(card.Why).Contains("is never called");
+
+        // One type both modules use — a contracts project, as the manual migration made eShop.Contracts —: no marker.
+        File.Delete(fixture["Webhooks/Events/OrderStatusChangedToPaidIntegrationEvent.cs"]);
+        File.Delete(fixture["Catalog/Events/OrderStatusChangedToPaidIntegrationEvent.cs"]);
+        await File.WriteAllTextAsync(fixture["EventBus/Contracts.cs"], "namespace Contracts;\n\npublic record OrderStatusChangedToPaidIntegrationEvent(int OrderId);\n");
+        var shared = Joiner.Over(fixture.Root);
+        Run(fixture, step => { shared = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Webhooks")]); });
+        await Assert.That(shared.LeftOut).DoesNotContain(found => found.Kind == "join-name-registry");
     }
 
     [Test]

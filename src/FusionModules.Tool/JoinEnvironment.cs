@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool;
 
@@ -29,6 +31,7 @@ internal sealed partial class Joiner
     {
         var held = true;
         var hostName = Path.GetFileNameWithoutExtension(hostPath);
+        List<(string Key, string Value)>? settings = null;
         foreach (var test in after.Projects.Where(project => project.IsTestProject && !Unbuilt(project.Path)))
         {
             var testPath = Path.GetFullPath(Path.Combine(root, test.Path));
@@ -49,7 +52,11 @@ internal sealed partial class Joiner
             foreach (var file in files)
             {
                 var text = Files.ReadAllText(file);
-                var edit = TestFixtureEdit.Edit(text, assemblies, hostName, [], hasFixture);
+                // The host's own code reads what its deployment gives it — eShop's WebApp, IdentityUrl and CallBackUrl from
+                // the AppHost —, and the module's tests start the host now: 51 of 51 functional tests failed for want of them
+                // (the redo, 0.12).
+                settings ??= HostSettings(hostName, after);
+                var edit = TestFixtureEdit.Edit(text, assemblies, hostName, settings, hasFixture);
                 if (edit.Refused is { } why)
                 {
                     var line = Array.FindIndex(Files.ReadAllLines(file), candidate => candidate.Contains("WebApplicationFactory<Program>", StringComparison.Ordinal)) + 1;
@@ -77,6 +84,80 @@ internal sealed partial class Joiner
         }
 
         return held;
+    }
+
+    /// <summary>
+    /// What the AppHost gives the host's resource by WithEnvironment, as settings for a test that starts the host: a
+    /// string as it is, an endpoint as http://localhost (a test has no other address); a key of anything else is a line.
+    /// The host's resource is the one its project or its name makes; its chain's calls and the calls on its variable.
+    /// </summary>
+    private List<(string Key, string Value)> HostSettings(string hostName, InventoryDocument after)
+    {
+        var settings = new List<(string Key, string Value)>();
+        var resource = AppHostEdit.ResourceName(hostName);
+        var hostType = $"Projects.{ProjectType(hostName)}";
+        foreach (var appHost in after.Projects.Where(project => project.Kind == "aspire-host" && !Unbuilt(project.Path)))
+        {
+            foreach (var file in SourceTree.Files(Path.GetDirectoryName(Path.GetFullPath(Path.Combine(root, appHost.Path)))!, "*.cs"))
+            {
+                var text = Files.ReadAllText(file);
+                if (!text.Contains("DistributedApplication.CreateBuilder", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var unit = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot();
+                var locals = unit.DescendantNodes().OfType<VariableDeclaratorSyntax>().Where(variable => variable.Initializer is not null)
+                    .GroupBy(variable => variable.Identifier.ValueText, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Initializer!.Value, StringComparer.Ordinal);
+                bool Creates(InvocationExpressionSyntax call) => call.Expression is MemberAccessExpressionSyntax { Name: var name } && name.Identifier.ValueText.StartsWith("Add", StringComparison.Ordinal) &&
+                    ((name is GenericNameSyntax { TypeArgumentList.Arguments: [var type] } && type.ToString() == hostType) ||
+                     (call.ArgumentList.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax literal && string.Equals(literal.Token.ValueText, resource, StringComparison.OrdinalIgnoreCase)));
+                var hostVariable = locals.FirstOrDefault(pair => pair.Value.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(Creates)).Key;
+                static string? RootOf(ExpressionSyntax expression) => expression switch
+                {
+                    IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                    MemberAccessExpressionSyntax access => RootOf(access.Expression),
+                    InvocationExpressionSyntax invocation => RootOf(invocation.Expression),
+                    _ => null,
+                };
+
+                bool Endpoint(ExpressionSyntax value) => value.ToString().Contains("GetEndpoint", StringComparison.Ordinal) ||
+                    (value is IdentifierNameSyntax named && locals.TryGetValue(named.Identifier.ValueText, out var initial) && initial.ToString().Contains("GetEndpoint", StringComparison.Ordinal));
+
+                // In the order they stand: a chain's last call is its outermost node.
+                foreach (var call in unit.DescendantNodes().OfType<InvocationExpressionSyntax>().OrderBy(call => call.ArgumentList.SpanStart))
+                {
+                    if (call.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "WithEnvironment", Expression: var receiver } ||
+                        call.ArgumentList.Arguments is not [{ Expression: LiteralExpressionSyntax { Token.ValueText: var variable } }, { Expression: var value }] ||
+                        !(receiver.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(Creates) || (hostVariable is not null && RootOf(receiver) == hostVariable)) ||
+                        variable.StartsWith("ASPNETCORE_", StringComparison.Ordinal) || variable.StartsWith("DOTNET_", StringComparison.Ordinal) || variable.StartsWith("services__", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var key = variable.Replace("__", ":", StringComparison.Ordinal);
+                    if (settings.Any(setting => string.Equals(setting.Key, key, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    if (value is LiteralExpressionSyntax { Token.Value: string given })
+                    {
+                        settings.Add((key, given));
+                    }
+                    else if (Endpoint(value))
+                    {
+                        settings.Add((key, "http://localhost"));
+                    }
+                    else
+                    {
+                        report.Notes.Add($"{Relative(file)}:{(call.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}: the AppHost gives {hostName} {key} as {value}, which a test that starts {hostName} has no value of; its fixtures do not set it");
+                    }
+                }
+            }
+        }
+
+        return settings;
     }
 
     /// <summary>FusionModules.Testing as the modules reference FusionModules: the package at its version, the project beside it, the assembly beside it.</summary>

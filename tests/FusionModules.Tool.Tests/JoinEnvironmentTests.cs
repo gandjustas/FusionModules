@@ -607,6 +607,71 @@ public class JoinEnvironmentTests
     }
 
     [Test]
+    public async Task AModulesTestFixture_GivesTheHostWhatItsDeploymentGaveIt_AStringAsItIs_AnEndpointAsLocalhost()
+    {
+        // eShop's redo (0.12): Catalog's functional tests started WebApp, the host, whose own code read IdentityUrl and
+        // CallBackUrl — the AppHost's, by WithEnvironment on its chain and on its variable. The fixture had neither, and
+        // all 51 functional tests failed. A secret's parameter has no value a test knows: a line.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/AppHost.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var launchProfileName = "https";
+                var secret = builder.AddParameter("secret", secret: true);
+                var identityApi = builder.AddProject<Projects.Identity_API>("identity-api", launchProfileName);
+                var identityEndpoint = identityApi.GetEndpoint(launchProfileName);
+                var catalogApi = builder.AddProject<Projects.Catalog_API>("catalog-api")
+                    .WithEnvironment("Identity__Url", identityEndpoint);
+                var webApp = builder.AddDotnetProject("webapp", "../WebApp", o => o.LaunchProfileName = launchProfileName)
+                    .WithReference(catalogApi)
+                    .WithEnvironment("IdentityUrl", identityEndpoint)
+                    .WithEnvironment("Storefront__Title", "eShop")
+                    .WithEnvironment("ASPNETCORE_FORWARDEDHEADERS_ENABLED", "true");
+                webApp.WithEnvironment("CallBackUrl", webApp.GetEndpoint(launchProfileName));
+                webApp.WithEnvironment("Secret", secret);
+                builder.Build().Run();
+
+                """),
+            ("Catalog.API/Catalog.API.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <PackageReference Include=\"FusionModules\" Version=\"0.12.0\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Catalog.FunctionalTests/Catalog.FunctionalTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Catalog.API/Catalog.API.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Catalog.FunctionalTests/CatalogApiFixture.cs", "using Microsoft.AspNetCore.Mvc.Testing;\n\npublic sealed class CatalogApiFixture : WebApplicationFactory<Program>\n{\n    protected override void ConfigureWebHost(IWebHostBuilder builder)\n    {\n        builder.UseEnvironment(\"Test\");\n    }\n}\n"),
+            ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument
+        {
+            Projects =
+            [
+                new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" },
+                new ProjectInfo { Path = "Catalog.FunctionalTests/Catalog.FunctionalTests.csproj", Name = "Catalog.FunctionalTests", IsTestProject = true, ProjectReferences = ["Catalog.API/Catalog.API.csproj"] },
+            ],
+        };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.Surroundings(fixture["WebApp/WebApp.csproj"], [Module("catalog-api", "Catalog.API")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var text = overlay.Text(fixture["Catalog.FunctionalTests/CatalogApiFixture.cs"]) ?? "";
+        await Assert.That(text).Contains("ModularWebApplicationFactory<host::Program>").Because(text);
+        await Assert.That(text).Contains("""
+                    // The host's start needs what the deployment gave it.
+                    builder
+                        .UseSetting("IdentityUrl", "http://localhost")
+                        .UseSetting("Storefront:Title", "eShop")
+                        .UseSetting("CallBackUrl", "http://localhost");
+
+                    builder.UseEnvironment("Test");
+            """.ReplaceLineEndings("\n")).Because(text);
+        await Assert.That(text).DoesNotContain("Identity:Url").And.DoesNotContain("ASPNETCORE_").And.DoesNotContain("\"Secret\"");
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("AppHost/AppHost.cs:14: the AppHost gives WebApp Secret as secret", StringComparison.Ordinal));
+    }
+
+    [Test]
     public async Task UnderCentralPackageManagement_TheTestingPackagesVersion_IsBesideFusionModules()
     {
         // eShop: join referenced FusionModules.Testing from the functional tests, without its PackageVersion (NU1010).

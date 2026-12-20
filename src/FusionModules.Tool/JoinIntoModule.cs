@@ -91,11 +91,13 @@ internal sealed partial class Joiner
     }
 
     /// <summary>
-    /// The statements into the module's ConfigureServices(IHostApplicationBuilder builder), in the
-    /// overlay: at the end of the method, or in a new override. False where the module has none of
-    /// that shape to add to (another overload of its own): the statements go to the host as before.
+    /// The statements into the module's ConfigureServices(IHostApplicationBuilder builder) — or another
+    /// of its methods of one parameter, ConfigureRouting(IApplicationBuilder app) — in the overlay: at the
+    /// end of the method, or in a new override. False where the module has none of that shape to add to
+    /// (another overload of its own): the statements go to the host as before.
     /// </summary>
-    private static bool AddToModule(string directory, string builder, List<StatementSyntax> statements, IReadOnlyList<UsingDirectiveSyntax> usings)
+    private static bool AddToModule(string directory, string builder, List<StatementSyntax> statements, IReadOnlyList<UsingDirectiveSyntax> usings,
+        string method = "ConfigureServices", string parameterType = "IHostApplicationBuilder", string parameterName = "builder")
     {
         if (ModuleFile(directory) is not { File: { } file, Text: var text })
         {
@@ -108,15 +110,15 @@ internal sealed partial class Joiner
             return false;
         }
 
-        var methods = module.Members.OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == "ConfigureServices").ToList();
-        var target = methods.FirstOrDefault(method => method.ParameterList.Parameters is [{ Type: { } type }] && type.ToString().EndsWith("IHostApplicationBuilder", StringComparison.Ordinal) && method.Body is not null);
+        var methods = module.Members.OfType<MethodDeclarationSyntax>().Where(declared => declared.Identifier.ValueText == method).ToList();
+        var target = methods.FirstOrDefault(declared => declared.ParameterList.Parameters is [{ Type: { } type }] && type.ToString().EndsWith(parameterType, StringComparison.Ordinal) && declared.Body is not null);
         if (target is null && methods.Count > 0)
         {
             return false;
         }
 
         var newLine = Markers.NewLineOf(text);
-        var parameter = target?.ParameterList.Parameters[0].Identifier.ValueText ?? "builder";
+        var parameter = target?.ParameterList.Parameters[0].Identifier.ValueText ?? parameterName;
         var renames = new Dictionary<string, string>(StringComparer.Ordinal) { [builder] = parameter };
         // Every line at the method's level, as it stood under the statement's first (simple-store D6, round 6, 3.4:
         // only the first line moved — AddMassTransit<ICartBus>'s lambda stayed at four spaces, its "});" too).
@@ -135,7 +137,7 @@ internal sealed partial class Joiner
         int LineOf(int position) => text.LastIndexOf('\n', Math.Max(0, position - 1)) + 1;
         text = target is not null
             ? text.Insert(LineOf(target.Body!.CloseBraceToken.SpanStart), (target.Body.Statements.Count > 0 ? newLine : string.Empty) + body)
-            : text.Insert(LineOf(module.CloseBraceToken.SpanStart), $"{(module.Members.Count > 0 ? newLine : string.Empty)}    protected override void ConfigureServices(IHostApplicationBuilder {parameter}){newLine}    {{{newLine}{body}    }}{newLine}");
+            : text.Insert(LineOf(module.CloseBraceToken.SpanStart), $"{(module.Members.Count > 0 ? newLine : string.Empty)}    protected override void {method}({parameterType} {parameter}){newLine}    {{{newLine}{body}    }}{newLine}");
 
         // With what the program imported for them: simple-store's AddMassTransit, eShop's IFileProvider
         // and mgms' IOptions<> came without their usings, and join's own build refused them.

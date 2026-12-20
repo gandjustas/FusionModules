@@ -18,6 +18,20 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Added
 
+- `ModuleBase.ConfigureRouting(IApplicationBuilder)`: a module's middleware between routing and
+  authentication (`UseIdentityServer`, middleware that reads the chosen endpoint). The host's
+  `UseModuleRouting()` calls it for every module in the process; a module that overrides it in a
+  host without `UseModuleRouting()` fails at startup and says so ([docs/runtime.md](docs/runtime.md)).
+  join writes what one service alone had there into its module's `ConfigureRouting`, not the
+  host's program: eShop's host, started with Catalog alone in its functional tests, no longer
+  fails for want of Identity's services.
+- join: a `join-name-registry` marker where two modules give their own types of one name to a
+  generic method of the solution's that keys a registry by `typeof(T).Name` — eShop's
+  `AddSubscription<T, TH>`, whose `EventTypes[typeof(T).Name]` holds one type of a name in one
+  process, so the other modules' handlers of the event were never called, without a word.
+- join: a module's test fixture gives the host the settings the AppHost gives the host's resource
+  (`IdentityUrl`, `CallBackUrl` in eShop; an endpoint as `http://localhost`): the host's own
+  code reads them, and the module's functional tests start the host now.
 - Declared boundaries, `.fusionmodules/boundaries.json` ([docs/boundaries.md](docs/boundaries.md)):
   modules by namespace or project glob, pairs declared separate, and what is shared. `check` keeps
   them at the new level `declared`, each separation a forbid rule both ways; `evaluate` reports the

@@ -231,8 +231,13 @@ a problem as for any join; nothing is written until it holds.
      what stood after them (middleware that reads the user or the chosen endpoint, `Map…`) after it;
      a service that calls neither has its middleware after them, where `WebApplication` puts them;
      then `UseEndpoints`; last what ends the pipeline (Ocelot, a SPA, a terminal `Run`);
-   - what a service put between `UseRouting` and `UseAuthentication` (progcoder's
-     `UseSerilogReqLogging`, `UseHealthChecks`, a `UseIdentityServer`) stays between them: the host writes
+   - what one service alone put between `UseRouting` and `UseAuthentication` (eShop's
+     `UseIdentityServer`) goes into its module's `ConfigureRouting`, which the host's
+     `UseModuleRouting()` calls between them while the module is in the process — a host started
+     with other modules does not run it, nor need its services. Where the service has no module
+     class to write it in, or the middleware uses a local of its program, it goes to the host as below;
+   - what several services put between `UseRouting` and `UseAuthentication` (progcoder's
+     `UseSerilogReqLogging`, `UseHealthChecks`) stays between them, once: the host writes
      `UseModuleRouting(authentication: false, authorization: false, antiforgery: false)`, that
      middleware, then the `UseAuthentication()`, `UseAuthorization()` and `UseAntiforgery()` those
      services called — antiforgery never before authentication. It takes the place of the
@@ -310,7 +315,10 @@ a problem as for any join; nothing is written until it holds.
 7. **Around it.**
    - **Tests.** `WebApplicationFactory<Program>` becomes `ModularWebApplicationFactory<host::Program>`
      with the module's name. The test project references the host and FusionModules.Testing (its
-     `PackageVersion` beside FusionModules' under central package management).
+     `PackageVersion` beside FusionModules' under central package management). The fixture gives
+     the host what the AppHost gives the host's resource by `WithEnvironment` — the host's own code
+     reads it, and the test starts the host now: a string as it is, an endpoint as
+     `http://localhost`; a parameter or a secret has no value a test knows, and is a line.
    - **AppHost.** The services' resources become one resource of the host, with what they had. The
      host's resource is named as Aspire takes it (`SimpleStore.Host` → `simplestore-host`).
    - **Not joined.** A service that references FusionModules and has no module — convert makes an
@@ -405,6 +413,10 @@ join writes MODULE-JOIN comments of its own kinds:
   the host's default scheme (step 5);
 - `join-consumer-endpoint` — two modules' MassTransit consumers of one class name, which on one
   bus are one receive endpoint;
+- `join-name-registry` — two modules' types of one name, given to a generic method of the
+  solution's own that keys a registry by `typeof(T).Name` (eShop's `AddSubscription<T, TH>`): one
+  process holds one type of a name, and what the other modules registered for theirs is never
+  called;
 - `join-twice` — a call the host's program makes too, in a method join moved into a module;
 - `join-not-joined` — a service with no module (step 7);
 - `join-not-compared` — a module whose service did not start under the probe after convert.
