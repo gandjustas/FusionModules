@@ -1,0 +1,12 @@
+{
+  "$schema": "../schemas/check-config.schema.json",
+  "level": "projects",
+  "forbid": [
+    { "from": "FusionModules", "to": "*", "why": "the runtime package is what every module references: it depends on nothing else here" },
+    { "from": "FusionModules.EntityFrameworkCore", "to": "FusionModules.*", "why": "a runtime package: FusionModules only" },
+    { "from": "FusionModules.Testing", "to": "FusionModules.*", "why": "a runtime package for tests: FusionModules only" },
+    { "from": "FusionModules.Analyzers", "to": "*", "why": "the analyzers load into the compiler, alone" },
+    { "from": "*", "to": "FusionModules.Tool", "why": "nothing ships with the tool inside it" },
+    { "from": "*", "to": "skillgen", "why": "a build-time generator" }
+  ]
+}

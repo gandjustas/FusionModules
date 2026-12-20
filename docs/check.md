@@ -1,0 +1,188 @@
+# `dotnet modules check`: keeping the architecture from drifting
+
+`evaluate` measures how the code is laid out once; `check` keeps it from getting worse on every
+pull request. `baseline create` writes down the dependencies between the modules as they are; the
+baseline is committed, and `check` compares the code with it. It fails on what nobody argues
+about — a dependency that makes or grows a cycle, a new dependency the configuration forbids — and
+on a threshold only where the configuration sets one. Every other change is said, not judged: the
+dependencies added and removed, with the file and line that make each, and how the measures moved.
+
+```
+dotnet modules baseline create MySolution.slnx --no-inventory
+git add .fusionmodules && git commit -m "Architecture baseline"
+
+dotnet modules check MySolution.slnx --no-inventory
+```
+
+Both read the code as [`evaluate`](evaluate.md) does and take its input and inventory options
+(`--no-inventory`, `--inventory <file>`, `--include`, `--exclude`, `--no-restore`, `--include-tests`).
+`check` refuses to compare a run that resolves abstract calls otherwise than the baseline did (one
+made with the inventory, one without): the dependencies would differ for that alone. In CI,
+`--no-inventory` is the usual choice — no build of the hosts, no probe, the same answer on every
+machine.
+
+## The modules
+
+The rules are over the modules of one level of evaluate's tree:
+
+- `projects` (the default): each project is a module.
+- `folders`: the first level of folders under the projects; a file at a project's top is a module
+  of its own. Or a level's name as evaluate writes it — `folders, depth 2`.
+
+A level where the modules are already in one large cycle is a poor one to check: every new file
+that joins the cycle grows it. Choose the level where the boundaries you mean to keep are.
+
+## The configuration: `.fusionmodules/check.json`
+
+Beside the solution, committed with the baseline. Every part is optional; with no file at all, a
+new cycle is the one rule.
+
+```jsonc
+{
+  "$schema": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/check-config.schema.json",
+  "level": "projects",
+  "forbid": [
+    { "from": "*.Web", "to": "*.Data", "why": "the UI goes through the application layer" },
+    { "from": "Ordering*", "to": "Catalog*", "why": "Ordering reads the catalog through Catalog.Contracts" }
+  ],
+  "thresholds": {
+    "coupling": { "maxIncrease": 0.01 },
+    "cohesiveLinks": { "min": 0.6 }
+  }
+}
+```
+
+Comments and trailing commas are fine; a key the tool does not know is an error (exit 4), so a typo
+does not switch a rule off without a word. `from` and `to` are globs over the level's module names:
+`*` any run of characters, `?` one, the case as written; the whole name must match. `why` is said
+with each finding.
+
+## The rules
+
+### new-cycle
+
+A dependency the baseline does not have that puts modules in a cycle — a new one, or a cycle of the
+baseline grown by a module. The finding names the dependencies the change added that close it, each
+with the lines that make it. A cycle the baseline has already does not fail the check; breaking it
+is evaluate's [Cycles](evaluate.md) section's job.
+
+### forbidden
+
+A dependency a `forbid` rule matches. One the baseline does not have is an error; one it has is a
+warning on every run, so it is not forgotten.
+
+### threshold
+
+A measure of the level outside its limits: `max`, `min`, `maxIncrease` and `maxDecrease` (against
+the baseline), for `coupling` (the share of links between modules), `cohesiveLinks` (the share
+inside them) and `propagationCost` (the share of pairs of types one reaches from the other). Off
+unless set. The measures move a little with the SDK's generators and with the machine; set a
+threshold with that margin.
+
+## What it writes
+
+`--format md|json|sarif`, repeatable; with `-o <dir>` all three (`check.md`, `check.json`,
+`check.sarif`), with `-o <file>` the one its extension names, without `-o` Markdown to standard
+output.
+
+- **Markdown**: the verdict, the findings with their lines, a table of the measures (baseline, now,
+  delta), the dependencies added with up to five places each, those removed. Made to be a pull
+  request's comment or a job's summary.
+- **JSON**: the same, `schemaVersion` 1, [schemas/check.schema.json](../schemas/check.schema.json).
+- **SARIF 2.1.0**: a result per finding, located at each line that makes its dependencies, paths
+  from the repository's root — what code scanning and other SARIF viewers annotate.
+
+The baseline is [schemas/baseline.schema.json](../schemas/baseline.schema.json): the modules, every
+dependency with its number of links, the cycles, the measures, and the tool and commit it was made
+with. Nothing in it changes between two runs on the same code, so a change to it is a change to
+review. Make it again (`baseline create`) when the architecture is meant to change: a module
+renamed, a dependency accepted, a cycle that was broken.
+
+## Exit codes
+
+- **0** — passed: no error. Warnings and deltas may be in the report.
+- **1** — failed: a new cycle, a new forbidden dependency, or a threshold crossed.
+- **4** — nothing compared: a wrong command line, configuration or baseline, no baseline, or an
+  input `evaluate` would refuse.
+
+`baseline create` exits 0 when the baseline is written and 4 on the same input errors. These codes
+are part of the [stability promise](compatibility.md#feature-maturity).
+
+## In CI
+
+### GitHub Actions
+
+The repository's action runs `check`, writes the Markdown to the job's summary, annotates each
+finding on its lines, and — with `comment: true` — posts it on the pull request, updating its
+earlier comment. The job fails when the check does.
+
+```yaml
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # only for comment: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: gandjustas/FusionModules/.github/actions/check@v0.10.0 # a release tag
+        with:
+          solution: MySolution.slnx
+          args: --no-inventory
+          comment: true
+```
+
+Inputs: `solution`; `args` (check's other options); `tool-version` (default: the latest release);
+`tool` (a command instead of installing the tool); `annotate` (default `true`); `comment` (default
+`false`; a pull request from a fork gets no write permission, so leave it off there); `token`.
+Outputs: `passed`, `report` (the directory of the three files). To show the SARIF in code scanning
+as well, upload `${{ steps.<id>.outputs.report }}/check.sarif` with `github/codeql-action/upload-sarif`.
+
+This repository checks itself with the action, the tool built from the same commit: see the
+`architecture` job in [ci.yml](../.github/workflows/ci.yml) and [.fusionmodules/](../.fusionmodules).
+
+### Azure DevOps
+
+```yaml
+steps:
+  - task: UseDotNet@2
+    inputs:
+      version: 10.0.x
+  - script: |
+      dotnet tool install --global FusionModules.Tool
+      echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+    displayName: Install dotnet-modules
+  - script: dotnet-modules check MySolution.slnx --no-inventory -o "$(Agent.TempDirectory)/check"
+    displayName: Architecture check
+  - script: |
+      echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/check/check.md"
+      jq -r '.findings[] as $f | ([$f.dependencies[]?.places[]?] | if length == 0 then [null] else . end)[]
+        | "##vso[task.logissue type=\($f.severity)" + (if . == null then "" else ";sourcepath=\(.file);linenumber=\(.line)" end) + "]\($f.text)"' \
+        "$(Agent.TempDirectory)/check/check.json"
+    displayName: Architecture summary
+    condition: always()
+  - publish: $(Agent.TempDirectory)/check/check.sarif
+    artifact: CodeAnalysisLogs # what the SARIF SAST Scans Tab extension shows
+    condition: always()
+```
+
+The summary appears on the run's Extensions tab; the findings as errors and warnings on the run,
+at their files and lines.
+
+## Known limits
+
+- **A renamed module** is a module removed and one added: its dependencies count as removed and
+  added, and a forbid rule written for the old name no longer matches. The report says which
+  modules of the baseline are gone. Make the baseline again with the rename.
+- **The places** are where the walk found a link: a call, a type named, a member read, along the
+  calls from the entries. A dependency through code no entry reaches is not a dependency here, as
+  in `evaluate`.
+- **A dependency through an abstraction** resolved by the inventory (an interface to its one
+  implementation in another module) is there with the inventory and not without it; that is why
+  `check` takes the baseline's mode.
+- **Not checked**: what the references of the project files allow, the packages, the runtime's
+  composition. `check` is about the code's dependencies; the [analyzers](../README.md#rules) check
+  the modules' rules at build time.

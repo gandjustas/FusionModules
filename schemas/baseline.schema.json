@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/baseline.schema.json",
+  "title": "dotnet modules baseline create: .fusionmodules/baseline.json",
+  "description": "schemaVersion 1. Made from the report\u0027s types by ReportSchemas; docs/check.md describes the fields.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "tool": {
+      "type": "string"
+    },
+    "commit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "level": {
+      "type": "string"
+    },
+    "inventory": {
+      "type": "string"
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "links": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "cycles": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "measures": {
+      "type": "object",
+      "properties": {
+        "modules": {
+          "type": "integer"
+        },
+        "dependencies": {
+          "type": "integer"
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "coupling": {
+          "type": "number"
+        },
+        "cohesiveLinks": {
+          "type": "number"
+        },
+        "propagationCost": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

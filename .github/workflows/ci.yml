@@ -68,6 +68,41 @@ jobs:
           name: test-results-${{ matrix.os }}
           path: '**/TestResults/**'
 
+  # The repository's own architecture against .fusionmodules/baseline.json, with the tool built from
+  # this commit and the action a project would use: the boundaries in .fusionmodules/check.json, the
+  # summary on the run and, for a pull request from this repository, as a comment on it.
+  architecture:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # MinVer derives the version from tags.
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+            11.0.x
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - run: dotnet build src/FusionModules.Tool -c Release
+
+      - uses: ./.github/actions/check
+        with:
+          solution: FusionModules.slnx
+          args: --no-inventory
+          tool: dotnet src/FusionModules.Tool/bin/Release/net10.0/dotnet-modules.dll
+          comment: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+
   skill:
     # The portable files are generated from skill/skills/fusion-modules. Regenerating them here and
     # failing on a diff is what stops them drifting from it, which they would otherwise do quietly

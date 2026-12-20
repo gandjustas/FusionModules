@@ -11,6 +11,17 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Added
+
+- `dotnet modules baseline create` and `dotnet modules check` ([docs/check.md](docs/check.md)): the
+  dependencies between the modules of a level, committed in `.fusionmodules/baseline.json`, and the
+  code compared with them. Fails (exit 1) on a dependency that makes or grows a cycle, on a new
+  dependency `.fusionmodules/check.json` forbids, and on a threshold it sets; lists every dependency
+  added with its file and line. Markdown, JSON and SARIF.
+- A GitHub Action, [.github/actions/check](.github/actions/check/action.yml): the check's summary
+  on the job, annotations on the lines, a comment on the pull request. This repository checks
+  itself with it.
+
 ## 0.9.0 — 2026-12-20
 
 ### Added

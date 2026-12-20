@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/check-config.schema.json",
+  "title": "dotnet modules check: .fusionmodules/check.json",
+  "description": "schemaVersion 1. Made from the report\u0027s types by ReportSchemas; docs/check.md describes the fields.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "level": {
+      "type": "string"
+    },
+    "forbid": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "thresholds": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "coupling": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxIncrease": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxDecrease": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "cohesiveLinks": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxIncrease": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxDecrease": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "propagationCost": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxIncrease": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxDecrease": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

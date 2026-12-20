@@ -181,7 +181,7 @@ After the first report the tool has to earn a second run. The base is there — 
 
 | Item | Done when |
 |---|---|
-| **Declared boundaries** in `fusionmodules.json`: modules by namespace pattern, pairs to keep separate, shared projects. `modularize` treats them as constraints, `check` as rules, `evaluate` reports violations of them. | A second analysis respects what the architect already decided |
+| **Declared boundaries** in `.fusionmodules/` (beside 0.10's `check.json`): modules by namespace pattern, pairs to keep separate, shared projects. `modularize` treats them as constraints, `check` as rules, `evaluate` reports violations of them. | A second analysis respects what the architect already decided |
 | **`join` and `convert` report what they verified and what they did not**: builds, host starts, endpoints preserved, DI registrations and DbContexts compared — ✓; middleware behavior, authentication, migrations, message brokers, functional tests — ? — ending with the kind of guarantee given ("structural verification passed"). The list in [docs/join.md](docs/join.md)'s limits becomes output, not only documentation. | — |
 | **`--verify-command`** on `join` and `convert`: a user's command (`dotnet test …`) run on the result, its exit code part of the verdict. | — |
 | OpenAPI comparison before and after a `join` (later, if it proves cheap: replaying recorded HTTP contracts). | — |
