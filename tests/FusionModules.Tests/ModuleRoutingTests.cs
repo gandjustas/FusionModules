@@ -55,7 +55,25 @@ public class ModuleRoutingTests
 #endif
     }
 
-    private static async Task<HttpStatusCode> RequestSecureAsync(Action<WebApplication> configure)
+    [Test]
+    public async Task AModulesRoutingMiddleware_RunsAfterRouting_AndBeforeAuthorization()
+    {
+        // The module's middleware sees the endpoint chosen and signs a user in; authorization, after it, lets them through.
+        var status = await RequestSecureAsync(app => app.UseModuleRouting(), new SigningInModule());
+
+        await Assert.That(status).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task AModuleWithRoutingMiddleware_InAHostWithoutUseModuleRouting_FailsAtStartup_SayingWhatToDo()
+    {
+        var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => RequestSecureAsync(app => app.UseRouting(), new SigningInModule()));
+
+        await Assert.That(failed!.Message).Contains("UseModuleRouting()");
+        await Assert.That(failed.Message).Contains("ConfigureRouting");
+    }
+
+    private static async Task<HttpStatusCode> RequestSecureAsync(Action<WebApplication> configure, params ModuleBase[] modules)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -63,6 +81,10 @@ public class ModuleRoutingTests
         builder.Services.AddAuthentication(NoUserHandler.Name).AddScheme<AuthenticationSchemeOptions, NoUserHandler>(NoUserHandler.Name, null);
         builder.Services.AddAuthorization();
         ((IHostingStartup)new SecureModule()).Configure(builder.WebHost);
+        foreach (var module in modules)
+        {
+            ((IHostingStartup)module).Configure(builder.WebHost);
+        }
 
         await using var app = builder.Build();
         configure(app);
@@ -84,6 +106,20 @@ public class ModuleRoutingTests
     {
         protected override void Configure(IApplicationBuilder app) =>
             app.UseEndpoints(endpoints => endpoints.MapGet("/secure", () => "secret").RequireAuthorization());
+    }
+
+    /// <summary>Signs in a user for a request whose endpoint is chosen already: it runs after routing, or it signs in nobody.</summary>
+    private sealed class SigningInModule : ModuleBase
+    {
+        protected override void ConfigureRouting(IApplicationBuilder app) => app.Use((context, next) =>
+        {
+            if (Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.GetEndpoint(context) is not null)
+            {
+                context.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([], "module"));
+            }
+
+            return next(context);
+        });
     }
 
     /// <summary>Authenticates nobody, and challenges with a 401.</summary>

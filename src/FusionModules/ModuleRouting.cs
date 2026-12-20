@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FusionModules;
@@ -47,6 +48,14 @@ public static class ModuleRouting
         public IApplicationBuilder UseModuleRouting(bool authentication = true, bool authorization = true, bool antiforgery = true)
         {
             app.UseRouting();
+
+            // The modules' middleware that needs routing and comes before authentication (ConfigureRouting), in the
+            // order the modules were activated; a module registered twice (MOD0009) adds its middleware once.
+            app.Properties[ModuleBase.RoutingKey] = true;
+            foreach (var module in app.ApplicationServices.GetServices<IStartupFilter>().OfType<ModuleBase>().DistinctBy(module => module.GetType()))
+            {
+                module.ConfigureRoutingOf(app);
+            }
 
             var services = app.ApplicationServices.GetService<IServiceProviderIsService>();
             if (authentication && services?.IsService(typeof(IAuthenticationSchemeProvider)) == true)

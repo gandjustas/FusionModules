@@ -55,6 +55,28 @@ endpoints at startup rather than on the first request; nothing per request. Swit
 host whose topologies are covered by MOD0014 and by tests that start each of them — for start-up
 time in a scale-out, say — not to get past a collision.
 
+## A module's middleware before the endpoints
+
+A module's `Configure` runs after the host's pipeline: what it adds stands after the host's
+middleware, where its endpoints are. Middleware that needs routing but must come before
+authentication — `UseIdentityServer`, which authenticates the protocol's requests itself, or
+middleware that reads the endpoint chosen — goes in `ConfigureRouting` instead:
+
+```csharp
+public sealed class Module : ModuleBase
+{
+    protected override void ConfigureRouting(IApplicationBuilder app) => app.UseIdentityServer();
+}
+```
+
+The host's `app.UseModuleRouting()` calls it for every module, after `UseRouting()` and before the
+authentication, authorization and antiforgery it adds — where the service had it in its own
+program, and only while the module is in the process: a host started with some of its modules (a
+test, a topology of its own) does not run the middleware of the others, nor need their services.
+`UseModuleRouting()` marks the application builder with the property `FusionModules.ModuleRouting`;
+a module that overrides `ConfigureRouting` in a host that never called it fails at startup and says
+to add the call, rather than leave its middleware out without a word.
+
 ## Two modules registering one service
 
 Before the merge each service had a container of its own; after it there is one, and for a

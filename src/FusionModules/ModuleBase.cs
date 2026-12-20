@@ -136,6 +136,31 @@ public abstract class ModuleBase : IHostingStartup, IStartupFilter
     }
 
     /// <summary>
+    /// Adds the module's middleware that needs routing and must run before authentication —
+    /// <c>UseIdentityServer</c>, middleware that reads the endpoint chosen. The host's
+    /// <see cref="ModuleRouting.UseModuleRouting"/> calls it for every module, after routing and
+    /// before authentication, authorization and antiforgery: in the host's pipeline where a service
+    /// had it in its own, and only while the module is in the process.
+    /// </summary>
+    /// <param name="app">The application builder, at the host's <c>UseModuleRouting()</c>.</param>
+    /// <remarks>
+    /// A module that overrides it needs a host that calls <c>UseModuleRouting()</c>; startup fails
+    /// with what to do when the host does not.
+    /// </remarks>
+    protected virtual void ConfigureRouting(IApplicationBuilder app)
+    {
+    }
+
+    /// <summary>The key in <see cref="IApplicationBuilder.Properties"/> that says the host called UseModuleRouting.</summary>
+    internal const string RoutingKey = "FusionModules.ModuleRouting";
+
+    /// <summary>Whether this module overrides <see cref="ConfigureRouting"/>.</summary>
+    internal bool HasRoutingMiddleware =>
+        GetType().GetMethod(nameof(ConfigureRouting), BindingFlags.Instance | BindingFlags.NonPublic, [typeof(IApplicationBuilder)])?.DeclaringType != typeof(ModuleBase);
+
+    internal void ConfigureRoutingOf(IApplicationBuilder app) => ConfigureRouting(app);
+
+    /// <summary>
     /// Adds the module's configuration sources.
     /// </summary>
     /// <param name="context">The web host builder context.</param>
@@ -338,6 +363,14 @@ public abstract class ModuleBase : IHostingStartup, IStartupFilter
 
         ValidateReferences(configuration);
         next(app);
+        if (HasRoutingMiddleware && !app.Properties.ContainsKey(RoutingKey))
+        {
+            throw new InvalidOperationException(
+                $"Module '{ModuleName}' adds middleware between routing and authentication (it overrides ConfigureRouting), " +
+                "and the host does not call app.UseModuleRouting(): add it to the host's pipeline where routing belongs, " +
+                "or the module's middleware never runs.");
+        }
+
         Configure(app);
 
         // The first to ask is the outermost startup filter, and so the last to get here: every module
