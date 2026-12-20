@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-20
+
 ### Fixed
 
 - The probe of a host whose entry point fails and disposes its container (`await using`) before the
