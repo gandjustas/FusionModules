@@ -13,6 +13,14 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Fixed
 
+- convert's and join's verification: the item of `--verify-command` is "your command", not
+  "functional behaviour": a command of unit tests passed is not the application's behaviour.
+- join: the host's own `UseAntiforgery()`, in a program that leaves routing to `WebApplication`, is
+  taken out where join writes `UseModuleRouting()`: before routing it saw no endpoint, and the
+  joined pipeline had two (eShop's WebApp).
+- join: a host's `MapForwarder` to a module of its own is named as one — the request leaves the
+  process and comes back to the module's path — not as an address that points at another service.
+- Docs: a pre-release tool is installed with `--prerelease` or `--version`.
 - A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
   until its path is too long.
 

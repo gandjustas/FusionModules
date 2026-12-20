@@ -403,6 +403,10 @@ internal sealed partial class Joiner
     /// Compose files, Dockerfiles, Kubernetes manifests, gateways' and settings' addresses that point at
     /// a service that is a module now: lines of the output. join does not edit them.
     /// </summary>
+    /// <summary>MapForwarder(pattern, address, path): the pattern the host forwards, and the path it forwards to.</summary>
+    [GeneratedRegex(@"\.MapForwarder\(\s*""(?<from>[^""]+)""\s*,\s*""[^""]+""\s*,\s*""(?<to>[^""]+)""")]
+    private static partial System.Text.RegularExpressions.Regex Forwarder();
+
     private void PointsAtServices(string hostPath, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
     {
         var hostName = Path.GetFileNameWithoutExtension(hostPath);
@@ -467,7 +471,14 @@ internal sealed partial class Joiner
                 if (at.Count > 0)
                 {
                     var more = at.Count > 1 ? $"; {(at.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} more line(s) of the file too" : string.Empty;
-                    report.Notes.Add($"{Relative(file)}:{(at[0] + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} — points at {service}, which is a module of {hostName} now (not edited: {lines[at[0]].Trim()}{more})");
+                    // A forwarder to a module is the host forwarding to itself: out of the process and back in, by the module's
+                    // name, which is the host's endpoint now. The module's own path answers in the process (eShop's manual
+                    // migration pointed the storefront's image links at /api/catalog/items/{id}/pic; 0.12's trial).
+                    var forwarder = Forwarder().Match(lines[at[0]]);
+                    var said = forwarder.Success
+                        ? $"MapForwarder to {service}, which is a module of {hostName} now: {forwarder.Groups["from"].Value} leaves the process and comes back in to {forwarder.Groups["to"].Value}, which the module answers in the process; where the links point at {forwarder.Groups["to"].Value}, the forwarder goes"
+                        : $"points at {service}, which is a module of {hostName} now";
+                    report.Notes.Add($"{Relative(file)}:{(at[0] + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} — {said} (not edited: {lines[at[0]].Trim()}{more})");
                 }
             }
         }

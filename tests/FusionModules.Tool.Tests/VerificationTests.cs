@@ -12,7 +12,7 @@ public class VerificationTests
         await Assert.That(verification.Verdict).IsEqualTo("Structural verification passed.");
         await Assert.That(verification.Items.Where(i => i.Status == "verified").Select(i => i.Check)).IsEquivalentTo(
             ["builds", "host starts", "endpoints", "DI registrations", "middleware order", "hosted services", "health checks", "authentication schemes", "DbContexts"]);
-        await Assert.That(verification.Items.Where(i => i.Status == "not-verified").Select(i => i.Check)).Contains("functional behaviour").And.Contains("message brokers").And.Contains("data and migrations");
+        await Assert.That(verification.Items.Where(i => i.Status == "not-verified").Select(i => i.Check)).Contains("your command").And.Contains("message brokers").And.Contains("data and migrations");
     }
 
     [Test]
@@ -46,11 +46,11 @@ public class VerificationTests
     public async Task TheUsersCommand_IsFunctionalBehaviour_AndItsVerdictIsSaid()
     {
         var passed = Verification.Of(new VerifiedStages(true, true, true), [], new VerifyCommandReport { Command = "dotnet test", ExitCode = 0 }, false);
-        await Assert.That(passed.Items.Single(i => i.Check == "functional behaviour").Status).IsEqualTo("verified");
+        await Assert.That(passed.Items.Single(i => i.Check == "your command").Status).IsEqualTo("verified");
         await Assert.That(passed.Verdict).IsEqualTo("Structural verification passed; your command passed.");
 
         var failed = Verification.Of(new VerifiedStages(true, true, true), [], new VerifyCommandReport { Command = "dotnet test", ExitCode = 1 }, false);
-        await Assert.That(failed.Items.Single(i => i.Check == "functional behaviour").Detail).IsEqualTo("dotnet test: exit 1");
+        await Assert.That(failed.Items.Single(i => i.Check == "your command").Detail).IsEqualTo("dotnet test: exit 1");
         await Assert.That(failed.Verdict).EndsWith("; your command failed.");
     }
 

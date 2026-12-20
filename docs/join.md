@@ -58,7 +58,7 @@ What was verified:
   ✓ health checks
   ✓ authentication schemes
   ✓ DbContexts
-  ✓ functional behaviour: dotnet test tests/Functional: exit 0
+  ✓ your command: dotnet test tests/Functional: exit 0
   ? middleware behaviour — not verified: the order is compared, not what each middleware does with a request
   ? authentication behaviour — not verified: the schemes are compared, not which user a request is
   ? data and migrations — not verified: no database is opened: data is not moved, migrations are not run

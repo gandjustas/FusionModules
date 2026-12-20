@@ -10,6 +10,9 @@ dotnet tool install --global FusionModules.Tool
 dotnet modules evaluate MySolution.slnx --no-inventory -o architecture
 ```
 
+A pre-release version, or one from a local feed into a repository with `<packageSourceMapping>`:
+see [installing]({docs}/docs/inventory.md).
+
 The commands of this version are listed by `dotnet modules --help`; the documentation linked
 below is the documentation of this version, not of the repository's `master`.
 

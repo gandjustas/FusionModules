@@ -103,10 +103,10 @@ internal static class Verification
         }
 
         items.Add(command is null
-            ? new VerificationItem { Check = "functional behaviour", Status = "not-verified", Detail = "no --verify-command: the application's tests were not run" }
+            ? new VerificationItem { Check = "your command", Status = "not-verified", Detail = "no --verify-command: the application's tests were not run" }
             : new VerificationItem
             {
-                Check = "functional behaviour",
+                Check = "your command",
                 Status = command.ExitCode == 0 ? "verified" : "failed",
                 Detail = command.TimedOut
                     ? $"{command.Command}: stopped after {CommandTimeout.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes"
@@ -114,7 +114,7 @@ internal static class Verification
             });
         items.AddRange(NotChecked.Select(item => new VerificationItem { Check = item.Check, Status = "not-verified", Detail = item.Detail }));
 
-        var own = items.Where(item => item.Check != "functional behaviour" && item.Status != "not-verified").ToList();
+        var own = items.Where(item => item.Check != "your command" && item.Status != "not-verified").ToList();
         var guarantee = own.Any(item => item.Status is "failed" or "not-reached")
             ? "none"
             : own.Any(item => item.Status == "differs") ? "structural-with-differences" : "structural";

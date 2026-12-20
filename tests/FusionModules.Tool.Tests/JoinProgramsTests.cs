@@ -1797,6 +1797,24 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task AHostsOwnUseAntiforgery_BeforeTheUseModuleRoutingJoinWrites_IsTakenOut()
+    {
+        // eShop's WebApp (0.12's trial): its UseAntiforgery() stood before the UseModuleRouting() join wrote — before routing it
+        // sees no endpoint — and UseModuleRouting() added antiforgery again: two in one pipeline.
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddRazorComponents();\nvar app = builder.Build();\n\napp.UseAntiforgery();\n\napp.UseStaticFiles();\napp.MapRazorComponents<App>();\n\napp.Run();\n"),
+            ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Ordering/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.MapGet(\"/orders\", () => \"o\");\napp.Run();\n"));
+
+        var (_, overlay, report) = Run(fixture, step => step.Programs(fixture["Host/Host.csproj"], [Module("Ordering")]));
+        var text = overlay.Text(fixture["Host/Program.cs"])!;
+
+        await Assert.That(text).DoesNotContain("UseAntiforgery").And.Contains("app.UseModuleRouting();").And.Contains("\n\napp.UseStaticFiles();");
+        await Assert.That(report.Notes).Contains(note => note.StartsWith("Host/Program.cs:5: app.UseAntiforgery() taken out", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+    }
+
+    [Test]
     public async Task TheHostsDefaultScheme_OtherThanAModulesService_IsAMarkerAtItsRegistration_NamingTheEndpointsThatNameNone()
     {
         // eShop D5, D6 (round 6, 1.5, question 2 (b)): WebApp's DefaultScheme cookies in the host, Ordering's Bearer by its

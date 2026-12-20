@@ -592,9 +592,13 @@ public class JoinEnvironmentTests
             Files.Overlay = null;
         }
 
-        var points = joiner.Report.Notes.Where(note => note.Contains("— points at", StringComparison.Ordinal)).Select(note => note.Split(" — ")[0]).ToList();
+        var points = joiner.Report.Notes.Where(note => (note.Contains("— points at", StringComparison.Ordinal) || note.Contains("— MapForwarder to", StringComparison.Ordinal))).Select(note => note.Split(" — ")[0]).ToList();
         await Assert.That(points).IsEquivalentTo(["WebUI/Services/CatalogService.cs:4", "ModulesHost/Program.cs:1"]);
         await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("WebUI/Services/CatalogService.cs:4", StringComparison.Ordinal) && note.Contains("1 more line(s) of the file too", StringComparison.Ordinal));
+
+        // The forwarder is the host's to itself (0.12's trial): what the module's own path answers.
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("ModulesHost/Program.cs:1 — MapForwarder to catalog, which is a module of ModulesHost now: /product-images/{id} leaves the process and comes back in to /api/items/{id}/pic, which the module answers in the process; where the links point at /api/items/{id}/pic, the forwarder goes", StringComparison.Ordinal))
+            .Because(string.Join("\n", joiner.Report.Notes));
     }
 
     [Test]

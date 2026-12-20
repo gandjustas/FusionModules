@@ -142,7 +142,7 @@ public class JoinContextsEndToEndTests
         var failing = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", "exit 3");
 
         await Assert.That(failing.ExitCode).IsEqualTo(2).Because(failing.Output + failing.Error);
-        await Assert.That(failing.Output).Contains("your command failed (exit 3): exit 3").And.Contains("✗ functional behaviour: exit 3: exit 3").And.Contains("✓ endpoints");
+        await Assert.That(failing.Output).Contains("your command failed (exit 3): exit 3").And.Contains("✗ your command: exit 3: exit 3").And.Contains("✓ endpoints");
         await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEmpty();
 
         // One that passes, and that sees the host join made: it ran in a copy with the result. Then written.

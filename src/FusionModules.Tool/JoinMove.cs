@@ -2051,6 +2051,17 @@ internal sealed partial class Joiner
         // and authentication, the three-part form takes its place (progcoder's Monolith, c9 fixes). A host's own is the owner's.
         var replaced = routing is not null && report.HostCreated && between.Count > 0 &&
                        routing.ToString().Trim() == $"{host.App}.UseModuleRouting();" ? routing : null;
+
+        // The host's own UseAntiforgery(), in a program that leaves routing to WebApplication: before the UseModuleRouting()
+        // join writes, it sees no endpoint and checks nothing, and UseModuleRouting() — or the three-part form's — adds
+        // antiforgery after authentication. eShop's WebApp (0.12's trial): two UseAntiforgery() in the joined pipeline.
+        var ownAntiforgery = routing is null && !hostStatements.Any(statement => ProgramParts.Called(statement) == "UseRouting")
+            ? hostStatements.Where(statement => statement.ToString().Trim() == $"{host.App}.UseAntiforgery();").ToList()
+            : [];
+        foreach (var statement in ownAntiforgery)
+        {
+            report.Notes.Add($"{Relative(file)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}: {host.App}.UseAntiforgery() taken out — before UseModuleRouting() it sees no endpoint; UseModuleRouting() adds antiforgery after authentication");
+        }
         if (routing is null || replaced is not null)
         {
             // FusionModules' extension: a host of its own may not import it (ms-sample's ModulesHost).
@@ -2074,7 +2085,7 @@ internal sealed partial class Joiner
                 // code registers it (MVC with views, Razor Pages, Razor components) — UseModuleRouting's own would stand
                 // before authentication here, its tokens checked without the user. A module without it is not affected:
                 // the middleware checks only endpoints that ask for it.
-                if (antiforgeryRegistered)
+                if (antiforgeryRegistered || ownAntiforgery.Count > 0)
                 {
                     betweenAuthentication.Add("UseAntiforgery");
                 }
@@ -2140,6 +2151,11 @@ internal sealed partial class Joiner
             edits.Add((host.Run.FullSpan.End, (text[..host.Run.FullSpan.End].EndsWith('\n') ? string.Empty : newLine) + Block(after)));
         }
 
+        foreach (var statement in ownAntiforgery)
+        {
+            edits.Add((statement.FullSpan.End, string.Empty));
+        }
+
         // From the end, so that the earlier positions stand.
         foreach (var (position, inserted) in edits.OrderByDescending(edit => edit.Position))
         {
@@ -2147,6 +2163,11 @@ internal sealed partial class Joiner
             if (replaced is not null && position == replaced.FullSpan.End && inserted.Length == 0)
             {
                 text = text.Remove(replaced.SpanStart, replaced.FullSpan.End - replaced.SpanStart);
+            }
+
+            if (inserted.Length == 0 && ownAntiforgery.FirstOrDefault(statement => statement.FullSpan.End == position) is { } own)
+            {
+                text = text.Remove(own.FullSpan.Start, own.FullSpan.Length);
             }
         }
 
