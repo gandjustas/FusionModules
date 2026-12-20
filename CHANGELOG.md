@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-20
+
 ### Fixed
 
 - convert's and join's verification: the item of `--verify-command` is "your command", not
