@@ -604,7 +604,7 @@ internal sealed partial class Joiner
             [.. joined.SelectMany(module => ModuleConfigure(Path.GetDirectoryName(Path.Combine(root, module.Project.Path))!))]);
         LibraryTwice(joined);
         EntryAssembly(allReach);
-        OneOfAName(joined);
+        OneOfAName(joined, hostPath);
         List<(string Text, string Origin)> registered = [.. registrations.Select(item => (item.Text, item.Origin)), .. hostStatements.Select(statement => (statement.ToString(), hostProgram)), .. ModuleRegistrations(joined)];
         antiforgeryRegistered = registered.Concat(OwnBodies(registered, deep: true)).Any(item => AntiforgeryServices().IsMatch(item.Text));
         WriteHostProgram(hostProgram, host, before, registrations, pipeline, after, usings);
@@ -1277,7 +1277,7 @@ internal sealed partial class Joiner
     /// its class name, so two modules' OrderCreatedConsumer are one receive endpoint; AddGrpcClient&lt;T&gt; adds the typed
     /// client T with TryAddTransient, so a second module's T is the first's client — its name, its address. A line each.
     /// </summary>
-    private void OneOfAName(IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
+    private void OneOfAName(IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules, string? hostPath = null)
     {
         var consumers = new List<(string Name, string Place, string Module)>();
         var clients = new List<(string Name, string Place, string Module)>();
@@ -1293,34 +1293,7 @@ internal sealed partial class Joiner
                 var whole = string.Join('\n', lines);
                 (texts.TryGetValue(service.Service, out var known) ? known : texts[service.Service] = []).Add(whole);
 
-                // A registry the solution's own code keys by a type's name — eShop's AddSubscription<T, TH>,
-                // EventTypes[typeof(T).Name] = typeof(T) —, the types of that name each module declares, and the calls.
-                if (NameKeyed().IsMatch(whole))
-                {
-                    foreach (var method in CSharpSyntaxTree.ParseText(whole).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.TypeParameterList is not null))
-                    {
-                        var parameters = method.TypeParameterList!.Parameters.Select(parameter => parameter.Identifier.ValueText).ToList();
-                        foreach (var access in method.DescendantNodes().OfType<ElementAccessExpressionSyntax>())
-                        {
-                            if (access.ArgumentList.Arguments is [{ Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Name", Expression: TypeOfExpressionSyntax { Type: IdentifierNameSyntax keyed } } }] &&
-                                parameters.IndexOf(keyed.Identifier.ValueText) is >= 0 and var index)
-                            {
-                                registries.TryAdd(method.Identifier.ValueText, (index, $"{Relative(file)}:{(access.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}"));
-                            }
-                        }
-                    }
-                }
-
-                if (whole.Contains('<', StringComparison.Ordinal))
-                {
-                    generic.Add((service.Service, file, whole));
-                }
-
-                foreach (Match declaration in TypeDeclarationName().Matches(whole))
-                {
-                    var key = (service.Service, declaration.Groups["name"].Value);
-                    (declared.TryGetValue(key, out var places) ? places : declared[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(file);
-                }
+                NameKeyedScan(service.Service, file, whole);
 
                 // A class's declaration by its syntax, not a line: progcoder's consumers have their primary constructor's
                 // parameters on lines of their own, ": IConsumer<…>" on the next — two pairs of one name, silent (round 7, 1.4).
@@ -1350,6 +1323,51 @@ internal sealed partial class Joiner
                         clients.Add((GeneratedBy(file) is { } generator ? $"{name}|{generator}" : name, place, service.Service));
                     }
                 }
+            }
+        }
+
+        void NameKeyedScan(string owner, string file, string whole)
+        {
+            // A registry the solution's own code keys by a type's name — eShop's AddSubscription<T, TH>,
+            // EventTypes[typeof(T).Name] = typeof(T) —, the types of that name each module declares, and the calls.
+            if (NameKeyed().IsMatch(whole))
+            {
+                foreach (var method in CSharpSyntaxTree.ParseText(whole).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.TypeParameterList is not null))
+                {
+                    var parameters = method.TypeParameterList!.Parameters.Select(parameter => parameter.Identifier.ValueText).ToList();
+                    foreach (var access in method.DescendantNodes().OfType<ElementAccessExpressionSyntax>())
+                    {
+                        if (access.ArgumentList.Arguments is [{ Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Name", Expression: TypeOfExpressionSyntax { Type: IdentifierNameSyntax keyed } } }] &&
+                            parameters.IndexOf(keyed.Identifier.ValueText) is >= 0 and var index)
+                        {
+                            registries.TryAdd(method.Identifier.ValueText, (index, $"{Relative(file)}:{(access.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}"));
+                        }
+                    }
+                }
+            }
+
+            if (whole.Contains('<', StringComparison.Ordinal))
+            {
+                generic.Add((owner, file, whole));
+            }
+
+            foreach (Match declaration in TypeDeclarationName().Matches(whole))
+            {
+                var key = (owner, declaration.Groups["name"].Value);
+                (declared.TryGetValue(key, out var places) ? places : declared[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(file);
+            }
+        }
+
+        // And the host's own code, not its modules': eShop's WebApp subscribes to four of the events, each its own type, and
+        // the redo's second pass saw one marker where there were four (0.12).
+        if (hostPath is not null)
+        {
+            var moduleDirectories = modules.Select(module => Path.GetDirectoryName(Path.GetFullPath(Path.Combine(root, module.Project.Path)))!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var hostName = $"{Path.GetFileNameWithoutExtension(hostPath)} (the host)";
+            foreach (var file in Reach(Path.GetFullPath(hostPath)).Where(directory => !moduleDirectories.Contains(directory))
+                         .SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists))
+            {
+                NameKeyedScan(hostName, file, Files.ReadAllText(file).ReplaceLineEndings("\n"));
             }
         }
 

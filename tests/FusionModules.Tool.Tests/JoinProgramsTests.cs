@@ -2019,6 +2019,8 @@ public class JoinProgramsTests
         const string Referencing = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\EventBus\\EventBus.csproj\" />\n  </ItemGroup>\n</Project>\n";
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
+            ("Host/Host.csproj", Referencing.Replace("</ItemGroup>", "  <ProjectReference Include=\"..\\Catalog\\Catalog.csproj\" />\n  </ItemGroup>", StringComparison.Ordinal)),
+            ("Host/Events.cs", "namespace Host;\n\npublic record OrderShippedIntegrationEvent(int OrderId);\n\npublic static class HostEvents\n{\n    public static void AddHostEvents(this IEventBusBuilder bus) =>\n        bus.AddSubscription<OrderShippedIntegrationEvent, ShippedToast>();\n}\n"),
             ("EventBus/EventBus.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
             ("EventBus/EventBusBuilderExtensions.cs", Bus),
             ("Catalog/Catalog.csproj", Referencing),
@@ -2027,14 +2029,19 @@ public class JoinProgramsTests
             ("Catalog/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
             ("Webhooks/Webhooks.csproj", Referencing),
             ("Webhooks/Events/OrderStatusChangedToPaidIntegrationEvent.cs", "namespace Webhooks.Events;\n\npublic record OrderStatusChangedToPaidIntegrationEvent(int OrderId, string BuyerName);\n"),
-            ("Webhooks/Extensions.cs", "public static class Extensions\n{\n    public static void AddEvents(this IEventBusBuilder bus)\n    {\n        bus.AddSubscription<OrderStatusChangedToPaidIntegrationEvent, PaidWebhook>();\n    }\n}\n"),
+            ("Webhooks/Events/OrderShippedIntegrationEvent.cs", "namespace Webhooks.Events;\n\npublic record OrderShippedIntegrationEvent(int OrderId, string Address);\n"),
+            ("Webhooks/Extensions.cs", "public static class Extensions\n{\n    public static void AddEvents(this IEventBusBuilder bus)\n    {\n        bus.AddSubscription<OrderStatusChangedToPaidIntegrationEvent, PaidWebhook>();\n        bus.AddSubscription<OrderShippedIntegrationEvent, ShippedWebhook>();\n    }\n}\n"),
             ("Webhooks/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"));
 
         var joiner = Joiner.Over(fixture.Root);
         Run(fixture, step => { joiner = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Webhooks")]); });
 
-        var card = joiner.LeftOut.Single(found => found.Kind == "join-name-registry");
-        await Assert.That(card.Key).IsEqualTo("join-name-registry|OrderStatusChangedToPaidIntegrationEvent");
+        // The host's own code subscribes too (eShop's WebApp): its OrderShippedIntegrationEvent and Webhooks' are two types.
+        var shipped = joiner.LeftOut.Single(found => found.Key == "join-name-registry|OrderShippedIntegrationEvent");
+        await Assert.That(shipped.Title).StartsWith("OrderShippedIntegrationEvent is a type of Webhooks and Host (the host):");
+        await Assert.That(shipped.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Webhooks/Extensions.cs:6", "Host/Events.cs:8"]);
+
+        var card = joiner.LeftOut.Single(found => found.Key == "join-name-registry|OrderStatusChangedToPaidIntegrationEvent");
         await Assert.That(card.Title).IsEqualTo("OrderStatusChangedToPaidIntegrationEvent is a type of Catalog and Webhooks: AddSubscription keys its registry by typeof(T).Name (EventBus/EventBusBuilderExtensions.cs:11), and one process holds one type of a name");
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Catalog/Extensions.cs:5", "Webhooks/Extensions.cs:5"]);
         await Assert.That(card.Why).Contains("is never called");
@@ -2042,6 +2049,8 @@ public class JoinProgramsTests
         // One type both modules use — a contracts project, as the manual migration made eShop.Contracts —: no marker.
         File.Delete(fixture["Webhooks/Events/OrderStatusChangedToPaidIntegrationEvent.cs"]);
         File.Delete(fixture["Catalog/Events/OrderStatusChangedToPaidIntegrationEvent.cs"]);
+        File.Delete(fixture["Webhooks/Events/OrderShippedIntegrationEvent.cs"]);
+        File.Delete(fixture["Host/Events.cs"]);
         await File.WriteAllTextAsync(fixture["EventBus/Contracts.cs"], "namespace Contracts;\n\npublic record OrderStatusChangedToPaidIntegrationEvent(int OrderId);\n");
         var shared = Joiner.Over(fixture.Root);
         Run(fixture, step => { shared = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Webhooks")]); });
