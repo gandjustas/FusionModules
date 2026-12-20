@@ -18,7 +18,7 @@ The contract:
    edit is yours.
 
 ```
-dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
 ```
 
 | Option | |
@@ -28,6 +28,7 @@ dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--keep
 | `--dry-run` | Everything but the writing; the same output and exit code. When convert would still write its result, join checks nothing: exit 2, "run convert first". |
 | `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, notes, the verification, convert's report. |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with join's result before it is written; not exit 0, nothing is written. See [What was verified](#what-was-verified). |
+| `--setting <key>=<value>` | Repeatable. The one value of a key in one process: the host's settings get it, in each file of the name where a module or the host had the key (or `appsettings.json`, where none had it), and the modules' values of it are no conflict. `Identity__Url` is `Identity:Url`; a key the settings hold as `true`, `false` or a number stays one. See [What join does](#what-join-does), step 4. |
 
 The other options are the inventory's (`--no-docker`, `--work-dir`, `--timeout`, `--env`, …): join
 takes its inventories itself.
@@ -177,9 +178,10 @@ a problem as for any join; nothing is written until it holds.
      the key (by its name or its section's, constants resolved; tests' code aside): read by a
      module's own code, each module reads the value it needs at those reads; read by libraries of
      some modules each, each library reads its modules' value where it reads it; read only by code
-     the modules share, or only its section is, one value at each place — that code reads one in a
-     process, whichever module runs it; read by no line, both: each module reads its own where its
-     code reads it, or, where a package reads it, one value.
+     the modules share, or only its section is, one value — that code reads one in a process,
+     whichever module runs it; read by no line, both: each module reads its own where its code
+     reads it, or, where a package reads it, one value. One value is given on the command line,
+     `--setting <key>=<value>`, not edited at each place: eShop's seven keys were 23 edits.
    - A module's `Kestrel` section is not taken — endpoints and protocols are the host's —, and a
      line says so (a gRPC service's `Http2` would make the host HTTP/2 only).
    - A module that served gRPC without TLS (`Protocols: Http2`) while the host has no endpoint with

@@ -96,7 +96,7 @@ internal static class Program
                dotnet modules baseline create [path] [options]
                dotnet modules check [path] [options]
                dotnet modules convert [path] [--before <inventory.json>] [--verify-command <cmd>] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
-               dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+               dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
 
         inventory: what a solution deploys and what each host composes, as JSON.
@@ -183,6 +183,8 @@ internal static class Program
           --report <file>          The report as JSON too.
           --verify-command <cmd>   Run this command (dotnet test …) in a copy of the solution with the
                                    result, before writing it; not exit 0, nothing is written (exit 2).
+          --setting <key>=<value>  The one value of a key in one process, repeatable: the host's settings
+                                   get it, and the modules' values of it are no conflict.
         The report ends with what was verified (✓) and what was not (?), and the guarantee given.
         What the host composes otherwise is a MODULE-JOIN(join-…) comment at its cause; compose files,
         Dockerfiles, gateways' addresses that point at a joined service are lines, not edits. The
@@ -452,6 +454,13 @@ internal static class Program
                 case "--verify-command" when i + 1 < args.Length: options.VerifyCommand = args[++i]; break;
                 case "--dry-run": options.DryRun = true; break;
                 case "--keep-contexts": options.KeepContexts = true; break;
+                case "--setting" when i + 1 < args.Length && args[i + 1].IndexOf('=', StringComparison.Ordinal) > 0:
+                    var setting = args[++i];
+                    var equals = setting.IndexOf('=', StringComparison.Ordinal);
+                    // A key as configuration reads it: Identity__Url, as an environment variable writes it, is Identity:Url.
+                    options.Settings[setting[..equals].Trim().Replace("__", ":", StringComparison.Ordinal)] = setting[(equals + 1)..];
+                    break;
+                case "--setting": throw new UsageException("--setting takes key=value: the one value of a key in the host's settings (EventBus:SubscriptionClientName=eShop).");
                 case "-o" or "--output" or "--compare" or "--statements" or "--static" or "--before" or "--verify":
                     throw new UsageException($"join does not take {args[i]}: it takes its inventories itself, and writes its report with --report.");
                 default: rest.Add(args[i]); break;

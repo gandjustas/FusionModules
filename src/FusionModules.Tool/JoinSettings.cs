@@ -70,14 +70,39 @@ internal sealed partial class Joiner
                 }
             }
 
+            // --setting: the value given is the host's, and the modules' values of the key are not taken.
+            var into = sources.FirstOrDefault(source => source.Owner == "the host").Json ?? [];
+            var given = new List<string>();
+            foreach (var (key, value) in options.Settings)
+            {
+                var having = sources.Where(source => Leaves(source.Json).ContainsKey(key)).ToList();
+                if (having.Count == 0)
+                {
+                    continue;
+                }
+
+                var sample = having.Select(source => Leaf(source.Json, key)).FirstOrDefault(node => node is not null);
+                var had = string.Join(", ", having.Select(source => $"{source.Owner} had {Shown(key, Leaves(source.Json)[key])}").Distinct(StringComparer.Ordinal));
+                // Spelled as the settings spell it: --setting identity:audience=… is the Identity section's Audience.
+                var spelled = Leaves(having[0].Json).Keys.First(leaf => string.Equals(leaf, key, StringComparison.OrdinalIgnoreCase));
+                foreach (var (_, _, json) in having.Where(source => source.Owner != "the host"))
+                {
+                    RemoveLeaf(json, key);
+                }
+
+                SetLeaf(into, spelled, Typed(value, sample));
+                settingsGiven.Add(key);
+                given.Add(key);
+                report.Notes.Add($"{Relative(hostFile)}: {spelled} {Shown(key, value)}, given with --setting — {had}");
+            }
+
             if (!Conflicts(sources.Select(source => (source.Owner, source.File, Leaves(source.Json))).ToList(), SettingsPlace))
             {
                 held = false;
                 continue;
             }
 
-            var into = sources.FirstOrDefault(source => source.Owner == "the host").Json ?? [];
-            var added = new List<string>();
+            var added = new List<string>(given);
             foreach (var (_, _, json) in sources.Where(source => source.Owner != "the host"))
             {
                 Json.Merge(json, into, "", added);
@@ -88,6 +113,22 @@ internal sealed partial class Joiner
                 Json.Write(hostFile, into);
                 report.Notes.Add($"{Relative(hostFile)}: {added.Count.ToString(CultureInfo.InvariantCulture)} key(s) of the modules' {name}");
             }
+        }
+
+        // A key given with --setting that no settings file names — read by the code alone, or by a package —: the host's
+        // appsettings.json gets it all the same, as the command line said.
+        var unseen = options.Settings.Keys.Where(key => !settingsGiven.Contains(key)).ToList();
+        if (unseen.Count > 0)
+        {
+            var file = Path.Combine(hostDirectory, "appsettings.json");
+            var json = (Files.Exists(file) ? Read(file) : null) ?? [];
+            foreach (var key in unseen)
+            {
+                SetLeaf(json, key, JsonValue.Create(options.Settings[key]));
+                report.Notes.Add($"{Relative(file)}: {key} {Shown(key, options.Settings[key])}, given with --setting — no settings file of the modules' or the host's names it");
+            }
+
+            Json.Write(file, json);
         }
 
         // A module that maps gRPC services with no Kestrel protocols in its settings — its HTTP/2 came of its code or
@@ -502,10 +543,80 @@ internal sealed partial class Joiner
         // which it is join cannot tell, and one value of two databases' would merge them; both, as facts.
         if (reads.Count == 0)
         {
-            return $"Make each module read the value of {key} it needs where its code reads it, or, where a package reads it — one value in one process —, write one value at each place named here: no line of the solution's code names {key} or a section above it; then run join again.";
+            return $"Make each module read the value of {key} it needs where its code reads it, or, where a package reads it — one value in one process —, give it one: run join again with --setting {key}=<value>. No line of the solution's code names {key} or a section above it.";
         }
 
-        return $"Write one value of {key} at each place named here — the code that reads it or a section above it is the modules' shared code ({string.Join(", ", reads.Select(read => read.Place))}): it reads one value in one process, whichever module runs it; then run join again.";
+        return $"Give {key} one value: run join again with --setting {key}=<value> — the code that reads it or a section above it is the modules' shared code ({string.Join(", ", reads.Select(read => read.Place))}): it reads one value in one process, whichever module runs it.";
+    }
+
+    /// <summary>The keys of --setting a settings file named, and the host got in its file of that name.</summary>
+    private readonly HashSet<string> settingsGiven = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The node at a key ("Identity:Audience"), each part of it in any case; null where there is none.</summary>
+    private static JsonNode? Leaf(JsonObject json, string key)
+    {
+        JsonNode? node = json;
+        foreach (var part in key.Split(':'))
+        {
+            node = node is JsonObject obj ? obj.FirstOrDefault(pair => string.Equals(pair.Key, part, StringComparison.OrdinalIgnoreCase)).Value : null;
+        }
+
+        return node;
+    }
+
+    /// <summary>The key's leaf out of the object; what held it stays, if empty.</summary>
+    private static void RemoveLeaf(JsonObject json, string key)
+    {
+        var parts = key.Split(':');
+        if ((parts.Length == 1 ? json : Leaf(json, string.Join(':', parts[..^1]))) is JsonObject parent &&
+            parent.FirstOrDefault(pair => string.Equals(pair.Key, parts[^1], StringComparison.OrdinalIgnoreCase)).Key is { } name)
+        {
+            parent.Remove(name);
+        }
+    }
+
+    /// <summary>The key's leaf set, the objects on its way made where they are not.</summary>
+    private static void SetLeaf(JsonObject json, string key, JsonNode? value)
+    {
+        var parts = key.Split(':');
+        var current = json;
+        foreach (var part in parts[..^1])
+        {
+            var existing = current.FirstOrDefault(pair => string.Equals(pair.Key, part, StringComparison.OrdinalIgnoreCase));
+            if (existing.Value is JsonObject child)
+            {
+                current = child;
+                continue;
+            }
+
+            var made = new JsonObject();
+            current[existing.Key ?? part] = made;
+            current = made;
+        }
+
+        var leaf = current.FirstOrDefault(pair => string.Equals(pair.Key, parts[^1], StringComparison.OrdinalIgnoreCase)).Key ?? parts[^1];
+        current[leaf] = value;
+    }
+
+    /// <summary>The value as the settings had it: a string where they wrote one, else true, false or a number where it is one.</summary>
+    private static JsonNode? Typed(string value, JsonNode? sample)
+    {
+        if (sample is JsonValue existing && existing.GetValueKind() != System.Text.Json.JsonValueKind.String)
+        {
+            try
+            {
+                if (JsonNode.Parse(value) is JsonValue parsed)
+                {
+                    return parsed;
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Then a string, as given.
+            }
+        }
+
+        return JsonValue.Create(value);
     }
 
     /// <summary>The modules whose settings are being joined: whose own code a key's read is in.</summary>

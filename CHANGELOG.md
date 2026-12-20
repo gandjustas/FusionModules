@@ -32,6 +32,9 @@ names answer "Unknown command" in the installed tool until the next release.
 - join: a module's test fixture gives the host the settings the AppHost gives the host's resource
   (`IdentityUrl`, `CallBackUrl` in eShop; an endpoint as `http://localhost`): the host's own
   code reads them, and the module's functional tests start the host now.
+- `join --setting <key>=<value>` (repeatable): the one value of a key in one process. The host's
+  settings get it and the modules' values of it are no conflict; the key-conflict Do names the
+  option where one value is the answer (code the modules share reads the key, or a package does).
 - Declared boundaries, `.fusionmodules/boundaries.json` ([docs/boundaries.md](docs/boundaries.md)):
   modules by namespace or project glob, pairs declared separate, and what is shared. `check` keeps
   them at the new level `declared`, each separation a forbid rule both ways; `evaluate` reports the

@@ -17,9 +17,9 @@ public class JoinProgramsTests
         (new HostInfo { Service = name, Project = $"{name}/{name}.csproj" }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name });
 
     /// <summary>A step run over the fixture in an overlay: what it returned, the overlay, the joiner's report.</summary>
-    private static (bool Held, Overlay Overlay, JoinReport Report) Run(Fixture fixture, Func<Joiner, bool> step)
+    private static (bool Held, Overlay Overlay, JoinReport Report) Run(Fixture fixture, Func<Joiner, bool> step, JoinOptions? options = null)
     {
-        var joiner = Joiner.Over(fixture.Root);
+        var joiner = Joiner.Over(fixture.Root, options);
         var overlay = new Overlay();
         Files.Overlay = overlay;
         try
@@ -2349,7 +2349,7 @@ public class JoinProgramsTests
         var (_, _, report) = Run(fixture, joiner => joiner.Settings(fixture["Host/Host.csproj"], [Module("Basket"), Module("Ordering")]));
         var shared = report.Problems.Single().Do;
 
-        await Assert.That(shared).StartsWith("Write one value of EventBus:SubscriptionClientName at each place named here — the code that reads it or a section above it is the modules' shared code (").And.Contains("EventBus/Bus.cs:4").And.DoesNotContain("BusTests");
+        await Assert.That(shared).StartsWith("Give EventBus:SubscriptionClientName one value: run join again with --setting EventBus:SubscriptionClientName=<value> — the code that reads it or a section above it is the modules' shared code (").And.Contains("EventBus/Bus.cs:4").And.DoesNotContain("BusTests");
 
         // A module's own code reads it: a key of its own, at that read.
         await File.WriteAllTextAsync(fixture["Ordering/Consumer.cs"], "class Consumer\n{\n    string Name(IConfiguration c) => c[\"EventBus:SubscriptionClientName\"];\n}\n");
@@ -2398,9 +2398,40 @@ public class JoinProgramsTests
                  })
         {
             var problem = report.Problems.Single(candidate => candidate.Message.StartsWith(key, StringComparison.Ordinal));
-            await Assert.That(problem.Do).StartsWith($"Write one value of {key} at each place named here — the code that reads it or a section above it is the modules' shared code (")
+            await Assert.That(problem.Do).StartsWith($"Give {key} one value: run join again with --setting {key}=<value> — the code that reads it or a section above it is the modules' shared code (")
                 .And.Contains(place).And.Contains("it reads one value in one process, whichever module runs it").And.DoesNotContain("Make each module");
         }
+
+        // As the Do says (the redo, 0.12: seven keys, 23 places by hand): each key given once, the host's settings have it, the
+        // modules' values are no conflict. A key the settings have as a boolean stays one; a key no file names is written too.
+        await File.WriteAllTextAsync(fixture["Webhooks.API/appsettings.json"], Settings("Webhooks", "webhooks").Replace("\"Identity\": {", "\"Identity\": { \"ValidateAudience\": true,", StringComparison.Ordinal));
+        var options = new JoinOptions();
+        options.Settings["EventBus:SubscriptionClientName"] = "eShop";
+        options.Settings["identity:audience"] = "eshop";
+        options.Settings["OpenApi:Auth:AppName"] = "eShop";
+        options.Settings["Identity:ValidateAudience"] = "false";
+        options.Settings["Storefront:Title"] = "eShop";
+        var (given, overlay, joined) = Run(fixture, joiner => joiner.Settings(fixture["Host/Host.csproj"], [Module("Ordering.API"), Module("Webhooks.API")]), options);
+
+        await Assert.That(given).IsTrue().Because(string.Join("\n", joined.Problems.Select(problem => problem.OneLine)));
+        var host = System.Text.Json.Nodes.JsonNode.Parse(overlay.Text(fixture["Host/appsettings.json"])!)!;
+        await Assert.That((string?)host["EventBus"]!["SubscriptionClientName"]).IsEqualTo("eShop");
+        await Assert.That((string?)host["Identity"]!["Audience"]).IsEqualTo("eshop");
+        await Assert.That((string?)host["OpenApi"]!["Auth"]!["AppName"]).IsEqualTo("eShop");
+        await Assert.That(host["Identity"]!["ValidateAudience"]!.GetValueKind()).IsEqualTo(System.Text.Json.JsonValueKind.False);
+        await Assert.That((string?)host["Storefront"]!["Title"]).IsEqualTo("eShop");
+        await Assert.That(joined.Notes).Contains(note => note.Contains("EventBus:SubscriptionClientName 'eShop', given with --setting — Ordering.API had 'Ordering', Webhooks.API had 'Webhooks'", StringComparison.Ordinal)).Because(string.Join("\n", joined.Notes));
+        await Assert.That(joined.Notes).Contains(note => note.Contains("Identity:Audience 'eshop', given with --setting", StringComparison.Ordinal));
+        await Assert.That(joined.Notes).Contains(note => note.Contains("Storefront:Title 'eShop', given with --setting — no settings file", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task TheSettingOption_TakesKeyEqualsValue_AsConfigurationReadsTheKey()
+    {
+        var options = Program.ParseJoin(["--host", "Host", "--setting", "Identity__Audience=eshop", "--setting", "A:B=x=y"]);
+        await Assert.That(options.Settings["Identity:Audience"]).IsEqualTo("eshop");
+        await Assert.That(options.Settings["a:b"]).IsEqualTo("x=y");
+        await Assert.That(() => Program.ParseJoin(["--host", "Host", "--setting", "novalue"])).Throws<Program.UsageException>();
     }
 
     [Test]
@@ -2459,7 +2490,7 @@ public class JoinProgramsTests
 
         await Assert.That(held).IsFalse();
         var bus = report.Problems.Single(problem => problem.Message.StartsWith("EventBus:SubscriptionClientName", StringComparison.Ordinal));
-        await Assert.That(bus.Do).StartsWith("Write one value of EventBus:SubscriptionClientName at each place named here — ").And.Contains("EventBus/Bus.cs:5");
+        await Assert.That(bus.Do).StartsWith("Give EventBus:SubscriptionClientName one value: run join again with --setting EventBus:SubscriptionClientName=<value> — ").And.Contains("EventBus/Bus.cs:5");
         var openApi = report.Problems.Single(problem => problem.Message.StartsWith("OpenApi:Auth:AppName", StringComparison.Ordinal));
         await Assert.That(openApi.Do).Contains("Defaults/OpenApi.cs:5").And.DoesNotContain("no line of the solution's code names");
     }
