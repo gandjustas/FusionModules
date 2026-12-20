@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.Hosting;
 
 namespace ModularData.Tests;
 
@@ -80,10 +82,51 @@ public class ModelCompositionTests
     {
         // BillingModule uses types from both entity modules, so the compiler records references
         // to them, so ModuleBase requires them to be activated. Nothing had to be declared.
-        using var factory = new TopologyFactory(Modules.OrdersEntities, Modules.Billing);
+        var log = new StartupErrors();
+        using var topology = new TopologyFactory(Modules.OrdersEntities, Modules.Billing);
+        using var factory = topology.WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(log)));
 
-        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Exception? thrown = null;
+        try
+        {
+            factory.CreateClient();
+        }
+        catch (Exception exception)
+        {
+            thrown = exception;
+        }
 
-        await Assert.That(error.Message).Contains("Customers.Entities");
+        // The host does not start. What CreateClient throws is the startup's exception, or — when the
+        // application's own Run() has failed and disposed the host first — that the host is disposed:
+        // a race in WebApplicationFactory's host for a top-level Program. The startup's exception is
+        // logged either way, and that is the one that says what is missing.
+        await Assert.That(thrown).IsNotNull();
+        await Assert.That(log.Messages.Any(message => message.Contains("requires 'Customers.Entities'", StringComparison.Ordinal))).IsTrue();
+    }
+
+    /// <summary>The exceptions the host logs, as their messages.</summary>
+    private sealed class StartupErrors : ILoggerProvider, ILogger
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> messages = new();
+
+        public IEnumerable<string> Messages => messages;
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (exception is not null)
+            {
+                messages.Enqueue(exception.Message);
+            }
+        }
+
+        public void Dispose()
+        {
+        }
     }
 }
