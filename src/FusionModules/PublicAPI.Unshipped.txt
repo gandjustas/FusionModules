@@ -1,2 +1,1 @@
 #nullable enable
-virtual FusionModules.ModuleBase.ConfigureRouting(Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> void
