@@ -1,0 +1,54 @@
+{
+  "kind": "baseline",
+  "schemaVersion": 1,
+  "tool": "0.8.1-preview.0.3",
+  "commit": "3740ef8",
+  "level": "projects",
+  "inventory": "none",
+  "modules": [
+    "FusionModules",
+    "FusionModules.Analyzers",
+    "FusionModules.CodeFixes",
+    "FusionModules.EntityFrameworkCore",
+    "FusionModules.Testing",
+    "FusionModules.Testing.TestModule",
+    "FusionModules.Tool",
+    "skillgen"
+  ],
+  "dependencies": [
+    {
+      "from": "FusionModules.CodeFixes",
+      "to": "FusionModules.Analyzers",
+      "links": 251
+    },
+    {
+      "from": "FusionModules.EntityFrameworkCore",
+      "to": "FusionModules",
+      "links": 2
+    },
+    {
+      "from": "FusionModules.Testing",
+      "to": "FusionModules",
+      "links": 1
+    },
+    {
+      "from": "FusionModules.Tool",
+      "to": "FusionModules.Analyzers",
+      "links": 33
+    },
+    {
+      "from": "FusionModules.Tool",
+      "to": "FusionModules.CodeFixes",
+      "links": 14
+    }
+  ],
+  "cycles": [],
+  "measures": {
+    "modules": 8,
+    "dependencies": 5,
+    "cycles": 0,
+    "coupling": 0.015824,
+    "cohesiveLinks": 0.869664,
+    "propagationCost": 0.12664
+  }
+}
