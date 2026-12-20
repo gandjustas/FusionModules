@@ -845,6 +845,12 @@ internal sealed partial class Joiner
         var hostDirectory = Path.GetDirectoryName(hostProgram)!;
         var policy = Regex.IsMatch(string.Concat(SourceTree.Files(hostDirectory, "*.cs").Select(Files.ReadAllText)), $@"\.AddPolicyScheme\(\s*{Regex.Escape(host.Raw!)}\s*,");
 
+        // The schemes the policy forwards to, as its code names them — its selector, and the host's methods the selector calls.
+        // A module's own among them is the owner's decision for that module's requests: eShop's redo forwarded a bearer token,
+        // /api and gRPC to Bearer, Identity's pages to Identity.Application, the rest to the storefront's cookie — and join wrote
+        // its four markers again on the next run (0.12).
+        var forwards = policy ? PolicyForwards(hostDirectory, host.Raw!) : new HashSet<string>(StringComparer.Ordinal);
+
         // The host's own code, where it registered a default of its own (eShop's WebApp: WebAppCookies, its pages' [Authorize]
         // and the storefront's GetTokenAsync("access_token") of the default scheme — under AddIdentity's Identity.Application in
         // one host, silent; round 7, 1.3): compared as a module's service is.
@@ -934,6 +940,12 @@ internal sealed partial class Joiner
                 continue;
             }
 
+            if (forwards.Contains(service.Scheme))
+            {
+                report.Notes.Add($"{serviceName}'s default scheme was {service.Scheme} ({service.Origin}); the host's is the policy scheme {host.Scheme} ({InHost(host.Origin!)}), which forwards to {service.Scheme} — which of {serviceName}'s requests get it is the policy's, the owner's decision");
+                continue;
+            }
+
             var module = (Host: new HostInfo { Service = serviceName }, Project: (ProjectInfo?)null);
 
             var (file, line) = host.Origin!.LastIndexOf(':') is var at and > 0 && int.TryParse(host.Origin[(at + 1)..], CultureInfo.InvariantCulture, out var number) ? (host.Origin[..at], number) : (host.Origin, 0);
@@ -958,6 +970,46 @@ internal sealed partial class Joiner
                 Places = [at0, .. relying],
             });
         }
+    }
+
+    /// <summary>
+    /// The schemes a policy scheme of the host's code forwards to, by name: the string literals and the scheme constants
+    /// (CookieAuthenticationDefaults.AuthenticationScheme is Cookies) of its AddPolicyScheme call, and of the bodies of the
+    /// host's own methods it calls, two levels down (eShop's ForwardDefaultSelector = context => SchemeOf(context, …)).
+    /// </summary>
+    private static HashSet<string> PolicyForwards(string hostDirectory, string raw)
+    {
+        var forwards = new HashSet<string>(StringComparer.Ordinal);
+        var roots = SourceTree.Files(hostDirectory, "*.cs").Where(Files.Exists).Select(file => CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot()).ToList();
+        var methods = roots.SelectMany(root => root.DescendantNodes().OfType<MethodDeclarationSyntax>()).ToLookup(method => method.Identifier.ValueText, StringComparer.Ordinal);
+        var read = new List<SyntaxNode>(roots.SelectMany(root => root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddPolicyScheme" } &&
+                           call.ArgumentList.Arguments.FirstOrDefault()?.ToString().Trim() == raw.Trim()));
+        for (var level = 0; level < 3 && read.Count > 0; level++)
+        {
+            var next = new List<SyntaxNode>();
+            foreach (var node in read)
+            {
+                foreach (var literal in node.DescendantNodes().OfType<LiteralExpressionSyntax>().Where(literal => literal.IsKind(SyntaxKind.StringLiteralExpression)))
+                {
+                    forwards.Add(literal.Token.ValueText);
+                }
+
+                foreach (var constant in node.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+                {
+                    forwards.Add(SchemeName(constant.ToString()));
+                }
+
+                next.AddRange(node.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                    .Select(call => call.Expression switch { IdentifierNameSyntax name => name.Identifier.ValueText, MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText, _ => null })
+                    .OfType<string>().SelectMany(name => methods[name]).Where(method => !read.Contains(method)));
+            }
+
+            read = next;
+        }
+
+        forwards.Remove(SchemeName(raw));
+        return forwards;
     }
 
     /// <summary>

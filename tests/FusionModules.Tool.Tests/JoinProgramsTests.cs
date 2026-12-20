@@ -1945,6 +1945,18 @@ public class JoinProgramsTests
         // A module whose places name its scheme has none left to the default: no marker.
         await File.WriteAllTextAsync(fixture["Identity/Quickstart/ConsentController.cs"], "[Authorize(AuthenticationSchemes = \"Identity.Application\")]\npublic sealed class ConsentController : Controller\n{\n}\n");
         await Assert.That(Markers().Select(card => card.Services.Single())).IsEquivalentTo(["Basket"]);
+
+        // eShop's redo (0.12): a policy whose selector — through a method of the host's — forwards to the modules' own schemes is
+        // the owner's decision for their requests; the rerun wrote the markers again. Lines, no marker.
+        await File.WriteAllTextAsync(fixture["Identity/Quickstart/ConsentController.cs"], "[Authorize]\npublic sealed class ConsentController : Controller\n{\n}\n");
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], Host("            options.DefaultScheme = \"WebAppCookies\";\n            options.DefaultAuthenticateScheme = \"eShop\";\n        }).AddPolicyScheme(\"eShop\", \"eShop\", policy => policy.ForwardDefaultSelector = context => SchemeOf(context, \"WebAppCookies\")).AddAuthentication(options =>\n        {")
+            .Replace("\n}", "\n\n    private static string SchemeOf(HttpContext context, string storefront) =>\n        context.Request.Path.StartsWithSegments(\"/api\") ? JwtBearerDefaults.AuthenticationScheme\n        : context.Request.Path.StartsWithSegments(\"/Account\") ? IdentityConstants.ApplicationScheme : storefront;\n}", StringComparison.Ordinal));
+        var forwarded = Joiner.Over(fixture.Root);
+        var (_, _, said) = Run(fixture, step => { forwarded = step; step.Joining = joined; return step.Programs(fixture["Host/Host.csproj"], []); });
+        await Assert.That(forwarded.LeftOut.Where(card => card.Kind == "join-default-scheme").Select(card => card.Services.Single())).IsEmpty()
+            .Because(string.Join(" | ", forwarded.LeftOut.Select(card => card.Title)));
+        await Assert.That(said.Notes).Contains(note => note.StartsWith("Identity's default scheme was Identity.Application (Identity/Module.cs:9); the host's is the policy scheme eShop", StringComparison.Ordinal));
+        await Assert.That(said.Notes).Contains(note => note.StartsWith("Basket's default scheme was Bearer", StringComparison.Ordinal) && note.Contains("which forwards to Bearer", StringComparison.Ordinal));
     }
 
     [Test]

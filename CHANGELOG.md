@@ -35,6 +35,9 @@ names answer "Unknown command" in the installed tool until the next release.
 - `join --setting <key>=<value>` (repeatable): the one value of a key in one process. The host's
   settings get it and the modules' values of it are no conflict; the key-conflict Do names the
   option where one value is the answer (code the modules share reads the key, or a package does).
+- join: a policy scheme of the host's that forwards to a module's own scheme ends that module's
+  `join-default-scheme` marker, with a line: eShop's redo wrote the forwarding by hand, and the
+  next run wrote the four markers again.
 - Declared boundaries, `.fusionmodules/boundaries.json` ([docs/boundaries.md](docs/boundaries.md)):
   modules by namespace or project glob, pairs declared separate, and what is shared. `check` keeps
   them at the new level `declared`, each separation a forbid rule both ways; `evaluate` reports the

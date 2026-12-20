@@ -412,7 +412,10 @@ join writes MODULE-JOIN comments of its own kinds:
   `join-health-check`, `join-authentication-scheme`, `join-dbcontext`, `join-error`,
   `join-status`, `join-environment`, `join-model`, and `join-difference` for the rest;
 - `join-default-scheme` — the module's endpoints and code that name no scheme authenticate with
-  the host's default scheme (step 5);
+  the host's default scheme (step 5). Where the host's default is a policy scheme of its own code
+  whose selector names the module's scheme (a literal or a scheme constant, in the
+  `AddPolicyScheme` call or in a method of the host's it calls), which requests get it is the
+  owner's decision: a line, no marker;
 - `join-consumer-endpoint` — two modules' MassTransit consumers of one class name, which on one
   bus are one receive endpoint;
 - `join-name-registry` — two modules' types of one name, given to a generic method of the
