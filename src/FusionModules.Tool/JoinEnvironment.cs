@@ -403,6 +403,12 @@ internal sealed partial class Joiner
     /// Compose files, Dockerfiles, Kubernetes manifests, gateways' and settings' addresses that point at
     /// a service that is a module now: lines of the output. join does not edit them.
     /// </summary>
+    /// <summary>
+    /// Notes at a line of the host's program, by their index, with the line they quote: written before the fix loop takes out the
+    /// usings the host does not use — eShop's forwarder was "Program.cs:143" of a program of 51 lines —, placed once it is written.
+    /// </summary>
+    private readonly List<(int Note, string Quote)> hostProgramNotes = [];
+
     /// <summary>MapForwarder(pattern, address, path): the pattern the host forwards, and the path it forwards to.</summary>
     [GeneratedRegex(@"\.MapForwarder\(\s*""(?<from>[^""]+)""\s*,\s*""[^""]+""\s*,\s*""(?<to>[^""]+)""")]
     private static partial System.Text.RegularExpressions.Regex Forwarder();
@@ -479,6 +485,10 @@ internal sealed partial class Joiner
                         ? $"MapForwarder to {service}, which is a module of {hostName} now: {forwarder.Groups["from"].Value} leaves the process and comes back in to {forwarder.Groups["to"].Value}, which the module answers in the process; where the links point at {forwarder.Groups["to"].Value}, the forwarder goes"
                         : $"points at {service}, which is a module of {hostName} now";
                     report.Notes.Add($"{Relative(file)}:{(at[0] + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} — {said} (not edited: {lines[at[0]].Trim()}{more})");
+                    if (string.Equals(Path.GetFullPath(file), Path.GetFullPath(Path.Combine(hostDirectory, "Program.cs")), StringComparison.OrdinalIgnoreCase))
+                    {
+                        hostProgramNotes.Add((report.Notes.Count - 1, lines[at[0]].Trim()));
+                    }
                 }
             }
         }

@@ -31,6 +31,9 @@ names answer "Unknown command" in the installed tool until the next release.
   `Protocols: Http2` asked for an Http2 endpoint even after the clients called by https.
 - A MODULE-JOIN marker whose place is a line inside a statement stands above the statement, not
   between its lines (eShop's content-root marker in Catalog's `AddKeyedSingleton(…)`).
+- join: a line of the host's program named in a note ("points at", "MapForwarder to") is its
+  line in the program as written: eShop's forwarder was `Program.cs:143` of a program of 51 lines,
+  counted before the usings the host does not use were taken out.
 - Docs: a pre-release tool is installed with `--prerelease` or `--version`.
 - A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
   until its path is too long.

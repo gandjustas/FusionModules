@@ -483,6 +483,23 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         var hostLines = Markers.LineMap(hostBeforeMarkers, Files.Exists(hostProgramPath) ? Files.ReadAllLines(hostProgramPath) : []);
 
+        // The notes at a line of the host's program, at the line it has now that its quote is on.
+        if (hostProgramNotes.Count > 0 && Files.Exists(hostProgramPath))
+        {
+            var written = Files.ReadAllLines(hostProgramPath);
+            var prefix = Relative(hostProgramPath) + ":";
+            foreach (var (index, quote) in hostProgramNotes)
+            {
+                var note = report.Notes[index];
+                var dash = note.IndexOf(" — ", StringComparison.Ordinal);
+                var line = Array.FindIndex(written, candidate => candidate.Trim() == quote) + 1;
+                if (line > 0 && dash > prefix.Length && note.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    report.Notes[index] = prefix + line.ToString(CultureInfo.InvariantCulture) + note[dash..];
+                }
+            }
+        }
+
         report.Markers = [.. Markers.Read(root).Where(marker => Markers.IsJoins(marker.Kind))];
 
         // Where each service's default scheme was made, as this run read it before deleting its program: kept in the baseline,
