@@ -1,0 +1,196 @@
+using System.Globalization;
+
+namespace FusionModules.Tool;
+
+/// <summary>
+/// What a run of convert or join checked, and what it did not: the end of its report, so that exit 0 says how much
+/// it means. What is not checked is listed every time, not only in the documentation.
+/// </summary>
+internal sealed class VerificationReport
+{
+    /// <summary>
+    /// structural (built, started, composes the same) | structural-with-differences (join: the differences are marked)
+    /// | none (a check failed or was not reached).
+    /// </summary>
+    public string Guarantee { get; set; } = "none";
+
+    /// <summary>The guarantee in one sentence: the report's last word on it.</summary>
+    public string Verdict { get; set; } = "";
+
+    public List<VerificationItem> Items { get; set; } = [];
+
+    /// <summary>--verify-command's run, when one was given.</summary>
+    public VerifyCommandReport? Command { get; set; }
+}
+
+internal sealed class VerificationItem
+{
+    public string Check { get; set; } = "";
+
+    /// <summary>verified | differs | failed | not-reached | not-verified</summary>
+    public string Status { get; set; } = "not-verified";
+
+    public string? Detail { get; set; }
+}
+
+internal sealed class VerifyCommandReport
+{
+    public string Command { get; set; } = "";
+
+    /// <summary>Null when it did not run to its end: timed out.</summary>
+    public int? ExitCode { get; set; }
+
+    public bool TimedOut { get; set; }
+
+    public double Seconds { get; set; }
+
+    /// <summary>Its last lines, standard output then standard error.</summary>
+    public string Output { get; set; } = "";
+}
+
+/// <summary>How far the run's own checks got: null where it did not get to the check.</summary>
+internal sealed record VerifiedStages(bool? Built, bool? Started, bool? Compared);
+
+internal static class Verification
+{
+    /// <summary>The longest a --verify-command may run.</summary>
+    public static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(60);
+
+    /// <summary>What the probe's comparison covers, each with the categories of difference lines that are about it.</summary>
+    private static readonly (string Check, string[] Categories)[] Compared =
+    [
+        ("endpoints", ["endpoint", "response", "static asset endpoints"]),
+        ("DI registrations", ["registration", "winner", "framework registrations", "registration order of"]),
+        ("middleware order", ["pipeline"]),
+        ("hosted services", ["hosted service", "start order of the application's hosted services"]),
+        ("health checks", ["health check"]),
+        ("authentication schemes", ["authentication scheme"]),
+        ("DbContexts", ["DbContext"]),
+    ];
+
+    /// <summary>What no run checks: said with each report, with what to check it with.</summary>
+    internal static readonly (string Check, string Detail)[] NotChecked =
+    [
+        ("middleware behaviour", "the order is compared, not what each middleware does with a request"),
+        ("authentication behaviour", "the schemes are compared, not which user a request is — see the Known limits of docs/join.md"),
+        ("data and migrations", "no database is opened: data is not moved, migrations are not run"),
+        ("message brokers", "no message is sent or received"),
+        ("configuration per environment", "the host is probed in one environment, with its settings as they are"),
+        ("deployment files", "compose, Dockerfiles, Kubernetes manifests and gateways are named, not run"),
+    ];
+
+    /// <param name="differencesFail">convert: a difference is a failure (nothing written); join: it is marked (exit 1).</param>
+    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail)
+    {
+        var items = new List<VerificationItem>
+        {
+            Item("builds", stages.Built, null),
+            Item("host starts", stages.Started, null),
+        };
+        var lines = differences.ToList();
+        var start = lines.Where(line => Category(line) is "probe" or "error" or "module" or "environment" or "build").ToList();
+        if (start.Count > 0 && stages.Started is true)
+        {
+            items[1] = new VerificationItem { Check = "host starts", Status = differencesFail ? "failed" : "differs", Detail = Count(start) };
+        }
+
+        foreach (var (check, categories) in Compared)
+        {
+            var mine = lines.Where(line => categories.Any(category => Category(line).StartsWith(category, StringComparison.Ordinal))).ToList();
+            items.Add(stages.Compared is not true || mine.Count == 0
+                ? Item(check, stages.Compared, null)
+                : new VerificationItem { Check = check, Status = differencesFail ? "failed" : "differs", Detail = Count(mine) });
+        }
+
+        items.Add(command is null
+            ? new VerificationItem { Check = "functional behaviour", Status = "not-verified", Detail = "no --verify-command: the application's tests were not run" }
+            : new VerificationItem
+            {
+                Check = "functional behaviour",
+                Status = command.ExitCode == 0 ? "verified" : "failed",
+                Detail = command.TimedOut
+                    ? $"{command.Command}: stopped after {CommandTimeout.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes"
+                    : $"{command.Command}: exit {command.ExitCode?.ToString(CultureInfo.InvariantCulture)}",
+            });
+        items.AddRange(NotChecked.Select(item => new VerificationItem { Check = item.Check, Status = "not-verified", Detail = item.Detail }));
+
+        var own = items.Where(item => item.Check != "functional behaviour" && item.Status != "not-verified").ToList();
+        var guarantee = own.Any(item => item.Status is "failed" or "not-reached")
+            ? "none"
+            : own.Any(item => item.Status == "differs") ? "structural-with-differences" : "structural";
+        var verdict = guarantee switch
+        {
+            "structural" => "Structural verification passed",
+            "structural-with-differences" => "Structural verification passed but for what the MODULE-JOIN markers name",
+            _ => $"Not verified: {string.Join(", ", own.Where(item => item.Status is "failed" or "not-reached").Select(item => item.Status == "failed" ? $"{item.Check} failed" : $"{item.Check} not reached"))}",
+        };
+        if (command is not null)
+        {
+            verdict += command.ExitCode == 0 ? "; your command passed" : "; your command failed";
+        }
+
+        return new VerificationReport { Guarantee = guarantee, Verdict = verdict + ".", Items = items, Command = command };
+    }
+
+    private static VerificationItem Item(string check, bool? passed, string? detail) => new()
+    {
+        Check = check,
+        Status = passed switch { true => "verified", false => "failed", null => "not-reached" },
+        Detail = detail,
+    };
+
+    private static string Count(List<string> lines) =>
+        lines.Count == 1 ? lines[0].TrimStart('-', '+', ' ') : $"{lines.Count.ToString(CultureInfo.InvariantCulture)} differences, the first: {lines[0].TrimStart('-', '+', ' ')}";
+
+    /// <summary>A difference line's category: "- endpoint: GET /x" → endpoint; "pipeline: A > B -> …" → pipeline.</summary>
+    internal static string Category(string line)
+    {
+        var text = line.TrimStart('-', '+', ' ');
+        var colon = text.IndexOf(':', StringComparison.Ordinal);
+        return colon > 0 ? text[..colon] : text;
+    }
+
+    /// <summary>The user's command, in a copy of the sources with the run's result: what would be written, before it is.</summary>
+    public static async Task<VerifyCommandReport> RunCommandAsync(string command, string root, Overlay overlay, string workDirectory, Action<string> log, CancellationToken cancellationToken)
+    {
+        var copy = Path.Combine(workDirectory, "verify", Guid.NewGuid().ToString("N"));
+        SourceCopy.Make(root, copy, overlay);
+        log($"Running your command in a copy with the result: {command}");
+        var (shell, arguments) = OperatingSystem.IsWindows()
+            ? ("cmd.exe", new[] { "/d", "/s", "/c", command })
+            : ("/bin/sh", new[] { "-c", command });
+        var result = await ProcessRunner.RunAsync(shell, arguments, copy, CommandTimeout, cancellationToken: cancellationToken);
+        var output = string.Join("\n", new[] { result.StandardOutput, result.StandardError }.Where(text => !string.IsNullOrWhiteSpace(text)));
+        return new VerifyCommandReport
+        {
+            Command = command,
+            ExitCode = result.TimedOut ? null : result.ExitCode,
+            TimedOut = result.TimedOut,
+            Seconds = Math.Round(result.Elapsed.TotalSeconds, 1),
+            Output = ProcessRunner.Tail(output.Replace(copy, root, StringComparison.OrdinalIgnoreCase), 30),
+        };
+    }
+
+    public static async Task WriteAsync(TextWriter writer, VerificationReport verification)
+    {
+        await writer.WriteLineAsync();
+        await writer.WriteLineAsync("What was verified:");
+        foreach (var item in verification.Items)
+        {
+            var mark = item.Status switch { "verified" => "✓", "differs" => "≠", "failed" => "✗", "not-reached" => "·", _ => "?" };
+            var status = item.Status switch { "not-reached" => " — not reached", "not-verified" => " — not verified", _ => "" };
+            await writer.WriteLineAsync($"  {mark} {item.Check}{status}{(item.Detail is null ? "" : $": {item.Detail}")}");
+        }
+
+        if (verification.Command is { ExitCode: not 0 } failed && failed.Output.Length > 0)
+        {
+            await writer.WriteLineAsync($"  your command's last lines ({failed.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s):");
+            foreach (var line in failed.Output.Split('\n'))
+            {
+                await writer.WriteLineAsync($"    {line.TrimEnd('\r')}");
+            }
+        }
+
+        await writer.WriteLineAsync(verification.Verdict);
+    }
+}

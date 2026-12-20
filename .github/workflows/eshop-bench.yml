@@ -1,14 +1,18 @@
 name: eshop-bench
 
-# The tools on eShop before its migration (gandjustas/eShopModules at ab10e4c): reference FusionModules
-# in its services, convert, convert again, join --dry-run — and compare what decides the next step with
-# eng/bench/eshop.expected.tsv. Weekly, by hand, and on pull requests that touch the tool.
+# The tools on eShop before its migration (gandjustas/eShopModules at ab10e4c): modularize against the
+# modules the manual migration made, evaluate of the original and of the manual migration's end, then
+# reference FusionModules in its services, convert with eShop's unit tests as --verify-command, convert
+# again, join --dry-run — and compare what decides the next step with eng/bench/eshop.expected.tsv.
+# Weekly, by hand, on pull requests that touch the tool, and from release.yml before a tag is published:
+# a regression stops the release.
 # A change that moves the reference on purpose records it: bash eng/eshop-bench.sh ... --record.
 
 on:
   schedule:
     - cron: '0 3 * * 1'
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - 'src/FusionModules.Tool/**'
@@ -19,7 +23,7 @@ on:
       - 'eng/bench/**'
 
 concurrency:
-  group: eshop-bench-${{ github.event.pull_request.number || github.sha }}
+  group: eshop-bench-${{ github.event.pull_request.number || github.ref }}-${{ github.workflow }}
   cancel-in-progress: true
 
 env:

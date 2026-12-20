@@ -20,6 +20,7 @@ internal static class ReportSchemas
         ["baseline"] = (typeof(Check.BaselineDocument), 1, "dotnet modules baseline create: .fusionmodules/baseline.json"),
         ["check"] = (typeof(Check.CheckReport), 1, "dotnet modules check: the report"),
         ["check-config"] = (typeof(Check.CheckConfig), 1, "dotnet modules check: .fusionmodules/check.json"),
+        ["boundaries"] = (typeof(BoundariesConfig), 1, "dotnet modules: .fusionmodules/boundaries.json, the declared boundaries"),
     };
 
     public static string Of(string kind)

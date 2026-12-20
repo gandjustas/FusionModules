@@ -131,7 +131,19 @@ internal static class ServiceProbe
 
         result.Status = "built";
         var services = HostServices.Of(host)!;
-        var lifetime = services.GetService<IHostApplicationLifetime>();
+
+        // The entry point runs on beside the probe: one that fails and disposes its container (`await using`) can do so before
+        // this line — ubuntu, net11.0, now and then: the exception left the probe, and the endpoints kept at the disposal were
+        // never read. A disposed container has no lifetime to wait on; the entry point's end is what the probe waits for then.
+        IHostApplicationLifetime? lifetime;
+        try
+        {
+            lifetime = services.GetService<IHostApplicationLifetime>();
+        }
+        catch (ObjectDisposedException)
+        {
+            lifetime = null;
+        }
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lifetime?.ApplicationStarted.Register(() => started.TrySetResult());
 
@@ -161,7 +173,15 @@ internal static class ServiceProbe
 
         if (snapshot is not null)
         {
-            DbContexts.Describe(snapshot, services, result);
+            try
+            {
+                DbContexts.Describe(snapshot, services, result);
+            }
+            catch (ObjectDisposedException)
+            {
+                // The container went with the entry point: what its registrations say stands.
+            }
+
             if (snapshot.Any(descriptor => descriptor.ServiceType.FullName == HealthCheckService))
             {
                 try

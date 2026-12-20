@@ -35,6 +35,11 @@ internal sealed class Snapshot
 
     public static Snapshot Of(Analysis analysis, string level, double? propagationCost)
     {
+        if (level == "declared")
+        {
+            return Declared(analysis, propagationCost);
+        }
+
         var (name, modules) = LevelOf(analysis, level);
         var forest = analysis.Forest;
         var byLeaf = forest.ModuleOfLeaf(modules);
@@ -66,6 +71,69 @@ internal sealed class Snapshot
                 Cycles = profile.Cycles,
                 Coupling = Math.Round(profile.Coupling, 6),
                 CohesiveLinks = Math.Round(profile.CohesiveLinks, 6),
+                PropagationCost = propagationCost is { } cost ? Math.Round(cost, 6) : null,
+            },
+        };
+    }
+
+    /// <summary>
+    /// The modules .fusionmodules/boundaries.json declares: a type is its declared module's by its namespace or project; a
+    /// type of a shared project, or one no declaration covers, is no module's, and its links are not counted.
+    /// </summary>
+    private static Snapshot Declared(Analysis analysis, double? propagationCost)
+    {
+        if (analysis.Boundaries is not { } boundaries)
+        {
+            throw new CheckInputException("The level 'declared' takes the modules .fusionmodules/boundaries.json declares: there is no such file beside the solution (or give --boundaries <file>).");
+        }
+
+        var names = boundaries.Names;
+        var declared = analysis.DeclaredOf;
+        var links = new Dictionary<(string, string), long>();
+        long inside = 0, between = 0;
+        foreach (var ((from, to), count) in analysis.Reach.Links)
+        {
+            var (a, b) = (declared[from], declared[to]);
+            if (a < 0 || b < 0)
+            {
+                continue;
+            }
+
+            if (a == b)
+            {
+                inside += count;
+            }
+            else
+            {
+                between += count;
+                links.AddTo((names[a], names[b]), count);
+            }
+        }
+
+        var root = RepositoryRoot(analysis.Inventory.Root);
+        var directories = analysis.Inventory.Projects
+            .GroupBy(p => p.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => Path.GetDirectoryName(Path.Combine(analysis.Inventory.Root, g.First().Path)) ?? analysis.Inventory.Root, StringComparer.Ordinal);
+        var places = new Dictionary<(string, string), List<(long, CodePlace)>>();
+        foreach (var (pair, list) in CycleLinks.Places(analysis.Graph, analysis.Reach, node => declared[node] >= 0 ? declared[node] : -1))
+        {
+            places[(names[pair.From], names[pair.To])] = [.. list.Select(p => (p.Weight, PlaceOf(p.Place, directories, root)))];
+        }
+
+        var total = inside + between;
+        return new Snapshot
+        {
+            Level = "declared",
+            Modules = [.. names.Order(StringComparer.Ordinal)],
+            Links = links,
+            Places = places,
+            Measures = new CheckMeasures
+            {
+                Modules = names.Count,
+                Dependencies = links.Count,
+                Cycles = CyclesOf(names, links.Keys).Count,
+                Coupling = total == 0 ? 0 : Math.Round((double)between / total, 6),
+                CohesiveLinks = total == 0 ? 0 : Math.Round((double)inside / total, 6),
                 PropagationCost = propagationCost is { } cost ? Math.Round(cost, 6) : null,
             },
         };

@@ -25,9 +25,14 @@ pwsh eng/check-links.ps1      # every relative link in the Markdown resolves
 ```
 
 A change to the tool or the analyzers also runs the eShop bench in CI
-([`eng/eshop-bench.sh`](eng/eshop-bench.sh)): convert and join on eShop before its migration,
-compared with [`eng/bench/eshop.expected.tsv`](eng/bench/eshop.expected.tsv). A change that moves
-that result on purpose records the new one with `--record` and says why in the pull request.
+([`eng/eshop-bench.sh`](eng/eshop-bench.sh)), and so does every tag before anything is pushed to
+nuget.org. On eShop before its migration it runs modularize, against the modules the manual
+migration made ([`eng/bench/eshop.boundaries.json`](eng/bench/eshop.boundaries.json)); evaluate, of
+the original and of the manual migration's end; convert, with eShop's unit tests as
+`--verify-command`; and join. What decides the user's next step is compared with
+[`eng/bench/eshop.expected.tsv`](eng/bench/eshop.expected.tsv). A change that moves that result on
+purpose records the new one with `--record` and says why in the pull request: a module of the
+manual migration kept whole by modularize is progress, a check convert no longer verifies is not.
 
 Two things that cost time when missed:
 

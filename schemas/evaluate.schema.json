@@ -96,6 +96,72 @@
         }
       }
     },
+    "boundaries": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "types": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "shared": {
+          "type": "integer"
+        },
+        "undeclared": {
+          "type": "integer"
+        },
+        "undeclaredNamespaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "violations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "links": {
+                "type": "integer"
+              },
+              "why": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "places": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "objective": {
       "type": "string"
     },

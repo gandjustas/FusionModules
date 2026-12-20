@@ -95,8 +95,8 @@ internal static class Program
                dotnet modules modularize [path] [options]
                dotnet modules baseline create [path] [options]
                dotnet modules check [path] [options]
-               dotnet modules convert [path] [--before <inventory.json>] [--verify] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
-               dotnet modules join [solution] --host <project> [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+               dotnet modules convert [path] [--before <inventory.json>] [--verify-command <cmd>] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
+               dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
 
         inventory: what a solution deploys and what each host composes, as JSON.
@@ -157,6 +157,9 @@ internal static class Program
           --dry-run                Everything but the writing.
           --keep-contexts          Leave the services' DbContexts as they are (no MOD0016).
           --report <file>          The report as JSON too.
+          --verify-command <cmd>   Run this command (dotnet test …) in a copy of the solution with the
+                                   result, before writing it; not exit 0, nothing is written (exit 2).
+        The report ends with what was verified (✓) and what was not (?), and the guarantee given.
         A collision of the services that stops one host's start, and that convert cannot settle with
         an edit of its own, it writes in the code as a MODULE-JOIN comment above the statement it
         concerns, and lists each one in a line. What would behave otherwise in one host without
@@ -178,6 +181,9 @@ internal static class Program
                                    merges those of one database it can prove are one.
           --dry-run                Everything but the writing.
           --report <file>          The report as JSON too.
+          --verify-command <cmd>   Run this command (dotnet test …) in a copy of the solution with the
+                                   result, before writing it; not exit 0, nothing is written (exit 2).
+        The report ends with what was verified (✓) and what was not (?), and the guarantee given.
         What the host composes otherwise is a MODULE-JOIN(join-…) comment at its cause; compose files,
         Dockerfiles, gateways' addresses that point at a joined service are lines, not edits. The
         services' inventory after convert is kept in <host>/Properties/modules-before-join.json:
@@ -224,6 +230,9 @@ internal static class Program
           --compare <file|dir>     An earlier evaluate.json, or its directory: what changed since.
           --underused-below <s>    A reference is thin when the dependent names less than this share
                                    of the types of the dependency it can see: 0.1 (default) or 10%.
+          --boundaries <file>      The declared boundaries (default .fusionmodules/boundaries.json, if
+                                   there is one): what crosses a separation. modularize does not merge
+                                   across them; check's level 'declared' keeps them.
           -v, --verbose            What the analysis does as it does it, on standard error.
 
         evaluate measures the structure of the code; topology checks whether hosts can merge.
@@ -231,7 +240,8 @@ internal static class Program
         baseline create: the dependencies between the modules of one level (projects by default) as
         they are, written to .fusionmodules/baseline.json beside the solution, to commit. Takes
         evaluate's input and inventory options. Exit code 0 written; 4 the input is wrong.
-          --level <l>              projects (default), folders, or a level's name as evaluate writes it.
+          --level <l>              projects (default), folders, declared (boundaries.json's modules),
+                                   or a level's name as evaluate writes it.
                                    Default: the configuration's.
           --config <file>          The configuration (default .fusionmodules/check.json, if there is one).
           -o, --output <file>      Where to write the baseline (default .fusionmodules/baseline.json).
@@ -439,6 +449,7 @@ internal static class Program
                 case "--host" when i + 1 < args.Length: options.Host = args[++i]; break;
                 case "--host": throw new UsageException("--host takes the host's project, or a directory to make it in.");
                 case "--report" when i + 1 < args.Length: options.Report = args[++i]; break;
+                case "--verify-command" when i + 1 < args.Length: options.VerifyCommand = args[++i]; break;
                 case "--dry-run": options.DryRun = true; break;
                 case "--keep-contexts": options.KeepContexts = true; break;
                 case "-o" or "--output" or "--compare" or "--statements" or "--static" or "--before" or "--verify":
@@ -508,6 +519,7 @@ internal static class Program
             {
                 case "--before" when i + 1 < args.Length: options.Before = args[++i]; break;
                 case "--report" when i + 1 < args.Length: options.Report = args[++i]; break;
+                case "--verify-command" when i + 1 < args.Length: options.VerifyCommand = args[++i]; break;
                 case "--verify": options.Verify = true; break;
                 case "--dry-run": options.DryRun = true; break;
                 case "--keep-contexts": options.KeepContexts = true; break;
@@ -631,7 +643,7 @@ internal static class Program
         var (log, verbose) = Logs(options.Analysis);
         var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
         var snapshot = Check.Snapshot.Of(analysis, baseline.Level, Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
-        var report = Check.Checker.Compare(snapshot, baseline, config, Version, analysis.Commit);
+        var report = Check.Checker.Compare(snapshot, baseline, Check.Checker.WithSeparations(config, analysis.Boundaries, snapshot.Level), Version, analysis.Commit);
         await WriteCheckAsync(options, report);
         return report.Passed ? 0 : 1;
     }
@@ -797,6 +809,7 @@ internal static class Program
                 case "--detail": options.Detail = OneOf(argument, Value(), "folders", "files", "types"); break;
                 case "--label": options.Label = Value(); break;
                 case "--compare": options.Compare = Value(); break;
+                case "--boundaries": options.Boundaries = Value(); break;
                 case "--underused-below": options.UnderusedBelow = Share(argument, Value()); break;
                 case "--inventory": options.InventoryFile = Value(); break;
                 case "--no-inventory": options.NoInventory = true; break;

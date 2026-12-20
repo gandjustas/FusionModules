@@ -499,6 +499,12 @@ dotnet modules baseline create <solution> --no-inventory
 dotnet modules check <solution> --no-inventory
 ```
 
+When the boundaries were decided by name rather than by project — "Ordering never calls Catalog" —
+write them to `.fusionmodules/boundaries.json` (the repository's `docs/boundaries.md`): modules by
+namespace or project glob, `separate` pairs with `why`, and `shared` for what anyone may use. Then
+`evaluate` reports what crosses them, `modularize` does not merge across them, and `baseline create
+--level declared` makes `check` keep them, each separation a rule both ways.
+
 Offer it when the last step is done, with the forbid rules taken from what the user decided: the
 pairs to keep apart. Make the baseline again only when the user means the architecture to change.
 
@@ -2400,6 +2406,17 @@ dotnet build -warnaserror
 Zero MOD diagnostics. If MOD0004 fires alongside compiler errors, fix the compiler errors first —
 Roslyn cannot work out which references are used in a broken compilation, and the analyzer
 suppresses itself in that case, so anything you do see is real.
+
+When `convert` or `join` makes the change, give it the functional tests to run on its result before
+it writes anything, and read the end of its report: what it verified (✓) and what it did not (?).
+
+```bash
+dotnet modules join <solution> --host <host> --verify-command "dotnet test <functional tests>"
+```
+
+The ? lines — middleware behaviour, authentication behaviour, data and migrations, brokers,
+deployment files — are the user's to check: say so in the summary, item by item, rather than
+calling the join verified.
 
 ### 4. Boot every topology
 

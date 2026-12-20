@@ -662,6 +662,11 @@ internal static class ModularizeWriter
         {
             writer.WriteLine($"- uncertain: {u.Calls} call(s) to its abstractions went to every implementation — {string.Join("; ", u.Examples)}");
         }
+
+        if (r.Declared is { } declared)
+        {
+            writer.WriteLine($"- crosses declared modules: {string.Join(", ", declared)} — a feature reaches their types alone; move them, or let the declaration go");
+        }
     }
 
     private static string Describe(StepEdit edit)

@@ -126,6 +126,38 @@ public class JoinContextsEndToEndTests
     /// Alpha has a migration, Gamma's context overrides SaveChanges. With <paramref name="delta"/>, a fourth service of
     /// another database that registers DbContext itself.
     /// </summary>
+    [Test]
+    public async Task Join_WithAVerifyCommand_WritesNothingWhenItFails_AndSaysWhatWasVerified()
+    {
+        using var fixture = ThreeServices();
+        var work = WorkDirectory("join-verify");
+        await GitAsync(fixture.Root, "init", "-q");
+        await CommitAsync(fixture.Root, "the services");
+        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
+        await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
+        await Assert.That(converted.Output).Contains("What was verified:").And.Contains("✓ builds").And.Contains("? data and migrations — not verified");
+        await CommitAsync(fixture.Root, "converted");
+
+        // A command that fails: join's result is not written, and the report says why.
+        var failing = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", "exit 3");
+
+        await Assert.That(failing.ExitCode).IsEqualTo(2).Because(failing.Output + failing.Error);
+        await Assert.That(failing.Output).Contains("your command failed (exit 3): exit 3").And.Contains("✗ functional behaviour: exit 3: exit 3").And.Contains("✓ endpoints");
+        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEmpty();
+
+        // One that passes, and that sees the host join made: it ran in a copy with the result. Then written.
+        var command = OperatingSystem.IsWindows() ? @"if exist Host\Program.cs (exit 0) else (exit 5)" : "test -f Host/Program.cs";
+        var passing = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", command, "--report", fixture["join.json"]);
+
+        await Assert.That(passing.ExitCode).IsEqualTo(0).Because(passing.Output + passing.Error);
+        await Assert.That(passing.Output).Contains("Structural verification passed; your command passed.");
+        await Assert.That(File.Exists(fixture["Host/Program.cs"])).IsTrue();
+        using var report = JsonDocument.Parse(await File.ReadAllTextAsync(fixture["join.json"]));
+        var verification = report.RootElement.GetProperty("verification");
+        await Assert.That(verification.GetProperty("guarantee").GetString()).IsEqualTo("structural");
+        await Assert.That(verification.GetProperty("command").GetProperty("exitCode").GetInt32()).IsEqualTo(0);
+    }
+
     private static Fixture ThreeServices(bool delta = false)
     {
         var shared = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"shared-{Guid.NewGuid():N}.db").Replace('\\', '/');

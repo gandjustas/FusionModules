@@ -155,6 +155,17 @@ Zero MOD diagnostics. If MOD0004 fires alongside compiler errors, fix the compil
 Roslyn cannot work out which references are used in a broken compilation, and the analyzer
 suppresses itself in that case, so anything you do see is real.
 
+When `convert` or `join` makes the change, give it the functional tests to run on its result before
+it writes anything, and read the end of its report: what it verified (✓) and what it did not (?).
+
+```bash
+dotnet modules join <solution> --host <host> --verify-command "dotnet test <functional tests>"
+```
+
+The ? lines — middleware behaviour, authentication behaviour, data and migrations, brokers,
+deployment files — are the user's to check: say so in the summary, item by item, rather than
+calling the join verified.
+
 ## 4. Boot every topology
 
 ```

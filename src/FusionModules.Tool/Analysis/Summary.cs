@@ -20,7 +20,7 @@ internal sealed class ReportSummary
 internal sealed class Finding
 {
     /// <summary>
-    /// evaluate: project-cycle | unused-reference | thin-reference | shared-type | wide-radius | folder-cycle | untested.
+    /// evaluate: boundary-violation | project-cycle | unused-reference | thin-reference | shared-type | wide-radius | folder-cycle | untested.
     /// modularize: phase1 | topology | proposal | shared-entity | under-floor | client.
     /// </summary>
     public string Kind { get; set; } = "";

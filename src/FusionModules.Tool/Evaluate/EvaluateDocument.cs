@@ -23,6 +23,9 @@ internal sealed class EvaluateDocument
     /// <summary>What to read first: the size, the findings that matter most with their evidence, and the first step. Absent in a version 1 evaluation.</summary>
     public ReportSummary? Summary { get; set; }
 
+    /// <summary>What .fusionmodules/boundaries.json declares, measured; null without the file.</summary>
+    public BoundariesReport? Boundaries { get; set; }
+
     public string Objective { get; set; } = "pareto";
 
     public EvaluateInventory Inventory { get; set; } = new();

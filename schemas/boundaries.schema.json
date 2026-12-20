@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/boundaries.schema.json",
+  "title": "dotnet modules: .fusionmodules/boundaries.json, the declared boundaries",
+  "description": "schemaVersion 1. Made from the report\u0027s types by ReportSchemas; docs/boundaries.md describes the fields.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "separate": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "between": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "shared": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

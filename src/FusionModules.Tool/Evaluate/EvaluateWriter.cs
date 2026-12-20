@@ -116,6 +116,11 @@ internal static class EvaluateWriter
             }
         }
 
+        if (document.Boundaries is { } boundaries)
+        {
+            BoundariesMeasure.Write(writer, boundaries);
+        }
+
         writer.WriteLine();
         writer.WriteLine("## Levels");
         writer.WriteLine();

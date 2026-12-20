@@ -81,6 +81,23 @@ internal static class Checker
     internal static bool Matches(string glob, string name) =>
         Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal).Replace("\\?", ".", StringComparison.Ordinal) + "$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
+    /// <summary>The separations boundaries.json declares, as forbid rules both ways: at the level 'declared', whose modules they name.</summary>
+    public static CheckConfig WithSeparations(CheckConfig config, Boundaries? boundaries, string level)
+    {
+        if (boundaries is null || level != "declared")
+        {
+            return config;
+        }
+
+        var why = (Separation s) => s.Why ?? $"declared separate in {Path.GetFileName(boundaries.File)}";
+        config.Forbid.AddRange(boundaries.Config.Separate.SelectMany(s => new[]
+        {
+            new ForbiddenDependency { From = s.Between[0], To = s.Between[1], Why = why(s) },
+            new ForbiddenDependency { From = s.Between[1], To = s.Between[0], Why = why(s) },
+        }));
+        return config;
+    }
+
     public static CheckReport Compare(Snapshot now, BaselineDocument baseline, CheckConfig config, string tool, string? commit)
     {
         var report = new CheckReport { Tool = tool, Commit = commit, BaselineCommit = baseline.Commit, Level = now.Level };

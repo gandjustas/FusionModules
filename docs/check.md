@@ -28,6 +28,8 @@ The rules are over the modules of one level of evaluate's tree:
 - `projects` (the default): each project is a module.
 - `folders`: the first level of folders under the projects; a file at a project's top is a module
   of its own. Or a level's name as evaluate writes it — `folders, depth 2`.
+- `declared`: the modules [`.fusionmodules/boundaries.json`](boundaries.md) declares, by namespace
+  or project. Its separations are `forbid` rules both ways, on top of `check.json`'s own.
 
 A level where the modules are already in one large cycle is a poor one to check: every new file
 that joins the cycle grows it. Choose the level where the boundaries you mean to keep are.

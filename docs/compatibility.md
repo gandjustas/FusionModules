@@ -62,7 +62,9 @@ The solution under analysis keeps its own SDK through its `global.json`.
 | `dotnet modules evaluate`, `modularize` | preview: the commands and their Markdown and HTML may change |
 | The JSON of `evaluate` and `modularize` | versioned: `schemaVersion` 2, schemas in [schemas/](../schemas); a field may be added within a version, one removed or renamed takes the next |
 | `dotnet modules baseline create`, `check` | preview, but the exit codes (0 passed, 1 failed, 4 input error), the rule IDs (`new-cycle`, `forbidden`, `threshold`) and the configuration's keys are kept within 0.x |
+| `.fusionmodules/boundaries.json` | preview, but its keys (`modules`, `include`, `separate`, `between`, `why`, `shared`) and the level name `declared` are kept within 0.x |
 | The baseline, the check report and `check.json` | versioned: `schemaVersion` 1, schemas in [schemas/](../schemas) |
+| The verification at the end of `convert`'s and `join`'s reports | preview: the checks may grow; `guarantee` keeps its three values |
 | `dotnet modules convert`, `join` | preview: read [what they verify](join.md) before relying on a result |
 
 Preview means the command, its options, its exit codes and its output can change in any release.

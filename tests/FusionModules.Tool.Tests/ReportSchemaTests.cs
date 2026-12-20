@@ -26,6 +26,7 @@ public class ReportSchemaTests
     [Arguments("baseline")]
     [Arguments("check")]
     [Arguments("check-config")]
+    [Arguments("boundaries")]
     public async Task TheSchemaInTheRepository_IsTheReportsTypes(string kind)
     {
         var made = ReportSchemas.Of(kind);

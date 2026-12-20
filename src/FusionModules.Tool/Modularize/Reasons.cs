@@ -30,6 +30,9 @@ internal sealed class ModuleReasons
 
     /// <summary>Calls to abstractions of its own that went to every implementation: the walk could not tell which runs. Absent when none.</summary>
     public Uncertainty? Uncertain { get; set; }
+
+    /// <summary>The declared modules its types are in, with how many, when they are more than one: it crosses what the architect declared. Absent otherwise.</summary>
+    public List<string>? Declared { get; set; }
 }
 
 internal sealed class SharedUse
@@ -131,8 +134,16 @@ internal static class Reasons
         var uncertain = facts.Analysis.Reach.Uncertain.Where(u => typeSet.Contains(graph[u.Key].Top)).OrderByDescending(u => u.Value).ThenBy(u => graph[u.Key].Name, StringComparer.Ordinal).ToList();
 
         var sharedWith = shared.SelectMany(s => s.With).Distinct(StringComparer.Ordinal).Count();
+
+        // Its types in more than one declared module (.fusionmodules/boundaries.json): the walls keep the features of declared
+        // modules apart, not the types one feature alone reaches.
+        var declared = facts.Analysis.DeclaredOf;
+        var crossing = declared.Length == 0 || facts.Analysis.Boundaries is not { } boundaries ? [] :
+            types.Where(t => declared[t] >= 0).GroupBy(t => declared[t]).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+                .Select(g => $"{boundaries.Names[g.Key]} ({g.Count()})").ToList();
         return new ModuleReasons
         {
+            Declared = crossing.Count > 1 ? crossing : null,
             Why = module.Kind switch
             {
                 "vertical" => $"its {Count(entries.Count, "entry", "entries")} {(entries.Count == 1 ? "reaches" : "reach")} {Count(own, "type")} no other module's entries reach" + (shared.Count > 0 ? $"; {Count(shared.Count, "type")} of it other modules use too" : ""),

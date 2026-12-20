@@ -494,6 +494,7 @@ dotnet modules evaluate [path] [options]
 | `--label <text>` | Name this evaluation: a step of a migration. |
 | `--compare <file\|dir>` | An earlier `evaluate.json`, or the directory that holds it: what changed since. |
 | `--underused-below <share>` | A reference is thin when the dependent names less than this share of the types of the dependency it can see: `0.1` (default) or `10%`. |
+| `--boundaries <file>` | The [declared boundaries](boundaries.md), instead of `.fusionmodules/boundaries.json` beside the input: the report gains a Declared boundaries section, and a crossed separation is the summary's first finding. `modularize`, `baseline create` and `check` take it too. |
 | `-v`, `--verbose` | On standard error: each host's inventory, the projects read, every entry, every abstract call with what it was resolved to, the forest and the cut. |
 
 Every [inventory option](inventory.md#usage) applies as well — `-c`, `-f`, `--timeout`,

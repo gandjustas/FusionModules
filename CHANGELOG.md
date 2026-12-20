@@ -11,6 +11,34 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Fixed
+
+- The probe of a host whose entry point fails and disposes its container (`await using`) before the
+  probe reads the host's lifetime reports the endpoints read at the disposal, not an
+  `ObjectDisposedException` of its own and no endpoints.
+- A `--work-dir` inside the solution's tree no longer makes join's copy of the sources copy itself
+  until its path is too long.
+
+### Added
+
+- Declared boundaries, `.fusionmodules/boundaries.json` ([docs/boundaries.md](docs/boundaries.md)):
+  modules by namespace or project glob, pairs declared separate, and what is shared. `check` keeps
+  them at the new level `declared`, each separation a forbid rule both ways; `evaluate` reports the
+  separations crossed, with where, as its first finding; `modularize` does not merge the features
+  of two declared modules, names a module after the declared one most of its types are in, and
+  says when a module's types lie in several. `--boundaries <file>` for all of them;
+  `schemas/boundaries.schema.json`.
+- `convert` and `join` end their report with what they verified — build, start, endpoints, DI
+  registrations, middleware order, hosted services, health checks, authentication schemes,
+  DbContexts — and what no run verifies, and the guarantee given: "structural verification
+  passed", with differences, or not verified ([docs/join.md](docs/join.md#what-was-verified)).
+- `--verify-command <cmd>` on `convert` and `join`: your command, run in a copy with the result
+  before it is written; not exit 0, nothing is written (exit 2).
+- The eShop bench grows to the full set and runs before every release: modularize against the
+  modules the manual migration made, evaluate of the original and of the manual migration's end,
+  convert with eShop's unit tests as `--verify-command`; a result that is not the reference stops
+  the push to nuget.org.
+
 ## 0.10.0 — 2026-12-20
 
 ### Added

@@ -43,6 +43,9 @@ internal sealed class EvaluateOptions
 
     /// <summary>An earlier evaluate.json, or the directory that holds it.</summary>
     public string? Compare { get; set; }
+
+    /// <summary>--boundaries: the declared boundaries, instead of .fusionmodules/boundaries.json beside the input.</summary>
+    public string? Boundaries { get; set; }
 }
 
 /// <summary>How a host's inventory went, as the analysis needs it.</summary>
@@ -97,6 +100,12 @@ internal sealed class Analysis
     /// <summary>The solution's commit, with <c>-dirty</c> for changes not committed; null outside a repository.</summary>
     public string? Commit { get; init; }
 
+    /// <summary>What the architect declared (.fusionmodules/boundaries.json), and the declared module of each node; null without a file.</summary>
+    public Boundaries? Boundaries { get; set; }
+
+    /// <summary>The declared module of each node, by <see cref="Boundaries"/>; empty without them.</summary>
+    public int[] DeclaredOf { get; set; } = [];
+
     /// <summary>The projects as the compiler saw them: what the measures that go back to the source read, and the graph does not keep.</summary>
     public IReadOnlyList<SourceProject> Sources { get; init; } = [];
 
@@ -130,6 +139,9 @@ internal static class Analyzer
     public static async Task<Analysis> RunAsync(EvaluateOptions options, Action<string> log, Action<string> verbose, CancellationToken cancellationToken = default)
     {
         var notes = new List<string>();
+
+        // Read first: a wrong file should not cost the analysis.
+        var boundaries = await FusionModules.Tool.Boundaries.ReadAsync(options.Boundaries, options.Inventory.Path);
         var inventory = await InventoryAsync(options, log, cancellationToken);
         var root = inventory.Root;
         foreach (var project in inventory.Projects.Where(p => p.FullPath.Length == 0))
@@ -218,6 +230,8 @@ internal static class Analyzer
         var analysis = Measure(
             inventory, hosts, sources, options.Objective, notes, await CommitAsync(root, cancellationToken), verbose, testSources, SurfaceOf(inventory, scope), cancellationToken);
         analysis.TestNotes = testNotes;
+        analysis.Boundaries = boundaries;
+        analysis.DeclaredOf = boundaries?.Assign(analysis.Graph) ?? [];
         analysis.NotPackable = NotPackableOf(inventory, scope);
         if (NothingMeasured(analysis.Forest.LeafOf.Count, errors) is { } nothing)
         {

@@ -87,6 +87,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  eshop:
+    # The eShop bench on the tagged commit: what convert, join, evaluate and modularize do on eShop is
+    # what eng/bench/eshop.expected.tsv says, or nothing is pushed to nuget.org.
+    uses: ./.github/workflows/eshop-bench.yml
+    permissions:
+      contents: read
+
   publish:
     # Pushes to nuget.org with Trusted Publishing: the job proves its identity with a GitHub OIDC
     # token and nuget.org hands back an API key valid for an hour. No NUGET_API_KEY secret exists
@@ -102,7 +109,7 @@ jobs:
     #
     # A policy on a repository nuget.org cannot see yet starts out active for 7 days only; the
     # first successful push locks it to the repository's numeric id and makes it permanent.
-    needs: pack
+    needs: [pack, eshop]
     # Tags only. A workflow_dispatch run has no tag, so MinVer would produce a 0.0.0-preview
     # version out of the default identifiers and push it to the public feed, where nothing can be
     # deleted — only unlisted.
