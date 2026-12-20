@@ -11,18 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
-## 0.8.0 — 2026-12-20
-
 ### Added
 
-- `dotnet modules modularize` (preview): the modules a solution could have, the variants on a
-  front, and the steps to the one chosen ([docs/modularize.md](docs/modularize.md)).
-- `topology -o` writes what it prints as JSON.
-- MOD0004 also reports an extension method of a module's that the host calls through a namespace
-  it imports.
-- Each package carries a README of its own on nuget.org, its links pinned to the release's tag.
-- [docs/compatibility.md](docs/compatibility.md): SDKs, target frameworks, EF Core, the tool's
-  runtime.
 - `evaluate` and `modularize` open with a summary — the size, up to five findings with what to do
   and the evidence, and one first step — on the console and at the top of the report.
 - `modularize`: every proposed module says why (`reasons`): its own types, the types it shares and
@@ -40,6 +30,25 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Fixed
 
+- `modularize`: a module grouped from a project's root folder is no longer named with a trailing
+  dot (`eShop.EventBusRabbitMQ.`); a module whose types are in a framework's namespace
+  (`Microsoft.AspNetCore.Hosting`) is named by its folder, and modules of the same name in
+  different projects by their project (`Identity.API.Extensions`) before a number.
+
+## 0.8.0 — 2026-12-20
+
+### Added
+
+- `dotnet modules modularize` (preview): the modules a solution could have, the variants on a
+  front, and the steps to the one chosen ([docs/modularize.md](docs/modularize.md)).
+- `topology -o` writes what it prints as JSON.
+- MOD0004 also reports an extension method of a module's that the host calls through a namespace
+  it imports.
+- Each package carries a README of its own on nuget.org, its links pinned to the release's tag.
+- [docs/compatibility.md](docs/compatibility.md): SDKs, target frameworks, EF Core, the tool's
+  runtime.
+### Fixed
+
 - The analyzers and generators load in the compiler of .NET SDK 8 (Roslyn 4.8 to 4.11). Built
   against Roslyn 5.3, 0.7.0 was refused there with CS9057, and a host's `ValidateModules()` did not
   exist (CS1061). They are now built against Roslyn 4.8; C# 14's extension blocks are still
@@ -52,10 +61,6 @@ names answer "Unknown command" in the installed tool until the next release.
 - `join`: the method a statement calls first is read from its first call; central package versions
   are read in one place.
 - `evaluate`: an MVC controller's entries are its actions, not a filter.
-- `modularize`: a module grouped from a project's root folder is no longer named with a trailing
-  dot (`eShop.EventBusRabbitMQ.`); a module whose types are in a framework's namespace
-  (`Microsoft.AspNetCore.Hosting`) is named by its folder, and modules of the same name in
-  different projects by their project (`Identity.API.Extensions`) before a number.
 - `convert`: a solution whose restore fails, leaving FusionModules unresolved in its services, is a
   failure (exit 2) that names the restore's errors; before, every service was "not taken — the
   project does not reference FusionModules" and convert exited 0.
