@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.9.0 — 2026-12-20
+
 ### Added
 
 - `evaluate` and `modularize` open with a summary — the size, up to five findings with what to do
