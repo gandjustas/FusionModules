@@ -42,7 +42,13 @@ foreach ($document in $documents) {
         $file = ($target -split '#')[0]
         if ([string]::IsNullOrEmpty($file)) { continue }
 
-        $resolved = Join-Path $document.DirectoryName ([Uri]::UnescapeDataString($file))
+        # A package's README links through {docs}, the repository's root at the tag it is packed from.
+        $resolved = if ($file.StartsWith('{docs}/')) {
+            Join-Path $root ([Uri]::UnescapeDataString($file.Substring('{docs}/'.Length)))
+        }
+        else {
+            Join-Path $document.DirectoryName ([Uri]::UnescapeDataString($file))
+        }
         if (-not (Test-Path -LiteralPath $resolved)) {
             $from = [IO.Path]::GetRelativePath($root, $document.FullName).Replace([IO.Path]::DirectorySeparatorChar, '/')
             $broken.Add("${from}: $target")

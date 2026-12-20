@@ -19,8 +19,18 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!--
+    The compiler that loads the analyzers is the consumer's SDK's, not ours: one built against a newer
+    Roslyn than that compiler is refused (CS9057) and ValidateModules() is never generated. 4.8 is the
+    compiler of SDK 8.0.100, the oldest SDK of the oldest target framework the package supports. The
+    code fixes use the same floor; the tool, which loads its own Roslyn, does not.
+  -->
+  <PropertyGroup>
+    <RoslynFloor>4.8.0</RoslynFloor>
+  </PropertyGroup>
+
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(RoslynFloor)" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 

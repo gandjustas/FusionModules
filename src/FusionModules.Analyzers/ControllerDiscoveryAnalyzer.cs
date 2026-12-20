@@ -64,7 +64,7 @@ public sealed class ControllerDiscoveryAnalyzer : DiagnosticAnalyzer
     private const string RazorPageKind = "mvc.1.0.razor-page";
 
     /// <inheritdoc />
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Diagnostics.ControllersNotDiscovered];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Diagnostics.ControllersNotDiscovered);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)

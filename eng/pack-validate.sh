@@ -88,6 +88,17 @@ check_companion() {
     done
 }
 
+# Each package's README is its own, with its links resolved: nuget.org shows it, and the repository's
+# README describes master, which may have commands the installed version does not.
+for id in FusionModules FusionModules.EntityFrameworkCore FusionModules.Testing FusionModules.Tool; do
+    path="$feed/$id.$version.nupkg"
+    [ -f "$path" ] || continue
+    readme="$(pwsh -NoProfile -Command "\$z = [IO.Compression.ZipFile]::OpenRead('$(native "$path")'); \$e = \$z.GetEntry('README.md'); if (\$e) { (New-Object IO.StreamReader(\$e.Open())).ReadToEnd() }" | tr -d '\r')"
+    if [ "$(head -1 <<<"$readme")" = "# $id" ]; then pass "$id: its own README"; else fail "$id: README.md is not the package's own (first line: $(head -1 <<<"$readme"))"; fi
+    if grep -q "{docs}" <<<"$readme"; then fail "$id: README links left unresolved"; fi
+    if grep -q "github.com/gandjustas/FusionModules/blob/" <<<"$readme"; then pass "$id: README links to the source it was built from"; else fail "$id: README has no link to its documentation"; fi
+done
+
 # The tool: its own entry point, and the probe it starts inside each application, beside it.
 tool_nupkg="$feed/FusionModules.Tool.$version.nupkg"
 if [ -f "$tool_nupkg" ]; then
@@ -630,6 +641,66 @@ if dotnet build "$work/consumer/Net11Module" --nologo -v q > "$work/net11.log" 2
 else
     fail "net11.0 did not build"; cat "$work/net11.log"
 fi
+
+log "The oldest SDKs build a consumer"
+# Building for net8.0 above is done by the newest SDK. The analyzers and generators run inside the
+# consumer's compiler, though, and SDK 8's is Roslyn 4.8 (8.0.1xx) to 4.11 (8.0.4xx): an analyzer
+# built against a newer Roslyn is refused with CS9057, the build still succeeds for a module, and
+# a host's ValidateModules() is simply not there (CS1061). So each SDK 8 installed here builds a host
+# that calls ValidateModules() and a module that breaks MOD0001, pinned by a global.json of its own.
+# CONSUMER_SDKS overrides the list; CI installs 8.0.100 and the latest 8.0 for it.
+consumer_sdks="${CONSUMER_SDKS:-$(dotnet --list-sdks | awk '/^8\.0\./ { print $1 }')}"
+if [ -z "$consumer_sdks" ]; then
+    fail "no .NET 8 SDK installed: install one, or name the SDKs to check in CONSUMER_SDKS"
+fi
+for sdk in $consumer_sdks; do
+    dir="$work/consumer/Sdk-$sdk"
+    rm -rf "$dir"
+    mkdir -p "$dir/Module" "$dir/Host" "$dir/Leaky"
+    cp "$work/consumer/NuGet.config" "$dir/NuGet.config"
+    printf '{ "sdk": { "version": "%s", "rollForward": "disable" } }\n' "$sdk" > "$dir/global.json"
+    for project in Module Leaky; do
+        cat > "$dir/$project/$project.csproj" <<XML
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FusionModules" Version="$version" />
+  </ItemGroup>
+</Project>
+XML
+    done
+    cp "$work/consumer/Net8Module/Module.cs" "$dir/Module/Module.cs"
+    cp "$work/consumer/Net8Module/Module.cs" "$dir/Leaky/Module.cs"
+    printf 'public class Leaked { }\n' > "$dir/Leaky/Leaked.cs"
+    cat > "$dir/Host/Host.csproj" <<XML
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FusionModules" Version="$version" />
+    <ProjectReference Include="../Module/Module.csproj" />
+  </ItemGroup>
+</Project>
+XML
+    cp "$work/consumer/Host/Program.cs" "$dir/Host/Program.cs"
+
+    # dotnet picks the SDK from the global.json above the project, so the build runs from inside.
+    if (cd "$dir/Host" && dotnet build --nologo -v q) > "$work/sdk-$sdk-host.log" 2>&1; then
+        pass "SDK $sdk: a net8.0 host with ValidateModules() and KnownModules builds"
+    else
+        fail "SDK $sdk: the host did not build"; grep -E "error|CS9057" "$work/sdk-$sdk-host.log" | sort -u | head -20
+    fi
+    if grep -q "CS9057" "$work/sdk-$sdk-host.log"; then fail "SDK $sdk: CS9057, the compiler refused the analyzers"; fi
+    (cd "$dir/Leaky" && dotnet build --nologo -v q) > "$work/sdk-$sdk-leaky.log" 2>&1 || true
+    expect "$work/sdk-$sdk-leaky.log" error MOD0001
+done
 
 log "A web project without modules builds clean"
 if dotnet build "$work/consumer/NoModules" --nologo -v q > "$work/nomodules.log" 2>&1; then

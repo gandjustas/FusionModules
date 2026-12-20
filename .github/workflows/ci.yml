@@ -56,6 +56,12 @@ jobs:
       - run: dotnet test --solution FusionModules.slnx -c Release --no-build
       - run: dotnet test --solution samples/Samples.slnx -c Release --no-build
 
+      # What the samples' READMEs tell a newcomer to type, typed: each `dotnet run` started as
+      # written, and each path its comment names requested.
+      - name: The samples' README commands run
+        shell: pwsh
+        run: ./eng/sample-readmes.ps1
+
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -149,7 +155,10 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
+          # 8.0.100 beside the latest 8.0: pack-validate builds a consumer with each SDK 8 installed,
+          # and 8.0.100's compiler (Roslyn 4.8) is the oldest the analyzers have to load in.
           dotnet-version: |
+            8.0.100
             8.0.x
             10.0.x
             11.0.x

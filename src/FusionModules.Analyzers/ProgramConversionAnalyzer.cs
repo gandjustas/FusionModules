@@ -32,7 +32,7 @@ namespace FusionModules.Analyzers;
 public sealed class ProgramConversionAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Diagnostics.ProgramCanBecomeModule];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Diagnostics.ProgramCanBecomeModule);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)

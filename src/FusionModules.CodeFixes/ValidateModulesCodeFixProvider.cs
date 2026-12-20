@@ -23,7 +23,7 @@ namespace FusionModules.CodeFixes;
 public sealed class ValidateModulesCodeFixProvider : CodeFixProvider
 {
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.HostDoesNotValidateModulesId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.HostDoesNotValidateModulesId);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

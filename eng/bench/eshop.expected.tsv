@@ -1,0 +1,7 @@
+convert exit 1 written true
+convert marker content-root src/Catalog.API/Infrastructure/CatalogContextSeed.cs
+convert marker route-collision src/eShop.ServiceDefaults/OpenApi.Extensions.cs
+convert-again exit 1 written false
+convert-again marker content-root src/Catalog.API/Infrastructure/CatalogContextSeed.cs
+convert-again marker route-collision src/eShop.ServiceDefaults/OpenApi.Extensions.cs
+join exit 1 written false

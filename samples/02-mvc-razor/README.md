@@ -4,10 +4,12 @@ Views, areas, page models and static assets, all inside modules the host has nev
 
 ```bash
 cd Host
-dotnet run --launch-profile DashboardOnly   # /Dashboard   (MVC area)
-dotnet run --launch-profile StatusOnly      # /status      (Razor Pages)
-dotnet run --launch-profile AllModules      # both
+dotnet run -f net10.0 --launch-profile DashboardOnly   # /Dashboard   (MVC area)
+dotnet run -f net10.0 --launch-profile StatusOnly      # /status      (Razor Pages)
+dotnet run -f net10.0 --launch-profile AllModules      # /Dashboard and /status
 ```
+
+The host builds for net8.0, net10.0 and net11.0; `-f` picks the one to run.
 
 ## The one thing that would otherwise go wrong
 

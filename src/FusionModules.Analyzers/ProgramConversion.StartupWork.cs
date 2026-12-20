@@ -88,9 +88,9 @@ internal static partial class ProgramConversion
 
             foreach (var (entry, statement) in work)
             {
-                Plan.StartupWork.Add(new MovedStatement(entry.Statement, [.. statement.Rewrites])
+                Plan.StartupWork.Add(new MovedStatement(entry.Statement, ImmutableArray.CreateRange(statement.Rewrites))
                 {
-                    TokenArguments = [.. statement.Tokens],
+                    TokenArguments = ImmutableArray.CreateRange(statement.Tokens),
                     Order = entry.Statement.SpanStart,
                 });
                 Plan.Removed.Add(entry.Removable);

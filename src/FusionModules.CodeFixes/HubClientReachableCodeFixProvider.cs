@@ -26,7 +26,7 @@ public sealed class HubClientReachableCodeFixProvider : CodeFixProvider
     private const string InternalsVisibleToAttributeName = "System.Runtime.CompilerServices.InternalsVisibleTo";
 
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.HubClientTypeMustBeReachableId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.HubClientTypeMustBeReachableId);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

@@ -118,7 +118,7 @@ internal sealed partial class Joiner
             }
 
             // app.UseRouting().UseStaticFiles(): one statement a call, so that what the host makes once drops that call, not the chain.
-            var programText = ProgramParts.SplitPipelineChains(program, OwnBuilderText(program, out var refused));
+            var programText = ProgramParts.SplitPipelineChains(program, OwnBuilderText(program, out var refused), ReturnsItsBuilder);
             programTexts[Path.GetFullPath(program)] = programText;
             if (refused)
             {
@@ -2221,6 +2221,36 @@ internal sealed partial class Joiner
         }
 
         return own;
+    }
+
+    /// <summary>
+    /// Whether a call of this name returns the builder it is called on, so that a call chained after it is on the
+    /// application too. A package's middleware method does by convention (UseStaticFiles, UseSwaggerUI); the solution's
+    /// own does only when each extension method of that name it declares returns its receiver's type or an
+    /// application builder — a UseX that returns another builder ends the chain on the application.
+    /// </summary>
+    private bool ReturnsItsBuilder(string name)
+    {
+        if (!DeclaredIn(root).TryGetValue(name, out var files))
+        {
+            return true;
+        }
+
+        static string Bare(TypeSyntax type) => type.ToString().Split('.')[^1].Split('<')[0].TrimEnd('?').Trim();
+        foreach (var file in files.Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists))
+        {
+            foreach (var method in CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+                         .Where(method => method.Identifier.ValueText == name && method.ParameterList.Parameters.FirstOrDefault() is { } first && first.Modifiers.Any(SyntaxKind.ThisKeyword)))
+            {
+                var returned = Bare(method.ReturnType);
+                if (returned != Bare(method.ParameterList.Parameters[0].Type!) && returned is not ("IApplicationBuilder" or "WebApplication"))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The directories a project's code reaches: its own and its project references', transitively.</summary>

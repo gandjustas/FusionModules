@@ -18,7 +18,7 @@ public sealed class ProgramToModuleCodeFixProvider : CodeFixProvider
     internal const string Title = "Move this project's own registrations into a module";
 
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.ProgramCanBecomeModuleId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.ProgramCanBecomeModuleId);
 
     private static readonly FixAllProvider FixAll = new DocumentByDocumentFixAll(Title, nameof(ProgramToModuleCodeFixProvider), (document, cancellationToken) => ProgramToModule.ConvertAsync(document, cancellationToken));
 

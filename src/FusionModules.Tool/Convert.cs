@@ -264,6 +264,12 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 return (report, ExitCode(report));
             }
 
+            if (NotRestored(before) is { Count: > 0 } unrestored)
+            {
+                report.Failures.AddRange(unrestored);
+                return (report, ExitCode(report));
+            }
+
             // A service that does not start under the probe, before convert: its failure compared with
             // its failure after is no proof — run-aspnetcore's and simple-store's 0 with services failed.
             // One convert does not take is no service of its, and its start proves nothing of a conversion:
@@ -341,6 +347,35 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             // As the tree is now, edits after convert's last run included: eShop's CS9113 came of convert's own content-root
             // marker done to the letter, and "before convert" read as the solution's own fault (round 6, 1.11).
             .Select(host => $"{host.Service} does not build as the tree is now — before this run of convert, with what was edited since its last (a marker done, say): {host.BuildError!.Split('\n')[0]}")];
+
+    /// <summary>
+    /// The services that reference FusionModules where the restore failed and resolved no version of it: without the package
+    /// the compilation has no ModuleBase, and each was "not taken — the project does not reference FusionModules", exit 0,
+    /// nothing written (the eShop bench on Linux: its MAUI projects need workloads the machine has not, and a project that
+    /// cannot be evaluated fails the restore of the whole solution).
+    /// </summary>
+    internal static List<string> NotRestored(InventoryDocument before)
+    {
+        var restore = before.Errors.Where(error => error.Stage == "restore").ToList();
+        if (restore.Count == 0)
+        {
+            return [];
+        }
+
+        var services = before.Hosts.Select(host => host.Project).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unresolved = before.Projects
+            .Where(project => services.Contains(project.Path) && project.PackageReferences.Any(package => package.Id == "FusionModules" && package.Resolved is null))
+            .Select(project => project.Path)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        if (unresolved.Count == 0)
+        {
+            return [];
+        }
+
+        var first = restore.Select(error => $"{error.Subject}: {error.Message.Split('\n')[0]}").Take(3);
+        return [$"the solution does not restore, and FusionModules is not resolved in {string.Join(", ", unresolved)}: {string.Join("; ", first)} — restore it (dotnet restore) and run convert again; a project that cannot be restored on this machine (a workload missing) fails the restore of all"];
+    }
 
     /// <summary>
     /// Services that each map a Blazor application (MapRazorComponents&lt;App&gt;): one host runs one, and join leaves the

@@ -67,8 +67,8 @@ internal static partial class ProgramConversion
     /// the monolith must not own them, whatever types their options name, so they stay.
     /// </summary>
     internal static readonly ImmutableHashSet<string> ApplicationWide =
-    [
-with(global::System.StringComparer.Ordinal), "AddAntiforgery", "AddApiVersioning", "AddAuthentication", "AddAuthorization", "AddAuthorizationBuilder",
+    ImmutableHashSet.Create(
+global::System.StringComparer.Ordinal, "AddAntiforgery", "AddApiVersioning", "AddAuthentication", "AddAuthorization", "AddAuthorizationBuilder",
         "AddControllers", "AddControllersWithViews", "AddCors", "AddDataProtection",
         "AddEndpointsApiExplorer", "AddExceptionHandler", "AddGrpc", "AddGrpcReflection", "AddHealthChecks",
         "AddHsts", "AddHttpContextAccessor", "AddHttpLogging", "AddHttpsRedirection", "AddLocalization",
@@ -79,8 +79,8 @@ with(global::System.StringComparer.Ordinal), "AddAntiforgery", "AddApiVersioning
         "ConfigureOpenTelemetry", "AddIdentity", "AddIdentityCore", "AddIdentityApiEndpoints",
         "AddFeatureManagement",
         // One of each per process: a message bus with its transport, a job scheduler.
-        "AddMassTransit", "AddQuartz", "AddQuartzHostedService", "AddHangfire", "AddHangfireServer",
-    ];
+        "AddMassTransit", "AddQuartz", "AddQuartzHostedService", "AddHangfire", "AddHangfireServer"
+    );
 
     /// <summary>
     /// Mappings that belong to the whole application whatever they name: the Blazor shell with its
@@ -88,13 +88,13 @@ with(global::System.StringComparer.Ordinal), "AddAntiforgery", "AddApiVersioning
     /// OpenAPI document, health checks, static assets. Two modules each mapping one would collide.
     /// </summary>
     internal static readonly ImmutableHashSet<string> ApplicationWideMappings =
-    [
-with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub", "MapFallback", "MapFallbackToFile", "MapFallbackToPage",
+    ImmutableHashSet.Create(
+global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "MapFallback", "MapFallbackToFile", "MapFallbackToPage",
         "MapFallbackToController", "MapFallbackToAreaPage", "MapFallbackToAreaController", "MapStaticAssets",
         "MapOpenApi", "MapSwagger", "MapHealthChecks", "MapRazorPages", "MapControllers", "MapControllerRoute",
         "MapDefaultControllerRoute", "MapAreaControllerRoute", "MapGrpcReflectionService", "MapIdentityApi",
-        "MapDefaultEndpoints", "MapPrometheusScrapingEndpoint",
-    ];
+        "MapDefaultEndpoints", "MapPrometheusScrapingEndpoint"
+    );
 
     /// <summary>
     /// Calls that map endpoints whenever they run: the application-wide mappings, the minimal API
@@ -298,7 +298,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
     private static ITypeSymbol? Receiver(IMethodSymbol method) =>
         method.ReducedFrom is { } extension ? extension.Parameters.FirstOrDefault()?.Type :
         method.IsExtensionMethod ? method.Parameters.FirstOrDefault()?.Type :
-        method.ContainingType is { IsExtension: true, ExtensionParameter: { } parameter } ? parameter.Type :
+        ExtensionBlocks.IsExtension(method.ContainingType) && ExtensionBlocks.Parameter(method.ContainingType) is { } parameter ? parameter.Type :
         method.ContainingType;
 
     private static IEnumerable<MethodDeclarationSyntax> Methods(CompilationUnitSyntax root) =>
@@ -408,7 +408,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
         /// For a chain cut in two: the calls that move, each as a statement of its own, while the
         /// program keeps <see cref="Kept"/> in place of the chain.
         /// </summary>
-        public ImmutableArray<MovedStatement> Pieces { get; init; } = [];
+        public ImmutableArray<MovedStatement> Pieces { get; init; } = ImmutableArray<MovedStatement>.Empty;
 
         /// <summary>For a chain cut in two: what the program keeps in place of <see cref="Chain"/>.</summary>
         public ExpressionSyntax? Kept { get; init; }
@@ -1014,7 +1014,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
             var rewrites = new Dictionary<SyntaxNode, ModuleRewrite> { [start] = fromServices ? ModuleRewrite.BuilderServices : ModuleRewrite.Builder };
             var locals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
             return Check(entry.Statement, start, scope, registration: true, rewrites, locals)
-                ? new Candidate(entry, entry.Statement, isMapping: false, declares: null, [.. rewrites], locals)
+                ? new Candidate(entry, entry.Statement, isMapping: false, declares: null, ImmutableArray.CreateRange(rewrites), locals)
                 {
                     Order = order,
                     Decorates = decorates,
@@ -1171,7 +1171,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
                     return null;
                 }
 
-                pieces.Add(new MovedStatement(calls[i].Invocation!, [.. rewrites]) { IsLink = true });
+                pieces.Add(new MovedStatement(calls[i].Invocation!, ImmutableArray.CreateRange(rewrites)) { IsLink = true });
             }
 
             ExpressionSyntax kept = calls[first].Access.Expression;
@@ -1185,11 +1185,11 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
                 }
             }
 
-            return new Candidate(entry, entry.Statement, isMapping: false, declares: null, [], new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default))
+            return new Candidate(entry, entry.Statement, isMapping: false, declares: null, ImmutableArray<KeyValuePair<SyntaxNode, ModuleRewrite>>.Empty, new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default))
             {
                 Order = foreign ? OrderRule.NothingBeforeStays : OrderRule.None,
                 Contracts = contracts,
-                Pieces = [.. pieces],
+                Pieces = ImmutableArray.CreateRange(pieces),
                 Kept = kept,
                 Chain = ((ExpressionStatementSyntax)entry.Statement).Expression,
             };
@@ -1238,7 +1238,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
                 locals.UnionWith(inner.Locals);
             }
 
-            return new Candidate(entry, entry.Statement, isMapping: false, declares: null, [.. rewrites], locals);
+            return new Candidate(entry, entry.Statement, isMapping: false, declares: null, ImmutableArray.CreateRange(rewrites), locals);
         }
 
         /// <summary>
@@ -1400,7 +1400,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
                     mapping.DeclaringSyntaxReferences.IsEmpty));
 
         /// <summary>The middleware a program places that decides where <c>WebApplication</c>'s implicit middleware goes.</summary>
-        private static readonly ImmutableHashSet<string> PlacedMiddleware = [with(global::System.StringComparer.Ordinal), "UseRouting", "UseAuthentication", "UseAuthorization", "UseAntiforgery"];
+        private static readonly ImmutableHashSet<string> PlacedMiddleware = ImmutableHashSet.Create(global::System.StringComparer.Ordinal, "UseRouting", "UseAuthentication", "UseAuthorization", "UseAntiforgery");
 
         /// <summary>
         /// What an own method of the application's surely places of <see cref="PlacedMiddleware"/>,
@@ -1550,7 +1550,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
             }
 
             return Check(node, start, scope, registration: false, rewrites, locals)
-                ? new Candidate(entry, node, isMapping: true, declares: null, [.. rewrites], locals)
+                ? new Candidate(entry, node, isMapping: true, declares: null, ImmutableArray.CreateRange(rewrites), locals)
                 : null;
         }
 
@@ -1570,7 +1570,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
             var rewrites = new Dictionary<SyntaxNode, ModuleRewrite> { [start] = ModuleRewrite.Endpoints };
             var locals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
             return Check(entry.Statement, start, scope, registration: false, rewrites, locals)
-                ? new Candidate(entry, entry.Statement, isMapping: true, declares: local, [.. rewrites], locals)
+                ? new Candidate(entry, entry.Statement, isMapping: true, declares: local, ImmutableArray.CreateRange(rewrites), locals)
                 : null;
         }
 
@@ -1592,7 +1592,7 @@ with(global::System.StringComparer.Ordinal), "MapRazorComponents", "MapBlazorHub
             var rewrites = new Dictionary<SyntaxNode, ModuleRewrite>();
             var locals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
             return Check(entry.Statement, start: null, scope, registration: true, rewrites, locals)
-                ? new Candidate(entry, entry.Statement, isMapping: false, local, [.. rewrites], locals)
+                ? new Candidate(entry, entry.Statement, isMapping: false, local, ImmutableArray.CreateRange(rewrites), locals)
                 : null;
         }
 
@@ -2204,7 +2204,7 @@ internal sealed class MovedStatement(SyntaxNode node, ImmutableArray<KeyValuePai
     /// Arguments to add to calls of the statement: <c>name: cancellationToken</c> for a call that
     /// takes a token it is not given, in the module's startup work.
     /// </summary>
-    public ImmutableArray<KeyValuePair<InvocationExpressionSyntax, string>> TokenArguments { get; init; } = [];
+    public ImmutableArray<KeyValuePair<InvocationExpressionSyntax, string>> TokenArguments { get; init; } = ImmutableArray<KeyValuePair<InvocationExpressionSyntax, string>>.Empty;
 }
 
 /// <summary>A change to a document other than the program's, or to the program's own methods: an own method split or retyped.</summary>

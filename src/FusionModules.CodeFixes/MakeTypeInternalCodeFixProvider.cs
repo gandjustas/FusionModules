@@ -20,7 +20,7 @@ namespace FusionModules.CodeFixes;
 public sealed class MakeTypeInternalCodeFixProvider : CodeFixProvider
 {
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.ModuleMustNotExposePublicTypesId];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(Diagnostics.ModuleMustNotExposePublicTypesId);
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

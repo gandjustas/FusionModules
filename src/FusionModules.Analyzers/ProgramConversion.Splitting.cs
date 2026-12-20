@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -574,7 +575,7 @@ internal static partial class ProgramConversion
                 INamespaceSymbol? imported = symbol switch
                 {
                     IMethodSymbol { ReducedFrom: not null } extension => extension.ContainingType.ContainingNamespace,
-                    IMethodSymbol { ContainingType.IsExtension: true } member => member.ContainingType.ContainingNamespace,
+                    IMethodSymbol member when ExtensionBlocks.IsExtension(member.ContainingType) => member.ContainingType.ContainingNamespace,
                     INamedTypeSymbol type when !(name.Parent is QualifiedNameSyntax qualified && qualified.Right == name) &&
                                                !(name.Parent is MemberAccessExpressionSyntax access && access.Name == name) => type.ContainingNamespace,
                     _ => null,
@@ -769,7 +770,7 @@ internal static partial class ProgramConversion
                 }
             }
 
-            return [.. rewrites];
+            return ImmutableArray.CreateRange(rewrites);
         }
 
         /// <summary>What leaves the own methods that moving statements call: written into the program at the call, removed from the method.</summary>

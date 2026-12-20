@@ -2,6 +2,10 @@
 
 A modular monolith for ASP.NET Core — with no framework.
 
+> This README describes `master`. What is on nuget.org is described by the README of its
+> package and by the [changelog](CHANGELOG.md); what `master` has and the last release does not is
+> under its **Unreleased**.
+
 A module is an ordinary class library. It is activated by naming its assembly in
 `HOSTINGSTARTUPASSEMBLIES`. One image, any deployment topology, chosen by an environment variable
 rather than a rebuild. ASP.NET Core has had every mechanism for this for years; this package is
@@ -45,7 +49,9 @@ monolith:  { environment: { HOSTINGSTARTUPASSEMBLIES: "Orders.Entities;Customers
 dotnet add package FusionModules
 ```
 
-That is the whole dependency. The analyzers come with it. `net8.0`, `net10.0` and `net11.0`.
+That is the whole dependency. The analyzers come with it. `net8.0`, `net10.0` and `net11.0`, built
+with the .NET SDK 8.0.100 or later; what each package runs on is in
+[docs/compatibility.md](docs/compatibility.md).
 
 A host whose one EF Core context is composed from its modules' entity configurations can also take
 `FusionModules.EntityFrameworkCore` — `UseModules` on the context's options,
@@ -206,7 +212,9 @@ These are previews. The numbers are the numbers for the inventory they were take
 they do not promise is in the Known limits of [docs/evaluate.md](docs/evaluate.md#known-limits);
 read them before you move code.
 
-### `dotnet modules modularize` (preview)
+### `dotnet modules modularize` (preview, unreleased)
+
+Not in 0.7.0: the installed tool answers "Unknown command" until the next release.
 
 `evaluate` says how the code is laid out; `modularize` says what modules it could have and how to
 get there. It builds them from the features the entries serve — a type one feature reaches is that
@@ -406,4 +414,4 @@ Extracted from the DotNext talk *Modularity without Microservices*
 
 ## License
 
-MIT
+[MIT](LICENSE). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md); security: [SECURITY.md](SECURITY.md).
