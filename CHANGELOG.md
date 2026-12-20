@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-20
+
 ### Added
 
 - `dotnet modules baseline create` and `dotnet modules check` ([docs/check.md](docs/check.md)): the
