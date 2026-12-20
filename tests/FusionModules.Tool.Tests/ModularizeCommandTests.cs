@@ -101,7 +101,7 @@ public class ModularizeCommandTests
         await Assert.That(second).IsEqualTo(first);
         using var json = System.Text.Json.JsonDocument.Parse(first.Json);
         await Assert.That(json.RootElement.GetProperty("kind").GetString()).IsEqualTo("modularize");
-        await Assert.That(json.RootElement.GetProperty("schemaVersion").GetInt32()).IsEqualTo(1);
+        await Assert.That(json.RootElement.GetProperty("schemaVersion").GetInt32()).IsEqualTo(2);
         await Assert.That(json.RootElement.GetProperty("phase1").GetProperty("kind").GetString()).IsEqualTo("one-host-without-modules");
         await Assert.That(first.Md).Contains("## Phase 2: the variants");
         await Assert.That(first.Md).Contains("| now-projects");

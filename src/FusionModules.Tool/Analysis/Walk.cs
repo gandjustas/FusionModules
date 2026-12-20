@@ -265,6 +265,12 @@ internal sealed class Reach
 
     public int ResolvedToAll { get; init; }
 
+    /// <summary>
+    /// The abstract members whose calls went to every implementation of two or more, with how many: the container did not say which
+    /// (no inventory, or a service it does not register), so the walk took them all — where a report is uncertain.
+    /// </summary>
+    public Dictionary<int, int> Uncertain { get; init; } = [];
+
     /// <summary>What every entry reaches together.</summary>
     public static Reach Walk(CodeGraph graph, IReadOnlyDictionary<string, HashSet<string>>? services, Action<string>? log = null) =>
         new Walker(graph, services).Run(EntryNodes(graph), log);
@@ -307,6 +313,7 @@ internal sealed class Walker
         var queue = new Queue<int>();
         var visited = new List<int>();
         var (byContainer, toAll) = (0, 0);
+        var uncertain = new Dictionary<int, int>();
 
         void Visit(int node)
         {
@@ -348,6 +355,11 @@ internal sealed class Walker
             }
 
             toAll++;
+            if (implementations.Select(i => i.Type).Distinct().Count() > 1)
+            {
+                uncertain[member] = implementations.Select(i => i.Type).Distinct().Count();
+            }
+
             log?.Invoke($"  {graph[member].Name} → {string.Join(", ", implementations.Select(r => graph[r.Type].Name))} (every implementation)");
             return implementations;
         }
@@ -403,6 +415,6 @@ internal sealed class Walker
             }
         }
 
-        return new Reach { Reached = reached, Visited = visited, Links = links, Entries = entries, Dispatch = dispatch, ResolvedByContainer = byContainer, ResolvedToAll = toAll };
+        return new Reach { Reached = reached, Visited = visited, Links = links, Entries = entries, Dispatch = dispatch, ResolvedByContainer = byContainer, ResolvedToAll = toAll, Uncertain = uncertain };
     }
 }

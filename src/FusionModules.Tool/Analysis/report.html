@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>dotnet modules {{kind}}</title>
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --panel: #f6f8fa;
+  --accent: #0969da; --bad: #cf222e; --warn: #9a6700; --good: #1a7f37;
+  --vertical: #0969da; --horizontal: #8250df; --library: #59636e; --host: #9a6700;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --panel: #151b23;
+    --accent: #4493f8; --bad: #f85149; --warn: #d29922; --good: #3fb950;
+    --vertical: #4493f8; --horizontal: #ab7df8; --library: #9198a1; --host: #d29922; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
+header { padding: 16px 24px 0; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 24px 0 8px; }
+h3 { font-size: 14px; margin: 16px 0 4px; }
+.sub { color: var(--muted); margin-bottom: 8px; }
+nav { display: flex; gap: 4px; flex-wrap: wrap; }
+nav button { border: 0; background: none; color: var(--muted); padding: 8px 12px; cursor: pointer; font: inherit; border-bottom: 2px solid transparent; }
+nav button.on { color: var(--fg); border-bottom-color: var(--accent); }
+main { padding: 16px 24px 48px; max-width: 1400px; }
+footer { padding: 16px 24px; color: var(--muted); border-top: 1px solid var(--line); }
+table { border-collapse: collapse; margin: 8px 0; }
+th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+th { background: var(--panel); cursor: pointer; white-space: nowrap; }
+td.n { text-align: right; font-variant-numeric: tabular-nums; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.card { border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; margin: 8px 0; background: var(--panel); }
+.finding { margin: 8px 0 12px; }
+.finding .do { margin-top: 2px; }
+.finding ul { margin: 4px 0; }
+.badge { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); margin-right: 4px; }
+.bad { color: var(--bad); } .warn { color: var(--warn); } .good { color: var(--good); } .muted { color: var(--muted); }
+.first { border-left: 4px solid var(--accent); }
+.row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+select, input { font: inherit; padding: 4px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
+svg text { fill: var(--fg); font: 11px system-ui, sans-serif; }
+svg .edge { stroke: var(--muted); fill: none; }
+svg .edge.cycle { stroke: var(--bad); }
+svg .node rect { fill: var(--panel); stroke: var(--line); }
+svg .node.cycle rect { stroke: var(--bad); stroke-width: 2; }
+svg .node.on rect { stroke: var(--accent); stroke-width: 2; }
+.matrix td { width: 22px; height: 22px; padding: 0; text-align: center; font-size: 10px; }
+.matrix td.back { background: color-mix(in srgb, var(--bad) 35%, transparent); }
+.matrix td.fwd { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.matrix th.r { text-align: right; cursor: default; }
+.matrix th.c { writing-mode: vertical-rl; transform: rotate(180deg); cursor: default; }
+details { margin: 4px 0; }
+summary { cursor: pointer; }
+.empty { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="sub" id="subtitle"></div>
+  <nav id="tabs"></nav>
+</header>
+<main id="view"></main>
+<footer>Made by <code>dotnet modules {{kind}}</code>. This page loads nothing: the report is inside it, and it can be opened from a file or a zip.</footer>
+<script id="report" type="application/json">/*REPORT*/null</script>
+<script>
+"use strict";
+const R = JSON.parse(document.getElementById("report").textContent);
+
+// ---- helpers: elements built as nodes, never as markup, so no text of the report is read as HTML ----
+function h(tag, attrs, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "onclick" || k === "onchange" || k === "oninput") e[k] = v; else e.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const c of children.flat(Infinity)) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : String(c));
+  return e;
+}
+// The children of an element, replaced: lists flattened, nothing for null.
+const put = (el, ...children) => el.replaceChildren(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
+const NS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, ...children) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) e.setAttribute(k, String(v));
+  for (const c of children.flat(Infinity)) if (c !== null && c !== undefined) e.append(c instanceof Node ? c : String(c));
+  return e;
+}
+const pct = v => v === null || v === undefined ? "–" : (v * 100).toFixed(1) + " %";
+const num = v => v === null || v === undefined ? "–" : (Number.isInteger(v) ? String(v) : Number(v).toFixed(2));
+const short = name => { const g = name.indexOf("<"); const base = g < 0 ? name : name.slice(0, g); const d = base.lastIndexOf("."); return d < 0 ? name : name.slice(d + 1); };
+
+// A table whose columns sort on a click: rows are arrays of [display, sortValue] or plain values.
+function table(headers, rows, opts) {
+  opts = opts || {};
+  const body = h("tbody");
+  let order = { col: -1, dir: 1 };
+  const value = c => Array.isArray(c) ? c[1] : c;
+  const display = c => Array.isArray(c) ? c[0] : c;
+  const fill = () => {
+    body.replaceChildren(...rows.map(r => h("tr", {}, r.map((c, i) => {
+      const v = value(c);
+      return h("td", { class: typeof v === "number" ? "n" : null }, display(c) instanceof Node ? display(c) : String(display(c) ?? ""));
+    }))));
+  };
+  const head = h("tr", {}, headers.map((t, i) => h("th", { onclick: () => {
+    order = { col: i, dir: order.col === i ? -order.dir : 1 };
+    rows.sort((a, b) => { const x = value(a[i]), y = value(b[i]); return (x > y ? 1 : x < y ? -1 : 0) * order.dir; });
+    fill();
+  } }, t)));
+  fill();
+  return h("table", { class: opts.class }, h("thead", {}, head), body);
+}
+
+function summary(sm) {
+  if (!sm) return h("p", { class: "empty" }, "This report has no summary (an earlier version of the tool).");
+  return h("div", {},
+    h("p", {}, sm.size),
+    sm.findings.length === 0 ? h("p", { class: "empty" }, "Nothing stands out.") : null,
+    h("ol", {}, sm.findings.map(f => h("li", { class: "finding" },
+      h("span", { class: "badge" }, f.kind), " ", f.text,
+      f.do ? h("div", { class: "do" }, h("b", {}, "Do: "), f.do) : null,
+      f.evidence && f.evidence.length ? h("ul", {}, f.evidence.map(e => h("li", {}, h("code", {}, e)))) : null))),
+    sm.firstStep ? h("div", { class: "card first" }, h("b", {}, "First step: "), sm.firstStep.text,
+      sm.firstStep.command ? h("pre", { class: "mono" }, sm.firstStep.command) : null) : null);
+}
+
+// Strongly connected components (Tarjan) over named nodes: a map name → component, and the components of more than one.
+function components(names, edges) {
+  const next = new Map(names.map(n => [n, []]));
+  for (const e of edges) if (next.has(e.from) && next.has(e.to) && e.from !== e.to) next.get(e.from).push(e.to);
+  let index = 0; const idx = new Map(), low = new Map(), on = new Set(), stack = [], comp = new Map(); let count = 0;
+  const visit = v => {
+    idx.set(v, index); low.set(v, index); index++; stack.push(v); on.add(v);
+    for (const w of next.get(v)) {
+      if (!idx.has(w)) { visit(w); low.set(v, Math.min(low.get(v), low.get(w))); }
+      else if (on.has(w)) low.set(v, Math.min(low.get(v), idx.get(w)));
+    }
+    if (low.get(v) === idx.get(v)) { let w; do { w = stack.pop(); on.delete(w); comp.set(w, count); } while (w !== v); count++; }
+  };
+  for (const n of names) if (!idx.has(n)) visit(n);
+  const sizes = new Map(); for (const c of comp.values()) sizes.set(c, (sizes.get(c) || 0) + 1);
+  return { comp, cyclic: n => sizes.get(comp.get(n)) > 1 };
+}
+
+// Layers: a node is drawn above what it depends on; the members of one cycle share a layer.
+function layers(names, edges) {
+  const { comp, cyclic } = components(names, edges);
+  const depth = new Map(names.map(n => [n, 0]));
+  for (let pass = 0; pass < names.length; pass++) {
+    let changed = false;
+    for (const e of edges) {
+      if (!depth.has(e.from) || !depth.has(e.to) || comp.get(e.from) === comp.get(e.to)) continue;
+      const d = depth.get(e.from) + 1;
+      if (depth.get(e.to) < d) { depth.set(e.to, d); changed = true; }
+    }
+    if (!changed) break;
+  }
+  return { depth, cyclic, comp };
+}
+
+// A layered graph: boxes in rows by layer, arrows from dependent to dependency; a cycle is red.
+function graph(names, edges, opts) {
+  opts = opts || {};
+  const { depth, cyclic, comp } = layers(names, edges);
+  // A layer wider than six boxes wraps onto more rows, so the page stays readable at any count.
+  const layered = [];
+  for (const n of names) { const d = depth.get(n); (layered[d] = layered[d] || []).push(n); }
+  const rows = [];
+  for (const r of layered) { if (!r) continue; r.sort(); for (let i = 0; i < r.length; i += 6) rows.push(r.slice(i, i + 6)); }
+  const W = 160, H = 30, GX = 20, GY = 56;
+  const width = Math.max(...rows.map(r => r ? r.length : 0), 1) * (W + GX) + GX;
+  const pos = new Map();
+  rows.forEach((r, y) => (r || []).forEach((n, x) => {
+    const offset = (width - r.length * (W + GX) + GX) / 2;
+    pos.set(n, { x: offset + x * (W + GX), y: GX + y * (H + GY) });
+  }));
+  const height = rows.length * (H + GY) + GX;
+  const svgEl = s("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img" },
+    s("defs", {}, s("marker", { id: "arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" },
+      s("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "currentColor" }))));
+  const max = Math.max(1, ...edges.map(e => e.links || 1));
+  for (const e of edges) {
+    const a = pos.get(e.from), b = pos.get(e.to);
+    if (!a || !b) continue;
+    const inCycle = comp.get(e.from) === comp.get(e.to);
+    const x1 = a.x + W / 2, y1 = a.y + H, x2 = b.x + W / 2, y2 = b.y;
+    const sameRow = a.y === b.y;
+    const d = sameRow ? `M ${x1} ${a.y + H} C ${x1} ${a.y + H + 30}, ${x2} ${b.y + H + 30}, ${x2} ${b.y + H}` : `M ${x1} ${y1} L ${x2} ${y2}`;
+    const path = s("path", { class: "edge" + (inCycle ? " cycle" : ""), d, "stroke-width": 1 + 3 * (e.links || 1) / max, "marker-end": "url(#arrow)", style: inCycle ? "color: var(--bad)" : "color: var(--muted)" },
+      s("title", {}, `${e.from} → ${e.to}: ${e.links ?? ""} link(s)${e.back ? `, ${e.back} back` : ""}`));
+    svgEl.append(path);
+  }
+  for (const n of names) {
+    const p = pos.get(n);
+    const g = s("g", { class: "node" + (cyclic(n) ? " cycle" : "") + (opts.selected === n ? " on" : ""), transform: `translate(${p.x},${p.y})`, style: opts.onclick ? "cursor: pointer" : null },
+      s("rect", { width: W, height: H, rx: 4, style: opts.color ? `fill: ${opts.color(n)}` : null }),
+      s("text", { x: 6, y: 19 }, n.length > 26 ? n.slice(0, 25) + "…" : n),
+      s("title", {}, opts.title ? opts.title(n) : n));
+    if (opts.onclick) g.addEventListener("click", () => opts.onclick(n));
+    svgEl.append(g);
+  }
+  return h("div", { style: "overflow: auto; border: 1px solid var(--line); border-radius: 6px" }, svgEl);
+}
+
+// A dependency structure matrix: the row uses the column; ordered by layer, a use below the diagonal is a cycle.
+function matrix(names, edges) {
+  const { depth } = layers(names, edges);
+  const order = [...names].sort((a, b) => depth.get(a) - depth.get(b) || a.localeCompare(b));
+  const at = new Map(order.map((n, i) => [n, i]));
+  const links = new Map(edges.map(e => [e.from + "\u0000" + e.to, e.links || 1]));
+  return h("div", { style: "overflow: auto" }, h("table", { class: "matrix" },
+    h("tr", {}, h("th", {}), order.map((n, j) => h("th", { class: "c", title: n }, String(j + 1)))),
+    order.map((r, i) => h("tr", {}, h("th", { class: "r", title: r }, `${i + 1}. ${r}`), order.map((c, j) => {
+      const v = links.get(r + "\u0000" + c);
+      return h("td", { class: v ? (j < i ? "back" : "fwd") : null, title: v ? `${r} uses ${c}: ${v} link(s)` : null }, v ? String(v) : (i === j ? "·" : ""));
+    })))));
+}
+
+// ---- evaluate ----
+function evaluateViews() {
+  const projects = (R.projects || []).filter(p => p.node);
+  const names = projects.map(p => p.name);
+  const levelProjects = (R.levels || []).find(l => l.level === "projects");
+  const edges = levelProjects && levelProjects.dependencies
+    ? levelProjects.dependencies.map(d => ({ from: d.from, to: d.to, links: d.links, back: d.back }))
+    : projects.flatMap(p => p.references.filter(r => names.includes(r)).map(r => ({ from: p.name, to: r })));
+  const views = {
+    "Overview": () => h("div", {},
+      h("h2", {}, "Summary"), summary(R.summary),
+      h("h2", {}, "Levels"),
+      R.totals.propagationCost !== undefined && R.totals.propagationCost !== null ? h("p", {}, `Propagation cost: ${pct(R.totals.propagationCost)} of the pairs of the ${R.totals.propagationTypes} types reached.`) : null,
+      table(["Level", "Modules", "Coupling", "TCC", "LCC", "Cohesive links", "Dependencies", "Cycles", "Modularity", "MQ"],
+        (R.levels || []).map(l => { const p = l.profile; return [l.level, p.modules, [pct(p.coupling), p.coupling], [num(p.tcc), p.tcc ?? -1], [num(p.lcc), p.lcc ?? -1], [pct(p.cohesiveLinks), p.cohesiveLinks], p.dependencies, p.cycles, [num(p.modularity), p.modularity], [num(p.mq), p.mq]]; })),
+      h("h2", {}, "Inventory"),
+      h("p", {}, R.inventory.source === "none" ? "No inventory: the source alone." : `${R.inventory.source}: ${R.inventory.resolvedByContainer} abstract calls resolved to what the container registers, ${R.inventory.resolvedToAll} to every implementation.`),
+      R.inventory.hosts.length ? table(["Host", "Project", "Inventory"], R.inventory.hosts.map(x => [x.service, x.project, x.state])) : null),
+    "Dependencies": () => {
+      const box = h("div");
+      const draw = sel => put(box, 
+        h("p", {}, "Projects by layer: each uses the ones below it. Red: projects that use each other in a cycle. An arrow's width is its links; hover for the count. Click a project for the radius of a change to it."),
+        graph(names, edges, { selected: sel, onclick: n => { draw(n); }, title: n => { const r = (R.radius?.projects || []).find(x => x.project === n); return r ? `${n}: ${r.dependentsTotal} dependents, ${r.testsTotal} test projects` : n; } }),
+        sel ? impact(sel) : "");
+      draw(null);
+      return box;
+    },
+    "Matrix": () => h("div", {}, h("p", {}, "The row uses the column; ordered by layer, so a mark below the diagonal (red) is a use that closes a cycle."), matrix(names, edges)),
+    "Change impact": () => {
+      const box = h("div");
+      const pick = h("select", { onchange: () => put(box, impact(pick.value)) }, names.map(n => h("option", { value: n }, n)));
+      return h("div", {}, h("p", {}, "What a change to a project rebuilds, by distance over the references, and which tests reach it."), pick, box, (box.append(impact(names[0] || "")), null));
+    },
+    "References": () => {
+      const u = R.underused;
+      if (!u) return h("p", { class: "empty" }, "Not measured in this evaluation.");
+      return h("div", {},
+        h("p", {}, `${u.totals.references} references; median share of the visible types named: ${pct(u.totals.medianShare)}; ${u.totals.unused} unused, ${u.totals.below} under ${pct(u.totals.threshold)}.`),
+        table(["From", "To", "Status", "Types named", "Visible", "Share", "For"], u.references.map(r => [r.from, r.to, r.status + (r.wiring ? " (wiring)" : ""), r.used, r.visible, [pct(r.share), r.share ?? 2], (r.usedTypes || []).map(short).join(", ")])),
+        h("h2", {}, "Types the most projects name"),
+        u.shared && u.shared.length ? table(["Type", "Project", "File", "Named by", "Static"], u.shared.map(x => [x.type, x.project, x.file, [x.namedBy.join(", "), x.namedBy.length], x.static ? "yes" : ""])) : h("p", { class: "empty" }, "None named by three projects or more."));
+    },
+    "Cycles": () => {
+      const levels = (R.levels || []).filter(l => l.cycleLinks);
+      const kept = (R.cut && R.cut.keptWhole) || [];
+      return h("div", {},
+        levels.length === 0 ? h("p", { class: "good" }, "No level of the tree has modules in a cycle.") : null,
+        levels.map(l => h("div", {}, h("h3", {}, `${l.level}: ${l.cycleLinks.links.length} link(s) to take out, ${l.cycleLinks.weight} of the ${l.cycleLinks.between} between the parts`),
+          table(["From", "To", "Weight", "Places"], l.cycleLinks.links.map(c => [c.from, c.to, c.weight, (c.places || []).slice(0, 3).join(", ")])))),
+        h("h2", {}, "Kept whole for a cycle"),
+        kept.length ? table(["Node", "Parts in the cycle", "Links holding it"], kept.map(k => [k.node, k.cycle.join(", "), k.cycleLinks ? k.cycleLinks.links.map(c => `${c.from} → ${c.to}`).join("; ") : ""])) : h("p", { class: "empty" }, "None."));
+    },
+    "Entries": () => {
+      const list = (R.entries && R.entries.list) || [];
+      const box = h("div");
+      const filter = h("input", { placeholder: "filter", oninput: () => draw() });
+      const draw = () => { const q = filter.value.toLowerCase(); put(box, table(["Kind", "Name", "Project", "File"], list.filter(e => !q || (e.name + e.project + e.kind).toLowerCase().includes(q)).map(e => [e.kind, e.name, e.project, e.line ? `${e.file}:${e.line}` : e.file]))); };
+      draw();
+      return h("div", {}, h("p", {}, Object.entries(R.entries.byKind).map(([k, v]) => `${v} ${k}`).join(", ")), filter, box);
+    },
+  };
+  if (R.comparison) views["Before / after"] = () => comparison(R.comparison);
+  return views;
+}
+
+function impact(project) {
+  if (!project) return h("p", { class: "empty" }, "No project.");
+  const dependents = new Map();
+  for (const p of R.projects || []) for (const r of p.references) { if (!dependents.has(r)) dependents.set(r, []); dependents.get(r).push(p.name); }
+  const distance = new Map([[project, 0]]); const queue = [project];
+  while (queue.length) { const c = queue.shift(); for (const d of dependents.get(c) || []) if (!distance.has(d)) { distance.set(d, distance.get(c) + 1); queue.push(d); } }
+  const byDistance = new Map();
+  for (const [n, d] of distance) if (d > 0) { if (!byDistance.has(d)) byDistance.set(d, []); byDistance.get(d).push(n); }
+  const r = (R.radius?.projects || []).find(x => x.project === project);
+  return h("div", { class: "card" }, h("h3", {}, `A change to ${project}`),
+    byDistance.size === 0 ? h("p", {}, "No other project depends on it.") : h("ul", {}, [...byDistance.entries()].sort((a, b) => a[0] - b[0]).map(([d, list]) => h("li", {}, `at distance ${d}: ${list.sort().join(", ")}`))),
+    r ? h("p", {}, `${r.dependentsTotal} dependents in all; ${r.testsTotal} test project(s) reach it` + (r.nearestTest !== undefined && r.nearestTest !== null ? `, the nearest at distance ${r.nearestTest}.` : "; none does.")) : null);
+}
+
+function comparison(c) {
+  const rows = (name, b, a) => [name, b.modules, a.modules, [pct(b.coupling), b.coupling], [pct(a.coupling), a.coupling], [pct(b.cohesiveLinks), b.cohesiveLinks], [pct(a.cohesiveLinks), a.cohesiveLinks], b.cycles, a.cycles];
+  return h("div", {},
+    h("p", {}, `${c.before.label || c.before.commit || "before"} → ${c.after.label || c.after.commit || "after"}`),
+    table(["", "Modules before", "after", "Coupling before", "after", "Cohesive links before", "after", "Cycles before", "after"],
+      [rows("projects", c.projectsBefore, c.projectsAfter), rows("cut", c.cutBefore, c.cutAfter)]),
+    table(["", "Before", "After"], [["types", c.totalsBefore.types, c.totalsAfter.types], ["members", c.totalsBefore.members, c.totalsAfter.members], ["links", c.totalsBefore.links, c.totalsAfter.links]]));
+}
+
+// ---- modularize ----
+function modularizeViews() {
+  const variants = R.variants || [];
+  const withReasons = variants.filter(v => v.modules.some(m => m.reasons));
+  let current = R.chosen || (withReasons[0] && withReasons[0].id) || (variants[0] && variants[0].id);
+  const kindColor = k => `var(--${k === "horizontal-module" ? "horizontal" : k})`;
+  return {
+    "Overview": () => {
+      const p = R.phase1;
+      return h("div", {},
+        h("h2", {}, "Summary"), summary(R.summary),
+        h("h2", {}, "Phase 1: one host"),
+        h("p", {}, `Kind: ${p.kind} — programs ${p.programs.join(", ") || "none"}; modules ${p.modules.join(", ") || "none"}${p.clients.length ? "; clients " + p.clients.join(", ") : ""}.`),
+        p.topology ? h("p", {}, `One host: ${p.topology.failsStartup ? "fails at startup" : "starts"} — ${(p.topology.counts || []).join(", ")}`) : null,
+        p.path.length ? h("ol", {}, p.path.map(x => h("li", {}, h("code", {}, x.command), h("ul", {}, x.expect.map(e => h("li", {}, e)))))) : h("p", {}, "Nothing to do before phase 2."),
+        R.decisions.length ? h("div", {}, h("h2", {}, "Yours to decide"), h("ul", {}, R.decisions.map(d => h("li", {}, d)))) : null,
+        R.notes.length ? h("div", {}, h("h2", {}, "Notes"), h("ul", {}, R.notes.map(d => h("li", {}, d)))) : null);
+    },
+    "Variants": () => {
+      const axes = R.axes;
+      const W = 520, H = 320, P = 40;
+      const xs = variants.map(v => v.values.moved ?? 0), ys = variants.map(v => v.values.contractWork ?? 0);
+      const mx = Math.max(1, ...xs), my = Math.max(1, ...ys);
+      const plot = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` },
+        s("line", { x1: P, y1: H - P, x2: W - 10, y2: H - P, stroke: "currentColor" }), s("line", { x1: P, y1: 10, x2: P, y2: H - P, stroke: "currentColor" }),
+        s("text", { x: W / 2, y: H - 8 }, "types moved →"), s("text", { x: 4, y: 20 }, "contract work ↑"),
+        variants.map(v => s("circle", { cx: P + (W - P - 20) * (v.values.moved ?? 0) / mx, cy: H - P - (H - P - 20) * (v.values.contractWork ?? 0) / my, r: 3 + Math.sqrt(v.modules.length),
+          fill: v.id === R.chosen ? "var(--accent)" : v.onFront ? "var(--good)" : "var(--muted)", "fill-opacity": 0.6 }, s("title", {}, `${v.id}: ${v.modules.length} modules`))));
+      return h("div", {},
+        h("p", {}, "Every variant measured. Green: on the front — no other is as good on every axis and better on one. Blue: the variant the steps are for."),
+        plot,
+        table(["Variant", "Family", "Modules", ...axes.map(a => a.name), "Front", "Shared entities"],
+          variants.map(v => [v.id + (v.id === R.chosen ? " ←" : ""), v.family, v.modules.filter(m => m.kind !== "host").length, ...axes.map(a => [a.id === "verticalShare" ? pct(v.values[a.id]) : num(v.values[a.id]), v.values[a.id] ?? -1]), v.onFront ? "●" : "", v.checks.sharedEntities ?? 0])));
+    },
+    "Modules": () => {
+      const box = h("div");
+      const pick = h("select", { onchange: () => { current = pick.value; draw(); } }, withReasons.map(v => h("option", { value: v.id, selected: v.id === current }, v.id + (v.id === R.chosen ? " (chosen)" : ""))));
+      const draw = () => {
+        const v = variants.find(x => x.id === current);
+        if (!v) { put(box, h("p", { class: "empty" }, "No variant with its modules' reasons.")); return; }
+        const mods = v.modules;
+        const names = mods.map(m => m.proposed);
+        const edges = mods.flatMap(m => Object.entries(m.dependsOn || {}).map(([to, n]) => ({ from: m.proposed, to, links: n })));
+        put(box, 
+          h("p", {}, v.how + ". ", h("span", { class: "badge", style: "color: var(--vertical)" }, "vertical"), h("span", { class: "badge", style: "color: var(--horizontal)" }, "horizontal"), h("span", { class: "badge", style: "color: var(--library)" }, "library"), h("span", { class: "badge", style: "color: var(--host)" }, "host")),
+          graph(names, edges, { color: n => `color-mix(in srgb, ${kindColor(mods.find(m => m.proposed === n).kind)} 25%, var(--panel))`, title: n => { const m = mods.find(x => x.proposed === n); return `${n}: ${m.kind}, ${m.types} types, ${m.entries} entries`; } }),
+          mods.slice().sort((a, b) => (a.kind === "host") - (b.kind === "host") || b.types - a.types).map(m => moduleCard(m)));
+      };
+      draw();
+      return h("div", {}, h("p", {}, "The proposed modules of a variant, each with its reasons: what is its own, what it shares and with whom, what needs a contract, and where the code shows it."), pick, box);
+    },
+    "Steps": () => R.steps.length === 0 ? h("p", { class: "empty" }, R.chosen ? "No steps." : "No variant is chosen yet: the steps come after phase 1, or with --variant.") : h("div", {},
+      R.steps.map(st => h("details", { open: st.order === 1 }, h("summary", {}, h("b", {}, `${st.order}. ${st.title}`)),
+        h("p", {}, st.why + "."),
+        h("ul", {}, st.edits.map(e => h("li", {}, h("span", { class: "badge" }, e.do), " ", [e.type, e.project && e.file ? `${e.project}/${e.file}` : e.file || e.project, e.to ? "→ " + e.to : null, e.text, e.why ? "— " + e.why : null].filter(Boolean).join(" ")))),
+        st.unknown.length ? h("p", { class: "warn" }, "Unknown: " + st.unknown.join("; ")) : null,
+        h("p", { class: "muted" }, "Verify: " + st.verify.commands.join("; ") + " — " + st.verify.expect.join("; "))))),
+  };
+}
+
+function moduleCard(m) {
+  const r = m.reasons;
+  return h("div", { class: "card" },
+    h("h3", {}, m.proposed, " ", h("span", { class: "badge" }, m.kind), m.home ? h("span", { class: "badge" }, "home " + m.home) : h("span", { class: "badge" }, "new project")),
+    h("p", {}, `${m.types} types, ${m.entries} entries` + (m.entities.length ? `; entities ${m.entities.map(short).join(", ")}` : "")),
+    r ? h("div", {},
+      h("p", {}, r.why.charAt(0).toUpperCase() + r.why.slice(1) + "."),
+      r.sharedTotal ? h("details", {}, h("summary", {}, `Shared with other modules: ${r.sharedTotal} type(s)`), h("ul", {}, r.shared.map(x => h("li", {}, h("code", {}, short(x.type)), ` with ${x.with.join(", ")} — `, h("code", {}, x.place))))) : null,
+      r.contracts.length ? h("details", { open: r.contracts.some(c => c.work !== "reference") }, h("summary", {}, `Depends on ${r.contracts.length} module(s)`),
+        h("ul", {}, r.contracts.map(c => h("li", {}, h("span", { class: "badge " + (c.work === "reference" ? "" : "warn") }, c.work), ` ${c.to}: ${c.typesTotal} type(s) — ${c.types.map(short).join(", ")}`, c.place ? h("div", { class: "muted" }, "e.g. ", h("code", {}, c.place)) : null)))) : null,
+      r.cycle.length ? h("p", { class: "bad" }, "In a cycle with " + r.cycle.join(", ") + " after the contract work.") : null,
+      r.entries.length ? h("details", {}, h("summary", {}, `Entries (${m.entries})`), h("ul", {}, r.entries.map(e => h("li", {}, h("code", {}, e))))) : null,
+      r.uncertain ? h("p", { class: "warn" }, `Uncertain: ${r.uncertain.calls} call(s) to its abstractions went to every implementation — ${r.uncertain.examples.join("; ")}`) : null)
+      : h("p", { class: "empty" }, "No reasons kept for this variant (the JSON keeps them for the variants shown and the one chosen)."));
+}
+
+// ---- the page ----
+const views = R.kind === "modularize" ? modularizeViews() : evaluateViews();
+document.getElementById("title").textContent = R.kind === "modularize" ? `modularize${R.label ? " — " + R.label : ""}` : `Evaluation${R.step && R.step.label ? " — " + R.step.label : ""}`;
+document.getElementById("subtitle").textContent = [R.input, R.tool, R.step && R.step.commit ? "commit " + R.step.commit : null, R.generatedAtUtc].filter(Boolean).join(" · ");
+const tabs = document.getElementById("tabs"), view = document.getElementById("view");
+const show = name => {
+  for (const b of tabs.children) b.classList.toggle("on", b.textContent === name);
+  view.replaceChildren(views[name]());
+  if (location.hash !== "#" + encodeURIComponent(name)) history.replaceState(null, "", "#" + encodeURIComponent(name));
+};
+for (const name of Object.keys(views)) tabs.append(h("button", { onclick: () => show(name) }, name));
+show(views[decodeURIComponent(location.hash.slice(1))] ? decodeURIComponent(location.hash.slice(1)) : "Overview");
+</script>
+</body>
+</html>

@@ -1,0 +1,166 @@
+using System.Globalization;
+
+namespace FusionModules.Tool;
+
+/// <summary>
+/// The summary of an evaluation, from its own document and nothing else: what a first-time reader should change, said before the
+/// metrics. The findings are those a person acts on — cycles between projects, references that name nothing or one type, types many
+/// projects name, how far a change travels — each with the places it shows at, and the cheapest safe one is the first step.
+/// </summary>
+internal static class EvaluateSummary
+{
+    private const int MaxFindings = 5;
+
+    public static ReportSummary Of(EvaluateDocument document)
+    {
+        var totals = document.Totals;
+        var entries = document.Entries.ByKind.Values.Sum();
+        var summary = new ReportSummary
+        {
+            Size = $"{Plural(totals.Projects, "project")}, {Plural(totals.Types, "type")} reached from {Plural(entries, "entry", "entries")}"
+                + (document.Inventory.Hosts.Count > 0 ? $", {Plural(document.Inventory.Hosts.Count, "host")} probed" : "")
+                + (document.Inventory.Source == "none" ? " (no inventory: the source alone)" : "")
+                + ".",
+        };
+
+        var candidates = new List<(int Rank, Finding Finding)>();
+        var projects = document.Levels.FirstOrDefault(l => l.Level == "projects");
+        if (projects?.CycleLinks is { Links.Count: > 0 } projectCycle)
+        {
+            var parts = projectCycle.Links.SelectMany(l => new[] { l.From, l.To }).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            candidates.Add((0, new Finding
+            {
+                Kind = "project-cycle",
+                Text = $"Projects use each other in a cycle: {string.Join(", ", parts.Take(6))}{(parts.Count > 6 ? ", …" : "")}. None of them can be built, tested or moved into a module without the others.",
+                Do = $"take out the {Plural(projectCycle.Links.Count, "link")} that hold it — {projectCycle.Weight} of the {projectCycle.Between} between its parts: invert the dependency behind an interface, or move the type used to the project that uses it.",
+                Evidence = [.. CycleEvidence(projectCycle)],
+            }));
+        }
+
+        if (document.Underused is { } usage)
+        {
+            var unused = usage.References.Where(r => r.Status == "unused").ToList();
+            if (unused.Count > 0)
+            {
+                candidates.Add((1, new Finding
+                {
+                    Kind = "unused-reference",
+                    Text = $"{Plural(unused.Count, "project reference")} name{(unused.Count == 1 ? "s" : "")} no type of the project referenced and bring{(unused.Count == 1 ? "s" : "")} in nothing else that is used.",
+                    Do = "remove them: each one rebuilds a project for nothing, and makes the change radius wider than the code.",
+                    Evidence = [.. unused.Take(5).Select(r => $"{r.From} → {r.To}")],
+                }));
+            }
+
+            // A reference for one static class is the dependency's wiring (AddServiceDefaults, AddRabbitMqEventBus): by design, not a contract to extract.
+            var thin = usage.References.Where(r => r.Status == "used" && r.Used == 1 && r.Visible >= 4 && r.Wiring != true).ToList();
+            if (thin.Count > 0)
+            {
+                candidates.Add((2, new Finding
+                {
+                    Kind = "thin-reference",
+                    Text = $"{Plural(thin.Count, "project reference")} {(thin.Count == 1 ? "is" : "are")} there for one type of the project referenced{(thin.Count == 1 ? $" ({thin[0].Visible} visible)" : "")}.",
+                    Do = "move that type to a small contract project both can reference, or to the project that uses it — or keep the reference knowingly.",
+                    Evidence = [.. thin.Take(5).Select(r => $"{r.From} → {r.To}: {string.Join(", ", r.UsedTypes ?? [])} of {r.Visible}")],
+                }));
+            }
+
+            var threshold = Math.Max(3, (int)Math.Ceiling(totals.Projects * 0.25));
+            var shared = usage.Shared.Where(s => s.NamedBy.Count >= threshold && !s.Static).ToList();
+            if (shared.Count > 0)
+            {
+                candidates.Add((3, new Finding
+                {
+                    Kind = "shared-type",
+                    Text = $"{Plural(shared.Count, "type")} {(shared.Count == 1 ? "is" : "are")} named by {(shared.Count > 1 && shared[^1].NamedBy.Count != shared[0].NamedBy.Count ? $"{shared[^1].NamedBy.Count} to " : "")}{shared[0].NamedBy.Count} other projects: a change to {(shared.Count == 1 ? "it" : "one")} touches all of them.",
+                    Do = "treat them as contracts: keep them small and stable, in a project of their own, and add to them rather than change them.",
+                    Evidence = [.. shared.Take(5).Select(s => $"{Short(s.Type)} ({s.Project}/{s.File}) — {s.NamedBy.Count} projects")],
+                }));
+            }
+        }
+
+        if (document.Radius is { } radius)
+        {
+            var t = radius.Totals;
+            var wide = t.Projects > 0 && t.LargestRadius * 10 >= t.Projects * 3;
+            if (wide && t.LargestRadiusProject is { } largest)
+            {
+                var reached = radius.Projects.Where(p => p.DependentsTotal * 10 >= t.Projects * 3).Select(p => $"{p.Project}: {p.DependentsTotal} dependents, {p.TestsTotal} test projects").Take(5).ToList();
+                candidates.Add((4, new Finding
+                {
+                    Kind = "wide-radius",
+                    Text = $"A change to {largest} reaches {t.LargestRadius} of the {t.Projects} projects (the mean is {t.MeanRadius.ToString("0.0", CultureInfo.InvariantCulture)}).",
+                    Do = "keep what those projects take from it to the types they name (see the use of the references), and test it where it is rather than through its dependents.",
+                    Evidence = reached,
+                }));
+            }
+
+            if (t.TestProjects > 0 && t.WithoutTests > 0)
+            {
+                var untested = radius.Projects.Where(p => p.TestsTotal == 0).Select(p => p.Project).Take(5).ToList();
+                candidates.Add((6, new Finding
+                {
+                    Kind = "untested",
+                    Text = $"{Plural(t.WithoutTests, "project")} {(t.WithoutTests == 1 ? "is" : "are")} reached by no test project.",
+                    Do = "a step that moves their code has nothing to check it: add a test that reaches them first.",
+                    Evidence = untested,
+                }));
+            }
+        }
+
+        var folders = document.Levels.FirstOrDefault(l => l.Level.StartsWith("folders", StringComparison.Ordinal));
+        if (folders?.CycleLinks is { Links.Count: > 0 } folderCycle && projects?.CycleLinks is null)
+        {
+            var within = folderCycle.Links.Select(l => l.From.Split('/')[0]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            candidates.Add((5, new Finding
+            {
+                Kind = "folder-cycle",
+                Text = $"Inside {string.Join(", ", within.Take(5))}{(within.Count > 5 ? ", …" : "")}, folders use each other in cycles: such a project cannot be split along its folders as they are.",
+                Do = $"before cutting it, take out the links that hold the cycles — {Plural(folderCycle.Links.Count, "link")}, {folderCycle.Weight} of the {folderCycle.Between} between the folders, the heaviest first.",
+                Evidence = [.. CycleEvidence(folderCycle)],
+            }));
+        }
+
+        summary.Findings = [.. candidates.OrderBy(c => c.Rank).Take(MaxFindings).Select(c => c.Finding)];
+        summary.FirstStep = First(document, summary.Findings);
+        return summary;
+    }
+
+    /// <summary>The first step: the cheapest safe change among the findings, or the next command when none asks for one.</summary>
+    private static FirstStep First(EvaluateDocument document, List<Finding> findings)
+    {
+        foreach (var kind in new[] { "unused-reference", "project-cycle", "thin-reference", "folder-cycle" })
+        {
+            if (findings.FirstOrDefault(f => f.Kind == kind) is { } finding)
+            {
+                var subject = finding.Evidence.FirstOrDefault();
+                return kind switch
+                {
+                    "unused-reference" => new FirstStep { Text = $"remove the reference {subject}, build, and run the tests: it is the change that costs least and proves the rest of the report." },
+                    "project-cycle" => new FirstStep { Text = $"take out the lightest link of the cycle between projects, {subject}: a module cannot leave a cycle." },
+                    "thin-reference" => new FirstStep { Text = $"decide where the one type of {subject?.Split(':')[0]} belongs; then evaluate again with --compare." },
+                    _ => new FirstStep { Text = $"take out the heaviest link of the folders' cycles, {subject}, before any split along the folders." },
+                };
+            }
+        }
+
+        return new FirstStep
+        {
+            Text = "nothing here asks to be fixed first: see what modules the code could have, and the steps to them.",
+            Command = $"dotnet modules modularize {Path.GetFileName(document.Input)}",
+        };
+    }
+
+    private static IEnumerable<string> CycleEvidence(CycleBreakReport cycle) =>
+        cycle.Links.Take(3).Select(l => $"{l.From} → {l.To}, weight {l.Weight}" + (l.Places is { Count: > 0 } places ? $": {places[0]}" : ""));
+
+    /// <summary>A type's name without its namespace, type parameters kept.</summary>
+    private static string Short(string name)
+    {
+        var generic = name.IndexOf('<', StringComparison.Ordinal);
+        var dot = (generic < 0 ? name : name[..generic]).LastIndexOf('.');
+        return dot < 0 ? name : name[(dot + 1)..];
+    }
+
+    private static string Plural(int count, string one, string? many = null) =>
+        $"{count.ToString(CultureInfo.InvariantCulture)} {(count == 1 ? one : many ?? one + "s")}";
+}

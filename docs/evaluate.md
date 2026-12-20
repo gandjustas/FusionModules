@@ -488,8 +488,8 @@ dotnet modules evaluate [path] [options]
 | `--include-tests` | Read the test projects too. |
 | `--include <glob>`, `--exclude <glob>` | Read only, or leave out, the projects whose name or path matches. `*` and `?`. Repeatable. |
 | `--objective <pareto\|modularity\|mq>` | What the cut is the best by. Default `pareto`. |
-| `--format <md\|json>` | What to write. Repeatable. |
-| `-o`, `--output <file\|dir>` | A file for one format (`.md` or `.json`), or a directory for `evaluate.md` and `evaluate.json`. Without it, Markdown goes to standard output. A `--format` that is not the file's extension, and several formats without `-o`, are refused before the analysis runs. |
+| `--format <md\|json\|html>` | What to write. Repeatable. `html` is [one page](#the-html-report) with the report inside it. |
+| `-o`, `--output <file\|dir>` | A file for one format (`.md`, `.json` or `.html`), or a directory for `evaluate.md`, `evaluate.json` and, asked for, `evaluate.html`. Without it, Markdown goes to standard output. A `--format` that is not the file's extension, and several formats without `-o`, are refused before the analysis runs. |
 | `--detail <folders\|files\|types>` | How far down the Markdown shows the forest. Default `folders`. The JSON has every node. |
 | `--label <text>` | Name this evaluation: a step of a migration. |
 | `--compare <file\|dir>` | An earlier `evaluate.json`, or the directory that holds it: what changed since. |
@@ -509,16 +509,47 @@ Every [inventory option](inventory.md#usage) applies as well — `-c`, `-f`, `--
 
 ## The report
 
-Markdown, and JSON (`"kind": "evaluate"`, `"schemaVersion": 1`). The JSON's sections, which the
-Markdown follows:
+Markdown, JSON (`"kind": "evaluate"`, `"schemaVersion": 2`) and, asked for, HTML. The JSON's
+schema is [schemas/evaluate.schema.json](../schemas/evaluate.schema.json): it is made from the report's
+types, and the tests check the reports they make against it. A field is added within a version; one
+removed or renamed takes the next. `--compare` still reads a report of version 1.
+
+### The summary
+
+The report opens with it, and with `-o` the console prints it too: the solution's size, then at
+most five findings, each in plain words with what to do and the evidence — the references or types,
+with their files. In order: projects in a cycle; a reference that names nothing; a reference there
+for one type of many (a reference whose types are all static, a `UseX()` wiring call, is not one);
+types named by a quarter of the projects or more (static classes left out); a project a change to
+which reaches 30 % of the projects or more; folders in a cycle when the projects are not; no test
+project. Then **one first step**, with its command where there is one: an unused reference, then a
+project cycle, then a thin reference, then a folder cycle; with none of them, `modularize`. The
+metrics come after it: the propagation cost opens "Levels".
+
+### The HTML report
+
+`--format html` writes one file: the page, with the report's JSON inside it. It loads nothing — no
+script, style or font from anywhere (its Content-Security-Policy says so) — opens from a file or a
+zip, and no source leaves the machine. Its views: the overview (the summary, the levels, the
+inventory); the projects' dependencies drawn in layers, a cycle in red, an arrow as wide as its
+links; the dependency structure matrix, a use below the diagonal closing a cycle; the change impact
+of a project (what depends on it, by distance, and the tests that reach it); the references and the
+types the most projects name; the cycles and the links to take out; the entries, filtered as you
+type; before/after with `--compare`. It reads the same model as the Markdown and the JSON: it shows
+nothing they do not have.
+
+### The JSON's sections
+
+The Markdown follows them:
 
 | Section | |
 |---|---|
+| `summary` | `size`; `findings`, each with `kind`, `text`, `do` and `evidence`; `firstStep` with `text` and `command`. |
 | `step` | `label`, and `commit`: the solution's, with `-dirty` for tracked files changed and not committed (a file git does not track — a report written into the tree, a build's output — is not a change). |
 | `inventory` | `source` (`probe`, `file`, `none`), `partial`, each host with how its inventory went (`complete`, `partial`, `program`, `static`, `platform`, `incomplete`), and how many abstract calls were resolved to what the container registers and how many to every implementation. |
 | `entries` | By kind; each entry with its file and line; the programs entered at `Main`; `notPackable`, the libraries read that nothing uses and that are not packable (absent when none); the inventory entries the source has no node for. When a program's `Main` (always), a library's open members, a client's handlers or a function is among the entries: `sources`, a sentence for each kind, and `byProject`, the entries of each project. Absent otherwise. |
 | `totals` | Projects, types and members reached, links; the propagation cost and the types it is over. |
-| `levels` | Each level's profile — with the entries' footprint and the share of links through abstraction — and, where its modules use each other in a cycle, the links that hold it. |
+| `levels` | Each level's profile — with the entries' footprint and the share of links through abstraction — and, where its modules use each other in a cycle, the links that hold it. The projects level also has `dependencies`: every pair of projects with its links each way. |
 | `front` | The front's cuts — modules, coupling, cohesive links — with the knee among them. |
 | `cut` | Its profile; the modules with their metrics; every dependency between them with the links back; `diagram`, Mermaid, an arrow for each direction two modules use each other in, labelled with the links; `keptWhole`, the nodes never cut, with their parts in the cycle and the links that hold it; `largestFootprints`, the ten entries that run through the most modules. |
 | `splitTypes` | The types whose methods fall into several groups (LCOM4 above 1), the ones that are not generated; `splitTypesGenerated`, how many generated ones there are besides (absent when none). |
@@ -527,7 +558,7 @@ Markdown follows:
 | `unreached` | The types no entry reaches, the ones that are not generated; `unreachedGenerated`, the generated ones by project (absent when none). |
 | `notes` | What was left out, and what went wrong without stopping the analysis. |
 | `radius` | The radius of a change: `totals`, and for each project the projects that depend on it by distance and the test projects that reach it; `notes`, a test project that could not be read (said here, once, and not again under the measures of the levels). Absent in an evaluation taken before it was measured. |
-| `underused` | The use of the references: `totals` (with the threshold), each reference with the types named, the types visible and its status, and each project's types no other project names. Absent as `radius` is. |
+| `underused` | The use of the references: `totals` (with the threshold), each reference with the types named (`usedTypes`, when one to three), the types visible, its status and `wiring` (every type named is static); each project's types no other project names; `shared`, the types three projects or more name. Absent as `radius` is. |
 | `levelMeasures` | The radius of a change and the contract over the modules of each level of the tree and of the cut: `levels` (a row for each), and for the cut `modules` (dependents by distance, nearest test, types named) and `edges` (types named of the dependency). Absent as `radius` is. |
 | `comparison` | With `--compare`: see below. |
 
@@ -674,6 +705,25 @@ What `evaluate` does not see, and what its numbers do not prove.
   means depends on the size and the kind of the system; the numbers are for comparing a solution
   with its earlier self.
 - **The links that hold a cycle are an approximation.** A set, not the lightest.
+
+**What the history of a migration showed** ([experiment B](experiments/eshop.md#b-the-measures-along-the-manual-migration),
+evaluate at each of the 37 commits of eShop's manual migration to modules)
+- **Calls between processes are not links.** Services that call each other over HTTP, gRPC or a
+  broker look loosely coupled: the step that made those calls in-process raised the coupling of
+  the projects from 7.0 % to 8.4 % and lowered the cohesive links from 25.3 % to 23.0 %, while the
+  design did not get worse — the coupling was there and became visible. Compare a distributed
+  solution with its joined self only for what the join did not change; from the join on, the
+  history compares like with like.
+- **The propagation cost is a share of the types reached.** Removing code that was internal to
+  modules (MediatR's handlers, the event bus) took the types from 401 to 270 and raised the cost
+  from 1.69 % to 1.83 %: fewer types, the same links between the parts. Read it with the type count.
+- **The cohesive links fall when internal code goes.** The same removals took the share of links
+  inside projects from 24 % to 18.5 % while the coupling went down too (8.6 % to 5.6 %): a share
+  of the links, not a grade. A step that removes code is judged by the coupling and the radius,
+  which moved the right way (largest radius 10 to 9 projects, mean 2.7 to 2.0).
+- **Without an inventory, wiring is not code that runs.** The five first steps moved the services'
+  wiring into modules; `--no-inventory` saw no change at all. With an inventory a module's
+  `ConfigureServices` is an entry.
 
 **What the cut is**
 - **The cut is the best the tree allows, not the best there is.** Its modules are projects,

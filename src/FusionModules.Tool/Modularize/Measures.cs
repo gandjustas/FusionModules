@@ -62,6 +62,19 @@ internal sealed class VariantMeasures
 
     public bool OnFront { get; set; }
 
+    // What the reasons of each module are read from (ModularizeModule.Reasons): not in the JSON as such.
+    /// <summary>For each dependency between two modules, the types of the second the first names.</summary>
+    public Dictionary<(int From, int To), HashSet<int>> Named { get; init; } = [];
+
+    /// <summary>The types to extract into contracts: what verticals name of each other, closed over what that names.</summary>
+    public HashSet<int> ExtractedTypes { get; init; } = [];
+
+    /// <summary>The types of verticals other modules name, not extracted: dependencies to turn around.</summary>
+    public HashSet<int> InvertedTypes { get; init; } = [];
+
+    /// <summary>For each module, the cycle it is in after the contract work (a component number), or -1.</summary>
+    public int[] Cycle { get; init; } = [];
+
     /// <summary>The axes in the front's order, each to be made small: one to make large counts negative, none counts as 0.</summary>
     public double[] Axes => [.. Measures.Axes.Select(a => (a.Of(this) ?? 0) * (a.Direction == "max" ? -1 : 1))];
 }
@@ -185,6 +198,9 @@ internal static class Measures
         var inverted = named.Where(p => !IsVertical(p.Key.From) && IsVertical(p.Key.To)).SelectMany(p => p.Value).Where(t => !extracted.Contains(t)).ToHashSet();
         // A cycle the contract work breaks is counted once, there: every merge variant had one on every input, and it told nothing apart.
         var cycleEdges = depends.SelectMany((set, a) => set.Select(b => (a, b))).Where(e => !named[e].All(t => extracted.Contains(t) || inverted.Contains(t)));
+        var cycleList = cycleEdges.ToList();
+        var component = Components.Of(count, cycleList);
+        var cycleOf = component.Select(c => component.Count(x => x == c) > 1 ? c : -1).ToArray();
         var perEntry = facts.Entries.Select(e => (double)e.Tops.Where(of.ContainsKey).Select(t => of[t]).Distinct().Count()).Order().ToArray();
 
         int? withoutTests = null;
@@ -224,7 +240,7 @@ internal static class Measures
             ToInvert = inverted.Count,
             VerticalShare = facts.Tops.Count == 0 ? 0 : (double)Enumerable.Range(0, count).Where(IsVertical).Sum(m => types[m]) / facts.Tops.Count,
             PerEntryP95 = perEntry.Length == 0 ? null : Footprints.Percentile(perEntry, 0.95),
-            InCycles = Components.Cycles(count, cycleEdges).Nodes,
+            InCycles = Components.Cycles(count, cycleList).Nodes,
             NewProjects = Enumerable.Range(0, count).Count(m => !homes.ContainsKey(m)),
             VerticalsWithoutTests = withoutTests,
             SharedEntities = shared,
@@ -232,6 +248,10 @@ internal static class Measures
                 .Select(t => facts.ProgramOf.GetValueOrDefault(graph[t].Project)).OfType<string>().Distinct(StringComparer.Ordinal).Count() > 1),
             OverCeiling = sizes.Count(s => s > facts.Ceiling),
             UnderFloor = Enumerable.Range(0, count).Count(m => IsVertical(m) && types[m] < facts.Floor),
+            Named = named,
+            ExtractedTypes = extracted,
+            InvertedTypes = inverted,
+            Cycle = cycleOf,
         };
     }
 

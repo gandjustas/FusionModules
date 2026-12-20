@@ -1019,6 +1019,19 @@ internal static class Steps
             }
         }
 
+        // Still the same: the project each comes from, where they come from different ones (eShop's Catalog.API/Extensions and
+        // Identity.API/Extensions), before a number.
+        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        {
+            if (same.Select(n => ProjectOf(variant.Modules[n.Key])).Distinct(StringComparer.Ordinal).Count() == same.Count() && same.All(n => ProjectOf(variant.Modules[n.Key]).Length > 0))
+            {
+                foreach (var (m, name) in same)
+                {
+                    names[m] = $"{ProjectOf(variant.Modules[m])}.{name}";
+                }
+            }
+        }
+
         foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
         {
             foreach (var ((m, name), k) in same.OrderBy(n => n.Key).Select((n, k) => (n, k)).Skip(1))
@@ -1035,7 +1048,11 @@ internal static class Steps
     {
         var common = Namespaces.Common(types.Select(t => facts.Graph[t].Name));
         var root = facts.RootNamespace;
-        var rest = common.Length > root.Length ? common[(root.Length > 0 ? root.Length + 1 : 0)..] : "";
+        // A framework's namespace, or one outside the root, names no module of the solution's (eShop declares extensions in
+        // Microsoft.AspNetCore.Hosting): the file or the folder does.
+        var framework = common is "Microsoft" or "System" || common.StartsWith("Microsoft.", StringComparison.Ordinal) || common.StartsWith("System.", StringComparison.Ordinal);
+        var rest = framework || (root.Length > 0 && !common.StartsWith(root + ".", StringComparison.Ordinal)) ? ""
+            : common.Length > root.Length ? common[(root.Length > 0 ? root.Length + 1 : 0)..] : "";
         // Without a root, the common namespace is a whole one already: the solution's name before it doubled it (eShop.eShop.Basket.API).
         return rest.Length == 0 ? KeyOf(module) : root.Length > 0 ? $"{root}.{rest}" : rest;
     }
@@ -1044,8 +1061,17 @@ internal static class Steps
     private static string KeyOf(VariantModule module)
     {
         var key = module.Name.StartsWith('[') ? module.Name[(module.Name.IndexOf(']', StringComparison.Ordinal) + 1)..].Trim().Split(' ')[0] : module.Name.Split(' ')[0];
-        key = System.IO.Path.GetFileNameWithoutExtension(key.Replace('\\', '/').Split('/')[^1]);
+        // A folder's key is its last name: "EventBusRabbitMQ/", the project's own folder, is EventBusRabbitMQ.
+        key = System.IO.Path.GetFileNameWithoutExtension(key.Replace('\\', '/').TrimEnd('/').Split('/')[^1]);
         return key.EndsWith("Controller", StringComparison.Ordinal) && key.Length > "Controller".Length ? key[..^"Controller".Length] : key;
+    }
+
+    /// <summary>The project a module's function is in, from its name ("Identity.API/Extensions (+1)"); empty when the name has no folder.</summary>
+    private static string ProjectOf(VariantModule module)
+    {
+        var name = module.Name.StartsWith('[') ? module.Name[(module.Name.IndexOf(']', StringComparison.Ordinal) + 1)..].Trim() : module.Name;
+        var path = name.Split(' ')[0].Replace('\\', '/');
+        return path.Contains('/', StringComparison.Ordinal) ? path.Split('/')[0] : "";
     }
 
     private static string Slug(string name) => new([.. name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-')]);

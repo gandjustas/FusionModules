@@ -73,13 +73,17 @@ internal sealed class ModularizeDocument
 {
     public string Kind { get; init; } = "modularize";
 
-    public int SchemaVersion { get; init; } = 1;
+    /// <summary>2: the summary, and each variant's shared entities by name.</summary>
+    public int SchemaVersion { get; init; } = 2;
 
     public required string Tool { get; init; }
 
     public string? Label { get; init; }
 
     public required string Input { get; init; }
+
+    /// <summary>What to read first: where the solution stands, what is proposed, what is yours to decide, and the first step.</summary>
+    public ReportSummary? Summary { get; set; }
 
     public required ModularizeFacts Facts { get; init; }
 
@@ -229,6 +233,9 @@ internal sealed class ModularizeVariant
 
     public required SortedDictionary<string, int?> Checks { get; init; }
 
+    /// <summary>The entities two verticals or more reach, by name: whose each one is, a person decides. Absent when none.</summary>
+    public List<string>? SharedEntities { get; init; }
+
     public required List<ModularizeModule> Modules { get; init; }
 }
 
@@ -252,6 +259,9 @@ internal sealed class ModularizeModule
 
     /// <summary>The types, "Name (Project/File:line)": the variants shown and the one chosen only.</summary>
     public List<string>? TypeList { get; set; }
+
+    /// <summary>Why it is a module, with the evidence: the variants shown and the one chosen only.</summary>
+    public ModuleReasons? Reasons { get; set; }
 
     [JsonIgnore]
     public int Index { get; init; }
@@ -348,7 +358,7 @@ internal static class Modularizer
         }
 
         decisions.AddRange(plan?.Decisions ?? []);
-        return new ModularizeDocument
+        var document = new ModularizeDocument
         {
             Tool = Program.Version,
             Label = options.Analysis.Label,
@@ -375,6 +385,8 @@ internal static class Modularizer
             Decisions = decisions,
             Notes = notes,
         };
+        document.Summary = ModularizeSummary.Of(document);
+        return document;
     }
 
     /// <summary>
@@ -437,6 +449,7 @@ internal static class Modularizer
                 ["toExtract"] = measures.Extracted,
                 ["toInvert"] = measures.ToInvert,
             },
+            SharedEntities = measures.SharedEntities.Count == 0 ? null : [.. measures.SharedEntities.Select(t => graph[t].Name).Order(StringComparer.Ordinal)],
             Modules = [.. variant.Modules.Select((module, m) =>
             {
                 var types = typesOf.GetValueOrDefault(m) ?? [];
@@ -454,6 +467,7 @@ internal static class Modularizer
                     // By the names the table shows: the raw function keys were mixed in with them.
                     DependsOn = new SortedDictionary<string, int>(measures.Modules[m].DependsOn.ToDictionary(d => names[d.Key], d => d.Value, StringComparer.Ordinal), StringComparer.Ordinal),
                     TypeList = withTypes ? [.. types.Select(t => $"{graph[t].Name} ({graph[t].Project}/{graph[t].File}:{graph[t].Line})").Order(StringComparer.Ordinal)] : null,
+                    Reasons = withTypes ? Modularize.Reasons.Of(facts, variant, measures, m, names) : null,
                 };
             })],
         };
@@ -475,6 +489,11 @@ internal static class ModularizeWriter
         }
 
         writer.WriteLine();
+        if (document.Summary is { } summary)
+        {
+            SummaryWriter.Markdown(writer, summary);
+        }
+
         writer.WriteLine("## Phase 1: one host");
         writer.WriteLine();
         var p = document.Phase1;
@@ -535,6 +554,11 @@ internal static class ModularizeWriter
             foreach (var module in variant.Modules.OrderBy(m => m.Kind == "host").ThenByDescending(m => m.Types).ThenBy(m => m.Proposed, StringComparer.Ordinal))
             {
                 writer.WriteLine($"| {module.Proposed} | {module.Kind} | {module.Home ?? "(new)"} | {module.Types} | {module.Entries} | {Join(module.Entities)} | {string.Join(", ", module.DependsOn.Select(d => $"{d.Key} ({d.Value})"))} |");
+            }
+
+            foreach (var module in variant.Modules.Where(m => m.Reasons is not null).OrderBy(m => m.Kind == "host").ThenByDescending(m => m.Types).ThenBy(m => m.Proposed, StringComparer.Ordinal))
+            {
+                WriteReasons(writer, module);
             }
         }
 
@@ -601,6 +625,42 @@ internal static class ModularizeWriter
             {
                 writer.WriteLine($"- {note}");
             }
+        }
+    }
+
+    /// <summary>A module's reasons: why, and the evidence under it.</summary>
+    private static void WriteReasons(TextWriter writer, ModularizeModule module)
+    {
+        var r = module.Reasons!;
+        writer.WriteLine();
+        writer.WriteLine($"### {module.Proposed}");
+        writer.WriteLine();
+        writer.WriteLine($"A {module.Kind}: {r.Why}." + (module.Kind != "vertical" && r.Own > 0 ? $" {r.Own} of its {module.Types} types are its own entries' alone." : ""));
+        writer.WriteLine();
+        if (r.SharedTotal > 0)
+        {
+            writer.WriteLine($"- shared ({r.SharedTotal}): " + string.Join("; ", r.Shared.Select(s => $"{s.Type} with {string.Join(", ", s.With)} (`{s.Place}`)")) + (r.SharedTotal > r.Shared.Count ? "; …" : ""));
+        }
+
+        foreach (var c in r.Contracts)
+        {
+            var what = c.Work switch { "extract" => "extract into a contract", "invert" => "invert behind an interface", _ => "reference" };
+            writer.WriteLine($"- depends on {c.To}: {what} — {c.TypesTotal} type(s): {string.Join(", ", c.Types)}{(c.TypesTotal > c.Types.Count ? ", …" : "")}" + (c.Place is { } place ? $"; e.g. {place}" : ""));
+        }
+
+        if (r.Cycle.Count > 0)
+        {
+            writer.WriteLine($"- in a cycle with {string.Join(", ", r.Cycle)} after the contract work");
+        }
+
+        if (r.Entries.Count > 0)
+        {
+            writer.WriteLine($"- entries: {string.Join(", ", r.Entries.Select(e => $"`{e}`"))}{(module.Entries > r.Entries.Count ? ", …" : "")}");
+        }
+
+        if (r.Uncertain is { } u)
+        {
+            writer.WriteLine($"- uncertain: {u.Calls} call(s) to its abstractions went to every implementation — {string.Join("; ", u.Examples)}");
         }
     }
 

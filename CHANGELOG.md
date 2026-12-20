@@ -11,6 +11,30 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Added
+
+- `evaluate` and `modularize` open with a summary — the size, up to five findings with what to do
+  and the evidence, and one first step — on the console and at the top of the report.
+- `modularize`: every proposed module says why (`reasons`): its own types, the types it shares and
+  with whom, the contracts it needs, cycles, its entries and the calls that could not be resolved.
+- `--format html`: one page, offline, with the report inside it — graph, matrix, change impact,
+  modules with their reasons, steps.
+- The JSON reports' schemas in [schemas/](schemas), checked against the reports the tests make.
+- [docs/experiments/eshop.md](docs/experiments/eshop.md): `modularize` against eShop's manual migration,
+  and `evaluate` at each of its 37 commits; what they showed is in the commands' Known limits.
+
+### Changed
+
+- The JSON of `evaluate` and `modularize` is `schemaVersion` 2 (`summary`, `reasons` and the fields
+  they need added). `evaluate --compare` still reads version 1.
+
+### Fixed
+
+- `modularize`: a module grouped from a project's root folder is no longer named with a trailing
+  dot (`eShop.EventBusRabbitMQ.`); a module whose types are in a framework's namespace
+  (`Microsoft.AspNetCore.Hosting`) is named by its folder, and modules of the same name in
+  different projects by their project (`Identity.API.Extensions`) before a number.
+
 ## 0.8.0 — 2026-12-20
 
 ### Added
@@ -23,7 +47,6 @@ names answer "Unknown command" in the installed tool until the next release.
 - Each package carries a README of its own on nuget.org, its links pinned to the release's tag.
 - [docs/compatibility.md](docs/compatibility.md): SDKs, target frameworks, EF Core, the tool's
   runtime.
-
 ### Fixed
 
 - The analyzers and generators load in the compiler of .NET SDK 8 (Roslyn 4.8 to 4.11). Built

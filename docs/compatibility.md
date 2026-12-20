@@ -59,7 +59,8 @@ The solution under analysis keeps its own SDK through its `global.json`.
 | Rules MOD0001–MOD0017 | stable IDs and default severities, recorded in `AnalyzerReleases.Shipped.md` |
 | FusionModules.EntityFrameworkCore, FusionModules.Testing | stable within 0.x, API locked the same way |
 | `dotnet modules inventory`, `topology`, `compare` | preview |
-| `dotnet modules evaluate`, `modularize` | preview: report formats may change |
+| `dotnet modules evaluate`, `modularize` | preview: the commands and their Markdown and HTML may change |
+| The JSON of `evaluate` and `modularize` | versioned: `schemaVersion` 2, schemas in [schemas/](../schemas); a field may be added within a version, one removed or renamed takes the next |
 | `dotnet modules convert`, `join` | preview: read [what they verify](join.md) before relying on a result |
 
 Preview means the command, its options, its exit codes and its output can change in any release.
