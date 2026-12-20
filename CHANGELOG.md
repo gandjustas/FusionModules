@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.8.0 — 2026-12-20
+
 ### Added
 
 - `dotnet modules modularize` (preview): the modules a solution could have, the variants on a

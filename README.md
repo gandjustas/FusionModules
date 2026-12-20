@@ -212,9 +212,9 @@ These are previews. The numbers are the numbers for the inventory they were take
 they do not promise is in the Known limits of [docs/evaluate.md](docs/evaluate.md#known-limits);
 read them before you move code.
 
-### `dotnet modules modularize` (preview, unreleased)
+### `dotnet modules modularize` (preview)
 
-Not in 0.7.0: the installed tool answers "Unknown command" until the next release.
+Since 0.8.0.
 
 `evaluate` says how the code is laid out; `modularize` says what modules it could have and how to
 get there. It builds them from the features the entries serve — a type one feature reaches is that
