@@ -1,0 +1,24 @@
+{
+  "$schema": "../../schemas/boundaries.schema.json",
+  // The seven services the manual migration made modules of (eShopModules b0c6dad), by project and
+  // namespace; WebApp, where join puts them. Used by eng/eshop-bench.sh for evaluate (what crosses) and
+  // modularize (how close its variants come to these modules).
+  "modules": [
+    { "name": "Basket", "include": ["Basket.API", "eShop.Basket.*"] },
+    { "name": "Catalog", "include": ["Catalog.API", "eShop.Catalog.*"] },
+    { "name": "Identity", "include": ["Identity.API", "eShop.Identity.*"] },
+    { "name": "Ordering", "include": ["Ordering.*", "eShop.Ordering.*"] },
+    { "name": "OrderProcessor", "include": ["OrderProcessor", "eShop.OrderProcessor*"] },
+    { "name": "PaymentProcessor", "include": ["PaymentProcessor", "eShop.PaymentProcessor*"] },
+    { "name": "Webhooks", "include": ["Webhooks.API", "Webhooks.*", "eShop.Webhooks.*"] },
+    { "name": "WebApp", "include": ["WebApp", "WebAppComponents", "eShop.WebApp*"] }
+  ],
+  // What the articles say the migration kept apart: the services talk to ordering by events only.
+  "separate": [
+    { "between": ["Basket", "Ordering"], "why": "the basket hands over to ordering by an event" },
+    { "between": ["Catalog", "Ordering"], "why": "stock is confirmed by events" },
+    { "between": ["PaymentProcessor", "Ordering"], "why": "payment answers ordering by an event" },
+    { "between": ["Webhooks", "Ordering"], "why": "webhooks hear of orders by events" }
+  ],
+  "shared": ["eShop.ServiceDefaults", "EventBus*", "IntegrationEventLogEF", "eShop.Contracts*", "eShop.AppHost"]
+}

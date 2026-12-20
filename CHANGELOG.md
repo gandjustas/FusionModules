@@ -31,6 +31,10 @@ names answer "Unknown command" in the installed tool until the next release.
   passed", with differences, or not verified ([docs/join.md](docs/join.md#what-was-verified)).
 - `--verify-command <cmd>` on `convert` and `join`: your command, run in a copy with the result
   before it is written; not exit 0, nothing is written (exit 2).
+- The eShop bench grows to the full set and runs before every release: modularize against the
+  modules the manual migration made, evaluate of the original and of the manual migration's end,
+  convert with eShop's unit tests as `--verify-command`; a result that is not the reference stops
+  the push to nuget.org.
 
 ## 0.10.0 — 2026-12-20
 

@@ -1,7 +1,48 @@
+modularize closest merge+overlap-29: 1/8 declared modules whole
+modularize pieces Basket 2
+modularize pieces Catalog 3
+modularize pieces Identity 5
+modularize pieces Ordering 3
+modularize pieces OrderProcessor 1
+modularize pieces PaymentProcessor 2
+modularize pieces Webhooks 4
+modularize pieces WebApp 3
+evaluate finding unused-reference
+evaluate finding thin-reference
+evaluate finding shared-type
+evaluate finding wide-radius
+evaluate finding folder-cycle
+evaluate-manual finding unused-reference
+evaluate-manual finding thin-reference
+evaluate-manual finding shared-type
+evaluate-manual finding wide-radius
+evaluate-manual finding folder-cycle
 convert exit 1 written true
+convert check DI registrations verified
+convert check DbContexts verified
+convert check authentication schemes verified
+convert check builds verified
+convert check endpoints verified
+convert check functional behaviour verified
+convert check health checks verified
+convert check host starts verified
+convert check hosted services verified
+convert check middleware order verified
+convert guarantee structural
 convert marker content-root src/Catalog.API/Infrastructure/CatalogContextSeed.cs
 convert marker route-collision src/eShop.ServiceDefaults/OpenApi.Extensions.cs
+convert verify-command exit 0
 convert-again exit 1 written false
 convert-again marker content-root src/Catalog.API/Infrastructure/CatalogContextSeed.cs
 convert-again marker route-collision src/eShop.ServiceDefaults/OpenApi.Extensions.cs
 join exit 1 written false
+join check DI registrations not-reached
+join check DbContexts not-reached
+join check authentication schemes not-reached
+join check builds not-reached
+join check endpoints not-reached
+join check health checks not-reached
+join check host starts not-reached
+join check hosted services not-reached
+join check middleware order not-reached
+join guarantee none
