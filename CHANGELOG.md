@@ -18,6 +18,24 @@ names answer "Unknown command" in the installed tool until the next release.
   which was not found (exit 4).
 - evaluate: without the inventory its summary says the hosts were found and not run, not
   "probed".
+- join: a service's name answers at the host's https endpoint too, where the host has one
+  (`services__<name>__https__0`, set only when the endpoint exists). With the http entry alone,
+  `https://basket-api` fell back to DNS and was not found, and `https+http://ordering-api` took the
+  http entry, which the host redirected to https without the Bearer token (eShop's redo).
+- join: an endpoint that lets every caller in, "anonymous" in one and "no authorization" in the
+  other, is a line, not a marker — they differ only under a fallback policy, which the line names
+  (eShop's 8 markers on Basket's gRPC).
+- join: an authentication scheme the host's own code registers by a constant
+  (`AddPolicyScheme(AuthenticateScheme, …)`) is the host's decision, as one named by a literal is.
+- join: the `join-default-scheme` marker names the host's policy schemes as the way when several
+  modules need several schemes, and says that an endpoint naming a scheme authenticates again and
+  replaces a user already set — what broke eShop's functional tests (401).
+
+### Added
+
+- join: a `join-entry-assembly` marker at each `Assembly.GetEntryAssembly()` in code a module
+  reaches, not the host's own: in one host it is the host's assembly (eShop's event log found no
+  event types there, and placing an order failed).
 
 ## 0.12.0 — 2026-12-20
 

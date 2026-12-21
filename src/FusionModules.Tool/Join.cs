@@ -464,6 +464,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         HostsOwnSchemes(hostPath);
+        EntryAssemblyUses(hostPath, all);
         MergeIntoBaseline(baselinePath);
 
         // What the host composes otherwise: a marker at each place, written with the rest — exit code 1.

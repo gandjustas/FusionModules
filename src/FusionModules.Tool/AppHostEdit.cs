@@ -295,7 +295,8 @@ internal static class AppHostEdit
             steps.Add($"{Receiver(((MemberAccessExpressionSyntax)call.Expression).Expression)} calls {service} by its name: services__{service}__http__0 is the host's endpoint" +
                       (endpoint == "http" ? string.Empty
                           : declaredEndpoints?.Contains(endpoint) == true ? $" \"http\", services__{service}__{endpoint}__0 its \"{endpoint}\" — HTTP/2 for {service}'s gRPC, made by Aspire of the host's Kestrel:Endpoints, as the AppHost gave {service} an endpoint \"{endpoint}\" of its own"
-                          : $" \"{endpoint}\" — HTTP/2 for {service}'s gRPC, made by Aspire of the host's Kestrel:Endpoints"));
+                          : $" \"{endpoint}\" — HTTP/2 for {service}'s gRPC, made by Aspire of the host's Kestrel:Endpoints") +
+                      $"; services__{service}__https__0 its \"https\", where the host has one (the https launch profile) — https://{service} and https+http://{service} take it");
         }
 
         // Every use of a service's resource is the host's.
@@ -395,7 +396,12 @@ internal static class AppHostEdit
         // Where the AppHost made the gRPC endpoint a named one of its own (mgms' WithHttpEndpoint(name: "grpc")), its http was
         // another, HTTP/1.1 — services__mgms-auth__http__0, JWT's authority, went to the Http2 endpoint (round 7, 1.5).
         $".WithEnvironment(\"services__{service}__http__0\", {variable}.GetEndpoint(\"{(declaredEndpoints?.Contains(endpoint) == true ? "http" : endpoint)}\"))" +
-        (endpoint == "http" ? string.Empty : $".WithEnvironment(\"services__{service}__{endpoint}__0\", {variable}.GetEndpoint(\"{endpoint}\"))");
+        (endpoint == "http" ? string.Empty : $".WithEnvironment(\"services__{service}__{endpoint}__0\", {variable}.GetEndpoint(\"{endpoint}\"))") +
+        // And its https, where the host has one: eShop's storefront called https://basket-api, which with an http entry alone
+        // fell back to DNS (basket-api:443 not found), and https+http://ordering-api took the http entry, which the host
+        // redirected to https, dropping the Bearer token (the redo, 0.12). A callback, as the endpoint exists only under the
+        // https launch profile.
+        $".WithEnvironment(context => {{ if ({variable}.GetEndpoint(\"https\") is {{ Exists: true }} https) context.EnvironmentVariables[\"services__{service}__https__0\"] = https; }})";
 
     /// <summary>
     /// The host's resource waiting for a resource that waits for it — mgms' admin and veg waited for the seed's completion,
