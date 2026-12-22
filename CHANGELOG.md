@@ -37,6 +37,11 @@ names answer "Unknown command" in the installed tool until the next release.
   reaches, not the host's own: in one host it is the host's assembly (eShop's event log found no
   event types there, and placing an order failed).
 
+### Security
+
+- YamlDotNet 18.1.2, for [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h):
+  a crafted YAML file could exhaust the stack of the tool that reads it.
+
 ## 0.12.0 — 2026-12-20
 
 ### Fixed
