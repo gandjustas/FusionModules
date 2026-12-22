@@ -330,7 +330,7 @@ internal static class ModulesMeasure
         writer.WriteLine();
         writer.WriteLine("A deployment that leaves out the module that gives it has a module that does not work: a service fails when it is resolved, an entity at the query. Where the module references the other, a host that validates its modules says so at startup; where it does not, nothing does.");
         writer.WriteLine();
-        writer.WriteLine("| Module | Needs | | Given by | Checked at startup | Where |");
+        writer.WriteLine("| Module | Needs | Kind | Given by | Checked at startup | Where |");
         writer.WriteLine("|---|---|---|---|---|---|");
         foreach (var (module, need) in needs)
         {

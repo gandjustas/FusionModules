@@ -300,7 +300,7 @@ function moduleSection(m) {
     m.shared.length ? h("div", {}, h("h2", {}, "Shared libraries"), table(["Library", "Types", "Used by"], m.shared.map(x => [x.name, x.types, [x.usedBy.join(", "), x.usedBy.length]]))) : null,
     needs.length ? h("div", {}, h("h2", {}, "What a module needs of another"),
       h("p", {}, "Left out of a deployment, the module that gives it is missed at run time: a service when it is resolved, an entity at the query."),
-      table(["Module", "Needs", "", "Given by", "Checked at startup", "Where"], needs)) : null,
+      table(["Module", "Needs", "Kind", "Given by", "Checked at startup", "Where"], needs)) : null,
     m.outside.length ? h("p", {}, "In no module: " + m.outside.map(x => x.name).join(", ") + ".") : null);
 }
 

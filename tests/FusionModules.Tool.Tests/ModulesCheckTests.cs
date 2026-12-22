@@ -42,7 +42,7 @@ public class ModulesCheckTests
         await Assert.That(report.Passed).IsTrue();
         await Assert.That(report.Findings).IsEmpty();
         var change = report.Libraries!.Single();
-        await Assert.That(change.Text).IsEqualTo("Orders.Infra was Orders.Module's alone, and Catalog.Module uses it now; Legacy comes with it.");
+        await Assert.That(change.Text).IsEqualTo("Orders.Infra: only Orders.Module used it, and Catalog.Module uses it now; Legacy comes with it.");
         await Assert.That(change.Was).IsEquivalentTo(["Orders.Module"]);
 
         using var writer = new StringWriter();
@@ -137,6 +137,6 @@ public class ModulesCheckTests
         var changed = await TestSupport.RunToolAsync(fixture.Root, ["check", .. input]);
 
         await Assert.That(changed.ExitCode).IsEqualTo(0).Because(changed.Output + changed.Error);
-        await Assert.That(changed.Output).Contains("Orders.Infra was Orders.Module's alone, and Catalog.Module uses it now; Legacy comes with it.").And.Contains("  - `Catalog.App/Catalog.App.csproj:8`");
+        await Assert.That(changed.Output).Contains("Orders.Infra: only Orders.Module used it, and Catalog.Module uses it now; Legacy comes with it.").And.Contains("  - `Catalog.App/Catalog.App.csproj:8`");
     }
 }

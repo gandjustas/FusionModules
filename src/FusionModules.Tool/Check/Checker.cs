@@ -139,7 +139,7 @@ internal static class Checker
             {
                 change.With = [.. behind.Where(library => Reaches(libraries, of.Key, change.Library, library)).Order(StringComparer.Ordinal)];
                 change.Text = (change.Was.Count == 1
-                        ? $"{change.Library} was {change.Was[0]}'s alone, and {change.User} uses it now"
+                        ? $"{change.Library}: only {change.Was[0]} used it, and {change.User} uses it now"
                         : $"{change.Library}, shared by {string.Join(", ", change.Was)}, has another user: {change.User}")
                     + (change.With.Count > 0 ? $"; {string.Join(", ", change.With)} {(change.With.Count == 1 ? "comes" : "come")} with it" : "") + ".";
             }

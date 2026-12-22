@@ -1454,6 +1454,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             await writer.WriteLineAsync(headline);
         }
 
+        // Join leaves the modules apart but for their network calls: what grows between them from here on is check's to say.
+        if (report.ExitCode == 0 && report.Written && report.Modules.Count > 1 && !File.Exists(Path.Combine(Check.Checker.Folder(report.Solution), Check.Checker.BaselineFile)))
+        {
+            await writer.WriteLineAsync($"Next: record what the modules use of each other, commit it, and let CI compare: dotnet modules baseline create {Converter.FromHere(report.Solution)} --level modules, then dotnet modules check {Converter.FromHere(report.Solution)}");
+        }
+
         if (json is not null)
         {
             await File.WriteAllTextAsync(json, JsonSerializer.Serialize(report, JsonFormat.Options));
