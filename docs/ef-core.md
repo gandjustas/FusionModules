@@ -39,7 +39,7 @@ The modules keep their entities and `IEntityTypeConfiguration<T>` classes in the
 and reach them with `Set<T>()` on a `DbContext` the host registers
 (`services.AddTransient<DbContext>(sp => sp.GetRequiredService<AppContext>())`).
 
-[`dotnet modules join`](join.md#dbcontexts) writes this form from services that each had a context of
+[`dotnet modules join`](reference/join.md#dbcontexts) writes this form from services that each had a context of
 their own: the contexts of one database that can be proved to be one become the host's, registered
 with `UseModules` over the modules of that database; the host's context has no migrations until you add
 a baseline one.

@@ -347,6 +347,13 @@ internal sealed partial class Joiner
                     continue;
                 }
 
+                // An endpoint read only where it exists — join's own services__<name>__https__0, under the https launch
+                // profile — is no wrong name.
+                if (Regex.IsMatch(lines[index][(call.Index + call.Length)..], @"^\s*is\s*\{\s*Exists\s*:\s*true\s*\}"))
+                {
+                    continue;
+                }
+
                 var name = call.Groups["name"].Value;
 
                 // A constant's value, where the AppHost's code declares it: mgms' MinigmzResourceExtensions.RestEndpoint is "http",

@@ -24,7 +24,7 @@ internal static class TestSupport
     /// <summary>The tool as the tests were built with it, in <paramref name="directory"/>; every problem join prints has its place and one thing to do.</summary>
     public static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, (string Name, string Value)? variable, params string[] arguments)
     {
-        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8, UseShellExecute = false };
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotnet-modules.dll"));
         foreach (var argument in arguments)
         {

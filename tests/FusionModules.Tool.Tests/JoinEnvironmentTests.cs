@@ -88,6 +88,12 @@ public class JoinEnvironmentTests
         await Assert.That(text).Contains(".WithEnvironment(\"services__basket-api__http__0\", webApp.GetEndpoint(\"grpc\"))").Because(text)
             .And.Contains(".WithEnvironment(\"services__catalog-api__http__0\", webApp.GetEndpoint(\"http\"))");
         await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("services__basket-api__http__0 is the host's endpoint \"grpc\" — HTTP/2 for basket-api's gRPC", StringComparison.Ordinal));
+
+        // The redo (0.12): with an http entry alone https://basket-api fell back to DNS, and https+http://ordering-api took
+        // the http entry, which the host redirected to https without the Bearer token. Each name answers at the host's https
+        // too, where it has one.
+        await Assert.That(text).Contains("context.EnvironmentVariables[\"services__basket-api__https__0\"]")
+            .And.Contains("if (webApp.GetEndpoint(\"https\") is { Exists: true } https) context.EnvironmentVariables[\"services__catalog-api__https__0\"] = https;");
     }
 
     [Test]

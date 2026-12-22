@@ -33,6 +33,15 @@ internal sealed class JoinOptions
     /// modules' values of it are no conflict. eShop's redo: seven keys of two values each, 23 places edited by hand.
     /// </summary>
     public Dictionary<string, string> Settings { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>--accept: the markers this run would write go into .fusionmodules/join-decisions.json, decided.</summary>
+    public bool Accept { get; set; }
+
+    /// <summary>--accept join-…: the markers of this kind only.</summary>
+    public string? AcceptKind { get; set; }
+
+    /// <summary>--why: why what --accept takes is so.</summary>
+    public string? Why { get; set; }
 }
 
 /// <summary>
@@ -80,6 +89,9 @@ internal sealed class JoinReport
 
     /// <summary>join's MODULE-JOIN markers in the solution once it is done: what the host composes otherwise, at its places.</summary>
     public List<MarkerRecord> Markers { get; set; } = [];
+
+    /// <summary>What join found and the owner has decided (.fusionmodules/join-decisions.json): no marker, no exit code 1.</summary>
+    public List<JoinDecision> Decided { get; set; } = [];
 
     /// <summary>convert's report, when join ran it.</summary>
     public ConvertReport? Convert { get; set; }
@@ -157,7 +169,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             Files.Overlay = null;
         }
 
-        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost), report.Differences, commandRun, differencesFail: false);
+        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost), report.Differences, commandRun, differencesFail: false, decidedDifferences);
 
         // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was.
         foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()), cancellationToken))
@@ -178,6 +190,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         root = input.Root;
         report.Solution = solution;
+        ReadDecisions();
         var workDirectory = options.Inventory.WorkDirectory ?? Workspace.DefaultFor(solution);
         var workspace = new Workspace(workDirectory, options.Inventory.Configuration);
         var (hostPath, hostExists) = HostPath();
@@ -464,21 +477,24 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         HostsOwnSchemes(hostPath);
+        EntryAssemblyUses(hostPath, all);
         MergeIntoBaseline(baselinePath);
 
         // What the host composes otherwise: a marker at each place, written with the rest — exit code 1.
         // So is a service join did not take, or did not compare: not silently (MultiShop's Images and Payment).
         // A place in the host's program a marker names: its line once the fix loop is done, and once the markers are in.
+        // The markers the owner has decided are none.
         var hostProgramPath = Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs");
-        foreach (var card in LeftOut)
+        var cards = Undecided([.. DifferenceCards(report.Differences, all, hostPath), .. LeftOut], joinsNow: modules.Count > 0);
+        foreach (var card in cards)
         {
             card.Title = HostPlaces(card.Title, hostProgramPath, (file, line) => Markers.LineToken(file, line));
         }
 
         var hostBeforeMarkers = Files.Exists(hostProgramPath) ? Files.ReadAllLines(hostProgramPath) : [];
-        if (report.Differences.Count > 0 || LeftOut.Count > 0)
+        if (cards.Count > 0)
         {
-            Markers.Insert(root, [.. DifferenceCards(report.Differences, all, hostPath), .. LeftOut]);
+            Markers.Insert(root, cards);
         }
 
         var hostLines = Markers.LineMap(hostBeforeMarkers, Files.Exists(hostProgramPath) ? Files.ReadAllLines(hostProgramPath) : []);
@@ -1401,6 +1417,15 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             await writer.WriteLineAsync($"  {note}");
         }
 
+        if (report.Decided.Count > 0)
+        {
+            await writer.WriteLineAsync($"Decided ({Joiner.DecisionsFile}), no marker:");
+            foreach (var decision in report.Decided)
+            {
+                await writer.WriteLineAsync($"  {decision.Kind} {decision.Subject} — {decision.Why}");
+            }
+        }
+
         foreach (var marker in report.Markers)
         {
             await writer.WriteLineAsync(marker.OneLine);
@@ -1408,7 +1433,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         if (report.Markers.Count > 0)
         {
-            await writer.WriteLineAsync($"{report.Markers.Count.ToString(CultureInfo.InvariantCulture)} MODULE-JOIN marker(s) of join's: in each file, at each line, a comment says what to do; do it, delete the comment, and run join again.");
+            await writer.WriteLineAsync($"{report.Markers.Count.ToString(CultureInfo.InvariantCulture)} MODULE-JOIN marker(s) of join's: in each file, at each line, a comment says what to do; do it, delete the comment, and run join again. What is so on purpose, decide with --accept [join-<kind>] --why <text>, once you have read them.");
         }
 
         foreach (var problem in report.Problems)

@@ -21,6 +21,7 @@ internal static class ReportSchemas
         ["check"] = (typeof(Check.CheckReport), 1, "dotnet modules check: the report"),
         ["check-config"] = (typeof(Check.CheckConfig), 1, "dotnet modules check: .fusionmodules/check.json"),
         ["boundaries"] = (typeof(BoundariesConfig), 1, "dotnet modules: .fusionmodules/boundaries.json, the declared boundaries"),
+        ["join-decisions"] = (typeof(JoinDecisionsFile), 1, "dotnet modules join: .fusionmodules/join-decisions.json, the markers decided"),
     };
 
     public static string Of(string kind)
@@ -33,7 +34,7 @@ internal static class ReportSchemas
             ["$schema"] = "https://json-schema.org/draft/2020-12/schema",
             ["$id"] = $"https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/{kind}.schema.json",
             ["title"] = title,
-            ["description"] = $"schemaVersion {version}. Made from the report's types by ReportSchemas; docs/{(kind is "baseline" or "check-config" ? "check" : kind)}.md describes the fields.",
+            ["description"] = $"schemaVersion {version}. Made from the report's types by ReportSchemas; docs/{(kind is "baseline" or "check-config" ? "check" : kind is "join-decisions" ? "reference/join" : kind is "evaluate" or "modularize" ? $"reference/{kind}" : kind)}.md describes the fields.",
         };
         foreach (var (name, value) in exported.AsObject().ToList())
         {

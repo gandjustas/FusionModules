@@ -213,6 +213,20 @@ internal sealed partial class Joiner
         }
 
         var (was, now) = difference[0] == '-' ? (endpoint.Groups["auth"].Value, pair.Groups["auth"].Value) : (pair.Groups["auth"].Value, endpoint.Groups["auth"].Value);
+
+        // "anonymous" and "no authorization": both let every caller in, and authentication runs as before — the redo's 8
+        // markers on Basket's gRPC, anonymous by Bearer in the module, no authorization by its default scheme in the service
+        // (0.12). They differ only under a fallback policy, which a line says.
+        if (was != now && (was, now) is ("anonymous", "no authorization") or ("no authorization", "anonymous"))
+        {
+            if (difference[0] == '-')
+            {
+                report.Notes.Add($"endpoint {endpoint.Groups["route"].Value}: {was} in the service, {now} in the host — every caller let in either way; not the same only if the host sets AuthorizationOptions.FallbackPolicy, which applies to an endpoint with no authorization");
+            }
+
+            return true;
+        }
+
         if (was != "authenticated" || !now.StartsWith("schemes=", StringComparison.Ordinal))
         {
             return false;
@@ -462,10 +476,17 @@ internal sealed partial class Joiner
         foreach (var difference in report.Differences.Where(difference => difference.Length > 2 && difference[2..].StartsWith("authentication scheme ", StringComparison.Ordinal)).ToList())
         {
             var scheme = difference[(2 + "authentication scheme ".Length)..].Split(' ')[0];
-            var own = SourceTree.Files(hostDirectory, "*.cs")
+            var lines = SourceTree.Files(hostDirectory, "*.cs")
                 .SelectMany(file => Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line)))
-                .FirstOrDefault(place => !place.Text.TrimStart().StartsWith("//", StringComparison.Ordinal) &&
-                                         Regex.IsMatch(place.Text, @"\.(?!AddAuthentication\b)Add\w*\s*(<[^>]*>)?\s*\(\s*""" + Regex.Escape(scheme) + @""""));
+                .Where(place => !place.Text.TrimStart().StartsWith("//", StringComparison.Ordinal)).ToList();
+
+            // The scheme by its literal or by a constant of the host's code: the redo's policy schemes were
+            // AddPolicyScheme(AuthenticateScheme, …), const string AuthenticateScheme = "eShop.Authenticate", and stood as
+            // two markers (0.12).
+            var names = new List<string> { @"""" + Regex.Escape(scheme) + @"""" };
+            names.AddRange(lines.Select(place => Regex.Match(place.Text, @"\bconst\s+string\s+(?<name>\w+)\s*=\s*""" + Regex.Escape(scheme) + @"""\s*;"))
+                .Where(match => match.Success).Select(match => @"(?:\w+\.)?" + match.Groups["name"].Value + @"\b").Distinct(StringComparer.Ordinal));
+            var own = lines.FirstOrDefault(place => names.Any(name => Regex.IsMatch(place.Text, @"\.(?!AddAuthentication\b)Add\w*\s*(<[^>]*>)?\s*\(\s*" + name)));
             if (own.File is null || !Relative(own.File).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -473,6 +494,55 @@ internal sealed partial class Joiner
 
             report.Differences.Remove(difference);
             report.Notes.Add($"{Relative(own.File)}:{own.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}: the host's own code registers the authentication scheme {scheme} — the host's decision, not compared with the services' ({difference})");
+        }
+    }
+
+    /// <summary>
+    /// Assembly.GetEntryAssembly() in the code a module reaches, not the host's own: in its service it was the service, in
+    /// one host it is the host. The redo (0.12): eShop's event log looked the event types up in the entry assembly, found
+    /// none in WebApp, and placing an order failed; join had said it in one line of forty. A marker at each place, instead
+    /// of that line. One compared with a name (Catalog's GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") asks
+    /// which process runs, as convert reads it: neither.
+    /// </summary>
+    internal void EntryAssemblyUses(string hostPath, IEnumerable<(HostInfo Host, ProjectInfo Project)> joined)
+    {
+        report.Notes.RemoveAll(note => note.Contains(": Assembly.GetEntryAssembly() is the host's assembly in one host", StringComparison.Ordinal));
+        var hostDirectory = Path.GetFullPath(Path.GetDirectoryName(hostPath)!);
+        var files = joined.SelectMany(module => Reach(Path.Combine(root, module.Project.Path)).Select(directory => (module.Host.Service, Directory: Path.GetFullPath(directory))))
+            .Where(item => !string.Equals(item.Directory, hostDirectory, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(item => SourceTree.Files(item.Directory, "*.cs").Where(Files.Exists).Select(file => (item.Service, File: file)))
+            .GroupBy(item => item.File, item => item.Service, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in files)
+        {
+            var text = Files.ReadAllText(group.Key);
+            if (!text.Contains("GetEntryAssembly", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var users = group.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text);
+            var lines = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                .Where(call => call.ArgumentList.Arguments.Count == 0 && !Converter.TestsTheProcess(call) &&
+                               call.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetEntryAssembly" } access &&
+                               access.Expression.ToString().Split('.')[^1] == "Assembly")
+                .Select(call => tree.GetText().Lines.GetLineFromPosition(call.SpanStart)).DistinctBy(line => line.LineNumber);
+            foreach (var line in lines)
+            {
+                var place = new CardPlace { File = Relative(group.Key), Line = line.LineNumber + 1, Quote = line.ToString().Trim() };
+                LeftOut.Add(new Card
+                {
+                    Kind = Markers.JoinKind + "entry-assembly",
+                    Key = $"{Markers.JoinKind}entry-assembly|{place.File}: {place.Quote}",
+                    Title = $"Assembly.GetEntryAssembly() in code {string.Join(", ", users)} run{(users.Count == 1 ? "s" : string.Empty)}: in one host it is the host's assembly, not the service's",
+                    Why = "In its own process the entry assembly was the service's; in the joined host it is the host's, for every module. What the code looks up there — types, resources, attributes, its version — is the host's: a module's own is not found, and nothing fails until that path runs.",
+                    Choice = "Make it read the assembly it means: typeof(T).Assembly of a type of that assembly, or, for types of several assemblies (an event's type by its name), AppDomain.CurrentDomain.GetAssemblies(); then run join again.",
+                    OwnersEdit = true,
+                    Services = [with(global::System.StringComparer.Ordinal), .. users],
+                    Places = [place],
+                });
+            }
         }
     }
 

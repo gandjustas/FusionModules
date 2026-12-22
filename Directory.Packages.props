@@ -103,7 +103,7 @@
 
   <!-- FusionModules.Tool: compose files, when the docker CLI is not there to normalise them, and the lines of appsettings keys. -->
   <ItemGroup>
-    <PackageVersion Include="YamlDotNet" Version="16.3.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Meziantou.Framework.Language.Json" Version="4.0.14" />
     <!-- FusionModules.Tool.Tests: the temporary folders of the tests. -->
     <PackageVersion Include="Meziantou.Framework.TemporaryDirectory" Version="3.0.19" />

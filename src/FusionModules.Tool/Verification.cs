@@ -9,7 +9,7 @@ namespace FusionModules.Tool;
 internal sealed class VerificationReport
 {
     /// <summary>
-    /// structural (built, started, composes the same) | structural-with-differences (join: the differences are marked)
+    /// structural (built, started, composes the same) | structural-with-differences (join: the differences are marked, or decided)
     /// | none (a check failed or was not reached).
     /// </summary>
     public string Guarantee { get; set; } = "none";
@@ -27,7 +27,7 @@ internal sealed class VerificationItem
 {
     public string Check { get; set; } = "";
 
-    /// <summary>verified | differs | failed | not-reached | not-verified</summary>
+    /// <summary>verified | differs | decided (join: every difference is in join-decisions.json) | failed | not-reached | not-verified</summary>
     public string Status { get; set; } = "not-verified";
 
     public string? Detail { get; set; }
@@ -72,7 +72,7 @@ internal static class Verification
     internal static readonly (string Check, string Detail)[] NotChecked =
     [
         ("middleware behaviour", "the order is compared, not what each middleware does with a request"),
-        ("authentication behaviour", "the schemes are compared, not which user a request is — see the Known limits of docs/join.md"),
+        ("authentication behaviour", "the schemes are compared, not which user a request is — see the Known limits of docs/reference/join.md"),
         ("data and migrations", "no database is opened: data is not moved, migrations are not run"),
         ("message brokers", "no message is sent or received"),
         ("configuration per environment", "the host is probed in one environment, with its settings as they are"),
@@ -80,7 +80,8 @@ internal static class Verification
     ];
 
     /// <param name="differencesFail">convert: a difference is a failure (nothing written); join: it is marked (exit 1).</param>
-    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail)
+    /// <param name="decided">join: the differences the owner decided to keep, not among <paramref name="differences"/>.</param>
+    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail, IReadOnlyList<string>? decided = null)
     {
         var items = new List<VerificationItem>
         {
@@ -97,7 +98,10 @@ internal static class Verification
         foreach (var (check, categories) in Compared)
         {
             var mine = lines.Where(line => categories.Any(category => Category(line).StartsWith(category, StringComparison.Ordinal))).ToList();
-            items.Add(stages.Compared is not true || mine.Count == 0
+            var kept = (decided ?? []).Where(line => categories.Any(category => Category(line).StartsWith(category, StringComparison.Ordinal))).ToList();
+            items.Add(stages.Compared is true && mine.Count == 0 && kept.Count > 0
+                ? new VerificationItem { Check = check, Status = "decided", Detail = Count(kept) }
+                : stages.Compared is not true || mine.Count == 0
                 ? Item(check, stages.Compared, null)
                 : new VerificationItem { Check = check, Status = differencesFail ? "failed" : "differs", Detail = Count(mine) });
         }
@@ -117,10 +121,11 @@ internal static class Verification
         var own = items.Where(item => item.Check != "your command" && item.Status != "not-verified").ToList();
         var guarantee = own.Any(item => item.Status is "failed" or "not-reached")
             ? "none"
-            : own.Any(item => item.Status == "differs") ? "structural-with-differences" : "structural";
+            : own.Any(item => item.Status is "differs" or "decided") ? "structural-with-differences" : "structural";
         var verdict = guarantee switch
         {
             "structural" => "Structural verification passed",
+            "structural-with-differences" when own.All(item => item.Status != "differs") => $"Structural verification passed but for the {(decided!.Count == 1 ? "difference" : $"{decided.Count.ToString(CultureInfo.InvariantCulture)} differences")} decided in {Joiner.DecisionsFile}",
             "structural-with-differences" => "Structural verification passed but for what the MODULE-JOIN markers name",
             _ => $"Not verified: {string.Join(", ", own.Where(item => item.Status is "failed" or "not-reached").Select(item => item.Status == "failed" ? $"{item.Check} failed" : $"{item.Check} not reached"))}",
         };
@@ -177,8 +182,8 @@ internal static class Verification
         await writer.WriteLineAsync("What was verified:");
         foreach (var item in verification.Items)
         {
-            var mark = item.Status switch { "verified" => "✓", "differs" => "≠", "failed" => "✗", "not-reached" => "·", _ => "?" };
-            var status = item.Status switch { "not-reached" => " — not reached", "not-verified" => " — not verified", _ => "" };
+            var mark = item.Status switch { "verified" => "✓", "differs" => "≠", "decided" => "≈", "failed" => "✗", "not-reached" => "·", _ => "?" };
+            var status = item.Status switch { "not-reached" => " — not reached", "not-verified" => " — not verified", "decided" => " — differs, as decided", _ => "" };
             await writer.WriteLineAsync($"  {mark} {item.Check}{status}{(item.Detail is null ? "" : $": {item.Detail}")}");
         }
 

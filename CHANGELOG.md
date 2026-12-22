@@ -11,6 +11,50 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Fixed
+
+- evaluate: the next command it suggests names the input from the current folder and keeps
+  `--no-inventory` — `evaluate Host/Host.csproj --no-inventory` suggested `modularize Host.csproj`,
+  which was not found (exit 4).
+- evaluate: without the inventory its summary says the hosts were found and not run, not
+  "probed".
+- join: a service's name answers at the host's https endpoint too, where the host has one
+  (`services__<name>__https__0`, set only when the endpoint exists). With the http entry alone,
+  `https://basket-api` fell back to DNS and was not found, and `https+http://ordering-api` took the
+  http entry, which the host redirected to https without the Bearer token (eShop's redo).
+- join: an endpoint that lets every caller in, "anonymous" in one and "no authorization" in the
+  other, is a line, not a marker — they differ only under a fallback policy, which the line names
+  (eShop's 8 markers on Basket's gRPC).
+- join: an authentication scheme the host's own code registers by a constant
+  (`AddPolicyScheme(AuthenticateScheme, …)`) is the host's decision, as one named by a literal is.
+- join: the `join-default-scheme` marker names the host's policy schemes as the way when several
+  modules need several schemes, and says that an endpoint naming a scheme authenticates again and
+  replaces a user already set — what broke eShop's functional tests (401).
+
+### Added
+
+- join: `.fusionmodules/join-decisions.json` and `--accept [join-<kind>] --why <text>`
+  ([docs/join.md](docs/join.md#decisions)): a marker that names what is so on purpose is decided
+  once, with the reason, and is no marker on later runs — until what it is about changes. The report
+  lists what is decided, and the verification does not call it the same. eShop's rerun after its
+  in-process calls had 16 such markers.
+- join: a `join-entry-assembly` marker at each `Assembly.GetEntryAssembly()` in code a module
+  reaches, not the host's own, instead of the line it was: in one host it is the host's assembly
+  (eShop's event log found no event types there, and placing an order failed). One compared with a
+  name asks which process runs, and is neither.
+
+### Changed
+
+- The documentation has a short page for each command (what it does, when to use it, a first run,
+  what to do next) and an index, [docs/README.md](docs/README.md). The details moved to
+  [docs/reference/](docs/reference/); links to a section of `docs/inventory.md`, `evaluate.md`,
+  `modularize.md`, `convert.md` or `join.md` now point there.
+
+### Security
+
+- YamlDotNet 18.1.2, for [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h):
+  a crafted YAML file could exhaust the stack of the tool that reads it.
+
 ## 0.12.0 — 2026-12-20
 
 ### Fixed

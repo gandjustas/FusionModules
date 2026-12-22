@@ -1,156 +1,53 @@
 # `dotnet modules convert`
 
-Turns every service of a solution into a module of its own project, in one run, and says what is
-left to do before the services can share one host — which [`dotnet modules join`](join.md) then
-makes. Each service keeps running alone as it did:
-its project stays an executable, its `Program.cs` keeps what belongs to the application, and
-`Module.cs` gets what is the service's own ([MOD0015](rules/MOD0015.md),
-[MOD0016](rules/MOD0016.md)).
+`convert` turns every service of a solution into a module. It moves the service's own registrations
+and endpoints from `Program.cs` to a new `Module.cs`. Each service still runs on its own, as before.
 
-```bash
-dotnet modules convert path/to/Shop.slnx
-echo $?   # 0, 1, 2 or 4
+**Use it** as the first change of a migration, before [`join`](join.md) puts the modules into one
+host. It is useful without `join` as well.
+
+## Quick start
+
+Reference the `FusionModules` package from each service to convert, then:
+
+```
+dotnet modules convert MySolution.slnx --dry-run
+dotnet modules convert MySolution.slnx --verify-command "dotnet test"
 ```
 
-Nothing is written until the conversion is proved. If it cannot be proved, nothing is written at
-all.
+`convert` builds the services, changes the code in memory, and checks that each service still sets
+up the same things. If it cannot prove that, it writes nothing.
 
-## What a run does
+## What to do next
 
-1. **Builds the hosts in place**, with restore, as `dotnet build` would, into their own `bin/` and
-   `obj/`. These are the services the deployment runs and the projects they reference. A service
-   that does not build stops the run: exit 2.
-2. **Takes the inventory** of every host ([inventory.md](inventory.md)), probes in parallel. A
-   service that does not start under the probe stops the run: exit 2 — its conversion could not be
-   proved. A project convert does not take (a framework before net8.0, no FusionModules reference)
-   that does not start is a line, not a failure.
-3. **Converts in memory**, on the solution held open in Roslyn for the whole run:
-   - MOD0015 on each program; a service whose program has nothing of its own to move, and no
-     module class, gets an empty one — a new `Module.cs` with
-     `[assembly: HostingStartup(typeof(<namespace>.Module))]`, its usings and
-     `internal sealed class Module : ModuleBase { }` — so that join takes it as a module
-     (`<service>: converted — … an empty module made, for join to take`). To keep a service out of
-     join, take its FusionModules reference out;
-   - MOD0016 on each project that has a context to take apart (`--keep-contexts` skips it, and with it join's merge of contexts): the
-     projects of the services it took, and the libraries of the solution they reference, by project
-     references, however far — a context is often kept in a library of its own
-     (`Ordering.Infrastructure`), which needs no FusionModules reference for it. A project that is
-     neither, with a context MOD0016 would take apart, is left as it is, and a note says so
-     (`MOD0016 left <project> as it is: … — <project> is a service convert did not take (<why>)`,
-     or `… — <project> is neither a service convert took nor a library of one`): a service convert
-     did not take (a program for .NET before 8) reaches no library, nor does a library no service
-     references; add the reference or run
-     `dotnet format analyzers --diagnostics MOD0016` on it;
-   - convert's own edits for what the services collide on, where an edit can settle it.
-4. **Compiles the changed projects in its own process.** Generators it cannot load, such as Razor
-   from a newer SDK, are taken as the build ran them. Where a changed file is one only such a
-   generator reads (a `.razor` page), the projects are built from a copy of the sources, outside
-   the solution.
-5. **Probes each changed host** from a temporary folder: its build output with the changed
-   assemblies in place.
-6. **Compares the two inventories,** up to the module. Order counts only where it matters: the
-   middleware pipeline, and registrations of one type where the last one wins. Two kinds of
-   difference are allowed:
-   - those convert's own edits declare: a key, a renamed scheme or health check, startup work
-     moved into the module;
-   - a host that now starts because its startup work moved.
-7. **Writes,** only when all of the above held: the converted code, convert's own edits, and the
-   MODULE-JOIN markers.
-
-## Exit codes
-
-| Code | Meaning | Written |
+| Exit code | What happened | What to do |
 |---|---|---|
-| 0 | Converted. Nothing is left to do before [join](join.md). | Everything |
-| 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. | Everything |
-| 2 | Not converted: a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
-| 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
+| 0 | Converted | Go on to [`join`](join.md) |
+| 1 | Converted, but some places would clash in one host | Follow each `MODULE-JOIN` comment, delete it, run `convert` again |
+| 2 | Nothing written | Read the errors: a service does not build or start, or would change |
+| 4 | Wrong command line or input | Read the message |
 
-The console lists every marker with its places, `file:line`, under **Before join**. With code 2
-it says why instead: the build or compile errors by file, or each host's differences. The report
-ends with what was verified (✓) and what was not (?), and the guarantee given, as join's does:
-[What was verified](join.md#what-was-verified). A difference is ✗ here — convert writes nothing then
-— where join marks it.
+A typical comment: two modules serve the same route, register the same service differently, or map
+the same table. It says what clashes, where, and what to do. Clashes with one safe fix `convert`
+makes itself, and lists.
 
-## Options
+## Main options
 
 | Option | |
 |---|---|
-| `--dry-run` | Everything but the writing. The exit code is the one a real run would give. |
-| `--keep-contexts` | No MOD0016: the `DbContext`s stay as they are. |
-| `--report <file>` | The report as JSON: services, edits, markers, failures, phases. |
-| `--before <inventory.json>` | An inventory taken before, used instead of a new one when no C# source changed since. |
-| `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with convert's result before it is written; not exit 0, nothing is written (exit 2). |
-| `--verify` | Accepted, changes nothing: convert always compiles, probes and compares. |
-| inventory's options | `--no-docker`, `--work-dir`, `--parallel`, `--configuration` and the others ([inventory.md](inventory.md#usage)). |
+| `--dry-run` | Show the result, write nothing |
+| `--verify-command <cmd>` | Run your tests on the result; if they fail, nothing is written |
+| `--keep-contexts` | Leave every `DbContext` as it is; otherwise its entity configuration is split into classes |
+| `--report <file>` | Write the report as JSON |
 
-## MODULE-JOIN markers
+## Known limits
 
-A marker is a comment above the line to change. It says:
+- Only services that reference `FusionModules` are converted, and only on `net8.0` or later.
+- A clash that shows only at run time in a library or in the environment is not seen.
 
-- what collides, and why one host fails on it or behaves otherwise;
-- what to do;
-- each other place, `At file:line, now: <the line as it is>`.
+## More
 
-Make the edit, delete the comment, and run convert again. It takes out every marker, and writes
-again the ones whose reason is still there. `dotnet modules markers` lists the markers on disk.
-
-| Marker | When | What to do |
-|---|---|---|
-| `service-collision` | Modules register one contract with implementations of their own, and convert cannot key them: a factory, or a set read as a sequence. | Key each module's registration and its consumers, or let the host have one. |
-| `auth-scheme` | One scheme name registered by every module alike, or by shared code each module calls. A second registration stops one host's start. | Register it once, in the host; or let the shared code take a scheme name from each module. |
-| `content-root` | A module finds files by `ContentRootPath` or `WebRootPath`, its program's statements included (join moves them into the host or the module); not the program's `SetBasePath`. In one host that is the host's folder. | Find them by the module assembly's folder, or ship them with the host. |
-| `route-collision` | Two modules serve one route and method with handlers of their own. | A path of each module's own (a prefix), or keep one. |
-| `endpoint-name` | Two modules name endpoints alike, and convert cannot rename it: the name is an expression it cannot evaluate, or shared code names or links by it. Link generation throws in one host. | A name of each module's own, wherever code links by it. |
-| `one-per-process` | Several services each start a MassTransit bus (`AddMassTransit`, or the solution's method that calls it, such as `AddMessageBroker`). A second `AddMassTransit` stops one host's start. The places are that method's calls, its declaration and, for a bus per module, the code that publishes. | Where a service binds its bus to a `DbContext` of its own (an EF outbox) or a saga: a bus per module, MassTransit's MultiBus (`AddMassTransit<I<Module>Bus>`, `AddEntityFrameworkOutbox<I<Module>Bus, TDb>`, publishing through `Bind<I<Module>Bus, IPublishEndpoint>`). Otherwise one bus: the same statement in each service's `Program.cs`, adding every module's consumers the process has, which join makes once in the host. No service loses its bus: each still starts alone. The same statement in each program already is no marker. |
-| `shared-table` | Two modules' `DbContext`s map one table. | Decide which module owns it ([data](../skill/skills/fusion-modules/references/data.md)). |
-
-## What convert edits itself
-
-Each edit is listed in the report as `made <kind>`, and proved by the compilation and the
-comparison like the rest:
-
-| Edit | What |
-|---|---|
-| `service-collision` | A contract each module registers plainly: keyed by the service's name, and its own consumers take it with `[FromKeyedServices]`. |
-| `auth-scheme` | A scheme each module registers otherwise in its own code: renamed after the module's project, in the registration and wherever the module authorizes. |
-| `settings-key` | A key each module's own code reads by name: a key per module, in the reads and in the settings. A connection string most modules share: their value, set for the others. |
-| `endpoint-name` | An endpoint name each module gives and links by in its own code (a literal, `nameof` or a string constant): each of those arguments becomes the name after the module's project. |
-| `user-secrets` | One store for the modules' user secrets. |
-| `one-per-process` | Shared code that starts a hosted service for each caller (a message bus): it returns at its start when the service is registered already, so one process gets one. |
-
-What neither stops one host's start nor needs code changed before join is a line of the report,
-`differs in one host`, and nothing in the code. Examples: a program that keeps a registration of
-its own, or a scheme renamed only where code names it.
-
-**Configuration is [join's](join.md).** A key the modules value otherwise, and a module's own
-`appsettings*.json` that one host does not read, are not markers. Taking the modules' settings
-into the host is join's work, and a conflict there is join's error. convert reports a key the
-modules value otherwise as a `differs in one host` line, one per key with every settings file in
-it. Its own edits of keys and secrets, in the table above, stay: they change code that reads a key,
-not the values.
-
-## Running it again
-
-The loop is: convert, make a marker's edit, delete its comment, convert again. A run takes the
-probes the run before kept ([the work directory](inventory.md#the-work-directory)):
-- the inventory after of a run that wrote keeps its probes of what it wrote;
-- the next run probes again only the hosts whose projects, or the projects they reference,
-  changed since;
-- the build in place runs every time, and builds only what changed.
-
-`--no-cache` probes everything.
-
-## Limits
-
-- **Compiled in memory.** The tool's Roslyn compiles the changed projects. A changed `.razor` page
-  is checked by building a copy of the sources outside the solution, from the solution's folder:
-  a `Directory.Build.props` above that folder is not in the copy. So is a project the tool's Roslyn
-  cannot compile as it is, with the same errors before conversion (pages of a host that name a
-  Razor class library's components, which only the build generates): its errors are not
-  convert's, the build from the copy proves it, and its own build output is what is probed.
-- **Programs not run are not built.** A program the deployment does not run is held to the
-  compile errors it had before conversion.
-- **What it cannot see** it does not mark: a value that only a library or the environment reads,
-  or a route mapped by a component that the probe never builds.
-- **New files** get a byte order mark where the `Program.cs` beside them has one.
+[Reference](reference/convert.md): [what a run does](reference/convert.md#what-a-run-does),
+[every marker](reference/convert.md#module-join-markers),
+[what is fixed for you](reference/convert.md#what-convert-edits-itself),
+[limits](reference/convert.md#limits).

@@ -287,7 +287,7 @@ public class JoinEndToEndTests
         var build = await RunAsync("dotnet", fixture.Root, "build", "Fx.slnx", "-nologo", "-v:q");
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Output);
         var port = FreePort();
-        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = fixture["Host"], RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = fixture["Host"], RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8, UseShellExecute = false };
         start.ArgumentList.Add(Path.Combine("bin", "Debug", "net10.0", "Host.dll"));
         start.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";

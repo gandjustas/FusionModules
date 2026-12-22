@@ -160,137 +160,31 @@ What counts, the settings and the report's fields: [docs/runtime.md](docs/runtim
 
 ## Migrating an existing system
 
-Start with what is there. `dotnet modules inventory` reads a solution's Aspire AppHost or
-docker-compose files — or, without either, its executable projects — and writes one JSON file:
-the services, the projects behind them and their references, and each service's registrations,
-hosted services, DbContexts and endpoints, captured the way `dotnet ef` captures a host, without
-starting it. See [docs/inventory.md](docs/inventory.md).
+The `dotnet modules` tool takes a system of several services to one host with modules, a step at a
+time. You can stop after any step, and the system still runs.
 
 ```
 dotnet tool install --global FusionModules.Tool
-dotnet modules inventory MySolution.slnx -o fusion-modules-inventory.json
 ```
 
-Then turn each service's `Program.cs` into a module in the same project: MOD0015 moves the
-service's own registrations and endpoints into `Module.cs` and leaves the host's in place, and
-the service runs as before ([MOD0015](docs/rules/MOD0015.md)). `dotnet modules convert` does that
-for every service at once, proves it in memory before writing anything, and marks with a
-`MODULE-JOIN` comment each edit to make before the services share a host; its exit code says
-which of those it is ([docs/convert.md](docs/convert.md)). `dotnet modules inventory -o
-after.json --compare fusion-modules-inventory.json` checks that each step changed nothing a host
-composes, and `dotnet modules topology fusion-modules-inventory.json <services…>` tells what one
-host composing those services would fail on, and what to do about each, before it exists.
+| Step | Command | |
+|---|---|---|
+| 1. What do we have? | [`inventory`](docs/inventory.md) | Records what each service sets up; later compares before and after |
+| 2. How does the code hang together? | [`evaluate`](docs/evaluate.md) (preview) | Finds cycles, needless references and the best place to start |
+| 3. What modules could it have? | [`modularize`](docs/modularize.md) (preview) | Proposes ways to divide the code, with steps |
+| 4. Make each service a module | [`convert`](docs/convert.md) | Moves its registrations and endpoints into `Module.cs` |
+| 5. Put the modules into one host | [`join`](docs/join.md) (preview) | Makes the host, and checks it against the services |
+| 6. Keep the boundaries | [`check`](docs/check.md) (preview) | Fails a pull request that breaks [the ones you declared](docs/boundaries.md) |
 
-### `dotnet modules evaluate` (preview)
+Steps 1, 2, 3 and 6 change nothing in your code. `convert` and `join` check the result before they
+write it, and leave a `MODULE-JOIN` comment wherever a decision is yours.
 
-A system that is to be split is measured first, and the boundaries are drawn from the measures
-rather than guessed. `evaluate` walks the calls from where the application is entered and says how
-coupled and how cohesive the code is by project, folder, file and type, and which cut of that tree
-keeps the most links inside its modules. It works on any kind of solution: a web or worker host is
-entered at what it maps and starts; a console program and a client application (WPF, Windows
-Forms, MAUI, Blazor WebAssembly) at their `Main`, and a client at the handlers of its events too;
-Azure Functions at their `[Function]` methods; and a solution of libraries at the open members of
-the libraries nothing else in it references. The inventory is taken first and decides where an
-interface call goes; `--no-inventory` reads the source alone, and a host that cannot be probed
-(.NET Framework, an old `netcoreapp`) is read that way and said to be. Where the entries come from
-is in the report's Entries section. After a step, `--compare` against the step before says what it
-changed. `evaluate` only reads: it changes no file of the solution. (`evaluate` measures the
-structure of the code; [`topology`](docs/inventory.md#previewing-a-topology) checks whether hosts
-can merge.)
+They check that the host builds, starts and is set up as the services were. They do not check
+sign-in, real data or messages: run your own tests, with `--verify-command` or by hand.
 
-```
-dotnet modules evaluate MySolution.slnx -o fusion-modules/steps/00-main --label main
-dotnet modules evaluate MySolution.slnx -o fusion-modules/steps/01-orders --label orders --compare fusion-modules/steps/00-main
-```
+All pages: [docs/](docs/README.md).
 
-- **0** — the report is written (a project that could not be read, in another language than C#,
-  or not probed because of its platform is a line in its notes).
-- **4** — nothing written: a wrong command line, an inventory that is not complete, or no project
-  that could be read (a solution of tests only: `--include-tests`).
-
-These are previews. The numbers are the numbers for the inventory they were taken with, and what
-they do not promise is in the Known limits of [docs/evaluate.md](docs/evaluate.md#known-limits);
-read them before you move code.
-
-### `dotnet modules modularize` (preview)
-
-Since 0.8.0.
-
-`evaluate` says how the code is laid out; `modularize` says what modules it could have and how to
-get there. It builds them from the features the entries serve — a type one feature reaches is that
-feature's, a type several reach is shared — and shows a front of variants, from the code as it is
-to small modules, on five axes (types to move, contract work, the share of types in verticals,
-modules per entry, modules in cycles), with git's history for reference. Phase 1 is the way to one
-host (`convert`, then `join`, with what `topology` predicts they will find); phase 2 is the steps
-to the variant you choose, one module at a time, each with what to check after it. It writes
-nothing into the solution ([docs/modularize.md](docs/modularize.md)).
-
-```
-dotnet modules modularize MySolution.slnx -o fusion-modules/plan
-dotnet modules modularize MySolution.slnx -o fusion-modules/plan --variant merge-3
-```
-
-- **0** — the report is written, "nothing to propose" and "the hosts will not merge" included.
-- **4** — nothing written: a wrong command line, or the input `evaluate` would refuse.
-
-### `dotnet modules check` (preview)
-
-Once the boundaries are drawn, `check` keeps them. `baseline create` writes the dependencies between
-the modules of a level (projects by default) to `.fusionmodules/baseline.json`, to commit; `check`
-compares the code with it on every pull request and fails on a dependency that makes or grows a
-cycle, on a new dependency `.fusionmodules/check.json` forbids, and on a threshold it sets. It lists
-every dependency added with the file and line that make it, and writes Markdown for the pull
-request, JSON and SARIF. A [GitHub Action](.github/actions/check/action.yml) runs it, annotates the
-lines and comments on the pull request; Azure DevOps YAML is in [docs/check.md](docs/check.md).
-
-Where the architect has decided the boundaries, `.fusionmodules/boundaries.json` writes them down:
-modules by namespace or project, pairs that must not use each other, what anyone may use. `check`
-keeps them at the level `declared`, `evaluate` reports what crosses them, and `modularize` does not
-merge across them ([docs/boundaries.md](docs/boundaries.md)).
-
-```
-dotnet modules baseline create MySolution.slnx --no-inventory
-dotnet modules check MySolution.slnx --no-inventory -o fusion-modules/check
-```
-
-- **0** — passed. **1** — failed: a finding of severity error. **4** — nothing compared: a wrong
-  command line, configuration or baseline.
-
-### `dotnet modules join` (preview)
-
-Once convert exits 0, `join` puts the converted services into one host, each as a module: it makes
-the host (or takes the one you name), moves what the services' programs did into its program and
-the modules, takes their settings into its `appsettings*.json`, turns the services into
-libraries, and updates their tests and the AppHost. Then it proves the result in a copy — the
-solution builds, the host starts, and it composes what the services composed after convert —
-and only then writes it, all at once.
-
-```
-dotnet modules join MySolution.slnx --host src/MySolution.Host --verify-command "dotnet test tests/Functional"
-```
-
-The report ends with what was verified (✓) and what was not (?): build, start, endpoints, DI
-registrations, middleware order, hosted services, health checks, authentication schemes and
-DbContexts are compared; middleware behaviour, authentication behaviour, data, brokers and
-deployment files are not. `--verify-command` runs your tests on the result before it is written
-([docs/join.md](docs/join.md#what-was-verified)).
-
-- **0** — joined; the host builds, starts and composes what its modules' services did.
-- **1** — joined and written, with `MODULE-JOIN(join-…)` markers where the host composes something
-  otherwise; or convert left markers and join did nothing. Do what each says, run join again.
-- **2** — nothing written, convert's result neither (your command failed too): each problem is a line with its file, line,
-  fact and one `Do:`. Do it, run join again.
-- **4** — the command line is wrong.
-
-Without `--keep-contexts`, convert takes the services' `DbContext`s apart and join merges those of
-one database it can prove are one into one context of the host (a line for each that stays, and
-why); `--keep-contexts` leaves every context with its module. Migrations are not made or moved: the
-report says what to add ([docs/join.md](docs/join.md#dbcontexts)).
-
-join is a preview. Exit 0 is a proof of what it compares, not of everything: a host whose default
-authentication scheme differs from a module's, compose and Kubernetes files, real databases and
-brokers are outside it. Read [docs/join.md](docs/join.md), and its
-[Known limits](docs/join.md#known-limits) before trusting a joined host.
+### With an AI agent, or by hand
 
 [`skill/`](skill) holds instructions for an AI agent doing the migration: assess, host, modules,
 data, transports, deployment, and a verification loop that runs after every phase rather than at

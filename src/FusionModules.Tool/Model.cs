@@ -2,7 +2,7 @@ using FusionModules.Tool.Probe;
 
 namespace FusionModules.Tool;
 
-// The output of `dotnet modules inventory`. docs/inventory.md describes it field by field; keep the
+// The output of `dotnet modules inventory`. docs/reference/inventory.md describes it field by field; keep the
 // two in step. Paths are relative to Root with forward slashes unless they lie outside it.
 
 internal sealed class InventoryDocument

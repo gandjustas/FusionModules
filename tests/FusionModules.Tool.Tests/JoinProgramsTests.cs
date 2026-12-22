@@ -1841,7 +1841,8 @@ public class JoinProgramsTests
         await Assert.That(card).IsNotNull().Because(string.Join("\n", joiner.Report.Notes));
         await Assert.That(card!.Title).StartsWith("The host's default authentication scheme is WebAppCookies (Host/Extensions.cs:5), Ordering's was Bearer (Ordering/Module.cs:9)");
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Host/Extensions.cs:5", "Ordering/OrdersApi.cs:5"]);
-        await Assert.That(card.Choice).IsEqualTo("Make Ordering's places listed below authenticate with Bearer, as in its service; then run join again.");
+        await Assert.That(card.Choice).StartsWith("Make Ordering's places listed below authenticate with Bearer, as in its service; then run join again.")
+            .And.Contains("policy schemes (AddPolicyScheme with a ForwardDefaultSelector) that forward Ordering's requests to Bearer");
 
         // The host's default a policy scheme of its own code: which scheme it chooses for Ordering's requests join does not read — the marker stays.
         await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], "public static class Extensions\n{\n    public static void AddApplicationServices(this IServiceCollection services)\n    {\n        services.AddAuthentication(\"Smart\")\n            .AddPolicyScheme(\"Smart\", \"Smart\", options => options.ForwardDefaultSelector = context => \"WebAppCookies\")\n            .AddCookie(\"WebAppCookies\");\n    }\n}\n");
@@ -1897,7 +1898,7 @@ public class JoinProgramsTests
         var host = cards.Single(card => card.Services.Contains("Host (the host's own code)"));
         await Assert.That(host.Title).Contains("was WebAppCookies (Host/Extensions.cs:10)");
         await Assert.That(host.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Host/TokenHandler.cs:3"]);
-        await Assert.That(host.Choice).IsEqualTo("Make Host (the host's own code)'s places listed below authenticate with WebAppCookies, as in its service; then run join again.");
+        await Assert.That(host.Choice).StartsWith("Make Host (the host's own code)'s places listed below authenticate with WebAppCookies, as in its service; then run join again.");
     }
 
     [Test]
@@ -1955,7 +1956,7 @@ public class JoinProgramsTests
         var identity = cards.Single(card => card.Services.Contains("Identity"));
         await Assert.That(identity.Title).IsEqualTo("The host's default authentication scheme is WebAppCookies (Host/Extensions.cs:8), Identity's was Identity.Application (Identity/Module.cs:9): its endpoints that name no scheme authenticate with WebAppCookies in the host");
         await Assert.That(identity.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Identity/Quickstart/ConsentController.cs:1"]);
-        await Assert.That(identity.Choice).IsEqualTo("Make Identity's places listed below authenticate with Identity.Application, as in its service; then run join again.");
+        await Assert.That(identity.Choice).StartsWith("Make Identity's places listed below authenticate with Identity.Application, as in its service; then run join again.");
         var basket = cards.Single(card => card.Services.Contains("Basket"));
         await Assert.That(basket.Title).Contains("Basket's was Bearer (its service as convert's inventory read it)");
         await Assert.That(basket.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Basket/Extensions/ServerCallContextIdentityExtensions.cs:3"]);
@@ -2000,6 +2001,52 @@ public class JoinProgramsTests
 
         await Assert.That(joiner.Report.Differences).IsEquivalentTo(["- authentication scheme Bearer (Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler)"]);
         await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme Smart — the host's decision", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task ASchemeTheHostsOwnCodeRegistersByAConstant_IsNoDifference_ALine()
+    {
+        // The redo (0.12): AddPolicyScheme(AuthenticateScheme, …), const string AuthenticateScheme = "eShop.Authenticate" —
+        // the literal was not in the line, and two join-authentication-scheme markers stood at UseModuleRouting.
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Extensions.cs", "public static class Extensions\n{\n    public static void AddSchemes(this IServiceCollection services)\n    {\n        services.AddAuthentication()\n            .AddPolicyScheme(AuthenticateScheme, \"…\", options => { });\n    }\n\n    private const string AuthenticateScheme = \"eShop.Authenticate\";\n}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        joiner.Report.Differences.Add("+ authentication scheme eShop.Authenticate (Microsoft.AspNetCore.Authentication.PolicySchemeHandler)");
+
+        joiner.HostsOwnSchemes(fixture["Host/Host.csproj"]);
+
+        await Assert.That(joiner.Report.Differences).IsEmpty();
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme eShop.Authenticate", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task GetEntryAssembly_InCodeAModuleReaches_IsAMarker_TheHostsOwnIsNot()
+    {
+        // The redo (0.12): eShop's event log, a library of Catalog's and Ordering's, looked the event types up in the entry
+        // assembly — WebApp in one host — and placing an order failed; join's verification passed.
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Version.cs", "static class Version { public static string Of() => System.Reflection.Assembly.GetEntryAssembly()!.FullName!; }\n"),
+            ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\EventLog\\EventLog.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\EventLog\\EventLog.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("EventLog/EventLog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
+            ("EventLog/LogService.cs", "class LogService\n{\n    // Assembly.GetEntryAssembly() was here once\n    private readonly System.Type[] _types = Assembly.GetEntryAssembly().GetTypes();\n}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+
+        joiner.EntryAssemblyUses(fixture["Host/Host.csproj"], [Module("Ordering"), Module("Catalog")]);
+
+        var card = joiner.LeftOut.Single();
+        await Assert.That(card.Kind).IsEqualTo("join-entry-assembly");
+        await Assert.That(card.Places.Single().File).IsEqualTo("EventLog/LogService.cs");
+        await Assert.That(card.Places.Single().Line).IsEqualTo(4);
+        await Assert.That(card.Title).StartsWith("Assembly.GetEntryAssembly() in code Catalog, Ordering run: in one host it is the host's assembly");
+
+        // Compared with a name, it asks which process runs (eShop's Catalog, OpenAPI's build-time tool): convert leaves it, and it is no marker.
+        await File.WriteAllTextAsync(fixture["EventLog/LogService.cs"], "class Build\n{\n    static bool Is() => Assembly.GetEntryAssembly()?.GetName().Name == \"GetDocument.Insider\";\n}\n");
+        var asking = Joiner.Over(fixture.Root);
+        asking.EntryAssemblyUses(fixture["Host/Host.csproj"], [Module("Ordering")]);
+        await Assert.That(asking.LeftOut).IsEmpty();
     }
 
     [Test]
@@ -3130,6 +3177,10 @@ public class JoinProgramsTests
             "+ endpoint GET /api/Baskets (controller, MultiShop.Basket; schemes=MultiShopBasketBearer)",
             "- endpoint GET /api/Discounts (controller, MultiShop.Discount; no authorization)",
             "+ endpoint GET /api/Discounts (controller, MultiShop.Discount; schemes=MultiShopBasketBearer)",
+
+            // The redo (0.12): Basket's gRPC anonymous by Bearer in the module, no authorization in the service — 8 markers.
+            "- endpoint POST /BasketApi.Basket/GetBasket (gRPC, Basket.API; no authorization)",
+            "+ endpoint POST /BasketApi.Basket/GetBasket (gRPC, Basket.API; anonymous)",
         ];
 
         var kept = joiner.WhatDiffers(differences);
@@ -3141,6 +3192,7 @@ public class JoinProgramsTests
             "+ endpoint GET /api/Discounts (controller, MultiShop.Discount; schemes=MultiShopBasketBearer)",
         ]);
         await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("1 controller(s) registered as services in the host", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("endpoint POST /BasketApi.Basket/GetBasket: no authorization in the service, anonymous in the host", StringComparison.Ordinal));
         await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("DbContext Ordering.Infrastructure.Data.ApplicationDbContext: the host composes it with other options", StringComparison.Ordinal));
     }
 

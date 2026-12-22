@@ -18,7 +18,12 @@ internal static class EvaluateSummary
         var summary = new ReportSummary
         {
             Size = $"{Plural(totals.Projects, "project")}, {Plural(totals.Types, "type")} reached from {Plural(entries, "entry", "entries")}"
-                + (document.Inventory.Hosts.Count > 0 ? $", {Plural(document.Inventory.Hosts.Count, "host")} probed" : "")
+                // Without the inventory no host runs: the hosts are found in the source, not probed (a review of 0.12: "1 host probed
+                // (no inventory: the source alone)" said the one thing --no-inventory is there to avoid).
+                + (document.Inventory.Hosts.Count == 0 ? ""
+                    : document.Inventory.Source == "none" ? $", {Plural(document.Inventory.Hosts.Count, "host")} found and not run"
+                    : document.Inventory.Source == "file" ? $", {Plural(document.Inventory.Hosts.Count, "host")} as the inventory file has them"
+                    : $", {Plural(document.Inventory.Hosts.Count, "host")} probed")
                 + (document.Inventory.Source == "none" ? " (no inventory: the source alone)" : "")
                 + ".",
         };
@@ -158,8 +163,19 @@ internal static class EvaluateSummary
         return new FirstStep
         {
             Text = "nothing here asks to be fixed first: see what modules the code could have, and the steps to them.",
-            Command = $"dotnet modules modularize {Path.GetFileName(document.Input)}",
+            Command = NextCommand("modularize", document),
         };
+    }
+
+    /// <summary>
+    /// A command to run next, on the input as this run read it: its path from the current folder — its file name alone was not found from
+    /// the folder above the project (Host/Host.csproj gave "modularize Host.csproj", exit 4) — and without the inventory if this run had none.
+    /// </summary>
+    internal static string NextCommand(string command, EvaluateDocument document)
+    {
+        var input = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetFullPath(document.Input));
+        return $"dotnet modules {command} {(input.Contains(' ', StringComparison.Ordinal) ? $"\"{input}\"" : input)}"
+            + (document.Inventory.Source == "none" ? " --no-inventory" : "");
     }
 
     private static IEnumerable<string> CycleEvidence(CycleBreakReport cycle) =>
