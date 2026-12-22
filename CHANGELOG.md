@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.13.0 — 2026-12-22
+
 ### Fixed
 
 - evaluate: the next command it suggests names the input from the current folder and keeps
