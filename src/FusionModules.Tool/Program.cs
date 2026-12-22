@@ -246,18 +246,20 @@ internal static class Program
 
         evaluate measures the structure of the code; topology checks whether hosts can merge.
 
-        baseline create: the dependencies between the modules of one level (projects by default) as
-        they are, written to .fusionmodules/baseline.json beside the solution, to commit. Takes
-        evaluate's input and inventory options. Exit code 0 written; 4 the input is wrong.
-          --level <l>              projects (default), folders, declared (boundaries.json's modules),
-                                   or a level's name as evaluate writes it.
-                                   Default: the configuration's.
+        baseline create: the dependencies between the solution's modules as they are, written to
+        .fusionmodules/baseline.json beside the solution, to commit. Takes evaluate's input and
+        inventory options. Exit code 0 written; 4 the input is wrong.
+          --level <l>              modules: each project with a ModuleBase and the libraries only it
+                                   uses; projects; folders; declared (boundaries.json's modules); or a
+                                   level's name as evaluate writes it. Default: the configuration's;
+                                   without one, modules where there are two or more, else projects.
           --config <file>          The configuration (default .fusionmodules/check.json, if there is one).
           -o, --output <file>      Where to write the baseline (default .fusionmodules/baseline.json).
 
         check: the code against the baseline. Fails on a dependency that makes or grows a cycle, on a
         new dependency the configuration forbids, and on a measure past a threshold the configuration
-        sets; lists every dependency added, where the code makes it, and the measures' deltas. Takes
+        sets; lists every dependency added, where the code makes it, every library another module
+        uses now (at the level modules; no failure), and the measures' deltas. Takes
         the input and inventory options the baseline was made with. Exit code 0 passed; 1 failed;
         4 the command line, the configuration or the baseline is wrong.
           --baseline <file>        The baseline (default .fusionmodules/baseline.json).
@@ -658,13 +660,25 @@ internal static class Program
         var config = await Check.Checker.ReadConfigAsync(options.Config, input);
         var (log, verbose) = Logs(options.Analysis);
         var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
-        var snapshot = Check.Snapshot.Of(analysis, options.Level ?? config.Level, Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
+        var snapshot = Check.Snapshot.Of(analysis, options.Level ?? config.Level ?? Check.Snapshot.DefaultLevel(analysis), Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
         var baseline = snapshot.Baseline(Version, analysis.Commit, InventoryMode(options.Analysis));
         var file = options.Output ?? Path.Combine(Check.Checker.Folder(input), Check.Checker.BaselineFile);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
         await File.WriteAllTextAsync(file, JsonSerializer.Serialize(baseline, JsonFormat.Options).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n");
         Console.WriteLine($"Baseline written to {file}: {baseline.Level}, {baseline.Modules.Count} modules, {baseline.Dependencies.Count} dependencies, {baseline.Cycles.Count} cycle(s).");
+        if (baseline.Level == Check.Snapshot.ModulesLevel && NotCompared(analysis) is { Count: > 0 } rest)
+        {
+            Console.WriteLine($"In no module, and not compared: {string.Join(", ", rest)}. --level projects compares every project.");
+        }
+
         return 0;
+    }
+
+    /// <summary>The projects with code that are part of no module and shared by none: hosts, services with no module yet, clients.</summary>
+    private static List<string> NotCompared(Analysis analysis)
+    {
+        var withCode = analysis.Forest.LeafOf.Keys.Select(node => analysis.Graph[node].Project).ToHashSet(StringComparer.Ordinal);
+        return [.. analysis.Composition!.Projects.Values.Where(p => p.Role is ProjectRole.Host or ProjectRole.Outside && withCode.Contains(p.Name)).Select(p => p.Name)];
     }
 
     private static async Task<int> CheckAsync(Check.CheckOptions options)

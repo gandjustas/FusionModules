@@ -13,6 +13,9 @@ internal sealed class Snapshot
 
     public required CheckMeasures Measures { get; init; }
 
+    /// <summary>At the level 'modules': who uses each library, and where the project files say so; null at any other.</summary>
+    public SnapshotLibraries? Libraries { get; init; }
+
     /// <summary>The level's names in the cycles, as sets.</summary>
     public List<List<string>> Cycles => CyclesOf(Modules, Links.Keys);
 
@@ -33,11 +36,22 @@ internal sealed class Snapshot
             : (found.Level, found.Modules);
     }
 
+    /// <summary>The level whose modules are the ones the code has: a ModuleBase and the libraries only it uses.</summary>
+    public const string ModulesLevel = "modules";
+
+    /// <summary>The level of a baseline nobody named one for: the solution's modules, where it has two or more; its projects otherwise.</summary>
+    public static string DefaultLevel(Analysis analysis) => analysis.Composition is null ? "projects" : ModulesLevel;
+
     public static Snapshot Of(Analysis analysis, string level, double? propagationCost)
     {
         if (level == "declared")
         {
             return Declared(analysis, propagationCost);
+        }
+
+        if (level == ModulesLevel)
+        {
+            return Composed(analysis, propagationCost);
         }
 
         var (name, modules) = LevelOf(analysis, level);
@@ -87,8 +101,25 @@ internal sealed class Snapshot
             throw new CheckInputException("The level 'declared' takes the modules .fusionmodules/boundaries.json declares: there is no such file beside the solution (or give --boundaries <file>).");
         }
 
-        var names = boundaries.Names;
-        var declared = analysis.DeclaredOf;
+        return Placed(analysis, "declared", boundaries.Names, analysis.DeclaredOf, propagationCost, libraries: null);
+    }
+
+    /// <summary>
+    /// The solution's modules, each with its libraries. A link to a shared library is one to no module: it is not a dependency between
+    /// two, and who uses each library is compared apart. So are a host's: the analyzers keep it off the modules' types.
+    /// </summary>
+    private static Snapshot Composed(Analysis analysis, double? propagationCost)
+    {
+        if (analysis.Composition is not { } composition)
+        {
+            throw new CheckInputException("The level 'modules' is over the solution's modules, and fewer than two of the projects read have a ModuleBase. Give another level: baseline create --level projects.");
+        }
+
+        return Placed(analysis, ModulesLevel, composition.Modules, composition.Assign(analysis.Graph), propagationCost, SnapshotLibraries.Of(analysis, composition));
+    }
+
+    private static Snapshot Placed(Analysis analysis, string level, List<string> names, int[] declared, double? propagationCost, SnapshotLibraries? libraries)
+    {
         var links = new Dictionary<(string, string), long>();
         long inside = 0, between = 0;
         foreach (var ((from, to), count) in analysis.Reach.Links)
@@ -123,7 +154,8 @@ internal sealed class Snapshot
         var total = inside + between;
         return new Snapshot
         {
-            Level = "declared",
+            Level = level,
+            Libraries = libraries,
             Modules = [.. names.Order(StringComparer.Ordinal)],
             Links = links,
             Places = places,
@@ -173,6 +205,7 @@ internal sealed class Snapshot
         Level = Level,
         Inventory = inventory,
         Modules = Modules,
+        Libraries = Libraries is null ? null : [.. Libraries.UsedBy.Select(l => new BaselineLibrary { Name = l.Key, UsedBy = [.. l.Value] })],
         Dependencies = [.. Links.OrderBy(l => l.Key.From, StringComparer.Ordinal).ThenBy(l => l.Key.To, StringComparer.Ordinal)
             .Select(l => new BaselineDependency { From = l.Key.From, To = l.Key.To, Links = l.Value })],
         Cycles = Cycles,
@@ -202,6 +235,47 @@ internal sealed class Snapshot
         var names = modules.Concat(list.SelectMany(l => new[] { l.From, l.To })).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var index = names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i, StringComparer.Ordinal);
         return (names, FusionModules.Tool.Components.Of(names.Count, list.Where(l => l.From != l.To).Select(l => (index[l.From], index[l.To]))));
+    }
+}
+
+/// <summary>Who uses each library of the solution, by the project references, and the place that says so.</summary>
+internal sealed class SnapshotLibraries
+{
+    /// <summary>The modules and hosts that use a library, themselves or through others; a module that is used is no library.</summary>
+    public required SortedDictionary<string, List<string>> UsedBy { get; init; }
+
+    /// <summary>(user, library): the user's projects that name the library in their project files, each with the line.</summary>
+    public required IReadOnlyDictionary<(string User, string Library), List<(string Project, CodePlace Place)>> Through { get; init; }
+
+    public static SnapshotLibraries Of(Analysis analysis, ModuleComposition composition)
+    {
+        var root = Snapshot.RepositoryRoot(analysis.Inventory.Root);
+        var files = analysis.Inventory.Projects.GroupBy(p => p.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => Path.GetFullPath(Path.Combine(analysis.Inventory.Root, g.First().Path)), StringComparer.Ordinal);
+        var lines = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        CodePlace At(string project, string library)
+        {
+            if (!files.TryGetValue(project, out var file))
+            {
+                return new CodePlace { File = project, Line = 1 };
+            }
+
+            if (!lines.TryGetValue(project, out var text))
+            {
+                lines[project] = text = File.Exists(file) ? File.ReadAllLines(file) : [];
+            }
+
+            // A reference from a Directory.Build.props is not in the project's file: its first line, then.
+            var name = files.TryGetValue(library, out var other) ? Path.GetFileName(other) : library;
+            var line = Array.FindIndex(text, l => l.Contains(name, StringComparison.OrdinalIgnoreCase));
+            return new CodePlace { File = Path.GetRelativePath(root, file).Replace('\\', '/'), Line = Math.Max(0, line) + 1 };
+        }
+
+        return new SnapshotLibraries
+        {
+            UsedBy = new SortedDictionary<string, List<string>>(composition.Projects.Values.Where(p => p.UsedBy.Count > 0).ToDictionary(p => p.Name, p => p.UsedBy, StringComparer.Ordinal), StringComparer.Ordinal),
+            Through = composition.Through.ToDictionary(t => t.Key, t => t.Value.Select(project => (project, At(project, t.Key.Library))).ToList()),
+        };
     }
 }
 
