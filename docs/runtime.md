@@ -82,8 +82,8 @@ to add the call, rather than leave its middleware out without a word.
 Before the merge each service had a container of its own; after it there is one, and for a
 service resolved once the last registration wins without anyone being told. Startup fails when two
 modules register the same service type with different implementations, and the message names the
-type, both modules and both implementations. In eShop the Catalog and Ordering outboxes each
-registered an event log service, and one module wrote its events through the other's `DbContext`.
+type, both modules and both implementations. For example, two modules with an outbox each
+register an event log service, and one writes its events through the other's `DbContext`.
 
 First ask whether the two modules belong together at all. Two transports, two implementations of one
 capability, are alternatives: each deployment picks one, and the fix is the module list — remove one

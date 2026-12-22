@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/modularize.schema.json",
   "title": "dotnet modules modularize: the report",
-  "description": "schemaVersion 2. Made from the report\u0027s types by ReportSchemas; docs/modularize.md describes the fields.",
+  "description": "schemaVersion 2. Made from the report\u0027s types by ReportSchemas; docs/reference/modularize.md describes the fields.",
   "type": "object",
   "properties": {
     "kind": {

@@ -146,7 +146,7 @@ so it needs no time limit of yours. What exit 0 does not prove — authenticatio
 default scheme is not a module's, the host's own middleware before `UseModuleRouting()`,
 `UseMiddleware<T>` moved into `Configure`, compose and Kubernetes files, real databases and
 brokers — is listed in its
-[known limits](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/join.md#known-limits):
+[known limits](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/reference/join.md#known-limits):
 check those yourself, and tell the user which you did not.
 
 ## Let MOD0015 write the first draft

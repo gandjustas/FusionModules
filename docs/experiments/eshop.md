@@ -41,7 +41,7 @@ respects; it proposes nothing across them that the calls do not support. It does
 up to them: its merges stop where the features stop sharing types no one else reaches, and the
 merge families end at 24–35 modules. Where it differs from the manual design, the calls are on its
 side and the reasons of the design (a gateway, the UI in the host) are not in the code. Both are
-[documented limits](../modularize.md#known-limits); the second is what declared boundaries (0.11)
+[documented limits](../reference/modularize.md#known-limits); the second is what declared boundaries (0.11)
 are for. The run also found two naming bugs, fixed in 0.9: a folder at a project's root named a
 module `eShop.EventBusRabbitMQ.`, and four services' `Microsoft.AspNetCore.Hosting` extensions
 were `…Extensions2` to `…Extensions4` (now named by their project: `Identity.API.Extensions`).
@@ -69,7 +69,7 @@ both histories are measured the same way. Ten of the 37 rows:
 | broker removed | `d38fde7` | 15 | 280 | 1.78 % | 5.5 % | 19.8 % | 9 / 2.0 | 2 |
 | the end | `0dbb855` | 15 | 270 | 1.83 % | 5.6 % | 18.5 % | 9 / 2.0 | 2 |
 
-What it showed, and what the metrics' docs now say ([evaluate.md](../evaluate.md#known-limits)):
+What it showed, and what the metrics' docs now say ([evaluate.md](../reference/evaluate.md#known-limits)):
 
 - **The step that made the calls in-process looks like a step back.** Coupling 7.0 % → 8.4 %,
   cohesive links 25.3 % → 23.0 %. The calls were there over HTTP and the broker; in one process the

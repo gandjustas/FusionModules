@@ -143,7 +143,7 @@ files beside the solution, else every executable project that is not a test — 
 project with MSBuild, and then builds each service and captures its host without running its
 infrastructure, the way `dotnet ef` does: the DI registrations, hosted services, `DbContext`s and
 the endpoints as `EndpointDataSource` has them, each with the assembly that owns it. The JSON is
-described in full in the repository's `docs/inventory.md`. Where it goes in the assessment:
+described in full in the repository's `docs/reference/inventory.md`. Where it goes in the assessment:
 
 | Assessment section | From the inventory |
 |---|---|
@@ -336,12 +336,12 @@ For the monolith → modules direction. Services that are to be merged already h
 the question there is what collides ([Assess](#phase-0-assess)). A monolith's question is where the
 boundaries are, and that one can be measured before anybody argues about it.
 
-`dotnet modules evaluate`, described in full in the repository's `docs/evaluate.md`, says how
+`dotnet modules evaluate`, described in full in the repository's `docs/reference/evaluate.md`, says how
 coupled and how cohesive the code is as it is laid out now, along the calls that run from the
 entries — by project, folder, file and type — and the cut of that tree with the most cohesive
 links. It reads; it changes no file of the solution. It is a **preview**: the numbers are the
 numbers for the inventory they were taken with, and the repository's Known limits (the end of
-`docs/evaluate.md`) say what they do not prove.
+`docs/reference/evaluate.md`) say what they do not prove.
 
 `evaluate` measures the structure of the code; `dotnet modules topology` checks whether hosts can
 merge. Do not use one for the other's question.
@@ -424,7 +424,7 @@ is — the report's Entries section says where each kind came from:
 
 ### Then decide where the boundaries are
 
-`evaluate` measures; `dotnet modules modularize` (preview; the repository's `docs/modularize.md`)
+`evaluate` measures; `dotnet modules modularize` (preview; the repository's `docs/reference/modularize.md`)
 proposes. It builds modules from the features the entries serve — a type one feature reaches is
 that feature's vertical, a type several reach is shared — and shows the variants on a front, from
 the code as it is to small modules, on five axes: types to move, contract work, the share of types
@@ -1509,7 +1509,7 @@ so it needs no time limit of yours. What exit 0 does not prove — authenticatio
 default scheme is not a module's, the host's own middleware before `UseModuleRouting()`,
 `UseMiddleware<T>` moved into `Configure`, compose and Kubernetes files, real databases and
 brokers — is listed in its
-[known limits](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/join.md#known-limits):
+[known limits](https://github.com/gandjustas/FusionModules/blob/HEAD/docs/reference/join.md#known-limits):
 check those yourself, and tell the user which you did not.
 
 ### Let MOD0015 write the first draft

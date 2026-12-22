@@ -110,7 +110,7 @@ internal static class PhaseOnes
         var order = 1;
         if (convert)
         {
-            // convert takes only the services that reference FusionModules (docs/convert.md, "What a run does"): found on the original eShop.
+            // convert takes only the services that reference FusionModules (docs/reference/convert.md, "What a run does"): found on the original eShop.
             var without = phase.Programs.Where(program => inventory.Projects.FirstOrDefault(p => p.Name == program) is not { } project
                 || !project.PackageReferences.Any(r => r.Id.Equals("FusionModules", StringComparison.OrdinalIgnoreCase))).ToList();
             if (without.Count > 0)

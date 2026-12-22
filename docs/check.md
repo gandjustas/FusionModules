@@ -1,18 +1,34 @@
-# `dotnet modules check`: keeping the architecture from drifting
+# `dotnet modules check` (preview)
 
-`evaluate` measures how the code is laid out once; `check` keeps it from getting worse on every
-pull request. `baseline create` writes down the dependencies between the modules as they are; the
-baseline is committed, and `check` compares the code with it. It fails on what nobody argues
-about — a dependency that makes or grows a cycle, a new dependency the configuration forbids — and
-on a threshold only where the configuration sets one. Every other change is said, not judged: the
-dependencies added and removed, with the file and line that make each, and how the measures moved.
+`check` stops the architecture from getting worse. It compares the dependencies between modules with
+a saved baseline, and fails a pull request that adds a cycle or a dependency you forbid.
+
+**Use it** in CI, from the first day: old problems do not fail it, only new ones.
+
+## Quick start
 
 ```
 dotnet modules baseline create MySolution.slnx --no-inventory
-git add .fusionmodules && git commit -m "Architecture baseline"
+git add .fusionmodules
+git commit -m "Architecture baseline"
 
 dotnet modules check MySolution.slnx --no-inventory
 ```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Passed. New dependencies may still be listed: look at them |
+| 1 | Failed: a new cycle, a new forbidden dependency, or a limit you set was passed |
+| 4 | Not compared: the command line, the configuration or the baseline is wrong |
+
+When the architecture is meant to change, run `baseline create` again and commit the new baseline.
+
+By default each project is a module. To check modules of your own, [declare them](boundaries.md). To
+run it on GitHub or Azure DevOps, see [In CI](#in-ci).
+
+The rest of this page is the detail.
+
+## How the code is read
 
 Both read the code as [`evaluate`](evaluate.md) does and take its input and inventory options
 (`--no-inventory`, `--inventory <file>`, `--include`, `--exclude`, `--no-restore`, `--include-tests`).

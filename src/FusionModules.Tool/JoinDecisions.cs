@@ -9,7 +9,7 @@ namespace FusionModules.Tool;
 /// <summary>
 /// .fusionmodules/join-decisions.json: what join marked and the owner decided to keep. eShop's redo ran join again after
 /// its in-process calls: 18 markers, most of them deliberate changes, and nothing to say so with — a marker deleted comes
-/// back while its reason stays. Written by <c>join --accept</c> or by hand; docs/join.md describes it.
+/// back while its reason stays. Written by <c>join --accept</c> or by hand; docs/reference/join.md describes it.
 /// </summary>
 internal sealed class JoinDecisionsFile
 {

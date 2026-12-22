@@ -22,7 +22,7 @@ files beside the solution, else every executable project that is not a test — 
 project with MSBuild, and then builds each service and captures its host without running its
 infrastructure, the way `dotnet ef` does: the DI registrations, hosted services, `DbContext`s and
 the endpoints as `EndpointDataSource` has them, each with the assembly that owns it. The JSON is
-described in full in the repository's `docs/inventory.md`. Where it goes in the assessment:
+described in full in the repository's `docs/reference/inventory.md`. Where it goes in the assessment:
 
 | Assessment section | From the inventory |
 |---|---|

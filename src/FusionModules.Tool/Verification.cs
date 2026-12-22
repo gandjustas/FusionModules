@@ -72,7 +72,7 @@ internal static class Verification
     internal static readonly (string Check, string Detail)[] NotChecked =
     [
         ("middleware behaviour", "the order is compared, not what each middleware does with a request"),
-        ("authentication behaviour", "the schemes are compared, not which user a request is — see the Known limits of docs/join.md"),
+        ("authentication behaviour", "the schemes are compared, not which user a request is — see the Known limits of docs/reference/join.md"),
         ("data and migrations", "no database is opened: data is not moved, migrations are not run"),
         ("message brokers", "no message is sent or received"),
         ("configuration per environment", "the host is probed in one environment, with its settings as they are"),

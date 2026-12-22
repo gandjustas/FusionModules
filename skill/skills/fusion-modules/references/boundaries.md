@@ -4,12 +4,12 @@ For the monolith → modules direction. Services that are to be merged already h
 the question there is what collides ([Assess](assess.md)). A monolith's question is where the
 boundaries are, and that one can be measured before anybody argues about it.
 
-`dotnet modules evaluate`, described in full in the repository's `docs/evaluate.md`, says how
+`dotnet modules evaluate`, described in full in the repository's `docs/reference/evaluate.md`, says how
 coupled and how cohesive the code is as it is laid out now, along the calls that run from the
 entries — by project, folder, file and type — and the cut of that tree with the most cohesive
 links. It reads; it changes no file of the solution. It is a **preview**: the numbers are the
 numbers for the inventory they were taken with, and the repository's Known limits (the end of
-`docs/evaluate.md`) say what they do not prove.
+`docs/reference/evaluate.md`) say what they do not prove.
 
 `evaluate` measures the structure of the code; `dotnet modules topology` checks whether hosts can
 merge. Do not use one for the other's question.
@@ -92,7 +92,7 @@ is — the report's Entries section says where each kind came from:
 
 ## Then decide where the boundaries are
 
-`evaluate` measures; `dotnet modules modularize` (preview; the repository's `docs/modularize.md`)
+`evaluate` measures; `dotnet modules modularize` (preview; the repository's `docs/reference/modularize.md`)
 proposes. It builds modules from the features the entries serve — a type one feature reaches is
 that feature's vertical, a type several reach is shared — and shows the variants on a front, from
 the code as it is to small modules, on five axes: types to move, contract work, the share of types

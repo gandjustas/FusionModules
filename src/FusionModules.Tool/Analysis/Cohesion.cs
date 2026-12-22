@@ -26,7 +26,7 @@ internal sealed record CohesionMetrics(int Methods, int VisibleMethods, int Lcom
 /// is not visible. It is in the graph and a call goes through it: two methods that call or read the same one are held together, as by
 /// state, and what it calls is called by the method that calls it. A type a generator wrote whole is measured as it is written.
 /// So is a module of more than one type (a file, a folder, a project, a module of the cut): the author's methods are counted, and a module
-/// left with none has a cohesion of nothing but keeps the weight of its links in the means of a level (see docs/evaluate.md).
+/// left with none has a cohesion of nothing but keeps the weight of its links in the means of a level (see docs/reference/evaluate.md).
 /// </para>
 /// </remarks>
 internal sealed class CohesionMeter

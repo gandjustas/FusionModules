@@ -34,7 +34,7 @@ internal static class ReportSchemas
             ["$schema"] = "https://json-schema.org/draft/2020-12/schema",
             ["$id"] = $"https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/{kind}.schema.json",
             ["title"] = title,
-            ["description"] = $"schemaVersion {version}. Made from the report's types by ReportSchemas; docs/{(kind is "baseline" or "check-config" ? "check" : kind is "join-decisions" ? "join" : kind)}.md describes the fields.",
+            ["description"] = $"schemaVersion {version}. Made from the report's types by ReportSchemas; docs/{(kind is "baseline" or "check-config" ? "check" : kind is "join-decisions" ? "reference/join" : kind is "evaluate" or "modularize" ? $"reference/{kind}" : kind)}.md describes the fields.",
         };
         foreach (var (name, value) in exported.AsObject().ToList())
         {

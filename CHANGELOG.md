@@ -43,6 +43,13 @@ names answer "Unknown command" in the installed tool until the next release.
   (eShop's event log found no event types there, and placing an order failed). One compared with a
   name asks which process runs, and is neither.
 
+### Changed
+
+- The documentation has a short page for each command (what it does, when to use it, a first run,
+  what to do next) and an index, [docs/README.md](docs/README.md). The details moved to
+  [docs/reference/](docs/reference/); links to a section of `docs/inventory.md`, `evaluate.md`,
+  `modularize.md`, `convert.md` or `join.md` now point there.
+
 ### Security
 
 - YamlDotNet 18.1.2, for [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h):

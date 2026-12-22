@@ -1,6 +1,6 @@
 namespace FusionModules.Tool;
 
-// The output of `dotnet modules evaluate`. docs/evaluate.md describes it; keep the two in step.
+// The output of `dotnet modules evaluate`. docs/reference/evaluate.md describes it; keep the two in step.
 
 internal sealed class EvaluateDocument
 {
