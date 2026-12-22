@@ -364,6 +364,29 @@ cycle, and up to 20 links for each node; the JSON has all. What it does not say:
 these links out is how the cycle should be broken. It is the cheapest in links, and may be the
 wrong place in the design.
 
+## The modules of the solution
+
+With two projects or more that have a `ModuleBase`, the report opens with the section "Modules". What
+belongs to what is read from the project references:
+
+- A **module** is a project with a `ModuleBase` and every project it references, directly or through
+  others, that no other module and no host uses. It is named after the project with the `ModuleBase`.
+- A project that two modules use, or a module and a host past its modules, is **shared**. A reference
+  that stops at another module's project is a use of that module, not of what is behind it.
+- A **host** is a program that is not a module and has endpoints or loads modules. What only it uses is in
+  no module. Test projects, client programs and tools such as a migrator are not users.
+- References the compiler does not get (an analyzer, a build order) are not counted.
+
+Links to shared libraries are counted apart from links between modules, so that code moved to a common
+library does not make the modules look less coupled.
+
+**What a module needs of another**: a service it takes that only another module implements, and an
+entity it queries (`Set<T>()`, a `DbSet`) that another module configures. Every module that gives it is
+listed. *Checked at startup* is yes where the module references the one that gives it: a host that calls
+`ValidateModules()` then fails at once without it. Where it does not, the failure comes when the service
+is resolved or the query runs. With an inventory the table also says when no host registers the service.
+These are facts of the code: `check` does not fail on them.
+
 ## The radius of a change and the use of the references
 
 Two more measures, from work on the cost of a change rather than on the shape of the code: the
@@ -554,6 +577,7 @@ The Markdown follows them:
 | `entries` | By kind; each entry with its file and line; the programs entered at `Main`; `notPackable`, the libraries read that nothing uses and that are not packable (absent when none); the inventory entries the source has no node for. When a program's `Main` (always), a library's open members, a client's handlers or a function is among the entries: `sources`, a sentence for each kind, and `byProject`, the entries of each project. Absent otherwise. |
 | `totals` | Projects, types and members reached, links; the propagation cost and the types it is over. |
 | `levels` | Each level's profile — with the entries' footprint and the share of links through abstraction — and, where its modules use each other in a cycle, the links that hold it. The projects level also has `dependencies`: every pair of projects with its links each way. |
+| `modules` | The [modules of the solution](#the-modules-of-the-solution): `modules`, each with its libraries, the shared ones it uses, the modules it uses, what it needs and what it offers; `shared`, each library with its users; `outside`, the projects in no module. Absent with fewer than two projects that have a `ModuleBase`. |
 | `front` | The front's cuts — modules, coupling, cohesive links — with the knee among them. |
 | `cut` | Its profile; the modules with their metrics; every dependency between them with the links back; `diagram`, Mermaid, an arrow for each direction two modules use each other in, labelled with the links; `keptWhole`, the nodes never cut, with their parts in the cycle and the links that hold it; `largestFootprints`, the ten entries that run through the most modules. |
 | `splitTypes` | The types whose methods fall into several groups (LCOM4 above 1), the ones that are not generated; `splitTypesGenerated`, how many generated ones there are besides (absent when none). |

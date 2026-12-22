@@ -93,14 +93,17 @@ entries, a **library** otherwise); a type that declares entries belongs to its e
 whoever else names it. What a vertical names of another vertical is contract work. In a layout as it
 is, a module that holds feature entries is a vertical, even when another names it.
 
-**Variants.** The code as it is — by project (`now-projects`), by the projects' first folders
+**Variants.** The code as it is — by the modules the solution has (`now-modules`: a project with a
+`ModuleBase` and the libraries only it uses, [as evaluate reads them](evaluate.md#the-modules-of-the-solution)),
+by project (`now-projects`), by the projects' first folders
 (`now-folders`), by the cut evaluate chose (`now-cut`) — and the merges: `merge-k` after k merges
 of two features of one program that share types no other feature reaches; `merge+overlap-k` goes on
 from the last of them by the types they share at all; `merge+floor-k` goes on from it as well,
 joining, again and again, the pair of verticals one of which is under the floor that shares the most
 types — a vertical under the floor may join another under it, and one stays under it when every
 join would go over the ceiling. No merge goes over the ceiling or across programs, and none joins
-features whose entries are in different projects that are modules already. Variants that
+features whose entries are in different modules of the solution. When the merges come back to the
+modules the solution has, the report says that there is nothing to propose. Variants that
 come to one division are one row, under the first's name.
 
 **Axes.** Each variant is measured on five axes:
@@ -123,7 +126,9 @@ variant is within the ceiling and every module over it is the features' shared c
 so: at this grouping the application is one module.
 
 **A module's home** is a project that holds three in five of its types, the largest module first,
-a horizontal module first in the project it is named after. The host's code is never moved: it
+a horizontal module first in the project it is named after. A module the solution has is at home in
+all its projects (`memberProjects`): a type in any of them is not left to move, and no step makes it a
+module again. A library several modules share stays as it is. The host's code is never moved: it
 stays where it is, in the program or in a library, and is not counted as left to move. A program is
 the home of the libraries of its own that no module names; never of a module, unless it is one
 already: a module in the host's project would be in every deployment. A type a step keeps where it

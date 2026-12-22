@@ -3,7 +3,8 @@
 `check` stops the architecture from getting worse. It compares the dependencies between modules with
 a saved baseline, and fails a pull request that adds a cycle or a dependency you forbid.
 
-**Use it** in CI, from the first day: old problems do not fail it, only new ones.
+**Use it** in CI, from the first day: old problems do not fail it, only new ones. There is nothing to
+describe first: it takes the modules from your code.
 
 ## Quick start
 
@@ -22,9 +23,40 @@ dotnet modules check MySolution.slnx --no-inventory
 | 4 | Not compared: the command line, the configuration or the baseline is wrong |
 
 When the architecture is meant to change, run `baseline create` again and commit the new baseline.
+To run it on GitHub or Azure DevOps, see [In CI](#in-ci).
 
-By default each project is a module. To check modules of your own, [declare them](boundaries.md). To
-run it on GitHub or Azure DevOps, see [In CI](#in-ci).
+## What it takes for a module
+
+A project with a `ModuleBase`, together with the libraries that only it uses:
+
+```text
+Orders.Module → Orders.Application → Orders.Infrastructure     the module Orders.Module
+Catalog.Module → Catalog.Application                           the module Catalog.Module
+both → Shop.Common                                             shared: belongs to neither
+```
+
+A solution with fewer than two such projects is compared project by project.
+
+## When a library gets another user
+
+Suppose Catalog starts to reference `Orders.Infrastructure`. No analyzer objects, because that library
+is not a module. `check` says so, even before anything is called:
+
+```text
+### Libraries with another user
+
+- Orders.Infrastructure: only Orders.Module used it, and Catalog.Module uses it now.
+  - `Catalog.Application/Catalog.Application.csproj:8`
+```
+
+This does not fail the check, because sharing a library is often right. Look at what it holds:
+
+- **Fine to share**: contracts, common types, helpers. They have no data and no rules of one module.
+- **Dangerous to share**: a module's entities, its `DbContext`, its rules. Catalog can now change orders
+  past Orders. Ask Orders for it through a contract instead.
+
+To make such a use fail, compare project by project (`--level projects`) and
+[forbid](#the-configuration-fusionmodulescheckjson) `Catalog*` → `Orders.*`.
 
 The rest of this page is the detail.
 
@@ -37,15 +69,19 @@ made with the inventory, one without): the dependencies would differ for that al
 `--no-inventory` is the usual choice — no build of the hosts, no probe, the same answer on every
 machine.
 
-## The modules
+## Levels
 
-The rules are over the modules of one level of evaluate's tree:
+The rules are over the modules of one level. `baseline create` takes the first that the solution has,
+unless `--level` or `check.json` names one, and `check` keeps the baseline's:
 
-- `projects` (the default): each project is a module.
+- `modules`: the modules of the code, as [above](#what-it-takes-for-a-module). A link to a shared library is
+  not a link between modules. `baseline create` says which projects are in no module and are not
+  compared.
+- `projects`: each project is a module. The default with fewer than two projects with a `ModuleBase`.
 - `folders`: the first level of folders under the projects; a file at a project's top is a module
   of its own. Or a level's name as evaluate writes it — `folders, depth 2`.
-- `declared`: the modules [`.fusionmodules/boundaries.json`](boundaries.md) declares, by namespace
-  or project. Its separations are `forbid` rules both ways, on top of `check.json`'s own.
+- `declared`: modules [you write down yourself](boundaries.md), for the rare case when the projects do
+  not show them.
 
 A level where the modules are already in one large cycle is a poor one to check: every new file
 that joins the cycle grows it. Choose the level where the boundaries you mean to keep are.
@@ -58,10 +94,8 @@ new cycle is the one rule.
 ```jsonc
 {
   "$schema": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/check-config.schema.json",
-  "level": "projects",
   "forbid": [
-    { "from": "*.Web", "to": "*.Data", "why": "the UI goes through the application layer" },
-    { "from": "Ordering*", "to": "Catalog*", "why": "Ordering reads the catalog through Catalog.Contracts" }
+    { "from": "Orders*", "to": "Catalog*", "why": "Orders reads the catalog through Shop.Contracts" }
   ],
   "thresholds": {
     "coupling": { "maxIncrease": 0.01 },
@@ -89,6 +123,12 @@ is evaluate's [Cycles](evaluate.md) section's job.
 A dependency a `forbid` rule matches. One the baseline does not have is an error; one it has is a
 warning on every run, so it is not forgotten.
 
+### library-user
+
+A library that one module used has another user, or a shared one has a new user. Only reported: a note
+in SARIF, never a failure. It names the reference in the `.csproj`, and what else comes with it. At the
+level `modules` only.
+
 ### threshold
 
 A measure of the level outside its limits: `max`, `min`, `maxIncrease` and `maxDecrease` (against
@@ -104,7 +144,8 @@ threshold with that margin.
 output.
 
 - **Markdown**: the verdict, the findings with their lines, a table of the measures (baseline, now,
-  delta), the dependencies added with up to five places each, those removed. Made to be a pull
+  delta), the libraries with another user, the dependencies added with up to five places each, those
+  removed. Made to be a pull
   request's comment or a job's summary.
 - **JSON**: the same, `schemaVersion` 1, [schemas/check.schema.json](../schemas/check.schema.json).
 - **SARIF 2.1.0**: a result per finding, located at each line that makes its dependencies, paths

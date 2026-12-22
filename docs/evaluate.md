@@ -38,6 +38,24 @@ dotnet modules evaluate MySolution.slnx --no-inventory -o steps/00
 dotnet modules evaluate MySolution.slnx --no-inventory -o steps/01 --compare steps/00
 ```
 
+## If the solution has modules
+
+With two or more projects that have a `ModuleBase`, the report starts with them:
+
+- **What belongs to each**: the project with the `ModuleBase` and the libraries only it uses. A library
+  several modules use is shared, and is shown apart. That is normal for contracts and common code, and
+  dangerous for a module's data or rules: [why](check.md#when-a-library-gets-another-user).
+- **What each needs of another**: a service another module registers, an entity another module
+  configures. A deployment without that other module fails, sometimes only at the first request.
+
+```text
+| Module | Needs    | Kind    | Given by | Checked at startup | Where                              |
+|--------|----------|---------|----------|--------------------|------------------------------------|
+| Orders | `IStock` | service | Catalog  | no                 | Orders.Application/PlaceOrder.cs:3 |
+```
+
+To keep it from getting worse, run [`check`](check.md) in CI.
+
 ## Main options
 
 | Option | |
@@ -65,4 +83,4 @@ The full list is in the [reference](reference/evaluate.md#known-limits).
 [Reference](reference/evaluate.md): [how entries are found](reference/evaluate.md#entries),
 [every metric](reference/evaluate.md#the-forest-and-its-metrics),
 [the report](reference/evaluate.md#the-report), [options](reference/evaluate.md#options).
-[Declared boundaries](boundaries.md) add a check of your own rules to the report.
+[Declared boundaries](boundaries.md), for modules that the projects do not show.

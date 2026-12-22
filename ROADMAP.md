@@ -214,6 +214,28 @@ with the 8 markers of the owner's decisions (4 `join-name-registry`, 4 `join-def
 found is fixed: a marker inside a multi-line statement; a host-program note's line counted before the
 unused usings were taken out.
 
+## 0.14 — the modules as the code has them
+
+A review of 0.13 showed that a solution with finished modules had to be described to the tools again,
+in `boundaries.json`, or was measured project by project.
+
+| Item | Done when |
+|---|---|
+| **A module is a project with a `ModuleBase` and the libraries only it uses**, read from the project references by `evaluate`, `baseline`, `check` and `modularize`. | A solution of modules with libraries needs no settings file (done) |
+| **What a module needs of another**: services and entities, with the place and who gives them. | In `evaluate` (done) |
+| **A library with another user** is seen in the pull request that adds the reference. | In `check`, not a failure (done) |
+| **A README for each package that is enough by itself.** | Its code compiles and runs in `eng/pack-validate.sh` (done) |
+
+No strict mode and no list of allowed dependencies: a rule is worth having where something breaks
+without it, and a new dependency through a contract breaks nothing; it is visible in the pull request.
+
+Next: `topology` says what a chosen set of modules lacks, and the smallest set each module starts with.
+
+Open, to be decided by what the redo and users show: C# attributes or a fluent API for boundaries;
+accepting a finding in the code; decisions tied to Roslyn symbols instead of report lines; the same
+findings in the IDE; writes to another module's data and shared static state, which need rules with few
+false alarms.
+
 ## The redo — eShop migrated again with the tools
 
 Starts when 0.11's tools pass the bench; it needs no new FusionModules release of its own, but what

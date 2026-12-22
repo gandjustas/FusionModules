@@ -1,11 +1,15 @@
 # Declared boundaries
 
-You decide what the modules are and which of them must not use each other. Write it in
-`.fusionmodules/boundaries.json`, and the tools keep to it: a pull request that crosses a boundary
-fails.
+You rarely need this page. The tools take the modules from your code: a project with a `ModuleBase` and
+the libraries only it uses ([how](check.md#what-it-takes-for-a-module)). To forbid one dependency, add a
+rule to [`check.json`](check.md#the-configuration-fusionmodulescheckjson).
 
-**Use it** as soon as the team agrees on the modules, even if the code does not follow them yet. What
-is broken already is a warning; only new crossings fail.
+`.fusionmodules/boundaries.json` is for modules that the projects do not show:
+
+- **several modules live in one project**, as namespaces;
+- **there is no `ModuleBase` yet**, and you want to keep the future modules apart while you get there.
+
+Delete the file when the modules have projects of their own.
 
 ## Quick start
 
@@ -15,8 +19,8 @@ is broken already is a warning; only new crossings fail.
    {
      "$schema": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/boundaries.schema.json",
      "modules": [
-       { "name": "Orders", "include": ["Shop.Orders.*"] },
-       { "name": "Basket", "include": ["Shop.Basket.*"] }
+       { "name": "Orders", "include": ["Shop.Orders*"] },
+       { "name": "Basket", "include": ["Shop.Basket*"] }
      ],
      "separate": [
        { "between": ["Basket", "Orders"], "why": "the basket hands over to orders by an event" }
@@ -25,40 +29,31 @@ is broken already is a warning; only new crossings fail.
    }
    ```
 
-2. See what crosses the boundaries today:
+2. See what crosses the boundaries today, then record it and commit the folder:
 
    ```
    dotnet modules evaluate MySolution.slnx --no-inventory
-   ```
-
-3. Record that state, and commit the folder:
-
-   ```
    dotnet modules baseline create MySolution.slnx --no-inventory --level declared
    ```
 
-4. Run the [check](check.md) on every pull request:
+3. Run the [check](check.md) on every pull request:
 
    ```
    dotnet modules check MySolution.slnx --no-inventory
    ```
 
-## What a developer sees
-
-Someone calls the orders from the basket. The check fails and shows where:
+What is broken already is a warning; only new crossings fail:
 
 ```
-Error (forbidden): Basket → Orders is forbidden: the basket hands over to orders by an event.
+Error (forbidden): Basket → Orders is forbidden by "Basket → Orders": the basket hands over to orders by an event.
   src/Basket/BasketService.cs:26
 ```
-
-They can send an event, move what is needed into a shared contract, or, if the boundary is wrong,
-change `boundaries.json` in the same pull request, where the reviewer sees it.
 
 ## The file
 
 - **`modules`**: a name, and patterns for the namespaces or projects that belong to it. `*` is any
-  text, `?` one character. The first module that matches wins, so put general patterns last.
+  text, `?` one character. `Shop.Basket*` takes `Shop.Basket` and what is under it; `Shop.Basket.*`
+  only what is under it. The first module that matches wins, so put general patterns last.
 - **`separate`**: two modules that must not use each other, in either direction, and why.
 - **`shared`**: what every module may use. It belongs to no module, even if a module's pattern
   matches it.
@@ -74,9 +69,8 @@ unknown name, is an error (exit code 4). `--boundaries <file>` reads another fil
   passes.
 - **Code that nothing calls is not checked.** A forbidden call in an unused method is reported when
   something starts to call it.
-- **Separation works both ways.** For "Web may use Core, but not the reverse", add a `forbid` rule to
-  [`check.json`](check.md#the-configuration-fusionmodulescheckjson).
+- **Separation works both ways.** For one direction, add a `forbid` rule to `check.json`.
 - Patterns match namespaces and project names, not folders.
 - `modularize` can place a type in another module than the declared one. It says so, and does not
   move the type.
-- `convert` and `join` do not read the file.
+- `convert`, `join` and the level `modules` do not read the file.

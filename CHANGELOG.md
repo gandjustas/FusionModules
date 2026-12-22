@@ -11,8 +11,32 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+The tools take the modules from the code: a project with a `ModuleBase` and the libraries only it uses.
+There is nothing to declare; `.fusionmodules/boundaries.json` works as before and is for modules that the
+projects do not show.
+
+### Added
+
+- evaluate: the section "Modules", for a solution with two or more: what belongs to each, which libraries
+  are shared, and what each module needs of another — a service another registers, an entity another
+  configures — with its place, and whether a missing one is found at startup
+  ([docs/evaluate.md](docs/evaluate.md#if-the-solution-has-modules)).
+- baseline, check: the level `modules`. `check` reports a library of one module that another starts to
+  use, by the reference in the `.csproj`, before anything is called; it does not fail for that
+  ([docs/check.md](docs/check.md#when-a-library-gets-another-user)).
+- modularize: the variant `now-modules`, the modules the solution has. A type in any library of its own
+  module is at home, no step makes a module of what is one, and where the features lead back to the same
+  modules the report says that there is nothing to propose.
+- convert, join: the last line of a run with nothing left names the next command.
+- Each package's README says what the package is for, when not to take it, and leads to a first result;
+  the code in them is compiled and run against the packages before a release.
+
 ### Changed
 
+- baseline create: with two or more projects that have a `ModuleBase` and no level given, the level is
+  `modules`; it was `projects`. A baseline there already keeps its level.
+- modularize: for a solution whose modules are single projects, `now-modules` stands where `now-projects`
+  did; the division is the same.
 - join: `--accept` needs `--why <text>` — a decision whose reason is "accepted on a date" tells its
   next reader nothing. It takes `--subject <glob>` too, the markers about one thing rather than all
   of a kind, and the report names each it took.

@@ -29,6 +29,9 @@ solution.
 | 2 | Nothing written | Fix each problem printed: it has a file, a line and a `Do:` |
 | 4 | Wrong command line or input | Read the message |
 
+Once it is joined, let CI keep the modules apart: `baseline create --level modules`, then
+[`check`](check.md) on each pull request.
+
 After an edit, delete its comment and run `join` again. If `convert` left comments, `join` does
 nothing but list them (exit 1).
 
