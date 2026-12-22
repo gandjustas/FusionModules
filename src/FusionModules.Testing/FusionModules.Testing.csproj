@@ -6,7 +6,7 @@
     <AssemblyName>FusionModules.Testing</AssemblyName>
     <RootNamespace>FusionModules.Testing</RootNamespace>
     <PackageTags>$(PackageTags);testing;integration-testing;webapplicationfactory</PackageTags>
-    <Description>Integration tests for a FusionModules host, one topology at a time: a WebApplicationFactory that boots the host with the modules a test names, exactly as HOSTINGSTARTUPASSEMBLIES does in a deployment; settings that keep a topology test off the database and away from the modules' workers; and the host's routes with the module that serves each. Works with any test framework.</Description>
+    <Description>Integration tests for FusionModules applications: start the host with the modules a test names, as a deployment would, and check one module alone or the whole set. Lists every route with the module that serves it, and runs without a database or background workers. A WebApplicationFactory underneath; works with any test framework.</Description>
   </PropertyGroup>
 
   <!--

@@ -6,7 +6,7 @@
     <AssemblyName>FusionModules.EntityFrameworkCore</AssemblyName>
     <RootNamespace>FusionModules.EntityFrameworkCore</RootNamespace>
     <PackageTags>$(PackageTags);entityframeworkcore;efcore</PackageTags>
-    <Description>An EF Core model composed from the FusionModules modules a host loads: UseModules on the context's options, ApplyModuleConfigurations in OnModelCreating. Every module's entity configurations, each module after the modules it references, and one cached model per set of modules.</Description>
+    <Description>One EF Core DbContext for all the FusionModules modules of an application: transactions, joins and one set of migrations across modules, while each module keeps its own entities and their configuration. The model is composed of the modules that are loaded and cached for each set of them, and two modules mapping one table are found.</Description>
   </PropertyGroup>
 
   <!--
