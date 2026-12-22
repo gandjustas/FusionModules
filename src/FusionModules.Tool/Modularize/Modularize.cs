@@ -249,6 +249,9 @@ internal sealed class ModularizeModule
 
     public string? Home { get; init; }
 
+    /// <summary>The projects its types stay in, the home first, when they are more than one: a module the solution has, with its libraries. Absent otherwise.</summary>
+    public List<string>? MemberProjects { get; init; }
+
     public int Types { get; init; }
 
     public int Entries { get; init; }
@@ -286,6 +289,8 @@ internal static class Modularizer
         // merge+overlap-3 and merge+floor-3). A merge variant that is a layout as it is stays: the steps are for one past it. Each
         // division is written once, not once per pair.
         var divisions = new HashSet<string>(StringComparer.Ordinal);
+        // The solution's own modules are what the steps lead to: a merge variant that comes to them asks for nothing.
+        var asTheModulesAre = variants.FirstOrDefault(v => v.Id == Construction.NowModules) is { } own && variants.RemoveAll(v => v.Family != "now" && Division(v) == Division(own)) > 0;
         variants.RemoveAll(v => !divisions.Add((v.Family == "now" ? "now " : "") + Division(v)));
         var measures = variants.Select(v => Measures.Of(facts, v)).ToList();
         Measures.MarkFront(measures);
@@ -336,7 +341,9 @@ internal static class Modularizer
             var shared = over.Count > 0 && Enumerable.Range(0, variants[first].Modules.Count).Where(m => measures[first].Modules[m].Types > facts.Ceiling)
                 .All(m => variants[first].Modules[m].Kind != "vertical" && variants[first].Modules[m].Name.StartsWith("[h] ", StringComparison.Ordinal));
             var sharedTypes = !shared ? 0 : Enumerable.Range(0, variants[first].Modules.Count).Where(m => measures[first].Modules[m].Types > facts.Ceiling).Sum(m => measures[first].Modules[m].Types);
-            notes.Add(shared
+            notes.Add(asTheModulesAre
+                ? $"nothing to propose past the code as it is: the features make the modules the solution has ({string.Join(", ", analysis.Composition!.Modules)}){(analysis.Composition.Projects.Values.Any(p => p.Role == ProjectRole.Shared) ? "; the libraries they share stay as they are" : "")}"
+                : shared
                 ? $"nothing to propose past the code as it is: the features share {sharedTypes} of {facts.Tops.Count} types — {string.Join(", ", over)}, over the ceiling ({facts.Ceiling} types): at this grouping the application is one module"
                 : over.Count > 0
                 ? $"nothing to propose past the code as it is: every merge variant has a module over the ceiling ({facts.Ceiling} types) — {string.Join(", ", over)}; --ceiling raises it, --group-by folder makes features of folders"
@@ -345,7 +352,7 @@ internal static class Modularizer
 
         var judged = chosenIndex >= 0 ? chosenIndex : variants.FindIndex(v => v.Family == "merge");
         var verticals = judged < 0 ? [] : Enumerable.Range(0, variants[judged].Modules.Count).Where(m => variants[judged].Modules[m].Kind == "vertical").ToList();
-        if (options.Construction.GroupBy == "file" && verticals.Count > 0 && verticals.Count(m => measures[judged].Modules[m].Types < facts.Floor) * 2 > verticals.Count)
+        if (options.Construction.GroupBy == "file" && !asTheModulesAre && verticals.Count > 0 && verticals.Count(m => measures[judged].Modules[m].Types < facts.Floor) * 2 > verticals.Count)
         {
             notes.Add($"more than half of the verticals of {variants[judged].Id} are under the floor ({facts.Floor} types): a feature here is a file of a use case, not a module — try --group-by folder");
         }
@@ -461,6 +468,7 @@ internal static class Modularizer
                     // A module the steps hold stays a library others reference: the table said horizontal-module, the steps library.
                     Kind = held?.Contains(m) == true ? "library" : module.Kind,
                     Home = measures.Modules[m].Home,
+                    MemberProjects = measures.Modules[m] is { Home: { } home, Projects.Count: > 1 } at ? [home, .. at.Projects.Where(p => p != home).Order(StringComparer.Ordinal)] : null,
                     Types = measures.Modules[m].Types,
                     Entries = measures.Modules[m].Entries,
                     Entities = [.. types.Where(facts.Entities.Contains).Select(t => graph[t].Name).Order(StringComparer.Ordinal)],
@@ -553,7 +561,7 @@ internal static class ModularizeWriter
             writer.WriteLine("|---|---|---|---:|---:|---|---|");
             foreach (var module in variant.Modules.OrderBy(m => m.Kind == "host").ThenByDescending(m => m.Types).ThenBy(m => m.Proposed, StringComparer.Ordinal))
             {
-                writer.WriteLine($"| {module.Proposed} | {module.Kind} | {module.Home ?? "(new)"} | {module.Types} | {module.Entries} | {Join(module.Entities)} | {string.Join(", ", module.DependsOn.Select(d => $"{d.Key} ({d.Value})"))} |");
+                writer.WriteLine($"| {module.Proposed} | {module.Kind} | {(module.MemberProjects is { } members ? $"{members[0]} (with {string.Join(", ", members.Skip(1))})" : module.Home ?? "(new)")} | {module.Types} | {module.Entries} | {Join(module.Entities)} | {string.Join(", ", module.DependsOn.Select(d => $"{d.Key} ({d.Value})"))} |");
             }
 
             foreach (var module in variant.Modules.Where(m => m.Reasons is not null).OrderBy(m => m.Kind == "host").ThenByDescending(m => m.Types).ThenBy(m => m.Proposed, StringComparer.Ordinal))

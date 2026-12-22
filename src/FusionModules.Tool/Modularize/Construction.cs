@@ -25,7 +25,8 @@ internal sealed record ConstructionEntry(int Node, int Top, int[] Tops, string P
 }
 
 /// <summary>A function: the feature entries of one file (or folder), or the host's — a program's cross-cutting and service entries.</summary>
-internal sealed record ConstructionFunction(string Key, string Program, bool Host, int Entries);
+/// <param name="Module">The module of the solution's (<see cref="ModuleComposition"/>) its entries are in: functions of two are never one.</param>
+internal sealed record ConstructionFunction(string Key, string Program, bool Host, int Entries, string? Module = null);
 
 /// <summary>Everything the construction goes by, read once from <c>evaluate</c>'s analysis.</summary>
 internal sealed class ConstructionFacts
@@ -78,6 +79,9 @@ internal sealed class ConstructionFacts
     public required string Stem { get; init; }
 
     public CodeGraph Graph => Analysis.Graph;
+
+    /// <summary>The module of the solution's a project is part of already; null for any other, and in a solution with fewer than two.</summary>
+    public string? ModuleOf(string project) => Analysis.Composition?.ModuleOf(project);
 }
 
 /// <summary>A module of a variant: what it is named after, its kind, and the functions it holds.</summary>
@@ -123,6 +127,14 @@ internal static class Construction
     public static readonly HashSet<string> CrossCuttingKinds = new(StringComparer.Ordinal) { "authentication", "exception-handler", "middleware", "filter", "http-handler" };
 
     public const string Shared = "(shared)";
+
+    /// <summary>The layout whose modules are the solution's own.</summary>
+    public const string NowModules = "now-modules";
+
+    /// <summary>The key of a module no feature's entry is in: a consumer of another's calls, or endpoints that reach nothing past their file.</summary>
+    private const string ModulePrefix = "[module] ";
+
+    private const string HostPrefix = "[host] ";
 
     /// <summary>(reader, owner) of every constant of the solution read by another of its types, as graph tops.</summary>
     internal static HashSet<(int From, int To)> ConstantReads(Analysis analysis)
@@ -181,7 +193,7 @@ internal static class Construction
                 node.Project, $"{node.Project}/{file}", $"{node.Project}/{folder}", node.Entry));
         }
 
-        string HostOf(ConstructionEntry entry) => $"[host] {programOf.GetValueOrDefault(entry.Project) ?? Shared}";
+        string HostOf(ConstructionEntry entry) => $"{HostPrefix}{programOf.GetValueOrDefault(entry.Project) ?? Shared}";
         string FeatureOf(ConstructionEntry entry) => options.GroupBy == "folder" ? entry.Folder : entry.File;
 
         // A feature function that reaches nothing outside its own files serves the host: the defect of
@@ -190,15 +202,23 @@ internal static class Construction
             .Where(g => g.SelectMany(e => e.Tops).Distinct().All(top => g.Any(e => e.File == $"{graph[top].Project}/{graph[top].File.Replace('\\', '/')}")))
             .Select(g => g.Key).Order(StringComparer.Ordinal).ToList();
         var serviceSet = service.ToHashSet(StringComparer.Ordinal);
-        string FunctionOf(ConstructionEntry entry) => entry.CrossCutting || serviceSet.Contains(FeatureOf(entry)) ? HostOf(entry) : FeatureOf(entry);
 
-        var keys = entries.Select(FunctionOf).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        // A module of the solution's holds its entries whatever they are, and is there without any: its code is no host's.
+        string? ModuleOf(string project) => analysis.Composition?.ModuleOf(project);
+        var featured = entries.Where(e => !e.CrossCutting && !serviceSet.Contains(FeatureOf(e))).Select(e => ModuleOf(e.Project)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        string FunctionOf(ConstructionEntry entry) => ModuleOf(entry.Project) is { } module && !featured.Contains(module) ? ModulePrefix + module
+            : entry.CrossCutting || serviceSet.Contains(FeatureOf(entry)) ? HostOf(entry) : FeatureOf(entry);
+
+        var keys = entries.Select(FunctionOf)
+            .Concat(tops.Select(top => ModuleOf(graph[top].Project)).OfType<string>().Where(module => !featured.Contains(module)).Select(module => ModulePrefix + module))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var index = keys.ToPositions();
-        var functions = keys.Select(key => new ConstructionFunction(
-            key,
-            key.StartsWith("[host] ", StringComparison.Ordinal) ? key["[host] ".Length..] : programOf.GetValueOrDefault(entries.First(e => FunctionOf(e) == key).Project) ?? Shared,
-            key.StartsWith("[host] ", StringComparison.Ordinal),
-            entries.Count(e => FunctionOf(e) == key))).ToList();
+        var functions = keys.Select(key =>
+        {
+            var host = key.StartsWith(HostPrefix, StringComparison.Ordinal);
+            var project = host ? "" : key.StartsWith(ModulePrefix, StringComparison.Ordinal) ? key[ModulePrefix.Length..] : entries.First(e => FunctionOf(e) == key).Project;
+            return new ConstructionFunction(key, host ? key[HostPrefix.Length..] : programOf.GetValueOrDefault(project) ?? Shared, host, entries.Count(e => FunctionOf(e) == key), host ? null : ModuleOf(project));
+        }).ToList();
 
         var functionsOf = tops.ToDictionary(top => top, _ => new SortedSet<int>());
         foreach (var entry in entries)
@@ -263,6 +283,36 @@ internal static class Construction
             }
         }
 
+        // What is in a module of the solution's is that module's, whoever else's entries reach it: the solution drew the line, and a
+        // module others call (a contract it implements, an event it handles) was taken apart by its callers. Between the module's own
+        // functions it is as anywhere: one's, or shared by those that reach it — by all of them when none does.
+        var functionsOfModule = functions.Select((function, f) => (function.Module, f)).Where(x => x.Module is not null)
+            .GroupBy(x => x.Module!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Select(x => x.f).ToHashSet(), StringComparer.Ordinal);
+        foreach (var top in tops)
+        {
+            if (ModuleOf(graph[top].Project) is { } module && functionsOfModule.TryGetValue(module, out var ownFunctions))
+            {
+                functionsOf[top] = [.. functionsOf[top].Any(ownFunctions.Contains) ? functionsOf[top].Where(ownFunctions.Contains) : ownFunctions];
+            }
+        }
+
+        // A type of a library the modules share is shared by those whose code names it, though the entries of one alone reach it: a
+        // contract one implements and another calls was the caller's, and moved to it.
+        if (analysis.Composition is { } shape)
+        {
+            var intoShared = pairs.Where(p => functionsOf.ContainsKey(p.From) && functionsOf.ContainsKey(p.To) && shape.Projects[graph[p.To].Project].Role == ProjectRole.Shared).ToList();
+            for (var changed = true; changed;)
+            {
+                changed = false;
+                foreach (var (from, to) in intoShared)
+                {
+                    var before = functionsOf[to].Count;
+                    functionsOf[to].UnionWith(functionsOf[from]);
+                    changed |= functionsOf[to].Count != before;
+                }
+            }
+        }
+
         var entityFacts = DataFacts.Entities(graph, analysis.Inventory);
         return new ConstructionFacts
         {
@@ -279,7 +329,7 @@ internal static class Construction
             ProgramOf = programOf,
             Clients = clients,
             ClientEntries = clientEntries,
-            ServiceFunctions = service,
+            ServiceFunctions = [.. service.Where(key => entries.First(e => FeatureOf(e) == key) is var entry && ModuleOf(entry.Project) is null)],
             Ceiling = options.Ceiling ?? Math.Max(1, (int)Math.Ceiling(tops.Count * options.CeilingShare)),
             RootNamespace = Namespaces.Common(tops.Select(t => graph[t].Name)),
             Stem = System.IO.Path.GetFileNameWithoutExtension(analysis.Inventory.Input?.Path ?? "") is { Length: > 0 } stem ? stem : "App",
@@ -305,15 +355,28 @@ internal static class Construction
     public static List<Variant> Now(ConstructionFacts facts)
     {
         var graph = facts.Graph;
-        var variants = new List<Variant>
+        var variants = new List<Variant>();
+        if (facts.Analysis.Composition is { } composition)
         {
+            var modules = ByKey(facts, NowModules, "the modules the solution has: each project with a ModuleBase and the libraries only it uses", top => facts.ModuleOf(graph[top].Project) ?? graph[top].Project);
+            foreach (var module in modules.Modules)
+            {
+                // A module is one whatever it holds, and a shared library is a library though it holds data: neither is work to do.
+                module.Kind = composition.Projects[module.Name].Role switch { ProjectRole.Module => "vertical", ProjectRole.Shared => "library", _ => module.Kind };
+            }
+
+            variants.Add(modules);
+        }
+
+        variants.AddRange(
+        [
             ByKey(facts, "now-projects", "the projects as they are", top => graph[top].Project),
             ByKey(facts, "now-folders", "the projects' first folders as they are", top =>
             {
                 var parts = graph[top].File.Replace('\\', '/').Split('/');
                 return parts.Length <= 1 ? graph[top].Project : $"{graph[top].Project}/{parts[0]}";
             }),
-        };
+        ]);
 
         var (forest, cut) = (facts.Analysis.Forest, facts.Analysis.Cut);
         var byLeaf = forest.ModuleOfLeaf(cut);
@@ -420,7 +483,7 @@ internal static class Construction
     /// The two groups to join next: those that gain the most types no other group reaches (with <paramref name="gainOnly"/>, only a pair
     /// that gains one), then share the most, then make the smaller module; under the ceiling and within one program, never the host's.
     /// Flooring, only a pair one of which holds fewer exclusive types than the floor, by what they share.
-    /// Never two groups whose entries are in different projects that are modules already: the solution drew that line
+    /// Never two groups whose entries are in different modules the solution has already: the solution drew that line
     /// (eShop's Webhooks.API and Catalog.API joined into one vertical of twelve projects).
     /// </summary>
     private static (int Into, int From)? Best(ConstructionFacts facts, int[] group, bool gainOnly, bool flooring)
@@ -451,11 +514,11 @@ internal static class Construction
         }
 
         var walls = new Dictionary<int, HashSet<string>>();
-        foreach (var entry in facts.Entries.Where(e => facts.Graph.Projects.TryGetValue(e.Project, out var p) && p.IsModule))
+        for (var f = 0; f < functions.Count; f++)
         {
-            foreach (var f in facts.FunctionsOf[entry.Top])
+            if (functions[f].Module is { } module)
             {
-                walls.GetOrNew(group[f]).Add(entry.Project);
+                walls.GetOrNew(group[f]).Add(module);
             }
         }
 
@@ -575,10 +638,13 @@ internal static class Construction
             Modules = modules,
         };
 
-        // A horizontal group is a module when it holds entries or data; a library otherwise.
+        // A horizontal group is a module when it holds entries or data; a library otherwise. A library of the solution's modules, one's or
+        // shared, stays one though it holds data: the modules use it as it is, and making a module of it is no step anyone needs.
+        bool ModulesLibrary(int m) => facts.Analysis.Composition is { } composition
+            && horizontalTypes.Where(t => of[t] == m).All(t => composition.Projects[graph[t].Project].Role is ProjectRole.Library or ProjectRole.Shared);
         for (var m = 0; m < modules.Count; m++)
         {
-            if (modules[m].Kind == "library" && (facts.Tops.Any(t => entryTops.Contains(t) && of.TryGetValue(t, out var x) && x == m) || HoldsData(facts, variant, m)))
+            if (modules[m].Kind == "library" && (facts.Tops.Any(t => entryTops.Contains(t) && of.TryGetValue(t, out var x) && x == m) || (HoldsData(facts, variant, m) && !ModulesLibrary(m))))
             {
                 modules[m].Kind = "horizontal-module";
             }

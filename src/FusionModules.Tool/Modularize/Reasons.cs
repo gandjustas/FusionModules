@@ -146,6 +146,7 @@ internal static class Reasons
             Declared = crossing.Count > 1 ? crossing : null,
             Why = module.Kind switch
             {
+                "vertical" when entries.Count == 0 || variant.Id == Construction.NowModules => "a module the solution has: its ModuleBase and the libraries only it uses",
                 "vertical" => $"its {Count(entries.Count, "entry", "entries")} {(entries.Count == 1 ? "reaches" : "reach")} {Count(own, "type")} no other module's entries reach" + (shared.Count > 0 ? $"; {Count(shared.Count, "type")} of it other modules use too" : ""),
                 "horizontal-module" => $"code the entries of {Count(sharedWith, "other module")} use, kept together by the project it is in",
                 "host" => "the program's own code: its cross-cutting entries (authentication, middleware, filters) and its wiring stay in the host",

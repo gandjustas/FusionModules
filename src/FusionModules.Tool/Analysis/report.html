@@ -390,7 +390,7 @@ function modularizeViews() {
 function moduleCard(m) {
   const r = m.reasons;
   return h("div", { class: "card" },
-    h("h3", {}, m.proposed, " ", h("span", { class: "badge" }, m.kind), m.home ? h("span", { class: "badge" }, "home " + m.home) : h("span", { class: "badge" }, "new project")),
+    h("h3", {}, m.proposed, " ", h("span", { class: "badge" }, m.kind), m.home ? h("span", { class: "badge" }, "home " + (m.memberProjects || [m.home]).join(", ")) : h("span", { class: "badge" }, "new project")),
     h("p", {}, `${m.types} types, ${m.entries} entries` + (m.entities.length ? `; entities ${m.entities.map(short).join(", ")}` : "")),
     r ? h("div", {},
       h("p", {}, r.why.charAt(0).toUpperCase() + r.why.slice(1) + "."),
