@@ -22,7 +22,7 @@ The contract:
    edit is yours.
 
 ```
-dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--accept [<kind>] [--why <text>]] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--accept [<kind>] [--subject <glob>] --why <text>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
 ```
 
 | Option | |
@@ -34,7 +34,8 @@ dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--sett
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with join's result before it is written; not exit 0, nothing is written. See [What was verified](#what-was-verified). |
 | `--setting <key>=<value>` | Repeatable. The one value of a key in one process: the host's settings get it, in each file of the name where a module or the host had the key (or `appsettings.json`, where none had it), and the modules' values of it are no conflict. `Identity__Url` is `Identity:Url`; a key the settings hold as `true`, `false` or a number stays one. See [What join does](#what-join-does), step 4. |
 | `--accept [join-<kind>]` | On a solution joined before: what join marks — of this kind, or all of it — is so on purpose. It goes into `.fusionmodules/join-decisions.json` instead of the code. See [Decisions](#decisions). |
-| `--why <text>` | With `--accept`: the reason, kept with each decision. |
+| `--subject <glob>` | With `--accept`: only the markers about what matches, as the report names it (`--subject "*IBasketService*"`; `*` any run of characters, `?` one, whatever the case). |
+| `--why <text>` | With `--accept`, required: the reason, kept with each decision. |
 
 The other options are the inventory's (`--no-docker`, `--work-dir`, `--timeout`, `--env`, …): join
 takes its inventories itself.
@@ -482,8 +483,9 @@ dotnet modules join MySolution.slnx --host src/Host
 dotnet modules join MySolution.slnx --host src/Host --accept join-registration --why "in-process calls"
 ```
 
-`--accept` writes the markers it would have written, of that kind or all of them, into
-`.fusionmodules/join-decisions.json` beside the solution. **Commit it**: it is the list of what the
+`--accept` writes the markers it would have written — all of them, those of a kind, or those about what
+`--subject` matches — into `.fusionmodules/join-decisions.json` beside the solution, and says which it
+took. **Commit it**: it is the list of what the
 host does otherwise than the services did, and why, and it is reviewed like code.
 
 ```jsonc
@@ -507,7 +509,9 @@ host does otherwise than the services did, and why, and it is reviewed like code
 ```
 
 - **What is decided** is no marker and no exit code 1. The report lists it under "Decided" with its
-  why, and the verification says ≈, not ✓: the guarantee is `structural-with-differences`.
+  why, and the verification says ≈, not ✓: the guarantee is `structural-with-differences`. A marker
+  no comparison shows — one the source alone shows, a service left out of the host — leaves the
+  guarantee as it is, and the verdict names it.
 - **A decision holds for what it was made about.** For a difference that is the whole `subject`:
   another type, lifetime or route is another difference, and has its marker. For any other marker
   it is the lines in `code` — where it stood, and for a registry the line that keys it. A line of
@@ -517,7 +521,7 @@ host does otherwise than the services did, and why, and it is reviewed like code
   does it ever take a problem (exit 2), or `join-not-compared`, `join-error` and `join-status`,
   which say that join could not check something.
 - The file can be written by hand; comments are read, but `--accept` writes the file anew without
-  them. A key it does not know, a decision without a why or one made twice is an error (exit 4).
+  them. A key it does not know, a null, a decision without a why or one made twice is an error (exit 4).
 
 ## Known limits
 

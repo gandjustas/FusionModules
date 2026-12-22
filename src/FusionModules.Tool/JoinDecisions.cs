@@ -77,14 +77,21 @@ internal sealed partial class Joiner
             throw new InventoryInputException($"{DecisionsFile} is not a decisions file: {exception.Message}");
         }
 
+        // A null written by hand is what the file does not say: the deserializer puts it in a property that is never null.
+        if (decisions.Decisions is null)
+        {
+            throw new InventoryInputException($"{DecisionsFile} is not a decisions file: \"decisions\" is null, where a list is expected.");
+        }
+
         var seen = new HashSet<(string, string)>();
         foreach (var decision in decisions.Decisions)
         {
-            var name = $"{decision.Kind} {decision.Subject}".Trim();
-            var wrong = !Markers.IsJoins(decision.Kind) || decision.Subject.Trim().Length == 0 ? "a decision needs the kind of a marker of join's (join-…) and its subject"
-                : decision.Why.Trim().Length == 0 ? "a decision needs a why"
-                : Undecidable.Contains(decision.Kind) ? "join could not check what this marker names, so there is nothing to decide: fix it"
-                : !seen.Add((decision.Kind, decision.Subject)) ? "decided twice"
+            var name = decision is null ? string.Empty : $"{decision.Kind} {decision.Subject}".Trim();
+            var wrong = decision is null || !Markers.IsJoins(decision.Kind ?? string.Empty) || string.IsNullOrWhiteSpace(decision.Subject) ? "a decision needs the kind of a marker of join's (join-…) and its subject"
+                : string.IsNullOrWhiteSpace(decision.Why) ? "a decision needs a why"
+                : decision.Code?.Contains(null!) == true ? "a line of its code is null"
+                : Undecidable.Contains(decision.Kind!) ? "join could not check what this marker names, so there is nothing to decide: fix it"
+                : !seen.Add((decision.Kind!, decision.Subject)) ? "decided twice"
                 : null;
             if (wrong is not null)
             {
@@ -94,15 +101,15 @@ internal sealed partial class Joiner
     }
 
     /// <summary>
-    /// The cards less the ones decided. With --accept, a card of the kinds it names is decided now — not on a run that joins
-    /// services: its markers no one has read yet. What is decided leaves the report's differences; the file is written with
+    /// The cards less the ones decided. With --accept, a card of the kind and subject it names is decided now — not on a run
+    /// that joins services: its markers no one has read yet. What is decided leaves the report's differences; the file is written with
     /// the rest of join's result.
     /// </summary>
     internal List<Card> Undecided(List<Card> cards, bool joinsNow)
     {
         var left = new List<Card>();
         var found = new HashSet<JoinDecision>();
-        var taken = 0;
+        var taken = new List<JoinDecision>();
         foreach (var card in cards)
         {
             var (kind, subject) = (card.Kind, card.Key.StartsWith(card.Kind + "|", StringComparison.Ordinal) ? card.Key[(card.Kind.Length + 1)..] : card.Key);
@@ -114,18 +121,19 @@ internal sealed partial class Joiner
             }
 
             var holds = known is not null && (code is null || (known.Code is { } then && then.Order(StringComparer.Ordinal).SequenceEqual(code, StringComparer.Ordinal)));
-            if (!holds && options.Accept && !joinsNow && (options.AcceptKind is null || options.AcceptKind == kind) && !Undecidable.Contains(kind))
+            if (!holds && options.Accept && !joinsNow && (options.AcceptKind is null || options.AcceptKind == kind) &&
+                (options.AcceptSubject is null || Analyzer.GlobMatches(options.AcceptSubject, subject)) && !Undecidable.Contains(kind))
             {
                 if (known is not null)
                 {
                     decisions.Decisions.Remove(known);
                 }
 
-                known = new JoinDecision { Kind = kind, Subject = subject, Title = TitleOf(card), Why = options.Why ?? $"accepted {DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}", Code = code };
+                known = new JoinDecision { Kind = kind, Subject = subject, Title = TitleOf(card), Why = options.Why!, Code = code };
                 decisions.Decisions.Add(known);
                 found.Add(known);
                 holds = true;
-                taken++;
+                taken.Add(known);
             }
 
             if (holds)
@@ -135,6 +143,10 @@ internal sealed partial class Joiner
                 {
                     report.Differences.RemoveAll(difference => difference == subject);
                     decidedDifferences.Add(subject);
+                }
+                else
+                {
+                    decidedMarkers.Add(known!);
                 }
 
                 continue;
@@ -157,9 +169,16 @@ internal sealed partial class Joiner
         {
             report.Notes.Add("--accept decided nothing: this run joins services, and no one has read its markers yet — read them, then run join again with --accept");
         }
-
-        if (taken > 0)
+        else if (options.Accept && taken.Count == 0)
         {
+            report.Notes.Add($"--accept decided nothing: no marker{(options.AcceptKind is { } only ? $" {only}" : string.Empty)}{(options.AcceptSubject is { } about ? $" about \"{about}\"" : string.Empty)} is left to decide");
+        }
+
+        if (taken.Count > 0)
+        {
+            // Each by name: --accept takes several at once, and one taken unread is a difference nobody will see again.
+            report.Notes.Add($"--accept decided {taken.Count.ToString(CultureInfo.InvariantCulture)} on this run, because \"{options.Why}\":");
+            report.Notes.AddRange(taken.Select(decision => $"  {decision.Kind} {decision.Subject}"));
             decisions.Schema ??= DecisionsSchema;
             decisions.Decisions = [.. decisions.Decisions.OrderBy(decision => decision.Kind, StringComparer.Ordinal).ThenBy(decision => decision.Subject, StringComparer.Ordinal)];
             Files.Write(Path.Combine(root, DecisionsFile), JsonSerializer.Serialize(decisions, JsonFormat.Options) + "\n");
@@ -170,6 +189,9 @@ internal sealed partial class Joiner
 
     /// <summary>The differences the owner decided: out of the report's, and still not "the same" in its verification.</summary>
     private readonly List<string> decidedDifferences = [];
+
+    /// <summary>The markers decided that no difference of the composition shows: what only the source says, and a service left out.</summary>
+    private readonly List<JoinDecision> decidedMarkers = [];
 
     /// <summary>The code a card is about: its places' lines, and what else it was made of; without the line numbers, which any edit moves.</summary>
     private static List<string> CodeOf(Card card) =>

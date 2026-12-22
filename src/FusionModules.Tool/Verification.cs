@@ -81,7 +81,8 @@ internal static class Verification
 
     /// <param name="differencesFail">convert: a difference is a failure (nothing written); join: it is marked (exit 1).</param>
     /// <param name="decided">join: the differences the owner decided to keep, not among <paramref name="differences"/>.</param>
-    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail, IReadOnlyList<string>? decided = null)
+    /// <param name="markers">join: the decided markers no difference shows — what only the source says, a service left out. They do not change the guarantee, which is about what was compared; the verdict names them.</param>
+    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail, IReadOnlyList<string>? decided = null, IReadOnlyList<JoinDecision>? markers = null)
     {
         var items = new List<VerificationItem>
         {
@@ -129,12 +130,28 @@ internal static class Verification
             "structural-with-differences" => "Structural verification passed but for what the MODULE-JOIN markers name",
             _ => $"Not verified: {string.Join(", ", own.Where(item => item.Status is "failed" or "not-reached").Select(item => item.Status == "failed" ? $"{item.Check} failed" : $"{item.Check} not reached"))}",
         };
+        if (guarantee != "none" && markers is { Count: > 0 })
+        {
+            verdict += Besides(markers);
+        }
+
         if (command is not null)
         {
             verdict += command.ExitCode == 0 ? "; your command passed" : "; your command failed";
         }
 
         return new VerificationReport { Guarantee = guarantee, Verdict = verdict + ".", Items = items, Command = command };
+    }
+
+    /// <summary>"; not compared, and decided in …: 4 join-name-registry; left out of the host: basket".</summary>
+    private static string Besides(IReadOnlyList<JoinDecision> markers)
+    {
+        const string LeftOut = Markers.JoinKind + "not-joined";
+        var kinds = markers.Where(marker => marker.Kind != LeftOut).GroupBy(marker => marker.Kind, StringComparer.Ordinal).OrderBy(kind => kind.Key, StringComparer.Ordinal)
+            .Select(kind => $"{kind.Count().ToString(CultureInfo.InvariantCulture)} {kind.Key}").ToList();
+        var services = markers.Where(marker => marker.Kind == LeftOut).Select(marker => marker.Subject).Order(StringComparer.Ordinal).ToList();
+        return (kinds.Count > 0 ? $"; it does not cover what the source alone shows, decided in {Joiner.DecisionsFile}: {string.Join(", ", kinds)}" : string.Empty)
+            + (services.Count > 0 ? $"; left out of the host, as decided: {string.Join(", ", services)}" : string.Empty);
     }
 
     private static VerificationItem Item(string check, bool? passed, string? detail) => new()

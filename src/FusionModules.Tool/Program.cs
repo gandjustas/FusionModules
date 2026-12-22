@@ -96,7 +96,7 @@ internal static class Program
                dotnet modules baseline create [path] [options]
                dotnet modules check [path] [options]
                dotnet modules convert [path] [--before <inventory.json>] [--verify-command <cmd>] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
-               dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--accept [<kind>] [--why <text>]] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+               dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--accept [<kind>] [--subject <glob>] --why <text>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
 
         inventory: what a solution deploys and what each host composes, as JSON.
@@ -188,7 +188,9 @@ internal static class Program
           --accept [join-<kind>]   On a solution joined before: what join marks (of this kind) is so on
                                    purpose. It goes into .fusionmodules/join-decisions.json, not into
                                    the code; commit it. The marker is back when what it is about changes.
-          --why <text>             With --accept: why, kept with each decision.
+          --subject <glob>         With --accept: only the markers about what matches, as the report
+                                   names it: --subject "*IBasketService*".
+          --why <text>             With --accept, required: why, kept with each decision.
         The report ends with what was verified (✓) and what was not (?), and the guarantee given.
         What the host composes otherwise is a MODULE-JOIN(join-…) comment at its cause; compose files,
         Dockerfiles, gateways' addresses that point at a joined service are lines, not edits. The
@@ -470,6 +472,8 @@ internal static class Program
                     options.Accept = true;
                     if (i + 1 < args.Length && Markers.IsJoins(args[i + 1])) options.AcceptKind = args[++i];
                     break;
+                case "--subject" when i + 1 < args.Length && args[i + 1].Trim().Length > 0: options.AcceptSubject = args[++i].Trim(); break;
+                case "--subject": throw new UsageException("--subject takes what the markers --accept decides are about: a pattern, * for any run of characters.");
                 case "--why" when i + 1 < args.Length && args[i + 1].Trim().Length > 0: options.Why = args[++i].Trim(); break;
                 case "--why": throw new UsageException("--why takes the reason of what --accept decides.");
                 case "-o" or "--output" or "--compare" or "--statements" or "--static" or "--before" or "--verify":
@@ -486,6 +490,16 @@ internal static class Program
         if (options.Why is not null && !options.Accept)
         {
             throw new UsageException("--why goes with --accept: it is the reason of what --accept decides.");
+        }
+
+        if (options.AcceptSubject is not null && !options.Accept)
+        {
+            throw new UsageException("--subject goes with --accept: it says which markers --accept decides.");
+        }
+
+        if (options.Accept && options.Why is null)
+        {
+            throw new UsageException("--accept needs --why <text>: the reason is what the next reader of the decision has.");
         }
 
         options.Inventory = Parse([.. rest]);

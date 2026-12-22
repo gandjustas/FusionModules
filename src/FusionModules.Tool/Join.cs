@@ -40,6 +40,9 @@ internal sealed class JoinOptions
     /// <summary>--accept join-…: the markers of this kind only.</summary>
     public string? AcceptKind { get; set; }
 
+    /// <summary>--subject: the markers about what matches only — one of a kind, not all of it.</summary>
+    public string? AcceptSubject { get; set; }
+
     /// <summary>--why: why what --accept takes is so.</summary>
     public string? Why { get; set; }
 }
@@ -169,7 +172,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             Files.Overlay = null;
         }
 
-        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost), report.Differences, commandRun, differencesFail: false, decidedDifferences);
+        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost), report.Differences, commandRun, differencesFail: false, decidedDifferences, decidedMarkers);
 
         // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was.
         foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()), cancellationToken))
@@ -1433,7 +1436,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         if (report.Markers.Count > 0)
         {
-            await writer.WriteLineAsync($"{report.Markers.Count.ToString(CultureInfo.InvariantCulture)} MODULE-JOIN marker(s) of join's: in each file, at each line, a comment says what to do; do it, delete the comment, and run join again. What is so on purpose, decide with --accept [join-<kind>] --why <text>, once you have read them.");
+            await writer.WriteLineAsync($"{report.Markers.Count.ToString(CultureInfo.InvariantCulture)} MODULE-JOIN marker(s) of join's: in each file, at each line, a comment says what to do; do it, delete the comment, and run join again. What is so on purpose, decide with --accept [join-<kind>] [--subject <glob>] --why <text>, once you have read them.");
         }
 
         foreach (var problem in report.Problems)

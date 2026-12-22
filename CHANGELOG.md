@@ -11,6 +11,20 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Changed
+
+- join: `--accept` needs `--why <text>` — a decision whose reason is "accepted on a date" tells its
+  next reader nothing. It takes `--subject <glob>` too, the markers about one thing rather than all
+  of a kind, and the report names each it took.
+
+### Fixed
+
+- join: a null in `.fusionmodules/join-decisions.json` — the list, a decision, its kind, subject, why
+  or a line of its code — is an input error that says so (exit 4), not an exception (exit 2).
+- join: the verdict names the decided markers no comparison shows (`join-name-registry`,
+  `join-default-scheme`, …) and the services left out of the host by decision; it said "Structural
+  verification passed" and no more.
+
 ## 0.13.0 — 2026-12-22
 
 ### Fixed
