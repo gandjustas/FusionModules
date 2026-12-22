@@ -116,6 +116,11 @@ internal static class EvaluateWriter
             }
         }
 
+        if (document.Modules is { } modules)
+        {
+            ModulesMeasure.Write(writer, modules);
+        }
+
         if (document.Boundaries is { } boundaries)
         {
             BoundariesMeasure.Write(writer, boundaries);

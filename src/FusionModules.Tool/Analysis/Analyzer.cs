@@ -106,6 +106,9 @@ internal sealed class Analysis
     /// <summary>The declared module of each node, by <see cref="Boundaries"/>; empty without them.</summary>
     public int[] DeclaredOf { get; set; } = [];
 
+    /// <summary>The modules as the code draws them: each project with a ModuleBase and the libraries only it uses; null with fewer than two.</summary>
+    public ModuleComposition? Composition { get; init; }
+
     /// <summary>The projects as the compiler saw them: what the measures that go back to the source read, and the graph does not keep.</summary>
     public IReadOnlyList<SourceProject> Sources { get; init; } = [];
 
@@ -332,6 +335,7 @@ internal static class Analyzer
             Surface = [.. (surface ?? new HashSet<string>(StringComparer.Ordinal)).Order(StringComparer.Ordinal)],
             Notes = notes,
             Commit = commit,
+            Composition = ModuleComposition.Of(graph, inventory),
             Sources = sources,
             TestSources = testSources ?? [],
         };

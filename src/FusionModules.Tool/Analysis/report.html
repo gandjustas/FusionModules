@@ -249,6 +249,7 @@ function evaluateViews() {
       draw(null);
       return box;
     },
+    ...(R.modules ? { "Modules": () => moduleSection(R.modules) } : {}),
     "Matrix": () => h("div", {}, h("p", {}, "The row uses the column; ordered by layer, so a mark below the diagonal (red) is a use that closes a cycle."), matrix(names, edges)),
     "Change impact": () => {
       const box = h("div");
@@ -285,6 +286,22 @@ function evaluateViews() {
   };
   if (R.comparison) views["Before / after"] = () => comparison(R.comparison);
   return views;
+}
+
+function moduleSection(m) {
+  const names = m.modules.map(x => x.name);
+  const edges = m.modules.flatMap(x => x.uses.map(u => ({ from: x.name, to: u.module, links: u.links })));
+  const needs = m.modules.flatMap(x => x.requires.map(r => [x.name, r.name, r.kind, r.providedBy.join(" or ") + (r.registered === false ? "; not registered in the inventory's hosts" : ""), r.referenced ? "yes" : "no", r.places.join(", ")]));
+  return h("div", {},
+    h("p", {}, "A module is the project with a ModuleBase and the libraries no other module or host uses. An arrow is code of one module that uses another's."),
+    graph(names, edges, { title: n => n }),
+    table(["Module", "Types", "Its libraries", "Shared libraries (links)", "References modules"],
+      m.modules.map(x => [x.name, x.types, x.libraries.join(", "), x.shared.map(u => `${u.library} (${u.links})`).join(", "), x.references.join(", ")])),
+    m.shared.length ? h("div", {}, h("h2", {}, "Shared libraries"), table(["Library", "Types", "Used by"], m.shared.map(x => [x.name, x.types, [x.usedBy.join(", "), x.usedBy.length]]))) : null,
+    needs.length ? h("div", {}, h("h2", {}, "What a module needs of another"),
+      h("p", {}, "Left out of a deployment, the module that gives it is missed at run time: a service when it is resolved, an entity at the query."),
+      table(["Module", "Needs", "", "Given by", "Checked at startup", "Where"], needs)) : null,
+    m.outside.length ? h("p", {}, "In no module: " + m.outside.map(x => x.name).join(", ") + ".") : null);
 }
 
 function impact(project) {

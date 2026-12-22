@@ -34,6 +34,9 @@ internal sealed class SourceProject
     /// <summary>The solution's projects it references directly, by name.</summary>
     public required List<string> References { get; init; }
 
+    /// <summary>Those of <see cref="References"/> the compiler does not get: ReferenceOutputAssembly="false", an analyzer.</summary>
+    public IReadOnlySet<string> BuildOnly { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>The source generators of the project that did not load, and why: the project is read without what they write.</summary>
     public List<(string Generator, string Why)> UnloadedGenerators { get; init; } = [];
 }
@@ -246,6 +249,7 @@ internal static class SourceLoader
 
         var references = new List<MetadataReference>();
         var projectReferences = new List<string>();
+        var compiled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var reference in parsed.MetadataReferences)
         {
             var path = reference.Reference;
@@ -253,6 +257,7 @@ internal static class SourceLoader
             if (byAssembly.TryGetValue(Path.GetFileNameWithoutExtension(path), out var referenced) && !string.Equals(referenced.Path, project.FullPath, StringComparison.OrdinalIgnoreCase))
             {
                 references.Add(referenced.Compilation.ToMetadataReference(reference.Properties.Aliases, reference.Properties.EmbedInteropTypes));
+                compiled.Add(referenced.Path);
                 continue;
             }
 
@@ -264,11 +269,16 @@ internal static class SourceLoader
             }
         }
 
+        var buildOnly = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in project.ProjectReferencePaths)
         {
             if (loaded.TryGetValue(path, out var referenced))
             {
                 projectReferences.Add(referenced.Name);
+                if (!compiled.Contains(referenced.Path))
+                {
+                    buildOnly.Add(referenced.Name);
+                }
             }
         }
 
@@ -305,6 +315,7 @@ internal static class SourceLoader
             Compilation = compilation,
             Files = files,
             References = [.. projectReferences.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            BuildOnly = buildOnly,
             UnloadedGenerators = unloaded,
         };
     }

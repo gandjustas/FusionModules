@@ -27,7 +27,10 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
         graph.Projects[project.Name] = new CodeProject(
             project.Name, project.Path, project.AssemblyName, project.References,
             // A FusionModules module: a hosting startup whose type derives from ModuleBase; another package's startup (Application Insights, say) is not one.
-            ModuleFacts.IsModuleAssembly(compilation.Assembly, compilation.GetTypeByMetadataName(ModuleFacts.HostingStartupAttributeMetadataName), ModuleFacts.GetModuleBaseType(compilation)));
+            ModuleFacts.IsModuleAssembly(compilation.Assembly, compilation.GetTypeByMetadataName(ModuleFacts.HostingStartupAttributeMetadataName), ModuleFacts.GetModuleBaseType(compilation)))
+        {
+            BuildOnly = project.BuildOnly,
+        };
 
         var entryPoint = compilation.GetEntryPoint(cancellationToken);
         var types = new List<INamedTypeSymbol>();
@@ -155,6 +158,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             Line = LineOf(type),
             IsStatic = type.IsStatic,
             IsContract = type.TypeKind == TypeKind.Interface || (type.IsAbstract && !type.IsStatic),
+            IsInterface = type.TypeKind == TypeKind.Interface,
             IsVisible = type.DeclaredAccessibility != Accessibility.Private,
             IsPublicApi = IsPublic(type),
         });
@@ -362,6 +366,14 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             graph[typeNode].Entry ??= entry;
         }
 
+        foreach (var property in type.GetMembers().OfType<IPropertySymbol>())
+        {
+            if (property.Type is INamedTypeSymbol { Name: "DbSet", TypeArguments: [INamedTypeSymbol set] } && Find(property) is { } propertyNode && Find(set) is { } setNode)
+            {
+                graph.EntitySetProperties[propertyNode] = setNode;
+            }
+        }
+
         // What data a type holds: a context's sets, and what configures an entity.
         if (CodeFacts.DerivesFrom(type, "Microsoft.EntityFrameworkCore.DbContext"))
         {
@@ -453,6 +465,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                 case InvocationExpressionSyntax invocation:
                     Mapped(invocation);
                     Scanned(invocation);
+                    Data(invocation);
                     break;
                 case SimpleNameSyntax name:
                     Named(name);
@@ -635,6 +648,32 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                 Private = declared.Length > 0 && call.DeclaredAccessibility == Accessibility.Private,
                 ExportedOnly = declared.Any(r => r.GetSyntax(cancellationToken).ToString().Contains("GetExportedTypes", StringComparison.Ordinal)),
             });
+        }
+
+        /// <summary><c>db.Set&lt;E&gt;()</c>, whatever the context is called here, and <c>modelBuilder.Entity&lt;E&gt;()</c>.</summary>
+        private void Data(InvocationExpressionSyntax invocation)
+        {
+            var name = invocation.Expression switch
+            {
+                MemberAccessExpressionSyntax { Name: GenericNameSyntax generic } => generic,
+                MemberBindingExpressionSyntax { Name: GenericNameSyntax generic } => generic,
+                GenericNameSyntax generic => generic,
+                _ => null,
+            };
+            if (name is not { Identifier.ValueText: "Set" or "Entity", TypeArgumentList.Arguments.Count: 1 } || Owner is not { } from ||
+                model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol { TypeArguments: [INamedTypeSymbol entity] } call || builder.Find(entity) is not { } node)
+            {
+                return;
+            }
+
+            if (call.Name == "Set" && call.ReturnType.Name == "DbSet")
+            {
+                graph.EntityUses.Add((from, node, builder.LineOf(invocation.GetLocation())));
+            }
+            else if (call.Name == "Entity" && call.ContainingType.Name == "ModelBuilder")
+            {
+                graph.EntityMappings.Add((from, node));
+            }
         }
 
         private static bool IsAssembly(ITypeSymbol? type) => type?.ToDisplayString() == "System.Reflection.Assembly";

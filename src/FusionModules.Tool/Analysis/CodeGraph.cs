@@ -84,12 +84,19 @@ internal sealed class CodeNode
     /// <summary>For a type: an interface or an abstract class.</summary>
     public bool IsContract { get; init; }
 
+    /// <summary>For a type: an interface.</summary>
+    public bool IsInterface { get; init; }
+
     /// <summary>The member's own name, without its type's.</summary>
     public string Member => Kind == NodeKind.Type ? Name : Name[(Name.LastIndexOf(Kind == NodeKind.Handler ? " → " : ".", StringComparison.Ordinal) + (Kind == NodeKind.Handler ? 3 : 1))..];
 }
 
 /// <summary>A project the graph was read from.</summary>
-internal sealed record CodeProject(string Name, string Path, string AssemblyName, List<string> References, bool IsModule);
+internal sealed record CodeProject(string Name, string Path, string AssemblyName, List<string> References, bool IsModule)
+{
+    /// <summary>Those of <see cref="References"/> the compiler does not get: an analyzer, a project built first for its output.</summary>
+    public IReadOnlySet<string> BuildOnly { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+}
 
 /// <summary>
 /// The code as <c>evaluate</c> measures it: member to member (a call, a read or a write, a
@@ -131,6 +138,15 @@ internal sealed class CodeGraph
 
     /// <summary>A type implementing <c>IEntityTypeConfiguration&lt;E&gt;</c>: (configuration type, entity type).</summary>
     public List<(int Configuration, int Entity)> EntityConfigurations { get; } = [];
+
+    /// <summary>The <c>DbSet&lt;E&gt;</c> properties of the solution's types, contexts and their interfaces: property to entity type.</summary>
+    public Dictionary<int, int> EntitySetProperties { get; } = [];
+
+    /// <summary>A member that takes an entity from any context by its type, <c>db.Set&lt;E&gt;()</c>: (member, entity type, line). The context's model has it only if someone configures it.</summary>
+    public List<(int From, int Entity, int Line)> EntityUses { get; } = [];
+
+    /// <summary>A member that puts an entity in a model by hand, <c>modelBuilder.Entity&lt;E&gt;()</c>: (member, entity type).</summary>
+    public List<(int From, int Entity)> EntityMappings { get; } = [];
 
     /// <summary>Calls that register what an assembly holds: a move of such a type out of it needs the same call in its new assembly.</summary>
     public List<AssemblyScan> Scans { get; } = [];
