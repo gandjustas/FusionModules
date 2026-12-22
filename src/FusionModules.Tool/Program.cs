@@ -96,7 +96,7 @@ internal static class Program
                dotnet modules baseline create [path] [options]
                dotnet modules check [path] [options]
                dotnet modules convert [path] [--before <inventory.json>] [--verify-command <cmd>] [--dry-run] [--keep-contexts] [--report <file>] [inventory options]
-               dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+               dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--accept [<kind>] [--why <text>]] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
                dotnet modules markers [path] [--json]
 
         inventory: what a solution deploys and what each host composes, as JSON.
@@ -185,12 +185,17 @@ internal static class Program
                                    result, before writing it; not exit 0, nothing is written (exit 2).
           --setting <key>=<value>  The one value of a key in one process, repeatable: the host's settings
                                    get it, and the modules' values of it are no conflict.
+          --accept [join-<kind>]   On a solution joined before: what join marks (of this kind) is so on
+                                   purpose. It goes into .fusionmodules/join-decisions.json, not into
+                                   the code; commit it. The marker is back when what it is about changes.
+          --why <text>             With --accept: why, kept with each decision.
         The report ends with what was verified (✓) and what was not (?), and the guarantee given.
         What the host composes otherwise is a MODULE-JOIN(join-…) comment at its cause; compose files,
         Dockerfiles, gateways' addresses that point at a joined service are lines, not edits. The
         services' inventory after convert is kept in <host>/Properties/modules-before-join.json:
         commit it with the host; a later run compares with it. See docs/join.md.
-        Exit code 0 joined, the host composes what its modules did; 1 joined and written with join's
+        Exit code 0 joined, the host composes what its modules did, but for what is decided;
+        1 joined and written with join's
         markers, or convert left markers and join did nothing (do what each says, run join again);
         2 nothing written, convert's result neither (held with join's, written only with it): the
         solution does not build, convert did not convert, a key has two values, a program cannot
@@ -461,6 +466,12 @@ internal static class Program
                     options.Settings[setting[..equals].Trim().Replace("__", ":", StringComparison.Ordinal)] = setting[(equals + 1)..];
                     break;
                 case "--setting": throw new UsageException("--setting takes key=value: the one value of a key in the host's settings (EventBus:SubscriptionClientName=eShop).");
+                case "--accept":
+                    options.Accept = true;
+                    if (i + 1 < args.Length && Markers.IsJoins(args[i + 1])) options.AcceptKind = args[++i];
+                    break;
+                case "--why" when i + 1 < args.Length && args[i + 1].Trim().Length > 0: options.Why = args[++i].Trim(); break;
+                case "--why": throw new UsageException("--why takes the reason of what --accept decides.");
                 case "-o" or "--output" or "--compare" or "--statements" or "--static" or "--before" or "--verify":
                     throw new UsageException($"join does not take {args[i]}: it takes its inventories itself, and writes its report with --report.");
                 default: rest.Add(args[i]); break;
@@ -470,6 +481,11 @@ internal static class Program
         if (options.Host.Length == 0)
         {
             throw new UsageException("join needs --host <project>: the project the modules run in, made when it is not there.");
+        }
+
+        if (options.Why is not null && !options.Accept)
+        {
+            throw new UsageException("--why goes with --accept: it is the reason of what --accept decides.");
         }
 
         options.Inventory = Parse([.. rest]);

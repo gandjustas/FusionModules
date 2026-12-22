@@ -12,13 +12,14 @@ The contract:
    result, held in memory with join's, neither. After exit 2, `git status` is as before the run.
 2. **Exit 0 is a proof:** the joined solution builds, its host starts under the probe, and what
    it composes — registrations, hosted services, endpoints, DbContexts, authentication schemes —
-   is what the services composed after convert.
+   is what the services composed after convert — but for the differences you
+   [decided](#decisions), which the report lists every time.
 3. **Every problem and every marker has a place and a fact:** a file, a line, what is so there,
    and one sentence of what to do ("Do", "Make …"). join writes no fix it has not proved; the
    edit is yours.
 
 ```
-dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--accept [<kind>] [--why <text>]] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
 ```
 
 | Option | |
@@ -29,6 +30,8 @@ dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--sett
 | `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, notes, the verification, convert's report. |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with join's result before it is written; not exit 0, nothing is written. See [What was verified](#what-was-verified). |
 | `--setting <key>=<value>` | Repeatable. The one value of a key in one process: the host's settings get it, in each file of the name where a module or the host had the key (or `appsettings.json`, where none had it), and the modules' values of it are no conflict. `Identity__Url` is `Identity:Url`; a key the settings hold as `true`, `false` or a number stays one. See [What join does](#what-join-does), step 4. |
+| `--accept [join-<kind>]` | On a solution joined before: what join marks — of this kind, or all of it — is so on purpose. It goes into `.fusionmodules/join-decisions.json` instead of the code. See [Decisions](#decisions). |
+| `--why <text>` | With `--accept`: the reason, kept with each decision. |
 
 The other options are the inventory's (`--no-docker`, `--work-dir`, `--timeout`, `--env`, …): join
 takes its inventories itself.
@@ -37,7 +40,7 @@ takes its inventories itself.
 
 | Code | Meaning | Written |
 |---|---|---|
-| 0 | Joined. The host builds, starts, and composes what its modules' services composed after convert. | Everything |
+| 0 | Joined. The host builds, starts, and composes what its modules' services composed after convert, but for what is [decided](#decisions). | Everything |
 | 1 | Joined and written, with MODULE-JOIN markers. Either the host composes something otherwise (join's markers, kinds `join-…`), or convert left markers (then join did nothing; its report is printed whole). | Everything (with convert's markers: convert's result only) |
 | 2 | Nothing written. `--verify-command` failed; the solution does not build; convert did not convert; a key has two values; a program cannot move; the joined solution does not build; the host does not start. | Nothing: convert's result is held in memory with join's and written only with it; `git status` is as before the run. The last line says how many files of convert's were not written: the next run converts again |
 | 4 | The command line or its input is wrong. | Nothing |
@@ -68,10 +71,10 @@ What was verified:
 Structural verification passed; your command passed.
 ```
 
-✓ verified, ≠ differs (join: marked in the code, exit 1), ✗ failed, · not reached (an earlier
+✓ verified, ≠ differs (join: marked in the code, exit 1), ≈ differs as [decided](#decisions), ✗ failed, · not reached (an earlier
 check failed), ? not verified by any run. The guarantee (`guarantee` in the JSON) is `structural`
-(built, started, composes the same), `structural-with-differences` (join, exit 1: but for what the
-markers name) or `none`.
+(built, started, composes the same), `structural-with-differences` (join: but for what the markers
+name, exit 1, or for what is decided) or `none`.
 
 **`--verify-command <cmd>`** runs your own command — the functional tests, a smoke script — in a
 copy of the solution with the result, before anything is written: `cmd /c` on Windows, `/bin/sh -c`
@@ -427,6 +430,10 @@ join writes MODULE-JOIN comments of its own kinds:
   process holds one type of a name, and what the other modules registered for theirs is never
   called;
 - `join-twice` — a call the host's program makes too, in a method join moved into a module;
+- `join-entry-assembly` — `Assembly.GetEntryAssembly()` in code a module reaches: in one host it is
+  the host's assembly, and a type or a resource of the module's is not found in it. One compared
+  with a name (`GetEntryAssembly()?.GetName().Name == "GetDocument.Insider"`) asks which process
+  runs, and is no marker;
 - `join-not-joined` — a service with no module (step 7);
 - `join-not-compared` — a module whose service did not start under the probe after convert.
 
@@ -459,6 +466,55 @@ The state is read from the code, with nothing in a temporary folder.
   join writes it when it joins modules and reads it on later runs. **Commit it with the host.**
 - A run on a joined solution takes join's markers out (in memory), checks again, and writes them
   anew: the same exit code, and "(nothing written)". A marker whose cause is fixed goes.
+
+## Decisions
+
+A marker whose reason stays comes back on every run, deleted or not. Where what it names is so on
+purpose — a module's contract registered in the host, a client taken out for a call in process —
+say so once:
+
+```
+dotnet modules join MySolution.slnx --host src/Host
+# read the markers; do the ones that are to be done
+dotnet modules join MySolution.slnx --host src/Host --accept join-registration --why "in-process calls"
+```
+
+`--accept` writes the markers it would have written, of that kind or all of them, into
+`.fusionmodules/join-decisions.json` beside the solution. **Commit it**: it is the list of what the
+host does otherwise than the services did, and why, and it is reviewed like code.
+
+```jsonc
+{
+  "$schema": "https://raw.githubusercontent.com/gandjustas/FusionModules/master/schemas/join-decisions.schema.json",
+  "decisions": [
+    {
+      "kind": "join-registration",
+      "subject": "+ registration Singleton Contracts.IBasketService -> Basket.LocalBasketService (Basket)",
+      "title": "The joined host composes registration …, which no service composed after convert",
+      "why": "in-process calls"
+    },
+    {
+      "kind": "join-name-registry",
+      "subject": "OrderPaidEvent",
+      "why": "the registry keeps every type of a name",
+      "code": [ "EventBus/Extensions.cs: o.EventTypes[typeof(T).Name] = types = [];" ]
+    }
+  ]
+}
+```
+
+- **What is decided** is no marker and no exit code 1. The report lists it under "Decided" with its
+  why, and the verification says ≈, not ✓: the guarantee is `structural-with-differences`.
+- **A decision holds for what it was made about.** For a difference that is the whole `subject`:
+  another type, lifetime or route is another difference, and has its marker. For any other marker
+  it is the lines in `code` — where it stood, and for a registry the line that keys it. A line of
+  them changed, or one more, and the marker is back, with a note. Moving a line does not matter.
+- **A decision no longer found** is a note: take it out.
+- `--accept` decides nothing on a run that joins services: no one has read those markers yet. Nor
+  does it ever take a problem (exit 2), or `join-not-compared`, `join-error` and `join-status`,
+  which say that join could not check something.
+- The file can be written by hand; comments are read, but `--accept` writes the file anew without
+  them. A key it does not know, a decision without a why or one made twice is an error (exit 4).
 
 ## Known limits
 

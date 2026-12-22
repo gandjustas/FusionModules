@@ -1346,7 +1346,8 @@ internal sealed partial class Joiner
     /// <summary>
     /// Assembly.GetEntryAssembly() in the modules' code or the code they reach is the host's assembly in one host, not the
     /// service's: mgms' MinigmzDataSource read its CA bundle from it — embedded in auth's assembly, not in the host's —, and
-    /// neither tool said so (round 6, 2.12). A line at each.
+    /// neither tool said so (round 6, 2.12). A line at each, for a run that stops on a problem; the end of one that does not
+    /// puts a join-entry-assembly marker in its place (<see cref="EntryAssemblyUses"/>).
     /// </summary>
     private void EntryAssembly(IReadOnlyList<string> reach)
     {
@@ -1540,6 +1541,7 @@ internal sealed partial class Joiner
                     var line = int.Parse(item.Place[(colon + 1)..], CultureInfo.InvariantCulture);
                     return new CardPlace { File = item.Place[..colon], Line = line, Quote = Files.ReadAllLines(Path.Combine(root, item.Place[..colon])).ElementAtOrDefault(line - 1)?.Trim() ?? string.Empty };
                 })],
+                Evidence = [LineAt(registry.Place)],
             });
         }
 
@@ -1547,6 +1549,14 @@ internal sealed partial class Joiner
         {
             report.Notes.Add($"the typed gRPC client {group.Key.Split('|')[0]} is added by {string.Join(" and ", group.Select(item => $"{item.Module} at {item.Place}").Distinct(StringComparer.Ordinal))} — AddGrpcClient<T> adds T with TryAddTransient: in one container the first one's client (its name, its address) is every module's {group.Key.Split('|')[0]}; give the others a client type of their own, or resolve it by its name (GrpcClientFactory.CreateClient<T>(name))");
         }
+    }
+
+    /// <summary>A place (file:line) as "file: its line".</summary>
+    private string LineAt(string place)
+    {
+        var colon = place.LastIndexOf(':');
+        var line = int.Parse(place[(colon + 1)..], CultureInfo.InvariantCulture);
+        return $"{place[..colon]}: {Files.ReadAllLines(Path.Combine(root, place[..colon])).ElementAtOrDefault(line - 1)?.Trim()}";
     }
 
     [GeneratedRegex(@"\[\s*typeof\s*\(\s*\w+\s*\)\s*\.\s*Name\s*\]")]
@@ -1845,7 +1855,7 @@ internal sealed partial class Joiner
                         LeftOut.Add(new Card
                         {
                             Kind = Markers.JoinKind + "twice",
-                            Key = $"{Markers.JoinKind}twice|{Relative(file)}:{line.ToString(CultureInfo.InvariantCulture)}",
+                            Key = $"{Markers.JoinKind}twice|{Relative(file)}: {called} in {name}",
                             Title = $"{called} is called here and in the host's program ({hostCall}): one host makes it twice",
                             Why = $"join moved the call of {name} into {service}'s module; the host's program calls {called} for every module already, and in one container what it registers is registered twice{(access.Name.Identifier.ValueText == "AddCarter" ? " — Carter's AddCarter maps each endpoint twice" : string.Empty)}.",
                             Choice = $"Make {called} made once in the host — by the host's program, not by {name}; then run join again.",

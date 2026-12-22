@@ -252,7 +252,7 @@ internal sealed partial class Converter
     /// The entry assembly compared with something by name or identity — <c>GetEntryAssembly()?.GetName().Name == "GetDocument.Insider"</c>:
     /// a question about the process, which a module asks of the host as the service did.
     /// </summary>
-    private static bool TestsTheProcess(InvocationExpressionSyntax invocation) =>
+    internal static bool TestsTheProcess(InvocationExpressionSyntax invocation) =>
         invocation.Ancestors().TakeWhile(ancestor => ancestor is not StatementSyntax).OfType<BinaryExpressionSyntax>()
             .Any(binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression));
 

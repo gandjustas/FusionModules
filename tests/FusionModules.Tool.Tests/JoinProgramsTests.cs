@@ -2041,6 +2041,12 @@ public class JoinProgramsTests
         await Assert.That(card.Places.Single().File).IsEqualTo("EventLog/LogService.cs");
         await Assert.That(card.Places.Single().Line).IsEqualTo(4);
         await Assert.That(card.Title).StartsWith("Assembly.GetEntryAssembly() in code Catalog, Ordering run: in one host it is the host's assembly");
+
+        // Compared with a name, it asks which process runs (eShop's Catalog, OpenAPI's build-time tool): convert leaves it, and it is no marker.
+        await File.WriteAllTextAsync(fixture["EventLog/LogService.cs"], "class Build\n{\n    static bool Is() => Assembly.GetEntryAssembly()?.GetName().Name == \"GetDocument.Insider\";\n}\n");
+        var asking = Joiner.Over(fixture.Root);
+        asking.EntryAssemblyUses(fixture["Host/Host.csproj"], [Module("Ordering")]);
+        await Assert.That(asking.LeftOut).IsEmpty();
     }
 
     [Test]

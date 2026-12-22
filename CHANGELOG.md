@@ -33,9 +33,15 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Added
 
+- join: `.fusionmodules/join-decisions.json` and `--accept [join-<kind>] --why <text>`
+  ([docs/join.md](docs/join.md#decisions)): a marker that names what is so on purpose is decided
+  once, with the reason, and is no marker on later runs — until what it is about changes. The report
+  lists what is decided, and the verification does not call it the same. eShop's rerun after its
+  in-process calls had 16 such markers.
 - join: a `join-entry-assembly` marker at each `Assembly.GetEntryAssembly()` in code a module
-  reaches, not the host's own: in one host it is the host's assembly (eShop's event log found no
-  event types there, and placing an order failed).
+  reaches, not the host's own, instead of the line it was: in one host it is the host's assembly
+  (eShop's event log found no event types there, and placing an order failed). One compared with a
+  name asks which process runs, and is neither.
 
 ### Security
 

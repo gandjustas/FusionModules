@@ -29,6 +29,9 @@ internal sealed class Card
 
     public List<CardPlace> Places { get; set; } = [];
 
+    /// <summary>What a decision about the card holds for besides its places' lines: other code it was made of (a registry's line).</summary>
+    public List<string> Evidence { get; set; } = [];
+
     /// <summary>What makes two cards one: the kind and what it is about.</summary>
     public string Key { get; set; } = "";
 

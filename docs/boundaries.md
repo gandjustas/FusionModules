@@ -87,5 +87,10 @@ either that code belongs to it or the declaration does not hold.
   it is declared in. The reasons say where that happens; `modularize` does not move it for you.
 - Globs match namespaces and project names, not folders. A folder that is not a namespace is
   declared by the namespace its types are in.
+- **Only code an entry reaches counts**, as everywhere in `evaluate` and `check`: a use of the other
+  module in a method nothing calls yet crosses nothing, and fails the check of the change that first
+  calls it.
+- **What no separation names is allowed.** A new dependency between two declared modules is in
+  check's "Dependencies added", and passes unless a rule forbids it or it makes a cycle.
 - A separation is symmetric. A one-way rule ("Web may use Core, not the reverse") is a `forbid`
   rule in `check.json` at the level `declared`.
