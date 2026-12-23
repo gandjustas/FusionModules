@@ -65,6 +65,21 @@ A new cycle between modules fails it. Other news is only reported:
   - `Catalog.Application/Catalog.Application.csproj:10`
 ```
 
+**Check a deployment before it runs.** What does this list of modules lack?
+
+```bash
+dotnet modules topology MySolution.slnx --modules Orders --no-inventory
+```
+
+```text
+Orders: 1 module missing.
+
+  Catalog
+    Orders calls IStock, and fails when it is resolved — Orders.Application/PlaceOrder.cs:3
+
+Complete: HOSTINGSTARTUPASSEMBLIES=Catalog;Orders
+```
+
 **See what modules a monolith could have.** `dotnet modules modularize MySolution.slnx` proposes ways to
 divide it, with what each costs, and the steps to one.
 

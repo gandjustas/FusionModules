@@ -179,6 +179,12 @@
                     "referenced": {
                       "type": "boolean"
                     },
+                    "optional": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
                     "registered": {
                       "type": [
                         "boolean",

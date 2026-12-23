@@ -9,6 +9,7 @@ New here? Read the [README](../README.md) first: it shows what a module and a ho
 | know what is checked at startup, and how to configure it | [runtime.md](runtime.md) |
 | share one EF Core context between modules | [ef-core.md](ef-core.md) |
 | test a host with a chosen set of modules | [testing.md](testing.md) |
+| know which modules a deployment needs | [topology.md](topology.md) |
 | understand a build error or warning, `MOD0001` and on | [rules/](rules/) |
 | change what the package does to a build | [msbuild.md](msbuild.md) |
 

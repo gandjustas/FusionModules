@@ -24,7 +24,9 @@ works too if the services already produce it.
 Store one file per service, then one per topology, and diff them. `dotnet modules inventory -o
 after.json --compare before.json` does it for a whole solution, host by host, and
 `dotnet modules topology inventory.json <services…>` previews what one host composing them would
-fail on before it exists. After the conversion the topology
+fail on before it exists. Once the modules are there, `dotnet modules topology <solution> --modules
+<modules…> --no-inventory` says what a deployment's list lacks (exit code 2) — a service or an entity
+only a module left out gives — and without names the smallest list of each module. After the conversion the topology
 side can come from `Routes()` (section 4): `Routes().Select(route => $"{route.Method} {route.Pattern}").Distinct().Order(StringComparer.Ordinal)`
 writes the template's lines — one method per line, `*` for any.
 
