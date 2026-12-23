@@ -65,11 +65,11 @@ Phase 2 needs one host. The kind of the solution decides what comes first:
 | `libraries` | No program. | Nothing to modularize: a modular monolith is an application. |
 | `services` | Programs that load different sets of modules. A program whose only entry is its `Main` and that reaches only what another program reaches (a web app's migrator or seeder) is part of that one's application, not a service. | Reference FusionModules from each service, `convert --dry-run`, `convert` until exit 0, `join --host`, then `modularize` again. |
 | `converted-services` | Services that are modules already. | `join --host`, then `modularize` again. |
+| `one-host-with-modules` | One host and its modules. A program beside it that loads no module (a sample receiver, a worker) stays a process of its own, and a note names it. | Checks: each module the host references is loaded (as the inventory saw it run), and the host calls `ValidateModules` ([MOD0012](../rules/MOD0012.md)). |
+| `one-host-without-modules` | One host, no module yet. | Nothing: phase 2 starts by introducing FusionModules. |
 
 Until phase 1 is done, the variants are a preview on the solution as it is: no variant is chosen and
 there are no steps, unless `--variant` asks for one.
-| `one-host-with-modules` | One host and its modules. | Checks: each module the host references is loaded (as the inventory saw it run), and the host calls `ValidateModules` ([MOD0012](../rules/MOD0012.md)). |
-| `one-host-without-modules` | One host, no module yet. | Nothing: phase 2 starts by introducing FusionModules. |
 
 Client programs (WPF, Windows Forms, MAUI, Blazor WebAssembly) are applications of their own: their
 entries seed no module, and the report says how many it left out.

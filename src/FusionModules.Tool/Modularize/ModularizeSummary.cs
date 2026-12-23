@@ -23,7 +23,7 @@ internal static class ModularizeSummary
             {
                 Kind = "phase1",
                 Text = phase.Kind == "services"
-                    ? $"The solution is {phase.Programs.Count} services, none a module yet: modules are proposed within one host, so the services are joined into one first (phase 1). Until then the variants are a preview."
+                    ? $"The solution is {phase.Programs.Count} services{(phase.Modules.Count == 0 ? ", none a module yet" : ", not one host")}: modules are proposed within one host, so the services are joined into one first (phase 1). Until then the variants are a preview."
                     : $"The services are modules already but run in {phase.Programs.Count} programs: join them into one host first (phase 1).",
                 Do = "follow phase 1, then run modularize again on the joined solution.",
                 Evidence = [.. phase.Programs.Take(10)],

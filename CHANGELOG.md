@@ -48,6 +48,11 @@ projects do not show.
 - join: the verdict names the decided markers no comparison shows (`join-name-registry`,
   `join-default-scheme`, …) and the services left out of the host by decision; it said "Structural
   verification passed" and no more.
+- modularize: one host with its modules beside a program that loads none (the joined eShop and its
+  webhook receiver) is one host with modules, not "2 services, none a module yet" to convert and join;
+  a note names the program, and no step touches it.
+- modularize: under `now-modules` a library says how many modules use it (it said 0), and a program
+  is not said to have a `ModuleBase`.
 
 ## 0.13.0 — 2026-12-22
 

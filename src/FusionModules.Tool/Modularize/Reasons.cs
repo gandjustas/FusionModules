@@ -133,6 +133,10 @@ internal static class Reasons
         var typeSet = types.ToHashSet();
         var uncertain = facts.Analysis.Reach.Uncertain.Where(u => typeSet.Contains(graph[u.Key].Top)).OrderByDescending(u => u.Value).ThenBy(u => graph[u.Key].Name, StringComparer.Ordinal).ToList();
 
+        // A module as it is may be a program: its code is one, and it has no ModuleBase.
+        var program = variant.Id == Construction.NowModules && types.Count > 0 && types.All(t => graph.Projects.TryGetValue(graph[t].Project, out var p) && !p.IsModule)
+            && types.Any(t => graph.Mains.ContainsKey(graph[t].Project));
+        var users = measures.Named.Keys.Where(n => n.To == m).Select(n => n.From).Distinct().Count();
         var sharedWith = shared.SelectMany(s => s.With).Distinct(StringComparer.Ordinal).Count();
 
         // Its types in more than one declared module (.fusionmodules/boundaries.json): the walls keep the features of declared
@@ -146,11 +150,12 @@ internal static class Reasons
             Declared = crossing.Count > 1 ? crossing : null,
             Why = module.Kind switch
             {
+                "vertical" when program => "a program as it is, not a module: it has no ModuleBase",
                 "vertical" when entries.Count == 0 || variant.Id == Construction.NowModules => "a module the solution has: its ModuleBase and the libraries only it uses",
                 "vertical" => $"its {Count(entries.Count, "entry", "entries")} {(entries.Count == 1 ? "reaches" : "reach")} {Count(own, "type")} no other module's entries reach" + (shared.Count > 0 ? $"; {Count(shared.Count, "type")} of it other modules use too" : ""),
                 "horizontal-module" => $"code the entries of {Count(sharedWith, "other module")} use, kept together by the project it is in",
                 "host" => "the program's own code: its cross-cutting entries (authentication, middleware, filters) and its wiring stay in the host",
-                _ => $"code the features use that holds no entry of its own: a library {Count(sharedWith, "module")} reference",
+                _ => $"code the features use that holds no entry of its own: a library {Count(users, "module")} {(users == 1 ? "uses" : "use")}",
             },
             Own = own,
             Shared = [.. shared.OrderByDescending(s => s.With.Count).ThenBy(s => graph[s.Type].Name, StringComparer.Ordinal).Take(Listed)

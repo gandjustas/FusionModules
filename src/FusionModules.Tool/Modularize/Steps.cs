@@ -34,7 +34,7 @@ internal static class Steps
         var naming = AssemblyNaming.Of(facts.Analysis);
         var steps = new List<Step>();
         var verify = Verifications.Select(v => v.Replace("<solution>", solution, StringComparison.Ordinal).Replace("<id>", variant.Id, StringComparison.Ordinal).Replace("<options>", rerun, StringComparison.Ordinal)).ToList();
-        var hosts = phase.Programs;
+        var hosts = phase.Programs.Except(phase.Apart, StringComparer.Ordinal).ToList();
         repository ??= Repository.Read(facts.Analysis.Inventory.Root);
         var central = repository.Central;
 

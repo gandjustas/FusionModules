@@ -25,6 +25,21 @@ public class ModulesModularizeTests
     }
 
     [Test]
+    public async Task AProgramBesideTheHost_IsNamedAProgram_AndGetsNoStep()
+    {
+        var receiver = Program("Receiver", [], ("Program.cs", "return;"), ("HooksController.cs", "public class Hook { } public class HooksController : Microsoft.AspNetCore.Mvc.ControllerBase { public void Post() => new Hook(); }"));
+
+        var document = await RunAsync([.. ModuleCompositionTests.Shop(), receiver]);
+
+        await Assert.That(document.Summary!.Findings.Where(f => f.Kind == "phase1" && f.Text.Contains("services", StringComparison.Ordinal))).IsEmpty();
+        var now = document.Variants.Single(v => v.Id == "now-modules");
+        await Assert.That(now.Modules.Single(m => m.Proposed == "Receiver").Reasons!.Why).IsEqualTo("a program as it is, not a module: it has no ModuleBase");
+        await Assert.That(now.Modules.Single(m => m.Proposed == "Orders.Module").Reasons!.Why).StartsWith("a module the solution has");
+        await Assert.That(now.Modules.Single(m => m.Kind == "library").Reasons!.Why).EndsWith("a library 2 modules use");
+        await Assert.That(document.Steps.SelectMany(s => s.Edits).Where(e => e.Project == "Receiver" && e.Do is "package" or "validate")).IsEmpty();
+    }
+
+    [Test]
     public async Task AModule_KeepsWhatOnlyAnothersEntriesReach_AndIsThereWithoutAnEntry()
     {
         // Pricing has no entry: Orders calls it through the contract, and its code was Orders' to take.

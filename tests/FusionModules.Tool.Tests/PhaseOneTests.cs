@@ -50,6 +50,29 @@ public class PhaseOneTests
     }
 
     [Test]
+    public async Task AProgramWithoutModules_BesideTheHost_DoesNotMakeTheSolutionServices()
+    {
+        // The joined eShop: the host with its modules and WebhookClient, a sample receiver — "2 services, none a module yet".
+        var phase = PhaseOf([Catalog(), Web(validates: true), Service("Receiver")]);
+
+        await Assert.That(phase.Kind).IsEqualTo("one-host-with-modules");
+        await Assert.That(phase.Path).IsEmpty();
+        await Assert.That(phase.Apart).IsEquivalentTo(["Receiver"]);
+        await Assert.That(phase.Notes.Any(n => n.StartsWith("Receiver: a program that loads no module, beside Web", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(phase.Checks).IsEmpty();
+    }
+
+    [Test]
+    public async Task TwoHostsWithDifferentModules_AreServicesStill()
+    {
+        var orders = ModuleCompositionTests.Module("Orders", []);
+        var phase = PhaseOf([Catalog(), orders, Web(validates: true), Program("Back", ["Orders"], ("Program.cs", "return;"), ("BackController.cs", "public class BackController : Microsoft.AspNetCore.Mvc.ControllerBase { public string Get() => \"b\"; }"))]);
+
+        await Assert.That(phase.Kind).IsEqualTo("services");
+        await Assert.That(phase.Apart).IsEmpty();
+    }
+
+    [Test]
     public async Task TwoServices_AreConvertThenJoin_WithAProposedHost()
     {
         var phase = PhaseOf([Service("Basket"), Service("Ordering")]);
