@@ -11,7 +11,8 @@ namespace FusionModules.Tool.Tests;
 /// extension member of DbContext —, with the whole solution in view, and the model the host composes does not change.
 /// The tool runs as its own process, the contexts are SQLite's: no database is started.
 /// </summary>
-[NotInParallel("end-to-end")]
+[Category("contexts")]
+[ParallelLimiter<EndToEndLimit>]
 public class ConvertContextsEndToEndTests
 {
     private static readonly string Checkout = Convert.ToHexString(

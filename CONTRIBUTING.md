@@ -15,6 +15,10 @@ dotnet build samples/Samples.slnx -c Release -warnaserror
 dotnet test --solution samples/Samples.slnx -c Release --no-build
 ```
 
+The tool's end-to-end tests take most of that: a few run at once (a quarter of the processors, two to
+four; `FUSION_MODULES_TEST_PARALLEL` sets another number). `--treenode-filter "/*/*/*/*[Category=join]"`
+runs join's alone, `contexts` those of convert and the database contexts, as CI's jobs do.
+
 Before a pull request that touches the analyzers, the generators, the packaging or a sample, run
 the checks CI runs on them:
 
@@ -33,6 +37,9 @@ the original and of the manual migration's end; convert, with eShop's unit tests
 [`eng/bench/eshop.expected.tsv`](eng/bench/eshop.expected.tsv). A change that moves that result on
 purpose records the new one with `--record` and says why in the pull request: a module of the
 manual migration kept whole by modularize is progress, a check convert no longer verifies is not.
+
+A release does not run the tests again: it waits for `ci` on the tagged commit, so tag a commit that is
+pushed to master.
 
 Two things that cost time when missed:
 

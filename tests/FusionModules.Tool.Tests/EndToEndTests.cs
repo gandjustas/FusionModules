@@ -7,7 +7,7 @@ namespace FusionModules.Tool.Tests;
 /// inside each application's runtime. The work directories are kept between runs, so only the
 /// first run pays for a full build.
 /// </summary>
-[NotInParallel("end-to-end")]
+[NotInParallel("samples")]
 public class EndToEndTests
 {
     private static Task<InventoryDocument> RunAsync(string path, string workName, params string[] extra)

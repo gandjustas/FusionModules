@@ -11,7 +11,7 @@ namespace FusionModules.Tool.Tests;
 /// application, Azure Functions, a language that is not C#, a host the probe cannot run, a solution of tests only.
 /// What is entered and where that is said, never an empty report and never a project dropped without a word.
 /// </summary>
-[NotInParallel("end-to-end")]
+[ParallelLimiter<EndToEndLimit>]
 public class AnyProjectTests
 {
     private const string Library = """

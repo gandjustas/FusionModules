@@ -8,7 +8,8 @@ namespace FusionModules.Tool.Tests;
 /// the files it writes, its markers, its exit code, its output and its report. The tool runs as its
 /// own process — MSBuild's locator, the probe and the builds as they are outside the tests.
 /// </summary>
-[NotInParallel("end-to-end")]
+[Category("contexts")]
+[ParallelLimiter<EndToEndLimit>]
 public class ConvertEndToEndTests
 {
     private static readonly string Checkout = Convert.ToHexString(

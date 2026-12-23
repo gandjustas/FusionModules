@@ -4,7 +4,7 @@ namespace FusionModules.Tool.Tests;
 /// evaluate over real projects: MSBuild's compiler arguments read into compilations,
 /// and, for the samples, the probe's inventory under the walk.
 /// </summary>
-[NotInParallel("end-to-end")]
+[NotInParallel("samples")]
 public class AnalysisEndToEndTests
 {
     private static string WorkDirectory(string name) => TestSupport.WorkDirectory(name);

@@ -173,7 +173,7 @@ public class CheckTests
     }
 
     [Test]
-    [NotInParallel("end-to-end")]
+    [ParallelLimiter<EndToEndLimit>]
     public async Task BaselineThenCheck_OnASolution_FailsWithExit1WhenAFolderDependencyClosesACycle()
     {
         using var fixture = new Fixture(

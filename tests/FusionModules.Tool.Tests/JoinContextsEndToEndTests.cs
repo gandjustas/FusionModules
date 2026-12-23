@@ -11,7 +11,8 @@ namespace FusionModules.Tool.Tests;
 /// model the host composes is the union of the models the services had. The tool runs as its own process; the contexts are
 /// SQLite's, one file they all reach by its full path: no database is started.
 /// </summary>
-[NotInParallel("end-to-end")]
+[Category("contexts")]
+[ParallelLimiter<EndToEndLimit>]
 public class JoinContextsEndToEndTests
 {
     private static readonly string Checkout = Convert.ToHexString(

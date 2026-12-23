@@ -9,7 +9,8 @@ namespace FusionModules.Tool.Tests;
 /// the middle leaves the tree as it was. The fixture is a git repository, so that "as it was" is
 /// git's word, not the test's.
 /// </summary>
-[NotInParallel("end-to-end")]
+[Category("join")]
+[ParallelLimiter<EndToEndLimit>]
 public class JoinEndToEndTests
 {
     private static readonly string Checkout = Convert.ToHexString(

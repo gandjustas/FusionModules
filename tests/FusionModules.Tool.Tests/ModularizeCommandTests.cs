@@ -4,7 +4,7 @@ using FusionModules.Tool.Modularize;
 namespace FusionModules.Tool.Tests;
 
 /// <summary><c>dotnet modules modularize</c>: its options, its exit codes, and its report over real projects.</summary>
-[NotInParallel("end-to-end")]
+[ParallelLimiter<EndToEndLimit>]
 public class ModularizeCommandTests
 {
     [Test]
