@@ -96,6 +96,44 @@
         "$ref": "#/properties/findings/items/properties/dependencies/items"
       }
     },
+    "libraries": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "library": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "was": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "with": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/properties/findings/items/properties/dependencies/items/properties/places/items"
+            }
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "measures": {
       "type": "array",
       "items": {

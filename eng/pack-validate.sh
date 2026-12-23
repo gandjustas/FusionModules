@@ -97,6 +97,13 @@ for id in FusionModules FusionModules.EntityFrameworkCore FusionModules.Testing 
     if [ "$(head -1 <<<"$readme")" = "# $id" ]; then pass "$id: its own README"; else fail "$id: README.md is not the package's own (first line: $(head -1 <<<"$readme"))"; fi
     if grep -q "{docs}" <<<"$readme"; then fail "$id: README links left unresolved"; fi
     if grep -q "github.com/gandjustas/FusionModules/blob/" <<<"$readme"; then pass "$id: README links to the source it was built from"; else fail "$id: README has no link to its documentation"; fi
+    # It is the first page of the package anyone reads, and often the only one: what it is for, when not
+    # to take it, the way to a first result, and what to do when there is none.
+    for section in "Why" "When to use it" "Get started" "Common tasks" "If it does not work"; do
+        if ! grep -qx "## $section" <<<"$readme"; then fail "$id: README has no section '$section'"; fi
+    done
+    mkdir -p "$work/readme"
+    printf '%s\n' "$readme" > "$work/readme/$id.md"
 done
 
 # The tool: its own entry point, and the probe it starts inside each application, beside it.
@@ -584,6 +591,87 @@ if dotnet build "$work/consumer/EfData" --nologo -v q > "$work/efdata.log" 2>&1;
 else
     fail "did not build"; cat "$work/efdata.log"
 fi
+
+# The code in the packages' READMEs, as a reader puts it together: every C# block says its file in its
+# first line, and the projects are those of the README's own commands. Built against the packages just
+# packed; the tests of the Testing README run, and the EF README's host answers what the README says.
+log "The packages' READMEs build and do what they say"
+extract_code() {
+    awk -v dir="$2" '
+        /^```csharp$/ { inside = 1; path = ""; next }
+        /^```$/ { if (inside && path != "") close(path); inside = 0; next }
+        inside && path == "" {
+            if ($0 !~ /^\/\/ [A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.cs$/) { print "a C# block does not start with // Project/File.cs: " $0; failed = 1; inside = 0; next }
+            path = dir "/" substr($0, 4)
+            folder = path; sub(/\/[^\/]*$/, "", folder)
+            system("mkdir -p \"" folder "\"")
+        }
+        inside { print > path }
+        END { exit failed }' "$1"
+}
+
+# readme_project <directory> <sdk> <references: project names> <packages: id=version ...> [<properties>]
+readme_project() {
+    local directory="$1" references="" packages="" item
+    for item in $3; do references="$references<ProjectReference Include=\"../$item/$item.csproj\" />"; done
+    for item in $4; do packages="$packages<PackageReference Include=\"${item%%=*}\" Version=\"${item#*=}\" />"; done
+    mkdir -p "$directory"
+    cat > "$directory/$(basename "$directory").csproj" <<XML
+<Project Sdk="$2">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    ${5:-}
+  </PropertyGroup>
+  <ItemGroup>$references$packages</ItemGroup>
+</Project>
+XML
+}
+
+fusion="FusionModules=$version"
+shop="$work/consumer/readme-shop"
+data="$work/consumer/readme-data"
+mkdir -p "$shop" "$data"
+extract_code "$work/readme/FusionModules.md" "$shop" || fail "FusionModules: its README's code has no files"
+extract_code "$work/readme/FusionModules.Testing.md" "$shop" || fail "FusionModules.Testing: its README's code has no files"
+extract_code "$work/readme/FusionModules.EntityFrameworkCore.md" "$data" || fail "FusionModules.EntityFrameworkCore: its README's code has no files"
+
+readme_project "$shop/Shop.Contracts" Microsoft.NET.Sdk "" ""
+readme_project "$shop/Orders" Microsoft.NET.Sdk "" "$fusion"
+readme_project "$shop/Catalog" Microsoft.NET.Sdk "Shop.Contracts" "$fusion"
+readme_project "$shop/Shop.Host" Microsoft.NET.Sdk.Web "Orders Catalog" "$fusion"
+readme_project "$shop/Shop.Tests" Microsoft.NET.Sdk "Shop.Host" \
+    "FusionModules.Testing=$version Microsoft.NET.Test.Sdk=17.14.1 xunit=2.9.3 xunit.runner.visualstudio=3.1.4" "<IsPackable>false</IsPackable>"
+readme_project "$data/Orders" Microsoft.NET.Sdk "" "$fusion Microsoft.EntityFrameworkCore.Relational=10.0.*"
+readme_project "$data/Shop.Host" Microsoft.NET.Sdk.Web "Orders" "$fusion FusionModules.EntityFrameworkCore=$version Microsoft.EntityFrameworkCore.Sqlite=10.0.*"
+readme_project "$data/Answers" Microsoft.NET.Sdk "Shop.Host" "FusionModules.Testing=$version" "<OutputType>Exe</OutputType><IsTestingPlatformApplication>true</IsTestingPlatformApplication>"
+cat > "$data/Answers/Answers.cs" <<'CS'
+using FusionModules.Testing;
+
+static class Answers
+{
+    static async Task Main()
+    {
+        using var factory = new ModularWebApplicationFactory<Program>("Orders");
+        using var client = factory.CreateClient();
+        Console.WriteLine("answer: " + await client.GetStringAsync("/orders"));
+    }
+}
+CS
+
+# Two solutions side by side, each its own build: at the same time. Each from its own directory: this
+# repository's global.json names another test runner, and WebApplicationFactory reads where the host's
+# files are from the current one.
+(cd "$shop" && dotnet test Shop.Tests --nologo) > "$work/readme-shop.log" 2>&1 & shop_run=$!
+(cd "$data" && dotnet build Answers --nologo -v q && cd Answers/bin/Debug/net10.0 && dotnet Answers.dll) > "$work/readme-data.log" 2>&1 & data_run=$!
+if wait "$shop_run"; then pass "the module and the tests of the READMEs build, and the tests pass"; else fail "the READMEs' module or tests:"; cat "$work/readme-shop.log"; fi
+if wait "$data_run" && grep -qF 'answer: [{"id":1,"number":"A-1"}]' "$work/readme-data.log"; then
+    pass "the EF Core README's host answers what the README says"
+else
+    fail "the EF Core README's host:"; cat "$work/readme-data.log"
+fi
+if grep -hE "(warning|error) MOD0" "$work/readme-shop.log" "$work/readme-data.log"; then fail "the READMEs' code has diagnostics of the package's own"; else pass "no diagnostics"; fi
 
 log "Help links reach the documentation"
 if grep -q "docs/rules/MOD0001.md" "$work/bad.log"; then pass "help link present"; else fail "no help link"; fi

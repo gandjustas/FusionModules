@@ -16,7 +16,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dotnet-modules</ToolCommandName>
     <PackageId>FusionModules.Tool</PackageId>
-    <Description>dotnet modules: a solution of services moved to a FusionModules modular monolith. inventory captures what it deploys (Aspire, docker-compose) and each host's runtime composition (DI registrations, hosted services, DbContexts, endpoints) without running its infrastructure; convert makes each service a module; join composes the modules in one host and merges the EF Core contexts of one database (preview); compare checks that a step changed nothing a host composes, and topology tells what a host of some services would fail on before it exists. evaluate measures how coupled and how cohesive a monolith is, by project, folder, file and type, and where its best cut into modules lies (preview); modularize proposes the modules it could have, as variants on five axes, and the steps to the one chosen, one module at a time (preview).</Description>
+    <Description>dotnet modules: see how the code of a .NET solution hangs together (cycles, needless references, what each module needs of another), keep it from getting worse in CI against a saved baseline, get a plan for dividing a monolith into modules, and move a set of services into one application of FusionModules modules, with the result checked against the services. Analysis can run without executing your code.</Description>
     <PackageTags>$(PackageTags);dotnet-tool</PackageTags>
 
     <!-- A tool has no API surface to validate across frameworks: it has one framework and no consumers. -->

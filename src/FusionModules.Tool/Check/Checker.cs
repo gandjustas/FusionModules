@@ -98,6 +98,77 @@ internal static class Checker
         return config;
     }
 
+    /// <summary>
+    /// The libraries that got another user since the baseline: one of a module's that another module or a host references now, and a
+    /// shared one a module of the baseline did not use. One line for a reference: what is behind the library comes with it. A new module's
+    /// use of what was shared already is no news, and neither is a user renamed — the modules gone are in the notes.
+    /// </summary>
+    internal static List<LibraryChange> LibraryChanges(Snapshot now, BaselineDocument baseline)
+    {
+        if (now.Libraries is not { } libraries || baseline.Libraries is not { } known)
+        {
+            return [];
+        }
+
+        var before = known.ToDictionary(l => l.Name, l => l.UsedBy, StringComparer.Ordinal);
+        var usersBefore = known.SelectMany(l => l.UsedBy).Concat(baseline.Modules).ToHashSet(StringComparer.Ordinal);
+        var usersNow = libraries.UsedBy.SelectMany(l => l.Value).Concat(now.Modules).ToHashSet(StringComparer.Ordinal);
+        var added = libraries.UsedBy
+            .Where(l => before.TryGetValue(l.Key, out var was) && was.All(usersNow.Contains))
+            .SelectMany(l => l.Value.Where(user => !before[l.Key].Contains(user) && (before[l.Key].Count == 1 || usersBefore.Contains(user))).Select(user => (User: user, Library: l.Key)))
+            .ToList();
+        var changes = new List<LibraryChange>();
+        foreach (var of in added.GroupBy(a => a.User, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var gained = of.Select(a => a.Library).ToHashSet(StringComparer.Ordinal);
+            var behind = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var library in gained.Order(StringComparer.Ordinal))
+            {
+                // The reference is in a project the user had: not in one of the libraries it got with this one.
+                var places = (libraries.Through.GetValueOrDefault((of.Key, library)) ?? []).Where(t => !gained.Contains(t.Project)).Select(t => t.Place).ToList();
+                if (places.Count == 0)
+                {
+                    behind.Add(library);
+                    continue;
+                }
+
+                changes.Add(new LibraryChange { Library = library, User = of.Key, Was = before[library], Places = [.. places.OrderBy(p => p.File, StringComparer.Ordinal).Take(MostPlaces)] });
+            }
+
+            foreach (var change in changes.Where(c => c.User == of.Key))
+            {
+                change.With = [.. behind.Where(library => Reaches(libraries, of.Key, change.Library, library)).Order(StringComparer.Ordinal)];
+                change.Text = (change.Was.Count == 1
+                        ? $"{change.Library}: only {change.Was[0]} used it, and {change.User} uses it now"
+                        : $"{change.Library}, shared by {string.Join(", ", change.Was)}, has another user: {change.User}")
+                    + (change.With.Count > 0 ? $"; {string.Join(", ", change.With)} {(change.With.Count == 1 ? "comes" : "come")} with it" : "") + ".";
+            }
+        }
+
+        return changes;
+    }
+
+    /// <summary>Whether a library is behind another in the references, as a user of both reaches them.</summary>
+    private static bool Reaches(SnapshotLibraries libraries, string user, string from, string library)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var stack = new Stack<string>([library]);
+        while (stack.TryPop(out var next))
+        {
+            if (next == from)
+            {
+                return true;
+            }
+
+            if (seen.Add(next))
+            {
+                (libraries.Through.GetValueOrDefault((user, next)) ?? []).ForEach(t => stack.Push(t.Project));
+            }
+        }
+
+        return false;
+    }
+
     public static CheckReport Compare(Snapshot now, BaselineDocument baseline, CheckConfig config, string tool, string? commit)
     {
         var report = new CheckReport { Tool = tool, Commit = commit, BaselineCommit = baseline.Commit, Level = now.Level };
@@ -125,6 +196,8 @@ internal static class Checker
         var added = now.Links.Keys.Where(l => !before.Contains(l)).OrderBy(l => l.From, StringComparer.Ordinal).ThenBy(l => l.To, StringComparer.Ordinal).ToList();
         report.Added = [.. added.Select(Change)];
         report.Removed = [.. baseline.Dependencies.Where(d => !now.Links.ContainsKey((d.From, d.To))).Select(d => new DependencyChange { From = d.From, To = d.To, Links = d.Links })];
+
+        report.Libraries = LibraryChanges(now, baseline) is { Count: > 0 } changes ? changes : null;
 
         // A new cycle: a dependency inside a cycle now that was not inside one in the baseline — a cycle made, or one that grew.
         var cyclicBefore = Snapshot.CyclicOf(baseline.Modules, before);

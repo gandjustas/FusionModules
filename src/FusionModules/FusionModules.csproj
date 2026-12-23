@@ -5,7 +5,7 @@
     <PackageId>FusionModules</PackageId>
     <AssemblyName>FusionModules</AssemblyName>
     <RootNamespace>FusionModules</RootNamespace>
-    <Description>A modular monolith for ASP.NET Core with no framework: one base class over IHostingStartup and IStartupFilter, plus analyzers that keep the architecture from leaking. Modules are ordinary class libraries activated by the HOSTINGSTARTUPASSEMBLIES environment variable, so deployment topology becomes configuration rather than a rebuild.</Description>
+    <Description>Modules for ASP.NET Core: one build that runs as a monolith or as separate services, chosen by an environment variable at deployment. A module is a class library with its own services and endpoints. A small base class, a startup check that names what did not load, and analyzers that fail the build when modules reach into each other. No framework to learn.</Description>
   </PropertyGroup>
 
   <!--

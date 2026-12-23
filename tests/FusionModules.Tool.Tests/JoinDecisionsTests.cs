@@ -57,7 +57,7 @@ public class JoinDecisionsTests
     public async Task WhatADecisionIsAbout_Changed_BringsTheMarkerBack()
     {
         using var fixture = new Fixture(("App.slnx", "<Solution />\n"), (".fusionmodules/check.json", "{}\n"));
-        Over(fixture, new JoinOptions { Accept = true }, Contract).Undecided([Difference(Contract), Registry("EventTypes[typeof(T).Name] = types = [];")], joinsNow: false);
+        Over(fixture, new JoinOptions { Accept = true, Why = "so on purpose" }, Contract).Undecided([Difference(Contract), Registry("EventTypes[typeof(T).Name] = types = [];")], joinsNow: false);
 
         // Another lifetime is another difference; the registry holds one type of a name again.
         var scoped = Contract.Replace("Singleton", "Scoped", StringComparison.Ordinal);
@@ -81,18 +81,35 @@ public class JoinDecisionsTests
         using var fixture = new Fixture(("App.slnx", "<Solution />\n"), (".fusionmodules/check.json", "{}\n"));
         var notCompared = new Card { Kind = "join-not-compared", Key = "join-not-compared|basket", Title = "basket did not start" };
 
-        var one = Over(fixture, new JoinOptions { Accept = true, AcceptKind = "join-registration" }, Contract);
+        var one = Over(fixture, new JoinOptions { Accept = true, AcceptKind = "join-registration", Why = "so on purpose" }, Contract);
         await Assert.That(one.Undecided([Difference(Contract), Registry("x"), notCompared], joinsNow: false).Select(card => card.Kind)).IsEquivalentTo(["join-name-registry", "join-not-compared"]);
 
         File.Delete(fixture[Joiner.DecisionsFile]);
-        var all = Over(fixture, new JoinOptions { Accept = true }, Contract);
+        var all = Over(fixture, new JoinOptions { Accept = true, Why = "so on purpose" }, Contract);
         await Assert.That(all.Undecided([Difference(Contract), notCompared], joinsNow: false)).IsEquivalentTo([notCompared]);
 
         File.Delete(fixture[Joiner.DecisionsFile]);
-        var first = Over(fixture, new JoinOptions { Accept = true }, Contract);
+        var first = Over(fixture, new JoinOptions { Accept = true, Why = "so on purpose" }, Contract);
         await Assert.That(first.Undecided([Difference(Contract)], joinsNow: true)).Count().IsEqualTo(1);
         await Assert.That(first.Report.Notes.Single()).StartsWith("--accept decided nothing: this run joins services");
         await Assert.That(File.Exists(fixture[Joiner.DecisionsFile])).IsFalse();
+    }
+
+    [Test]
+    public async Task Accept_TakesTheSubjectsNamed_AndSaysWhich()
+    {
+        using var fixture = new Fixture(("App.slnx", "<Solution />\n"), (".fusionmodules/check.json", "{}\n"));
+        const string Other = "- registration Scoped Basket.BasketClient (Basket)";
+
+        var one = Over(fixture, new JoinOptions { Accept = true, AcceptSubject = "*ibasketservice*", Why = "in-process calls" }, Contract, Other);
+        var left = one.Undecided([Difference(Contract), Difference(Other), Registry("x")], joinsNow: false);
+
+        await Assert.That(left.Select(card => card.Key)).IsEquivalentTo([$"join-registration|{Other}", "join-name-registry|OrderPaid"]);
+        await Assert.That(one.Report.Notes).IsEquivalentTo(["--accept decided 1 on this run, because \"in-process calls\":", $"  join-registration {Contract}"]);
+
+        var none = Over(fixture, new JoinOptions { Accept = true, AcceptKind = "join-registration", AcceptSubject = "*IOrders*", Why = "x" }, Contract, Other);
+        await Assert.That(none.Undecided([Difference(Contract), Difference(Other)], joinsNow: false)).Count().IsEqualTo(1);
+        await Assert.That(none.Report.Notes).IsEquivalentTo(["--accept decided nothing: no marker join-registration about \"*IOrders*\" is left to decide"]);
     }
 
     [Test]
@@ -101,6 +118,12 @@ public class JoinDecisionsTests
     [Arguments("{ \"decisions\": [ { \"kind\": \"join-not-compared\", \"subject\": \"x\", \"why\": \"y\" } ] }", "nothing to decide")]
     [Arguments("{ \"decisions\": [ { \"kind\": \"join-twice\", \"subject\": \"x\", \"why\": \"y\" }, { \"kind\": \"join-twice\", \"subject\": \"x\", \"why\": \"z\" } ] }", "decided twice")]
     [Arguments("{ \"decision\": [] }", "is not a decisions file")]
+    [Arguments("{ \"decisions\": null }", "\"decisions\" is null")]
+    [Arguments("{ \"decisions\": [ null ] }", "(empty): a decision needs the kind")]
+    [Arguments("{ \"decisions\": [ { \"kind\": null, \"subject\": \"x\", \"why\": \"y\" } ] }", "a decision needs the kind")]
+    [Arguments("{ \"decisions\": [ { \"kind\": \"join-twice\", \"subject\": null, \"why\": \"y\" } ] }", "and its subject")]
+    [Arguments("{ \"decisions\": [ { \"kind\": \"join-twice\", \"subject\": \"x\", \"why\": null } ] }", "needs a why")]
+    [Arguments("{ \"decisions\": [ { \"kind\": \"join-twice\", \"subject\": \"x\", \"why\": \"y\", \"code\": [ null ] } ] }", "its code is null")]
     public async Task AFileThatMeansNothing_IsAnError(string json, string says)
     {
         using var fixture = new Fixture((Joiner.DecisionsFile, json));
@@ -116,9 +139,12 @@ public class JoinDecisionsTests
         await Assert.That((options.Accept, options.AcceptKind, options.Why, options.Inventory.Path)).IsEqualTo((true, "join-registration", "in-process calls", "App.slnx"));
 
         // What follows --accept and is no kind is the solution.
-        var all = Program.ParseJoin(["--host", "Host", "--accept", "App.slnx"]);
+        var all = Program.ParseJoin(["--host", "Host", "--accept", "App.slnx", "--subject", "*IBasketService*", "--why", "x"]);
+        await Assert.That(all.AcceptSubject).IsEqualTo("*IBasketService*");
         await Assert.That((all.Accept, all.AcceptKind, all.Inventory.Path)).IsEqualTo((true, null, "App.slnx"));
         await Assert.That(() => Program.ParseJoin(["--host", "Host", "--why", "x"])).Throws<Program.UsageException>();
+        await Assert.That(() => Program.ParseJoin(["--host", "Host", "--subject", "x"])).Throws<Program.UsageException>();
+        await Assert.That(() => Program.ParseJoin(["--host", "Host", "--accept"])).Throws<Program.UsageException>();
     }
 
     [Test]
@@ -130,6 +156,13 @@ public class JoinDecisionsTests
         await Assert.That(decided.Guarantee).IsEqualTo("structural-with-differences");
         await Assert.That(decided.Verdict).IsEqualTo("Structural verification passed but for the 2 differences decided in .fusionmodules/join-decisions.json.");
         await Assert.That(decided.Items.Single(item => item.Check == "endpoints").Status).IsEqualTo("decided");
+
+        // What no comparison shows is named, not counted as the same; the guarantee is about what was compared.
+        var markers = Verification.Of(stages, [], null, differencesFail: false, [], [Decision("join-name-registry", "A"), Decision("join-name-registry", "B"), Decision("join-not-joined", "images")]);
+        await Assert.That(markers.Guarantee).IsEqualTo("structural");
+        await Assert.That(markers.Verdict).IsEqualTo("Structural verification passed; it does not cover what the source alone shows, decided in .fusionmodules/join-decisions.json: 2 join-name-registry; left out of the host, as decided: images.");
+
+        static JoinDecision Decision(string kind, string subject) => new() { Kind = kind, Subject = subject, Why = "x" };
 
         var both = Verification.Of(stages, ["+ registration Scoped IFoo -> Foo"], null, differencesFail: false, [Contract]);
         await Assert.That(both.Items.Single(item => item.Check == "DI registrations").Status).IsEqualTo("differs");

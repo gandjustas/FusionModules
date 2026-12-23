@@ -145,7 +145,7 @@ public class CheckTests
         var sarif = JsonNode.Parse(CheckWriters.Sarif(report))!;
         var run = sarif["runs"]![0]!;
         await Assert.That((string?)sarif["version"]).IsEqualTo("2.1.0");
-        await Assert.That(run["tool"]!["driver"]!["rules"]!.AsArray().Select(r => (string)r!["id"]!)).IsEquivalentTo(["new-cycle", "forbidden", "threshold"]);
+        await Assert.That(run["tool"]!["driver"]!["rules"]!.AsArray().Select(r => (string)r!["id"]!)).IsEquivalentTo(["new-cycle", "forbidden", "threshold", "library-user"]);
         var result = run["results"]!.AsArray().Single()!;
         await Assert.That((string?)result["ruleId"]).IsEqualTo("new-cycle");
         await Assert.That((string?)result["level"]).IsEqualTo("error");
@@ -229,7 +229,7 @@ public class CheckTests
 
         var good = await Checker.ReadConfigAsync(fixture["good.json"], fixture.Root);
         await Assert.That(good.Forbid.Single().To).IsEqualTo("*.Data");
-        await Assert.That(good.Level).IsEqualTo("projects");
+        await Assert.That(good.Level).IsNull();
         await Assert.That(async () => await Checker.ReadConfigAsync(fixture["typo.json"], fixture.Root)).Throws<CheckInputException>().WithMessageContaining("forbidd", StringComparison.Ordinal);
         await Assert.That(async () => await Checker.ReadConfigAsync(fixture["half.json"], fixture.Root)).Throws<CheckInputException>().WithMessageContaining("needs both from and to", StringComparison.Ordinal);
     }

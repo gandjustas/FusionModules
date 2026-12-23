@@ -32,6 +32,10 @@ says, stop and look.
 If the solution is still several services, the plan starts with putting them into one host, with
 [`convert`](convert.md) and [`join`](join.md).
 
+If the solution has modules already, the first variant is the code as it is, `now-modules`. The plan
+proposes something else only where that is better, and does not move a type between the libraries of one
+module or ask you to remove shared libraries.
+
 ## Main options
 
 | Option | |
@@ -47,7 +51,7 @@ Exit code 0: the plan is written. 4: nothing is written, and the message says wh
 
 - It tends to propose smaller modules than a team would. Merge those that belong together.
 - It sees calls, not intentions. If a part must stay separate for another reason, such as its owner
-  or its deployment, [declare the boundary](boundaries.md).
+  or its deployment, [write the boundary down](boundaries.md).
 - The names of modules and contracts are suggestions.
 
 ## More

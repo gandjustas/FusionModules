@@ -698,6 +698,15 @@
                     "null"
                   ]
                 },
+                "memberProjects": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "types": {
                   "type": "integer"
                 },

@@ -10,8 +10,11 @@ internal sealed class CheckConfig
     [System.Text.Json.Serialization.JsonPropertyName("$schema")]
     public string? Schema { get; set; }
 
-    /// <summary>projects | folders | a level's name as evaluate writes it ("folders, depth 2"). The modules the rules are over.</summary>
-    public string Level { get; set; } = "projects";
+    /// <summary>
+    /// modules | projects | folders | declared | a level's name as evaluate writes it ("folders, depth 2"): what the rules are over.
+    /// Without it baseline create takes modules where the solution has two or more (projects with a ModuleBase), and projects otherwise.
+    /// </summary>
+    public string? Level { get; set; }
 
     /// <summary>Dependencies no module may add: from and to are globs over the level's names (* any run of characters, ? one).</summary>
     public List<ForbiddenDependency> Forbid { get; set; } = [];
@@ -78,12 +81,23 @@ internal sealed class BaselineDocument
 
     public List<string> Modules { get; set; } = [];
 
+    /// <summary>At the level modules: who uses each library, so that one more user shows. Absent at any other.</summary>
+    public List<BaselineLibrary>? Libraries { get; set; }
+
     public List<BaselineDependency> Dependencies { get; set; } = [];
 
     /// <summary>The modules that use each other in a cycle, each set sorted, the sets by their first name.</summary>
     public List<List<string>> Cycles { get; set; } = [];
 
     public CheckMeasures Measures { get; set; } = new();
+}
+
+internal sealed class BaselineLibrary
+{
+    public string Name { get; set; } = "";
+
+    /// <summary>The modules and hosts that reference it, themselves or through a library of theirs.</summary>
+    public List<string> UsedBy { get; set; } = [];
 }
 
 internal sealed class BaselineDependency
@@ -137,6 +151,9 @@ internal sealed class CheckReport
     /// <summary>Every dependency of the baseline the code no longer has.</summary>
     public List<DependencyChange> Removed { get; set; } = [];
 
+    /// <summary>At the level modules: the libraries that got another user. Said, not judged: a shared library is no fault. Absent when there are none.</summary>
+    public List<LibraryChange>? Libraries { get; set; }
+
     public List<MeasureDelta> Measures { get; set; } = [];
 
     public List<string> Notes { get; set; } = [];
@@ -154,6 +171,26 @@ internal sealed class CheckFinding
 
     /// <summary>The dependencies the finding is about, each with its places: what a reviewer opens.</summary>
     public List<DependencyChange> Dependencies { get; set; } = [];
+}
+
+/// <summary>A library a module or a host uses now and did not in the baseline: the reference that did it, whether or not any code uses it yet.</summary>
+internal sealed class LibraryChange
+{
+    public string Library { get; set; } = "";
+
+    /// <summary>The module or host that uses it now.</summary>
+    public string User { get; set; } = "";
+
+    /// <summary>Who used it in the baseline: one module, and it was part of that module.</summary>
+    public List<string> Was { get; set; } = [];
+
+    /// <summary>The libraries that came with it: behind it in the references.</summary>
+    public List<string> With { get; set; } = [];
+
+    /// <summary>The project files with the reference, relative to the repository's root.</summary>
+    public List<CodePlace> Places { get; set; } = [];
+
+    public string Text { get; set; } = "";
 }
 
 internal sealed class DependencyChange

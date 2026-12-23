@@ -23,12 +23,13 @@ Each step is one command of the `dotnet modules` tool. You can stop after any of
 | 3. See what modules it could have | [modularize](modularize.md) | no |
 | 4. Turn each service into a module | [convert](convert.md) | yes |
 | 5. Put the modules into one host | [join](join.md) | yes |
-| 6. Write down the boundaries and keep them | [boundaries](boundaries.md), [check](check.md) | no |
+| 6. Keep it from getting worse, in CI | [check](check.md) | no |
 
 ## Details
 
 - [reference/](reference/): every option, rule and limit of the five larger commands. Look things
   up there; it is not meant to be read through.
+- [boundaries.md](boundaries.md): modules that the projects do not show. Rarely needed.
 - [compatibility.md](compatibility.md): supported SDKs and frameworks, and what may still change.
 - [performance.md](performance.md): what the package costs a build and a request.
 - [experiments/](experiments/): the tools tried on a real migration, with numbers.

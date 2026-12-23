@@ -30,6 +30,24 @@ internal static class CheckWriters
             writer.WriteLine();
         }
 
+        if (report.Libraries is { } libraries)
+        {
+            writer.WriteLine("### Libraries with another user");
+            writer.WriteLine();
+            foreach (var change in libraries)
+            {
+                writer.WriteLine($"- {change.Text}");
+                foreach (var place in change.Places)
+                {
+                    writer.WriteLine($"  - `{place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)}`");
+                }
+            }
+
+            writer.WriteLine();
+            writer.WriteLine("No fault in itself: contracts and common code are there to be shared. Look whether the new user reaches a module's data or rules past the module.");
+            writer.WriteLine();
+        }
+
         writer.WriteLine("| Measure | Baseline | Now | Δ |");
         writer.WriteLine("|---|---:|---:|---:|");
         foreach (var m in report.Measures)
@@ -95,35 +113,17 @@ internal static class CheckWriters
         var rules = new JsonArray(
             Rule("new-cycle", "No new dependency cycle", "A dependency between modules that puts them in a cycle, or makes one larger, than the baseline has."),
             Rule("forbidden", "No forbidden dependency", "A dependency the configuration (.fusionmodules/check.json, forbid) does not allow."),
-            Rule("threshold", "Measures within their thresholds", "A measure of the level outside the limits the configuration sets."));
+            Rule("threshold", "Measures within their thresholds", "A measure of the level outside the limits the configuration sets."),
+            Rule("library-user", "A library with another user", "A library of one module that another uses now, or a shared one with one more user: a note, not a failure."));
         var results = new JsonArray();
         foreach (var finding in report.Findings)
         {
-            var locations = new JsonArray();
-            foreach (var place in finding.Dependencies.SelectMany(d => d.Places))
-            {
-                locations.Add(new JsonObject
-                {
-                    ["physicalLocation"] = new JsonObject
-                    {
-                        ["artifactLocation"] = new JsonObject { ["uri"] = place.File, ["uriBaseId"] = "%SRCROOT%" },
-                        ["region"] = new JsonObject { ["startLine"] = Math.Max(1, place.Line) },
-                    },
-                });
-            }
+            results.Add(Result(finding.Rule, finding.Severity == "error" ? "error" : "warning", finding.Text, finding.Dependencies.SelectMany(d => d.Places)));
+        }
 
-            var result = new JsonObject
-            {
-                ["ruleId"] = finding.Rule,
-                ["level"] = finding.Severity == "error" ? "error" : "warning",
-                ["message"] = new JsonObject { ["text"] = finding.Text },
-            };
-            if (locations.Count > 0)
-            {
-                result["locations"] = locations;
-            }
-
-            results.Add(result);
+        foreach (var change in report.Libraries ?? [])
+        {
+            results.Add(Result("library-user", "note", change.Text, change.Places));
         }
 
         var sarif = new JsonObject
@@ -146,6 +146,35 @@ internal static class CheckWriters
             }),
         };
         return sarif.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n";
+    }
+
+    private static JsonObject Result(string rule, string level, string text, IEnumerable<CodePlace> places)
+    {
+        var locations = new JsonArray();
+        foreach (var place in places)
+        {
+            locations.Add(new JsonObject
+            {
+                ["physicalLocation"] = new JsonObject
+                {
+                    ["artifactLocation"] = new JsonObject { ["uri"] = place.File, ["uriBaseId"] = "%SRCROOT%" },
+                    ["region"] = new JsonObject { ["startLine"] = Math.Max(1, place.Line) },
+                },
+            });
+        }
+
+        var result = new JsonObject
+        {
+            ["ruleId"] = rule,
+            ["level"] = level,
+            ["message"] = new JsonObject { ["text"] = text },
+        };
+        if (locations.Count > 0)
+        {
+            result["locations"] = locations;
+        }
+
+        return result;
     }
 
     private static JsonObject Rule(string id, string name, string description) => new()

@@ -34,7 +34,7 @@ internal static class Steps
         var naming = AssemblyNaming.Of(facts.Analysis);
         var steps = new List<Step>();
         var verify = Verifications.Select(v => v.Replace("<solution>", solution, StringComparison.Ordinal).Replace("<id>", variant.Id, StringComparison.Ordinal).Replace("<options>", rerun, StringComparison.Ordinal)).ToList();
-        var hosts = phase.Programs;
+        var hosts = phase.Programs.Except(phase.Apart, StringComparer.Ordinal).ToList();
         repository ??= Repository.Read(facts.Analysis.Inventory.Root);
         var central = repository.Central;
 
@@ -110,8 +110,8 @@ internal static class Steps
         bool CompanionOf(Companion u, int m)
         {
             var own = typesOf.GetValueOrDefault(m) ?? [];
-            var home = measures.Modules[m].Home;
-            return u.Named.Count > 0 && u.Named.Any(t => own.Contains(t) && graph[t].Project != home)
+            var home = measures.Modules[m].Projects;
+            return u.Named.Count > 0 && u.Named.Any(t => own.Contains(t) && !home.Contains(graph[t].Project))
                 && (variant.Modules[m].Kind == "vertical"
                     ? u.Named.All(t => own.Contains(t) || !(variant.Of.TryGetValue(t, out var x) && variant.Modules[x].Kind == "vertical"))
                     : u.Named.All(own.Contains));
@@ -128,6 +128,8 @@ internal static class Steps
         var (contracts, held, heldTypes, forced, contractReferences) = PlanContracts(facts, variant, measures, declarations, unreached, typesOf, modules, hosts, contractsName, NewProjectOf, CompanionOf);
         bool Shared(int m) => variant.Modules[m].Kind is "library" or "host" || held.ContainsKey(m);
         bool MadeModule(string project) => modules.Any(m => !Shared(m) && measures.Modules[m].Home == project);
+        // A library of a module of the solution's: its types stay public there, and no other module or contract references it.
+        bool ModulesLibrary(string project) => !MadeModule(project) && modules.Any(m => !Shared(m) && measures.Modules[m].Projects.Contains(project));
         // Where a shared module's types are once its step is done: a held module's where they are, a library's in its project.
         string LibraryProject(int m) => measures.Modules[m].Home ?? NewProjectOf(m, false);
         var entryTops = facts.Entries.Select(e => e.Top).ToHashSet();
@@ -143,7 +145,7 @@ internal static class Steps
         bool NamesContract(int type) => declarations.Named(graph[type].Project, graph[type].Name, registrations: false).Select(graph.Find).OfType<int>().Any(n => allContracts.Contains(graph[n].Top));
         var namesContracts = facts.Tops.Where(NamesContract).ToHashSet();
         // What the contracts step moves that the variant counts as moving: a vertical's type away from the project its module lands in.
-        var contractsMoved = allContracts.Where(t => graph[t].Project != contractsProject).Count(t => variant.Of.TryGetValue(t, out var cm) && measures.Modules[cm].Home != graph[t].Project);
+        var contractsMoved = allContracts.Where(t => graph[t].Project != contractsProject).Count(t => variant.Of.TryGetValue(t, out var cm) && !measures.Modules[cm].Projects.Contains(graph[t].Project));
         var contractMoves = contractsProject is null ? [] : Moves(facts, declarations, allContracts.Where(t => graph[t].Project != contractsProject).ToHashSet(), _ => contractsProject, t => contracts.Values.First(c => c.ContainsKey(t))[t]);
         var contractExtras = contractsProject is null ? [] : Packages(declarations, allContracts.Where(t => graph[t].Project != contractsProject).Select(t => (graph[t].Project, graph[t].Name)), contractsProject, repository, web: false)
             .Concat(contractReferences.Values.SelectMany(r => r).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
@@ -221,8 +223,9 @@ internal static class Steps
             var module = variant.Modules[m];
             var isHeld = held.ContainsKey(m);
             var home = measures.Modules[m].Home;
+            var homes = measures.Modules[m].Projects;
             var types = typesOf.GetValueOrDefault(m) ?? [];
-            var moving = types.Where(t => graph[t].Project != home && graph[t].Project != contractsProject && !heldTypes.ContainsKey(t) && !allContracts.Contains(t)).ToList();
+            var moving = types.Where(t => !homes.Contains(graph[t].Project) && graph[t].Project != contractsProject && !heldTypes.ContainsKey(t) && !allContracts.Contains(t)).ToList();
             var isModule = module.Kind != "library" && !isHeld;
             var homeIsModule = home is not null && graph.Projects.TryGetValue(home, out var homeProject) && homeProject.IsModule;
             // A new project with nothing to move — all the vertical's types went to the contracts or stay — is no module (found on eShop,
@@ -289,7 +292,7 @@ internal static class Steps
             // of a context, the registrations of its types (found on fitnet chapter 2 and MyWarehouse, where each was left behind). So does
             // what only the moving code names: the options of a moved module, an entity's configuration, a class of paths (found on fitnet).
             var own = types.ToHashSet();
-            var (companions, going) = Companions(unreached, u => u.Project != project && u.Project != contractsProject, u => CompanionOf(u, m), moveList.Select(t => graph[t].Id), namedBy, namedByCode, namedByTests, projectOfId);
+            var (companions, going) = Companions(unreached, u => u.Project != project && !homes.Contains(u.Project) && u.Project != contractsProject, u => CompanionOf(u, m), moveList.Select(t => graph[t].Id), namedBy, namedByCode, namedByTests, projectOfId);
 
             foreach (var file in companions.GroupBy(c => (c.Project, c.File)).OrderBy(g => g.Key.Project, StringComparer.Ordinal).ThenBy(g => g.Key.File, StringComparer.Ordinal))
             {
@@ -341,10 +344,10 @@ internal static class Steps
             // it is (found on fitnet chapter 2 — ModulesRegistry, AddDataAccess, UseDataAccess — and MyWarehouse, where the steps said
             // only "the registrations of its types").
             var arriving = moveList.Select(t => graph[t].Id).Concat(companions.Select(c => c.Id))
-                .Concat(home is null ? [] : types.Where(t => graph[t].Project == home).Select(t => graph[t].Id).Concat(unreached.Where(u => u.Project == home).Select(c => c.Id)))
+                .Concat(types.Where(t => homes.Contains(graph[t].Project)).Select(t => graph[t].Id)).Concat(unreached.Where(u => homes.Contains(u.Project)).Select(c => c.Id))
                 .ToHashSet(StringComparer.Ordinal);
             var arrivingFiles = moveList.Select(t => (graph[t].Project, File: graph[t].File.Replace('\\', '/'))).Concat(companions.Select(c => (c.Project, c.File))).ToHashSet();
-            var moved = registrations.Where(c => isModule && arriving.Contains(c.Target) && c.Project != project && !arrivingFiles.Contains((c.Project, c.File))).ToList();
+            var moved = registrations.Where(c => isModule && arriving.Contains(c.Target) && c.Project != project && !homes.Contains(c.Project) && !arrivingFiles.Contains((c.Project, c.File))).ToList();
             edits.AddRange(moved.Select(call => Registration(call, project)));
 
             if (isModule)
@@ -392,8 +395,8 @@ internal static class Steps
             // The projects the moved code names that the project does not reference yet (found on fitnet: Common.Api, Common.Infrastructure).
             var references = home is not null && graph.Projects.TryGetValue(home, out var homeNode) ? homeNode.References.ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
             var landing = moveList.Select(t => (graph[t].Project, graph[t].Name)).Concat(companions.Select(c => (c.Project, c.Name))).ToList();
-            var needed = landing.SelectMany(l => declarations.Named(l.Project, l.Name)).Where(id => !going.Contains(id) && projectOfId.ContainsKey(id)).Select(id => projectOfId[id])
-                .Where(p => p != project && p != contractsProject && graph.Projects.ContainsKey(p) && !graph.Mains.ContainsKey(p) && !hosts.Contains(p, StringComparer.Ordinal) && !MadeModule(p) && !references.Contains(p))
+            var needed = landing.SelectMany(l => declarations.Named(l.Project, l.Name)).Where(id => !going.Contains(id) && projectOfId.ContainsKey(id) && !(contractIds.Contains(id) && ModulesLibrary(projectOfId[id]))).Select(id => projectOfId[id])
+                .Where(p => p != project && !homes.Contains(p) && p != contractsProject && graph.Projects.ContainsKey(p) && !graph.Mains.ContainsKey(p) && !hosts.Contains(p, StringComparer.Ordinal) && !MadeModule(p) && !references.Contains(p))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
             edits.AddRange(needed.Select(p => new StepEdit { Do = "reference", Project = project, To = p, Why = "the moved code names its types" }));
 
@@ -421,8 +424,8 @@ internal static class Steps
                     edits.Add(new StepEdit { Do = "reference", Project = project, To = contractsProject, Why = "its contracts are there, or it names another module's" });
                 }
 
-                // Everything left in the module's assembly that is public: what moved in, what was there, what travels with it.
-                var inAssembly = types.Where(t => !allContracts.Contains(t) && !heldTypes.ContainsKey(t)).Select(t => graph[t].Name)
+                // Everything left in the module's assembly that is public: what moved in, what was there, what travels with it. Its libraries' types are public: it uses them.
+                var inAssembly = types.Where(t => (graph[t].Project == home || !homes.Contains(graph[t].Project)) && !allContracts.Contains(t) && !heldTypes.ContainsKey(t)).Select(t => graph[t].Name)
                     .Concat(companions.Select(c => c.Name))
                     .Concat(home is null ? [] : unreached.Where(u => u.Project == home && !(u.Named.Count > 0 && u.Named.Any(n => !own.Contains(n)) && u.Named.All(allContracts.Contains))
                         && !allContracts.Any(c => graph[c].Id == u.Id)).Select(u => u.Name))
@@ -566,9 +569,10 @@ internal static class Steps
         var referencesOf = new Dictionary<int, (int Module, SortedSet<string> References)>();
         bool IsData(int t) => facts.Entities.Contains(t) || facts.Contexts.Contains(t) || declarations.IsContext(graph[t].Project, graph[t].Name);
         bool Shared(int m) => variant.Modules[m].Kind is "library" or "host" || held.ContainsKey(m);
-        string? HomeOf(int m) => held.ContainsKey(m) ? null : measures.Modules[m].Home;
+        IReadOnlySet<string> HomeOf(int m) => held.ContainsKey(m) ? new HashSet<string>(StringComparer.Ordinal) : measures.Modules[m].Projects;
+        bool ModulesLibrary(string project) => modules.Any(m => !Shared(m) && measures.Modules[m].Projects.Contains(project));
         bool MadeModule(string project) => modules.Any(m => !Shared(m) && measures.Modules[m].Home == project);
-        bool BaseLibrary(string project) => project != contractsName && !hosts.Contains(project, StringComparer.Ordinal) && !graph.Mains.ContainsKey(project) && !MadeModule(project)
+        bool BaseLibrary(string project) => project != contractsName && !hosts.Contains(project, StringComparer.Ordinal) && !graph.Mains.ContainsKey(project) && !MadeModule(project) && !ModulesLibrary(project)
             && graph.Projects.ContainsKey(project);
         // Where a shared module's types are once its step is done: a held module's where they are, a library's in its project.
         string LibraryProject(int m) => measures.Modules[m].Home ?? newProjectOf(m, false);
@@ -1019,11 +1023,17 @@ internal static class Steps
             : null;
     }
 
+    /// <summary>The module of the solution's most of a vertical's types are in: it has a name; null when none has more than half.</summary>
+    private static string? ComposedName(ConstructionFacts facts, VariantModule module, IReadOnlyCollection<int> types) =>
+        module.Kind == "vertical" && types.GroupBy(t => facts.ModuleOf(facts.Graph[t].Project), StringComparer.Ordinal).Where(g => g.Key is not null).MaxBy(g => g.Count()) is { } most && most.Count() * 2 > types.Count
+            ? most.Key
+            : null;
+
     internal static Dictionary<int, string> ProposedNames(ConstructionFacts facts, Variant variant)
     {
         var typesOf = facts.Tops.Where(variant.Of.ContainsKey).GroupBy(t => variant.Of[t]).ToDictionary(g => g.Key, g => g.ToList());
         var names = Enumerable.Range(0, variant.Modules.Count).ToDictionary(m => m, m => variant.Modules[m].Kind == "host" ? variant.Modules[m].Name
-            : DeclaredName(facts, typesOf.GetValueOrDefault(m) ?? []) ?? ProposedName(facts, typesOf.GetValueOrDefault(m) ?? [], variant.Modules[m]));
+            : DeclaredName(facts, typesOf.GetValueOrDefault(m) ?? []) ?? ComposedName(facts, variant.Modules[m], typesOf.GetValueOrDefault(m) ?? []) ?? ProposedName(facts, typesOf.GetValueOrDefault(m) ?? [], variant.Modules[m]));
         foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
         {
             foreach (var (m, name) in same)
@@ -1526,7 +1536,7 @@ internal static class Steps
     /// outside it. A registration call does not count: it moves into the module's class. Whether each may be a contract — what its code
     /// names — is the caller's to judge (Closure). Code no entry reaches in the module's home is the module's, and named outside it too.
     /// </summary>
-    private static Dictionary<int, Dictionary<int, string>> Contracts(ConstructionFacts facts, Variant variant, Declarations declarations, List<Companion> unreached, Dictionary<int, List<int>> typesOf, List<int> modules, Func<Companion, int, bool> companionOf, Func<int, string?> homeOf, Func<int, bool> shared, Func<int, bool> stays)
+    private static Dictionary<int, Dictionary<int, string>> Contracts(ConstructionFacts facts, Variant variant, Declarations declarations, List<Companion> unreached, Dictionary<int, List<int>> typesOf, List<int> modules, Func<Companion, int, bool> companionOf, Func<int, IReadOnlySet<string>> homeOf, Func<int, bool> shared, Func<int, bool> stays)
     {
         var graph = facts.Graph;
         var result = new Dictionary<int, Dictionary<int, string>>();
@@ -1534,7 +1544,7 @@ internal static class Steps
         {
             var home = homeOf(m);
             var own = (typesOf.GetValueOrDefault(m) ?? []).Where(t => !stays(t))
-                .Concat(home is null ? [] : unreached.Where(u => u.Project == home).Select(u => graph.Find(u.Id)).OfType<int>())
+                .Concat(unreached.Where(u => home.Contains(u.Project)).Select(u => graph.Find(u.Id)).OfType<int>())
                 .ToHashSet();
             var users = new SortedDictionary<int, SortedSet<string>>();
             void Use(int to, string by) => (users.TryGetValue(to, out var set) ? set : users[to] = new SortedSet<string>(StringComparer.Ordinal)).Add(by);
@@ -1555,7 +1565,7 @@ internal static class Steps
                 {
                     // Code no entry reaches in the module's own project, or that travels with it, is the module's.
                     var companion = unreached.FirstOrDefault(u => u.Project == project && u.Name == name);
-                    if (companion is null || companion.Project == home || companionOf(companion, m))
+                    if (companion is null || home.Contains(companion.Project) || companionOf(companion, m))
                     {
                         continue;
                     }

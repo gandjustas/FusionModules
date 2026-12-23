@@ -182,6 +182,11 @@ internal sealed partial class Converter
             await Verification.WriteAsync(writer, verification);
         }
 
+        if (report.Written && report.Failures.Count == 0 && report.Markers.Count == 0 && report.Services.Count > 1)
+        {
+            await writer.WriteLineAsync($"Next: dotnet modules join {FromHere(report.Solution)} --host <project> composes the modules in one host; dotnet modules baseline create {FromHere(report.Solution)} --level modules records what they use of each other, for dotnet modules check in CI");
+        }
+
         if (json is not null)
         {
             await File.WriteAllTextAsync(json, JsonSerializer.Serialize(report, JsonFormat.Options));

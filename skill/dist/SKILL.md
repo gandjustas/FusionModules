@@ -488,25 +488,28 @@ structure is better, the route inventory and the smoke tests say the application
 ### Then keep them
 
 Once the modules are there, `dotnet modules check` (preview; the repository's `docs/check.md`) keeps
-them from drifting. `baseline create` writes the dependencies between the modules of a level to
-`.fusionmodules/baseline.json`; `.fusionmodules/check.json` forbids the dependencies the boundaries
-rule out (`from` and `to` are globs over module names, each rule with its `why`). Both are
-committed, and the check runs on every pull request: exit 1 on a dependency that makes or grows a
-cycle or that a rule forbids, with the file and line that made it.
+them from drifting. It takes them from the code: a project with a `ModuleBase` and the libraries only
+it uses; there is nothing to declare. `baseline create` writes them and their dependencies to
+`.fusionmodules/baseline.json`, which is committed, and the check runs on every pull request: exit 1 on
+a dependency that makes or grows a cycle, with the file and line that made it.
 
 ```bash
 dotnet modules baseline create <solution> --no-inventory
 dotnet modules check <solution> --no-inventory
 ```
 
-When the boundaries were decided by name rather than by project — "Ordering never calls Catalog" —
-write them to `.fusionmodules/boundaries.json` (the repository's `docs/boundaries.md`): modules by
-namespace or project glob, `separate` pairs with `why`, and `shared` for what anyone may use. Then
-`evaluate` reports what crosses them, `modularize` does not merge across them, and `baseline create
---level declared` makes `check` keep them, each separation a rule both ways.
+It also reports, without failing, a library of one module that another module starts to use. Read what
+the library holds before you call it fine: contracts and helpers are made to be shared; a module's
+entities, `DbContext` or rules are not, and the other module should ask for them through a contract.
 
-Offer it when the last step is done, with the forbid rules taken from what the user decided: the
-pairs to keep apart. Make the baseline again only when the user means the architecture to change.
+Offer it when the last step is done. Add a rule to `.fusionmodules/check.json` (`forbid`, `from` and `to`
+globs over module names, each with its `why`) only for a pair the user said must stay apart: most new
+dependencies are visible in the pull request, and a rule for each is noise. Make the baseline again only
+when the user means the architecture to change.
+
+Two cases need the modules written down, in `.fusionmodules/boundaries.json` (the repository's
+`docs/boundaries.md`): several modules inside one project, and a solution with no `ModuleBase` yet. Do not
+propose the file otherwise.
 
 ### Limits to keep in mind
 

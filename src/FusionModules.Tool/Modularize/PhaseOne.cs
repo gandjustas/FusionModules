@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool.Modularize;
@@ -19,6 +21,10 @@ internal sealed class PhaseOne
     public required List<string> Modules { get; init; }
 
     public required List<string> Clients { get; init; }
+
+    /// <summary>Beside one host with modules, the programs that load none: a sample receiver, a worker. No host for modules.</summary>
+    [JsonIgnore]
+    public List<string> Apart { get; init; } = [];
 
     /// <summary>Whether phase 1 has work before phase 2: hosts to join, or modules that are not activated or validated.</summary>
     public bool Needed => Kind is "services" or "converted-services" || Checks.Count > 0;
@@ -57,14 +63,24 @@ internal static class PhaseOnes
             .Where(x => x.Host is not null).ToList();
         var hosts = programs.Where(p => partOf.All(x => x.Program != p)).ToList();
         var loads = hosts.ToDictionary(p => p, p => string.Join(",", reached[p].Where(moduleSet.Contains).Order(StringComparer.Ordinal)), StringComparer.Ordinal);
+        // One host with modules and programs that load none: the services are joined already, and what is beside them is an application
+        // of its own (found on the joined eShop: its WebhookClient made the host and its seven modules "2 services, none a module yet").
+        var modular = hosts.Where(p => loads[p].Length > 0).ToList();
+        List<string> apart = modular.Count == 1 && !moduleSet.Contains(modular[0]) ? [.. hosts.Where(p => p != modular[0])] : [];
         var kind = programs.Count == 0 ? "libraries"
+            : apart.Count > 0 ? "one-host-with-modules"
             : loads.Values.Distinct(StringComparer.Ordinal).Count() > 1 || (hosts.Count > 1 && loads.Values.All(l => l.Length == 0))
                 ? hosts.All(moduleSet.Contains) ? "converted-services" : "services"
             : modules.Count > 0 ? "one-host-with-modules" : "one-host-without-modules";
-        var phase = new PhaseOne { Kind = kind, Programs = programs, Modules = modules, Clients = [.. facts.Clients.Order(StringComparer.Ordinal)] };
+        var phase = new PhaseOne { Kind = kind, Programs = programs, Modules = modules, Clients = [.. facts.Clients.Order(StringComparer.Ordinal)], Apart = apart };
         foreach (var client in phase.Clients)
         {
             phase.Notes.Add($"{client}: a client program, not a host for modules; its entries seed no module");
+        }
+
+        foreach (var program in apart)
+        {
+            phase.Notes.Add($"{program}: a program that loads no module, beside {modular[0]} — it stays a process of its own; to make it a module of {modular[0]}, run convert and join for it first");
         }
 
         foreach (var (program, of) in partOf)

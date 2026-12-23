@@ -9,8 +9,11 @@ internal sealed class ModuleMeasures
 
     public required int Entities { get; init; }
 
-    /// <summary>The project holding three in five of its types, the largest module first; null: a new project.</summary>
+    /// <summary>The project holding three in five of its types, the largest module first; null: a new project. For a module of the solution's, with its libraries, the project of its ModuleBase.</summary>
     public string? Home { get; init; }
+
+    /// <summary>The projects its types stay in: the home, and the libraries of a module of the solution's.</summary>
+    public IReadOnlySet<string> Projects { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>The modules whose types it names, with how many types of each.</summary>
     public required SortedDictionary<int, int> DependsOn { get; init; }
@@ -148,7 +151,8 @@ internal static class Measures
                 && new[] { p.Name, p.AssemblyName }.Any(n => n is "Contracts" or "ModuleContracts" || n.EndsWith(".Contracts", StringComparison.Ordinal) || n.EndsWith(".ModuleContracts", StringComparison.Ordinal))
                 && graph.Projects.Values.Any(q => q.References.Contains(p.Name, StringComparer.Ordinal)))
             .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
-        bool MayHold(int m, string project) => !contractLibraries.Contains(project) && ( variant.Id == "now-projects" || modules[m].Kind == "host" || !graph.Mains.ContainsKey(project) || facts.Clients.Contains(project)
+        var asLaidOut = variant.Id is "now-projects" or Construction.NowModules;
+        bool MayHold(int m, string project) => !contractLibraries.Contains(project) && (asLaidOut || modules[m].Kind == "host" || !graph.Mains.ContainsKey(project) || facts.Clients.Contains(project)
             || (graph.Projects.TryGetValue(project, out var p) && p.IsModule)
             || (modules[m].Kind == "library" && !named.Keys.Any(k => k.To == m && modules[k.From].Kind != "host")));
 
@@ -157,30 +161,50 @@ internal static class Measures
         bool NamedAfter(int m, string project) => modules[m].Name == $"[h] {project}";
         var homes = new Dictionary<int, string>();
         var taken = new HashSet<string>(StringComparer.Ordinal);
-        var candidates = new List<(int Module, string Project, int Count)>();
+        var candidates = new List<(int Module, string Project, int Count, bool Whole)>();
         foreach (var byModule in facts.Tops.Where(of.ContainsKey).GroupBy(t => of[t]))
         {
             foreach (var byProject in byModule.GroupBy(t => graph[t].Project, StringComparer.Ordinal))
             {
                 if (byProject.Count() * 5 >= types[byModule.Key] * 3 && MayHold(byModule.Key, byProject.Key))
                 {
-                    candidates.Add((byModule.Key, byProject.Key, byProject.Count()));
+                    candidates.Add((byModule.Key, byProject.Key, byProject.Count(), false));
+                }
+            }
+
+            // A vertical's home may be a module of the solution's with its libraries: its types stay in whichever of them they are.
+            // In a layout by projects or folders each is a module of its own.
+            if (IsVertical(byModule.Key) && (variant.Family != "now" || variant.Id == Construction.NowModules))
+            {
+                foreach (var whole in byModule.GroupBy(t => facts.ModuleOf(graph[t].Project), StringComparer.Ordinal).Where(g => g.Key is not null && g.Count() * 5 >= types[byModule.Key] * 3))
+                {
+                    candidates.Add((byModule.Key, whole.Key!, whole.Count(), true));
                 }
             }
         }
 
-        foreach (var (m, project, _) in candidates.OrderByDescending(c => NamedAfter(c.Module, c.Project)).ThenByDescending(c => c.Count).ThenBy(c => c.Module).ThenBy(c => c.Project, StringComparer.Ordinal))
+        var wholes = new HashSet<int>();
+        foreach (var (m, project, _, whole) in candidates.OrderByDescending(c => NamedAfter(c.Module, c.Project)).ThenByDescending(c => c.Count).ThenByDescending(c => c.Whole).ThenBy(c => c.Module).ThenBy(c => c.Project, StringComparer.Ordinal))
         {
             // A program is shared by its host and the libraries of its own that stay with it: all of them are the host's code.
-            var hostsCode = variant.Id != "now-projects" && graph.Mains.ContainsKey(project) && modules[m].Kind is "host" or "library";
+            var hostsCode = !asLaidOut && graph.Mains.ContainsKey(project) && modules[m].Kind is "host" or "library";
             if (!homes.ContainsKey(m) && (hostsCode || taken.Add(project)))
             {
                 homes[m] = project;
+                if (whole)
+                {
+                    wholes.Add(m);
+                }
             }
         }
 
+        // A library of a module's that another module of the variant is at home in is that one's.
+        var projectsOf = homes.ToDictionary(h => h.Key, h => (IReadOnlySet<string>)(wholes.Contains(h.Key)
+            ? facts.Analysis.Composition!.ProjectsOf(h.Value).Where(p => p == h.Value || !homes.Values.Contains(p, StringComparer.Ordinal)).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>([h.Value], StringComparer.Ordinal)));
+
         // The host's code stays where it is: no step moves it, and it was left to move after the last step (fitnet, eShop, VSA).
-        var moved = facts.Tops.Count(t => of.TryGetValue(t, out var m) && modules[m].Kind != "host" && homes.GetValueOrDefault(m) != graph[t].Project && !contractLibraries.Contains(graph[t].Project));
+        var moved = facts.Tops.Count(t => of.TryGetValue(t, out var m) && modules[m].Kind != "host" && !(projectsOf.TryGetValue(m, out var stays) && stays.Contains(graph[t].Project)) && !contractLibraries.Contains(graph[t].Project));
 
         // Contracts: what verticals name of each other, closed over what that names of verticals; then what the others name of verticals.
         var verticalPairs = named.Keys.Where(p => IsVertical(p.From) && IsVertical(p.To)).ToList();
@@ -234,7 +258,7 @@ internal static class Measures
         var sizes = types.ToList();
         return new VariantMeasures
         {
-            Modules = [.. Enumerable.Range(0, count).Select(m => new ModuleMeasures { Types = types[m], Entries = entries[m], Entities = entities[m], Home = homes.GetValueOrDefault(m), DependsOn = dependsCount[m] })],
+            Modules = [.. Enumerable.Range(0, count).Select(m => new ModuleMeasures { Types = types[m], Entries = entries[m], Entities = entities[m], Home = homes.GetValueOrDefault(m), Projects = projectsOf.GetValueOrDefault(m) ?? new HashSet<string>(StringComparer.Ordinal), DependsOn = dependsCount[m] })],
             Moved = moved,
             Extracted = extracted.Count,
             ToInvert = inverted.Count,

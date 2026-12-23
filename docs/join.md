@@ -29,6 +29,9 @@ solution.
 | 2 | Nothing written | Fix each problem printed: it has a file, a line and a `Do:` |
 | 4 | Wrong command line or input | Read the message |
 
+Once it is joined, let CI keep the modules apart: `baseline create --level modules`, then
+[`check`](check.md) on each pull request.
+
 After an edit, delete its comment and run `join` again. If `convert` left comments, `join` does
 nothing but list them (exit 1).
 
@@ -43,7 +46,8 @@ that instead:
 dotnet modules join MySolution.slnx --host src/Host --accept join-registration --why "called in process now"
 ```
 
-The decision goes to `.fusionmodules/join-decisions.json`. Commit the file. The comment returns only
+To take some of a kind, add `--subject "*IBasketService*"`. The decision goes to
+`.fusionmodules/join-decisions.json`. Commit the file. The comment returns only
 if the code the decision was about changes.
 
 Commit `Properties/modules-before-join.json` in the host too: later runs compare with it.
@@ -57,7 +61,7 @@ Commit `Properties/modules-before-join.json` in the host too: later runs compare
 | `--verify-command <cmd>` | Run your tests on the result; if they fail, nothing is written |
 | `--setting <key>=<value>` | Choose the value of a setting on which the services disagree |
 | `--keep-contexts` | Leave every `DbContext` as it is |
-| `--accept [join-<kind>]`, `--why <text>` | Record a difference as intended |
+| `--accept [join-<kind>]`, `--subject <glob>`, `--why <text>` | Record a difference as intended |
 | `--report <file>` | Write the report as JSON |
 
 ## Known limits

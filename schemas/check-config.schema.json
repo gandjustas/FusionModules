@@ -12,7 +12,10 @@
       ]
     },
     "level": {
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "forbid": {
       "type": "array",

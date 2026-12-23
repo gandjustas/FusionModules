@@ -3414,6 +3414,49 @@ public class JoinProgramsTests
 
 
     [Test]
+    public async Task JoinedWithNothingLeft_TheLastLineSaysWhatKeepsTheModulesApart_UnlessABaselineIsThere()
+    {
+        using var fixture = new Fixture(("Shop.slnx", "<Solution />"));
+        async Task<string> SaidAsync(JoinReport report)
+        {
+            using var writer = new StringWriter();
+            await Joiner.WriteAsync(report, writer, null);
+            return writer.ToString();
+        }
+
+        JoinReport Joined(int exitCode = 0, bool written = true) => new() { Solution = fixture["Shop.slnx"], ExitCode = exitCode, Written = written, Modules = ["Basket", "Orders"] };
+
+        var solution = Converter.FromHere(fixture["Shop.slnx"]);
+        await Assert.That((await SaidAsync(Joined())).TrimEnd().Split(Environment.NewLine)[^1])
+            .IsEqualTo($"Next: record what the modules use of each other, commit it, and let CI compare: dotnet modules baseline create {solution} --level modules, then dotnet modules check {solution}");
+        await Assert.That(await SaidAsync(Joined(written: false))).DoesNotContain("Next:");
+        await Assert.That(await SaidAsync(Joined(exitCode: 1))).DoesNotContain("Next:");
+
+        Directory.CreateDirectory(fixture[".fusionmodules"]);
+        await File.WriteAllTextAsync(fixture[".fusionmodules/baseline.json"], "{}");
+        await Assert.That(await SaidAsync(Joined())).DoesNotContain("Next:");
+    }
+
+    [Test]
+    public async Task ConvertedWithNothingLeft_TheLastLineNamesJoinAndTheBaseline()
+    {
+        async Task<string> SaidAsync(ConvertReport report)
+        {
+            using var writer = new StringWriter();
+            await Converter.WriteAsync(report, writer, null);
+            return writer.ToString();
+        }
+
+        ConvertReport Converted(bool written = true) => new() { Solution = "Shop.slnx", Written = written, Services = [new ServiceConversion { Project = "Basket/Basket.csproj" }, new ServiceConversion { Project = "Orders/Orders.csproj" }] };
+
+        await Assert.That((await SaidAsync(Converted())).TrimEnd().Split(Environment.NewLine)[^1]).StartsWith("Next: dotnet modules join Shop.slnx --host <project>").And.Contains("dotnet modules baseline create Shop.slnx --level modules");
+        await Assert.That(await SaidAsync(Converted(written: false))).DoesNotContain("Next:");
+        var failed = Converted();
+        failed.Failures.Add("does not compile");
+        await Assert.That(await SaidAsync(failed)).DoesNotContain("Next:");
+    }
+
+    [Test]
     public async Task AnAppHostOfTheDeprecatedWorkload_IsAnAppHost_ItsCopyReferencesTheHost()
     {
         // ms-sample 1, 2: Microservices.AppHost (IsAspireHost, Aspire.Hosting 8 preview, NETSDK1228) was left
