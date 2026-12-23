@@ -9,8 +9,16 @@ public class FusionPackagesTests
 
     private static string WithPackage(string item) => $"<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    {item}\n  </ItemGroup>\n</Project>\n";
 
-    private static async Task<FusionPackages> BringAsync(Fixture fixture, string? leave = null, string restored = "", string version = "0.17.0", params string[] projects) =>
-        await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, (_, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
+    /// <summary>As convert and join do it: their edits are in an overlay until the end; this one is on the disk, where MSBuild reads it.</summary>
+    private static async Task<FusionPackages> BringAsync(Fixture fixture, string? leave = null, string restored = "", string version = "0.17.0", params string[] projects)
+    {
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        var packages = await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, (_, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
+        await Assert.That(overlay.Changed()).IsEmpty();
+        await Assert.That(Files.Overlay).IsSameReferenceAs(overlay);
+        return packages;
+    }
 
     [Test]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.5.0-join.c8\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]

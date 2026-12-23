@@ -43,6 +43,9 @@ internal sealed partial class FusionPackages
             return packages;
         }
 
+        // On the disk, not in the overlay convert and join keep their edits in: MSBuild and the restore read the files there.
+        var overlay = Files.Overlay;
+        Files.Overlay = null;
         try
         {
             var there = projects.Where(File.Exists).ToList();
@@ -72,6 +75,10 @@ internal sealed partial class FusionPackages
         {
             packages.Undo();
             throw;
+        }
+        finally
+        {
+            Files.Overlay = overlay;
         }
     }
 
