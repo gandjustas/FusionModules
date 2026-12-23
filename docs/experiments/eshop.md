@@ -1,13 +1,27 @@
-# eShop: what `modularize` and `evaluate` say about a migration done by hand
+# eShop: the tools on a real migration
 
-[eShopModules](https://github.com/gandjustas/eShopModules) is eShop turned into a modular monolith
-by hand, with FusionModules 0.4, in 37 commits from `ab10e4c` (eShop as Microsoft left it: nine
-services, a broker, Aspire) to `0dbb855` (one host, seven modules, one DbContext, no broker). Two
-experiments run the 0.9 tools on that history: does `modularize` find the boundaries the people
-chose (A), and do `evaluate`'s measures move the way everyone agrees the code moved (B)? Both ran on
-Windows with FusionModules 0.9 before its release; the numbers are this run's.
+[eShopModules](https://github.com/gandjustas/eShopModules) is Microsoft's eShop turned from nine services
+into a modular monolith, twice: first by hand, with FusionModules 0.4, then with `dotnet modules`. This page
+keeps what the tools said about it.
+
+**In short:**
+
+- `convert` and `join` bring nine processes to two. With 0.14 they leave 12 places to a person; sign-in is
+  the largest. One database, no broker and simpler code are a person's work after that.
+- Both ways end in the same place: 231 types and 371 MB idle with the tools, 230 and 382 MB by hand, 340
+  and 1294 MB before.
+- `modularize` finds nearly the seven modules at the end, when it is told to ignore the projects.
+- `evaluate` shows what each module needs of another. No earlier version did.
+
+The second migration was not a blind trial: it reuses the manual one's code wherever the tools stop. The
+first two parts below are about the manual migration, measured with 0.9;
+[the last one](#014-on-both-migrations) is about both, with 0.14.
 
 ## A: the boundaries `modularize` finds
+
+Experiments A and B ran 0.9 on the manual history: 37 commits from `ab10e4c` (eShop as Microsoft left it) to
+`0dbb855` (one host, seven modules, one DbContext, no broker). Does `modularize` find the boundaries the
+people chose (A)? Do `evaluate`'s measures move the way everyone agrees the code moved (B)?
 
 **At the start (`ab10e4c`).** Nine services, none a module: modularize says phase 1 (`convert`,
 `join`) comes first and shows its variants as a preview. With `--group-by folder` it measures 16
@@ -87,3 +101,62 @@ What it showed, and what the metrics' docs now say ([evaluate.md](../reference/e
   PaymentProcessor still reference `eShop.ServiceDefaults` and use nothing of it (checked by hand:
   their modules call nothing of it), and three modules reference `eShop.Contracts` for one
   interface each — the tool-made migration should not repeat them.
+
+## 0.14 on both migrations
+
+The tools' migration is the branch
+[`tool-migration`](https://github.com/gandjustas/eShopModules/tree/tool-migration); its
+[log](https://github.com/gandjustas/eShopModules/blob/tool-migration/docs/tool-migration-log.md) has every
+problem found. The numbers here are of `eShop.Web.slnf`, without the mobile clients, and 0.14 counts links
+otherwise than 0.9: compare them with each other, not with the table above.
+
+### The modules, at three stages
+
+`modularize --no-inventory`, with features grouped by file and by folder:
+
+| Stage | On the front | What it means |
+|---|---|---|
+| The services, `ab10e4c` | the code as it is | join the services first |
+| One process, `de3e15d` | the code as it is | nothing better to propose |
+| The end, `5ec1729` | the code as it is, and one variant from the features | see below |
+
+The variant from the features does not look at the projects. By folder it has Basket, Identity, Ordering,
+OrderProcessor, PaymentProcessor and Webhooks each as they are, Ordering with its Domain and Infrastructure.
+Catalog is one module with the storefront's pages, which show little but the catalog. With 0.9, at the end
+of the manual migration, the closest variant had 24 modules.
+
+### The measures
+
+| Stage | Types | Coupling | Largest / mean radius | A module needs another |
+|---|---:|---:|---|---:|
+| The services, `ab10e4c` | 298 | 12.9 % | 10 / 2.1 | |
+| In-process calls, `de3e15d` | 295 | 17.0 % | 10 / 2.9 | 0 |
+| One `DbContext`, `b12e99c` | 280 | 17.0 % | 10 / 2.9 | 0 |
+| No MediatR, `511ea88` | 241 | 15.0 % | 10 / 2.9 | 1 |
+| No broker, `181f963` | 176 | 13.6 % | 9 / 2.1 | 5 |
+| The end, `5ec1729` | 166 | 14.2 % | 9 / 2.1 | 5 |
+
+The manual migration has the same number of types at each of these stages, and a coupling lower by 1 to 2
+points. The last column is new: Ordering needs four modules and OrderProcessor needs Ordering, all through
+contracts. Through the broker that was invisible, and a zero there does not mean independence.
+
+### `convert` and `join` again
+
+The first two steps, on the original services:
+
+| | 0.12 | 0.14 |
+|---|---:|---:|
+| Places left to a person | 21 | 12 |
+| Faults that only browser tests found | 2 | 0 |
+| Lines changed by hand to get one working process | 298 | 242 |
+
+The fixes by hand were known by the second run, so this compares the tools, not the time. The result passes
+all 129 tests and four browser tests. What 0.14 leaves: two places of `convert`, the address of one gRPC
+client, the default sign-in scheme (4), an event registry keyed by a type's name (4), and
+`Assembly.GetEntryAssembly()`. The four of the registry stay after they are fixed: `join` does not read
+that the registry keeps every type of a name.
+
+### `check` along the way
+
+A baseline at level `modules`, then 25 commits that change the code: one database, contracts for events, no
+broker. No commit failed, and no module started to depend on another. No file describes the modules.
