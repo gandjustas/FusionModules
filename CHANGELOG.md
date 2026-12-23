@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.16.0 — 2026-12-23
+
 Found by taking [a second application](docs/experiments/run-aspnetcore-microservices.md) through the
 tools.
 

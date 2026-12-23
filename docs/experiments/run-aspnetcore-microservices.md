@@ -5,8 +5,8 @@ teaching application: a shop of six programs — Catalog, Basket, Discount (gRPC
 a Razor Pages storefront. It shares little with [eShop](eshop.md), on which the tools grew up: Docker Compose
 and not Aspire, .NET 8, Marten, Carter, SQL Server and SQLite, MassTransit.
 
-The tools went over it twice from commit `e3549ab`: as released in 0.15.0, and again with what the first
-pass found corrected (not released yet).
+The tools went over it twice from commit `e3549ab`: with 0.15.0, and again with what the first pass found
+corrected, which is in 0.16.0.
 
 **In short:**
 
