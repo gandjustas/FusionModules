@@ -51,11 +51,6 @@ internal sealed partial class FusionPackages
             var there = projects.Where(File.Exists).ToList();
             packages.Raise(there);
             packages.Add(there, leave);
-            foreach (var note in packages.Notes)
-            {
-                log(note);
-            }
-
             // One project says whether the version can be had: restored alone, in seconds, before the solution is built.
             if (packages.originals.Count > 0 && there.FirstOrDefault(Names) is { } first)
             {
@@ -67,6 +62,11 @@ internal sealed partial class FusionPackages
                         $"Add a source that has it (nuget.org) to nuget.config, or run the tool of the version the solution uses: dotnet tool update FusionModules.Tool --version <version>",
                         Shown(packages.root, first));
                 }
+            }
+
+            foreach (var note in packages.Notes)
+            {
+                log(note);
             }
 
             return packages;

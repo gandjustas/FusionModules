@@ -11,6 +11,18 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Added
+
+- join, convert: the FusionModules packages of the solution are raised to the tool's version before
+  anything else. What the tool writes needs it: an older package gave join's own code a compile
+  error (CS0115).
+- convert: adds the `FusionModules` reference to every web service and worker when no project has it.
+- join: publishes the host in the copy. A solution that builds but does not publish — two modules'
+  files at one path, NETSDK1152 — is exit 2, with the file to change.
+- join: a service's own method that takes the `WebApplication` or its builder, such as
+  `UseApiServices(this WebApplication app)`, is replaced by its statements. It was a compile error
+  and an edit by hand.
+
 ## 0.16.0 — 2026-12-23
 
 Found by taking [a second application](docs/experiments/run-aspnetcore-microservices.md) through the

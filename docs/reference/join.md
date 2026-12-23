@@ -65,13 +65,13 @@ What was verified:
   ✓ health checks
   ✓ authentication schemes
   ✓ DbContexts
+  ✓ publishing
   ✓ your command: dotnet test tests/Functional: exit 0
   ? middleware behaviour — not verified: the order is compared, not what each middleware does with a request
   ? authentication behaviour — not verified: the schemes are compared, not which user a request is
   ? data and migrations — not verified: no database is opened: data is not moved, migrations are not run
   ? message brokers — not verified: no message is sent or received
   ? configuration per environment — not verified: the host is probed in one environment, with its settings as they are
-  ? publishing — not verified: the host is built and started from its build's output: run dotnet publish on it
   ? deployment files — not verified: compose, Dockerfiles, Kubernetes manifests and gateways are named, not run
 Structural verification passed; your command passed.
 ```
@@ -227,6 +227,13 @@ a problem as for any join; nothing is written until it holds.
      `UseDefaultServiceProvider` and the service defaults it set come along. A method that is not one
      straight block ending in `return builder;` is a problem at the call, whose Do lists its statements
      to write in the host's program;
+   - a service's own method that is given the application itself, `UseApiServices(this
+     WebApplication app)` or one of a `WebApplicationBuilder`, compiles neither in the host, which
+     names none of a module's code, nor in a module's methods. Its statements take the place of the
+     call, and each then goes where it belongs; the method is removed when nothing else calls it. It
+     stays as it is when its statements would mean something else in the program: a `using var`, a
+     `return` before the end, a name the program has too, a private member of its class, a parameter
+     given another value. Then the build's error says what to write;
    - two modules' `AddMarten` calls with options of their own are a problem at each call: one
      process has one `IDocumentStore`, and every module would get the last call's store. Its Do: a
      store of each module's own (`AddMartenStore<I<Module>Store>`), or one `AddMarten` in the host with

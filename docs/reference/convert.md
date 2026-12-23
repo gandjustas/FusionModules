@@ -20,6 +20,11 @@ all.
 
 ## What a run does
 
+0. **Brings the FusionModules packages** to the tool's own version, wherever the solution keeps it: the
+   project, `Directory.Packages.props`, a property. A newer one stays, and a line says to update the
+   tool. When no project references `FusionModules`, each web service and worker for net8.0 or later
+   gets the reference; when one does, the others are left out on purpose. If the package sources do
+   not have the version, the run ends with exit 4. The files are put back when nothing is written.
 1. **Builds the hosts in place**, with restore, as `dotnet build` would, into their own `bin/` and
    `obj/`. These are the services the deployment runs and the projects they reference. A service
    that does not build stops the run: exit 2.

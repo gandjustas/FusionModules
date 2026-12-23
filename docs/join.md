@@ -17,8 +17,11 @@ dotnet modules join MySolution.slnx --host src/Host --verify-command "dotnet tes
 nothing.
 
 `join` makes the changes in a copy, builds it, starts the host without its databases and brokers,
-and compares what the host sets up with what the services set up. Only then does it write to your
-solution.
+compares what the host sets up with what the services set up, and publishes the host. Only then does
+it write to your solution.
+
+The `FusionModules` packages of the solution are raised to the tool's version: the code `join`
+writes needs it.
 
 ## What to do next
 
