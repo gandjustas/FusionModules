@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.14.0 — 2026-12-23
+
 The tools take the modules from the code: a project with a `ModuleBase` and the libraries only it uses.
 There is nothing to declare; `.fusionmodules/boundaries.json` works as before and is for modules that the
 projects do not show.
