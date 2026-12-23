@@ -5,13 +5,13 @@ teaching application: a shop of six programs — Catalog, Basket, Discount (gRPC
 a Razor Pages storefront. It shares little with [eShop](eshop.md), on which the tools grew up: Docker Compose
 and not Aspire, .NET 8, Marten, Carter, SQL Server and SQLite, MassTransit.
 
-The tools went over it twice from commit `e3549ab`: with 0.15.0, and again with what the first pass found
-corrected, which is in 0.16.0.
+The tools went over it three times from commit `e3549ab`: with 0.15.0; with what that pass found corrected,
+which is in 0.16.0; and with what a person had still done by hand taken over, which is in 0.17.0.
 
 **In short:**
 
-- Six programs became one with `convert`, `join` and 99 lines by hand (47 added, 52 removed), not counting the
-  comments the tools leave and one deletes. Both passes needed the same lines.
+- Six programs became one with `convert`, `join` and 40 lines by hand (25 added, 15 removed), not counting the
+  comments the tools leave and one deletes. The first two passes needed 99.
 - The joined host answered all 27 checks of a user's path the first time it was started.
 - **In the first pass one change of behaviour got through the tools' own checks**: a storefront page that
   failed showed the APIs' JSON and not its error page. A person had to find it. In the second pass `join`
@@ -34,6 +34,20 @@ corrected, which is in 0.16.0.
 What the tools found without help: three services read `ConnectionStrings:Database` and meant three databases
 beside Basket's, three endpoint names were given twice, and both Catalog and Basket register Marten, so that
 one of them would have silently used the other's database.
+
+## What is still by hand
+
+| | Lines | The first two passes |
+|---|---:|---:|
+| The FusionModules references | none, `convert` adds them | 6 |
+| One MassTransit bus; the route `/`, which two programs served | 14 | 14 |
+| A Marten store of Basket's own | 12 | 12 |
+| Ordering's `UseApiServices(this WebApplication)` | none, `join` writes its statements in the host | 54 |
+| The exception handler registered twice: `join` names the place | 1 | in the 54 |
+| The error page | 5 | 5 |
+| The gateway's addresses | 8 | 8 |
+
+What is left is decisions: which bus, whose database, who answers an error.
 
 ## Before and after
 
@@ -76,6 +90,6 @@ The second pass showed three more, now corrected as well:
 - With a marker open, `join` still ended with "Structural verification passed." It now names the markers
   that no comparison shows.
 - **The joined host could not be published**: the storefront's `appsettings.json` and the host's went to one
-  path. The first pass did not notice, since the host ran from its build's output. The report now also says
-  that `dotnet publish` is for you to run.
+  path. The first pass did not notice, since the host ran from its build's output. Since
+  0.17.0 `join` publishes the host itself before it writes anything.
 - In a module with pages, a file copied by `<Content Update>` was not copied any more.
