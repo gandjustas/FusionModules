@@ -11,6 +11,39 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+Found by taking [a second application](docs/experiments/run-aspnetcore-microservices.md) through the
+tools.
+
+### Added
+
+- join: `join-exception-handler`, a marker for an `IExceptionHandler` that answers every exception in
+  a host where another module has an error page or a handler of its own. That page was never shown,
+  and join's report said "middleware order ✓".
+- convert: a `one-per-process` marker for two services' Marten stores. Only join named them before, a
+  step later.
+
+### Fixed
+
+- join: a host with a module that has pages or a `wwwroot` could not be published when both have an
+  `appsettings.json` (NETSDK1152): the module's files are no longer published. In a solution joined
+  before, add `<Content Update="appsettings*.json" CopyToPublishDirectory="Never" />` to that
+  module's project. The report says that publishing is not verified.
+- join: a file that such a module copies by `<Content Update>` was not copied any more: the update
+  became a `<None Update>`, and with the Razor SDK a `.json` or `.config` stays `Content`.
+- join: a statement that calls the solution's own `UseXyz(this WebApplication)` is no longer to be
+  moved into `Module.Configure`, where it does not compile: its body is to be written in the program.
+- join: reading a setting in a module and in the host is not a `join-twice` marker.
+- join: the verdict names the markers still open that no difference shows, instead of "Structural
+  verification passed." alone; a place in a marker's title starts at the repository's root, as the
+  others do.
+- join: for two `UseExceptionHandler` the note says which one answers, not "keep one".
+- modularize: a web program that references no other project (a reverse proxy) is a service, not
+  another's "migrator or seeder".
+- evaluate, check: a folder that only generators write (`obj`) is in no cycle, and no link to it is
+  advised to be cut. A baseline of a folder level may show fewer cycles.
+- convert: a place in a file it is about to create is printed right when the solution is in a
+  subfolder (`src/…`, not `src/src/…`).
+
 ## 0.15.0 — 2026-12-23
 
 ### Added

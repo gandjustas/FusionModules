@@ -93,16 +93,18 @@ internal static class Cuts
         return Profile(
             forest.Total,
             [.. modules.Select(m => forest.Nodes[m]).Select(n => new Measured(cohesion[n.Index], n.Internal, n.External, n.Instability, n.Distance))],
-            [.. links.Keys.Select(l => (position[l.From], position[l.To]))]);
+            [.. links.Keys.Select(l => (position[l.From], position[l.To]))],
+            [.. forest.Authored(links).Keys.Select(l => (position[l.From], position[l.To]))]);
     }
 
     /// <summary>What a profile is made of, for one module.</summary>
     internal sealed record Measured(CohesionMetrics Cohesion, long Internal, long External, double Instability, double Distance);
 
-    public static CutProfile Profile(long total, IReadOnlyList<Measured> modules, IReadOnlyCollection<(int From, int To)> dependencies)
+    /// <param name="authored">The dependencies a cycle is looked for in: <paramref name="dependencies"/>, or fewer (<see cref="Forest.Authored"/>).</param>
+    public static CutProfile Profile(long total, IReadOnlyList<Measured> modules, IReadOnlyCollection<(int From, int To)> dependencies, IReadOnlyCollection<(int From, int To)>? authored = null)
     {
         var inside = modules.Sum(m => m.Internal);
-        var (cycles, inCycles) = Components.Cycles(modules.Count, dependencies);
+        var (cycles, inCycles) = Components.Cycles(modules.Count, authored ?? dependencies);
         // A module with no method has no cohesion to average: it does not weigh in the mean (a module with methods and none visible does, as 0).
         var weighed = modules.Where(m => m.Cohesion.Methods > 0).Sum(m => m.Internal);
         double? Weighted(Func<CohesionMetrics, double?> value) => weighed == 0 ? null : modules.Where(m => m.Cohesion.Methods > 0).Sum(m => m.Internal * (value(m.Cohesion) ?? 0)) / weighed;

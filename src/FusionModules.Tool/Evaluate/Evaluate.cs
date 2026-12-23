@@ -205,7 +205,7 @@ internal static class Evaluate
         // Where the modules use each other in a cycle: the links that hold it.
         var cycles = profile.Cycles == 0
             ? null
-            : CycleLinks.Of(links, CycleLinks.Places(analysis.Graph, analysis.Reach, node => moduleOf[node])) is { } broken
+            : CycleLinks.Of(analysis.Forest.Authored(links), CycleLinks.Places(analysis.Graph, analysis.Reach, node => moduleOf[node])) is { } broken
                 ? Report(broken, n => analysis.Forest.Nodes[n].Path)
                 : null;
         return measured is { } m ? (profile with { Footprint = m.Summary }, m.Entries, cycles, links) : (profile, null, cycles, links);

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FusionModules.Tool.Probe;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -172,7 +173,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             Files.Overlay = null;
         }
 
-        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost), report.Differences, commandRun, differencesFail: false, decidedDifferences, decidedMarkers);
+        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost), report.Differences, commandRun, differencesFail: false, decidedDifferences, decidedMarkers, openMarkers);
 
         // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was.
         foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()), cancellationToken))
@@ -481,6 +482,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         HostsOwnSchemes(hostPath);
         EntryAssemblyUses(hostPath, all);
+        ExceptionHandlers(hostPath, all);
         MergeIntoBaseline(baselinePath);
 
         // What the host composes otherwise: a marker at each place, written with the rest — exit code 1.
@@ -489,6 +491,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         // The markers the owner has decided are none.
         var hostProgramPath = Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs");
         var cards = Undecided([.. DifferenceCards(report.Differences, all, hostPath), .. LeftOut], joinsNow: modules.Count > 0);
+        openMarkers = [.. cards.Where(LeftOut.Contains).Select(card => card.Kind)];
         foreach (var card in cards)
         {
             card.Title = HostPlaces(card.Title, hostProgramPath, (file, line) => Markers.LineToken(file, line));
@@ -1184,6 +1187,9 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     private bool? comparedHost;
     private VerifyCommandReport? commandRun;
 
+    /// <summary>The kinds of the markers written that no difference shows: what the source alone says, a service left out.</summary>
+    private List<string> openMarkers = [];
+
     private void Problem(string stage, string? file, string message, string code, int? line = null, int? column = null, string? doing = null)
     {
         // A place in the user's tree: a line join rewrote in memory is the line on disk it came from
@@ -1228,6 +1234,11 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     /// <summary>The Do of a statement join moved into the host's program that the host does not compile: into its module.</summary>
     internal string MoveDo(string origin, string into)
     {
+        if (OfTheApplicationItself(origin, into) is { } method)
+        {
+            return $"{into.Split(' ').First(word => word.Contains("Configure", StringComparison.Ordinal))} has no {method.Receiver}, which {method.Name} takes: write the statements of {method.Name} ({method.Place}) in the service's program, in place of its call at {origin} — join puts each where it belongs —; then run join again.";
+        }
+
         // simple-store D1 (c9): "at its end" — and join wrote AddIdentity (Program.cs:18, earlier in the program) after
         // what was moved there by hand: Identity's defaults became Identity.Application, exit 0. What join moves into the
         // same method from earlier lines of the program goes with it, ahead, in one move.
@@ -1235,6 +1246,47 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         return ahead.Count == 0
             ? $"Move the statement at {origin}{Readers(origin)} into {into}{AtItsEnd(into)}, out of the service's program; then run join again."
             : $"Move the statements at {string.Join(", ", ahead)} — join moves {(ahead.Count == 1 ? "it" : "them")} there too — and at {origin}{Readers(origin)} into {into}{AtItsEnd(into)}, in the program's order, out of the service's program; then run join again.";
+    }
+
+    /// <summary>
+    /// The solution's own method a statement calls that takes the application itself, a WebApplication or its builder: a
+    /// module's methods are given an IApplicationBuilder and an IHostApplicationBuilder, so the call does not compile there,
+    /// and what it holds is often the host's — run-aspnetcore's UseApiServices(this WebApplication) was to be moved into
+    /// Module.Configure, with its MapCarter and its exception handler (the second case, 0.15).
+    /// </summary>
+    private (string Name, string Receiver, string Place)? OfTheApplicationItself(string origin, string into)
+    {
+        var takes = into.Contains("ConfigureServices", StringComparison.Ordinal) ? "WebApplicationBuilder" : "WebApplication";
+        var colon = origin.LastIndexOf(':');
+        if (colon <= 0 || !int.TryParse(origin[(colon + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var line) ||
+            Path.GetFullPath(Path.Combine(root, origin[..colon])) is var file &&
+            (programTexts.TryGetValue(file, out var read) ? read : Files.Exists(file) ? Files.ReadAllText(file) : null) is not { } text ||
+            CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot().Members.OfType<GlobalStatementSyntax>()
+                .FirstOrDefault(global => global.GetLocation().GetLineSpan().StartLinePosition.Line + 1 == line) is not { Statement: ExpressionStatementSyntax { Expression: var expression } })
+        {
+            return null;
+        }
+
+        var call = (expression is AwaitExpressionSyntax awaited ? awaited.Expression : expression) as InvocationExpressionSyntax;
+        if (call?.Expression is not MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax, Name.Identifier.ValueText: var name })
+        {
+            return null;
+        }
+
+        var reach = ReachOf(origin);
+        foreach (var declared in (DeclaredIn(root).GetValueOrDefault(name) ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists)
+                     .OrderBy(declared => reach.Any(directory => Path.GetFullPath(declared).StartsWith(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) ? 0 : 1))
+        {
+            foreach (var method in CSharpSyntaxTree.ParseText(Files.ReadAllText(declared)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+                         .Where(method => method.Identifier.ValueText == name && method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true))
+            {
+                return method.ParameterList.Parameters[0].Type?.ToString().Split('.')[^1].TrimEnd('?') == takes
+                    ? (name, takes, $"{Relative(declared)}:{(method.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}")
+                    : null;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>What join moves into a module's method from lines of the same program before this one.</summary>

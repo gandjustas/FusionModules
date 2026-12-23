@@ -131,6 +131,11 @@ public class MarkerTests
 
         var block = string.Join("\n", Markers.Lines(Collision("Basket/Basket.cs"), (_, line) => line, "", root));
         await Assert.That(block).Contains("At src/Basket/Basket.cs:3, now:");
+
+        // A place in the title too (the second case, 0.15: "Shop.Host/Program.cs:51" in src/).
+        var titled = Collision("Basket/Basket.cs");
+        titled.Title = $"One answers for all: {Markers.LineToken("Host/Program.cs", 5)}";
+        await Assert.That(Markers.Lines(titled, (_, line) => line + 2, "", root)[0]).EndsWith("One answers for all: src/Host/Program.cs:7.");
     }
 
     [Test]

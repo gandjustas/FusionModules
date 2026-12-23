@@ -89,6 +89,64 @@ public class JoinLibraryTests
     }
 
     [Test]
+    [Arguments("Shop/wwwroot/site.css", "Shop/appsettings.json", true)]
+    [Arguments("Shop/Orders.cs", "Shop/appsettings.json", false)]
+    [Arguments("Shop/wwwroot/site.css", "Shop/data.json", false)]
+    public async Task ASettingsFileOfAModuleWithAWebRoot_IsNotPublishedBesideTheHosts(string file, string settings, bool kept)
+    {
+        // The second case (0.15): the Razor SDK publishes every .json, so the joined host's `dotnet publish` was NETSDK1152 —
+        // Shopping.Web's appsettings.json and the host's at one path —, and nothing had said so: join does not publish.
+        using var fixture = new Fixture(("Shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"), (file, "\n"), (settings, "{}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.MakeLibrary(fixture["Shop/Shop.csproj"], Service("Shop"));
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var project = overlay.Text(fixture["Shop/Shop.csproj"])!;
+        await Assert.That(project.Contains("<Content Update=\"appsettings*.json\" CopyToPublishDirectory=\"Never\" />", StringComparison.Ordinal)).IsEqualTo(kept).Because(project);
+    }
+
+    [Test]
+    [Arguments("Shop/wwwroot/site.css", "Content")]
+    [Arguments("Shop/Orders.cs", "None")]
+    public async Task AFileTheProjectCopies_KeepsItsCopy_UnderTheSdkTheLibraryGets(string file, string type)
+    {
+        // Every .json is Content of the Razor SDK and a None item of Microsoft.NET.Sdk: an update of the other type updates nothing.
+        using var fixture = new Fixture(
+            ("Shop/Shop.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <ItemGroup>
+                    <Content Update="appsettings.json" CopyToOutputDirectory="Always" />
+                    <Content Update="Setup\seed.json" CopyToOutputDirectory="PreserveNewest" />
+                  </ItemGroup>
+                </Project>
+                """),
+            (file, "\n"), ("Shop/appsettings.json", "{}\n"), ("Shop/Setup/seed.json", "{}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.MakeLibrary(fixture["Shop/Shop.csproj"], Service("Shop"));
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var project = overlay.Text(fixture["Shop/Shop.csproj"])!;
+        await Assert.That(project).Contains($"<{type} Update=\"Setup\\seed.json\" CopyToOutputDirectory=\"PreserveNewest\" />");
+        await Assert.That(project).Contains($"<{type} Update=\"appsettings*.json\" CopyToPublishDirectory=\"Never\" />");
+    }
+
+    [Test]
     public async Task AContentUpdateOfTheWebSdk_IsANoneUpdate_InTheLibrary()
     {
         // eShop D4 (round 6, 1.4): convert's content-root edit copied Setup\catalog.json by <Content Update>; join made

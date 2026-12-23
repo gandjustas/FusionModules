@@ -94,6 +94,10 @@ internal sealed class ProjectFile
         return true;
     }
 
+    /// <summary>Changes the items the SDK includes: an Update with metadata attributes, after every other item.</summary>
+    public void AddUpdate(string type, string update, params (string Name, string Value)[] attributes) =>
+        Append(AddGroup("ItemGroup"), new XElement(Root.Name.Namespace + type, [new XAttribute("Update", update), .. attributes.Select(attribute => new XAttribute(attribute.Name, attribute.Value))]));
+
     /// <summary>Sets a metadata attribute on every item of a type; how many changed.</summary>
     public int SetItemMetadata(string type, string name, string value)
     {
@@ -110,18 +114,14 @@ internal sealed class ProjectFile
         return changed;
     }
 
-    /// <summary>The Update items of a type whose path the filter takes become items of another type; their paths.</summary>
-    public List<string> RetypeUpdates(string type, string to, Func<string, bool> take)
+    /// <summary>The Update items of a type become items of another type; their paths.</summary>
+    public List<string> RetypeUpdates(string type, string to)
     {
         var retyped = new List<string>();
         foreach (var item in Root.Descendants().Where(element => element.Name.LocalName == type && element.Parent?.Name.LocalName == "ItemGroup" && element.Attribute("Update") is not null).ToList())
         {
-            var update = (string)item.Attribute("Update")!;
-            if (take(update))
-            {
-                item.Name = item.Name.Namespace + to;
-                retyped.Add(update);
-            }
+            item.Name = item.Name.Namespace + to;
+            retyped.Add((string)item.Attribute("Update")!);
         }
 
         return retyped;

@@ -76,13 +76,15 @@ internal static class Verification
         ("data and migrations", "no database is opened: data is not moved, migrations are not run"),
         ("message brokers", "no message is sent or received"),
         ("configuration per environment", "the host is probed in one environment, with its settings as they are"),
+        ("publishing", "the host is built and started from its build's output: run dotnet publish on it"),
         ("deployment files", "compose, Dockerfiles, Kubernetes manifests and gateways are named, not run"),
     ];
 
     /// <param name="differencesFail">convert: a difference is a failure (nothing written); join: it is marked (exit 1).</param>
     /// <param name="decided">join: the differences the owner decided to keep, not among <paramref name="differences"/>.</param>
     /// <param name="markers">join: the decided markers no difference shows — what only the source says, a service left out. They do not change the guarantee, which is about what was compared; the verdict names them.</param>
-    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail, IReadOnlyList<string>? decided = null, IReadOnlyList<JoinDecision>? markers = null)
+    /// <param name="open">join: the kinds of the markers written that no difference shows. They do not change the guarantee either; without them the verdict said "passed" beside an open marker (the second case, 0.15).</param>
+    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail, IReadOnlyList<string>? decided = null, IReadOnlyList<JoinDecision>? markers = null, IReadOnlyList<string>? open = null)
     {
         var items = new List<VerificationItem>
         {
@@ -130,6 +132,12 @@ internal static class Verification
             "structural-with-differences" => "Structural verification passed but for what the MODULE-JOIN markers name",
             _ => $"Not verified: {string.Join(", ", own.Where(item => item.Status is "failed" or "not-reached").Select(item => item.Status == "failed" ? $"{item.Check} failed" : $"{item.Check} not reached"))}",
         };
+        // With a difference marked, the verdict names the markers already.
+        if (guarantee != "none" && open is { Count: > 0 } && own.All(item => item.Status != "differs"))
+        {
+            verdict += $"; it does not cover what the MODULE-JOIN markers name: {string.Join(", ", open.GroupBy(kind => kind, StringComparer.Ordinal).OrderBy(kind => kind.Key, StringComparer.Ordinal).Select(kind => $"{kind.Count().ToString(CultureInfo.InvariantCulture)} {kind.Key}"))}";
+        }
+
         if (guarantee != "none" && markers is { Count: > 0 })
         {
             verdict += Besides(markers);

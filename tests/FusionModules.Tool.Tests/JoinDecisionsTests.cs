@@ -167,5 +167,10 @@ public class JoinDecisionsTests
         var both = Verification.Of(stages, ["+ registration Scoped IFoo -> Foo"], null, differencesFail: false, [Contract]);
         await Assert.That(both.Items.Single(item => item.Check == "DI registrations").Status).IsEqualTo("differs");
         await Assert.That(both.Verdict).IsEqualTo("Structural verification passed but for what the MODULE-JOIN markers name.");
+
+        // A marker only the source shows, still open (the second case, 0.15): "passed." said nothing of it.
+        var open = Verification.Of(new VerifiedStages(true, true, true), [], null, differencesFail: false, open: ["join-exception-handler"]);
+        await Assert.That(open.Guarantee).IsEqualTo("structural");
+        await Assert.That(open.Verdict).IsEqualTo("Structural verification passed; it does not cover what the MODULE-JOIN markers name: 1 join-exception-handler.");
     }
 }
