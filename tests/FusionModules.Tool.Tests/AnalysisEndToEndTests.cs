@@ -69,7 +69,7 @@ public class AnalysisEndToEndTests
                 """)),
             ("Web.Tests/Tests.cs", "public class Tests { }"));
 
-        var options = Program.ParseEvaluate([fixture["Shop.slnx"], "--no-inventory", "-q", "--work-dir", fixture["work"]]);
+        var options = CommandLine.Evaluate().Of([fixture["Shop.slnx"], "--no-inventory", "-q", "--work-dir", fixture["work"]]);
         var analysis = await Analyzer.RunAsync(options, _ => { }, _ => { });
 
         // The test project is left out, and said: whether it is an Exe (after its restore) or not (before) makes no difference.
@@ -111,7 +111,7 @@ public class AnalysisEndToEndTests
             ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build(); app.MapGet(\"/\", (Core.Prices prices) => prices.Of(\"a\").ToString()); app.Run();"));
         string[] Tree() => [.. Directory.EnumerateFileSystemEntries(fixture.Root, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(fixture.Root, f)).Order(StringComparer.Ordinal)];
         var before = Tree();
-        var options = Program.ParseEvaluate([fixture["Shop.slnx"], "--no-inventory", "-q", "--work-dir", WorkDirectory("tree-" + Path.GetFileName(fixture.Root))]);
+        var options = CommandLine.Evaluate().Of([fixture["Shop.slnx"], "--no-inventory", "-q", "--work-dir", WorkDirectory("tree-" + Path.GetFileName(fixture.Root))]);
 
         var analysis = await Analyzer.RunAsync(options, _ => { }, _ => { });
 
@@ -122,7 +122,7 @@ public class AnalysisEndToEndTests
     [Test]
     public async Task WithAnInventory_TheContainerSaysWhereAnInterfaceCallGoes_AndGeneratedCodeIsCompiledIn()
     {
-        var options = Program.ParseEvaluate([Sample06, "-q", "--work-dir", WorkDirectory("sample06-evaluate"), "--launch-profile", "Merged", "--timeout", "60"]);
+        var options = CommandLine.Evaluate().Of([Sample06, "-q", "--work-dir", WorkDirectory("sample06-evaluate"), "--launch-profile", "Merged", "--timeout", "60"]);
 
         var analysis = await Analyzer.RunAsync(options, _ => { }, _ => { });
         var graph = analysis.Graph;

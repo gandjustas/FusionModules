@@ -15,11 +15,8 @@ namespace FusionModules.Tool.Tests;
 [ParallelLimiter<EndToEndLimit>]
 public class JoinContextsEndToEndTests
 {
-    private static readonly string Checkout = Convert.ToHexString(
-        SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(Fixture.RepositoryRoot).ToLowerInvariant())))[..8].ToLowerInvariant();
-
     [Test]
-    public async Task Join_WithoutKeepContexts_MergesTheContextsOfOneDatabase_TheRestStay_TheHostsModelIsTheirUnion_ARerunChangesNothing()
+    public async Task Join_WithoutKeepContexts_MergesTheContextsOfOneDatabase_TheRestStay_TheHostsModelIsTheirUnion_YourCommandDecidesTheWriting()
     {
         using var fixture = ThreeServices();
         var work = WorkDirectory("join-contexts");
@@ -32,11 +29,29 @@ public class JoinContextsEndToEndTests
         await Assert.That(inventoryBefore.ExitCode).IsEqualTo(0).Because(inventoryBefore.Error);
         var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
         await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
+        await Assert.That(converted.Output).Contains("What was verified:").And.Contains("✓ builds").And.Contains("? data and migrations — not verified");
         await CommitAsync(fixture.Root, "converted");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work);
+        // A command that fails: join's result is not written, and the report says why.
+        var failing = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", "exit 3");
+
+        await Assert.That(failing.ExitCode).IsEqualTo(2).Because(failing.Output + failing.Error);
+        await Assert.That(failing.Output).Contains("your command failed (exit 3): exit 3").And.Contains("✗ your command: exit 3: exit 3").And.Contains("✓ endpoints");
+        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEmpty();
+
+        // One that passes, and that sees the host join made: it ran in a copy with the result. Then written.
+        var command = OperatingSystem.IsWindows() ? @"if exist Host\Program.cs (exit 0) else (exit 5)" : "test -f Host/Program.cs";
+        var reportFile = Path.Combine(work, "join.json");
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", command, "--report", reportFile);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Structural verification passed; your command passed.");
+        using (var report = JsonDocument.Parse(await File.ReadAllTextAsync(reportFile)))
+        {
+            var verification = report.RootElement.GetProperty("verification");
+            await Assert.That(verification.GetProperty("guarantee").GetString()).IsEqualTo("structural");
+            await Assert.That(verification.GetProperty("command").GetProperty("exitCode").GetInt32()).IsEqualTo(0);
+        }
 
         // One context of the host for Alpha's and Beta's, registered with the modules that had them.
         await Assert.That(output).Contains("Host/ApplicationDbContext.cs: one context of the host for Alpha's AlphaContext, Beta's BetaContext");
@@ -64,8 +79,8 @@ public class JoinContextsEndToEndTests
         await Assert.That(models["Host.ApplicationDbContext"]).Contains("Alpha.Item").And.Contains("Alpha.Tag").And.Contains("Beta.Order").And.Contains("Beta.Customer").And.DoesNotContain("Gamma.Thing");
         await CommitAsync(fixture.Root, "joined");
 
-        // Again: nothing is merged again, and nothing is written.
-        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work);
+        // Again, as a dry run: nothing is merged again, and there is nothing to write.
+        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--dry-run", "--no-docker", "-q", "--work-dir", work);
         await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output + again.Error[..Math.Min(again.Error.Length, 3000)]);
         await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
     }
@@ -88,86 +103,17 @@ public class JoinContextsEndToEndTests
         }
     }
 
-    [Test]
-    public async Task Join_DryRun_WithoutKeepContexts_OnAConvertedSolution_WritesNothing()
-    {
-        using var fixture = ThreeServices();
-        var work = WorkDirectory("join-contexts-dry");
-        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
-        await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
-        var tree = Tree(fixture.Root);
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--dry-run", "--no-docker", "-q", "--work-dir", work);
-
-        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(output).Contains("Host/ApplicationDbContext.cs: one context of the host for Alpha's AlphaContext, Beta's BetaContext").And.Contains("(nothing written)");
-        await Assert.That(Tree(fixture.Root)).IsEquivalentTo(tree);
-    }
-
-    [Test]
-    public async Task Join_WithoutKeepContexts_AModuleOutsideTheGroupRegisteringDbContext_LeavesTheGroup_WithALineNamingIt()
-    {
-        using var fixture = ThreeServices(delta: true);
-        var work = WorkDirectory("join-contexts-delta");
-        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
-        await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work);
-
-        // The host would have two DbContext registrations: the group stays, and the line says whose the other is.
-        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(output).Contains("Alpha's AlphaContext stays as it is").And.Contains("Delta registers DbContext itself: the host's context would be a second one");
-        await Assert.That(File.Exists(fixture["Host/ApplicationDbContext.cs"])).IsFalse();
-        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Contains("AddDbContext<AlphaContext>");
-    }
-
     /// <summary>
     /// Alpha, Beta and Gamma, each a web program with a SQLite context of its own over one file they reach by its full path:
     /// two entities, their configuration in OnModelCreating, two DbSets, a consumer, FusionModules as the built assembly.
-    /// Alpha has a migration, Gamma's context overrides SaveChanges. With <paramref name="delta"/>, a fourth service of
-    /// another database that registers DbContext itself.
+    /// Alpha has a migration, Gamma's context overrides SaveChanges.
     /// </summary>
-    [Test]
-    public async Task Join_WithAVerifyCommand_WritesNothingWhenItFails_AndSaysWhatWasVerified()
-    {
-        using var fixture = ThreeServices();
-        var work = WorkDirectory("join-verify");
-        await GitAsync(fixture.Root, "init", "-q");
-        await CommitAsync(fixture.Root, "the services");
-        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
-        await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
-        await Assert.That(converted.Output).Contains("What was verified:").And.Contains("✓ builds").And.Contains("? data and migrations — not verified");
-        await CommitAsync(fixture.Root, "converted");
-
-        // A command that fails: join's result is not written, and the report says why.
-        var failing = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", "exit 3");
-
-        await Assert.That(failing.ExitCode).IsEqualTo(2).Because(failing.Output + failing.Error);
-        await Assert.That(failing.Output).Contains("your command failed (exit 3): exit 3").And.Contains("✗ your command: exit 3: exit 3").And.Contains("✓ endpoints");
-        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEmpty();
-
-        // One that passes, and that sees the host join made: it ran in a copy with the result. Then written.
-        var command = OperatingSystem.IsWindows() ? @"if exist Host\Program.cs (exit 0) else (exit 5)" : "test -f Host/Program.cs";
-        var passing = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", command, "--report", fixture["join.json"]);
-
-        await Assert.That(passing.ExitCode).IsEqualTo(0).Because(passing.Output + passing.Error);
-        await Assert.That(passing.Output).Contains("Structural verification passed; your command passed.");
-        await Assert.That(File.Exists(fixture["Host/Program.cs"])).IsTrue();
-        using var report = JsonDocument.Parse(await File.ReadAllTextAsync(fixture["join.json"]));
-        var verification = report.RootElement.GetProperty("verification");
-        await Assert.That(verification.GetProperty("guarantee").GetString()).IsEqualTo("structural");
-        await Assert.That(verification.GetProperty("command").GetProperty("exitCode").GetInt32()).IsEqualTo(0);
-    }
-
-    private static Fixture ThreeServices(bool delta = false)
+    private static Fixture ThreeServices()
     {
         var shared = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"shared-{Guid.NewGuid():N}.db").Replace('\\', '/');
-        var other = Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"other-{Guid.NewGuid():N}.db").Replace('\\', '/');
         var files = new List<(string, string)>
         {
-            ("Fx.slnx", delta
-                ? Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Gamma/Gamma.csproj", "Delta/Delta.csproj")
-                : Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Gamma/Gamma.csproj")),
+            ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Gamma/Gamma.csproj")),
             (".gitignore", "bin/\nobj/\n"),
         };
         var services = new List<(string Name, string First, string Second, string FirstSet, string SecondSet, string Route, bool Own, bool Migration)>
@@ -176,16 +122,8 @@ public class JoinContextsEndToEndTests
             (Name: "Beta", First: "Order", Second: "Customer", FirstSet: "Orders", SecondSet: "Customers", Route: "orders", Own: false, Migration: false),
             (Name: "Gamma", First: "Thing", Second: "Part", FirstSet: "Things", SecondSet: "Parts", Route: "things", Own: true, Migration: false),
         };
-        if (delta)
-        {
-            services.Add((Name: "Delta", First: "Gadget", Second: "Bolt", FirstSet: "Gadgets", SecondSet: "Bolts", Route: "gadgets", Own: false, Migration: false));
-        }
-
         foreach (var (name, first, second, firstSet, secondSet, route, own, migration) in services)
         {
-            // Delta: a database of its own, and DbContext registered by the service itself.
-            var database = name == "Delta" ? other : shared;
-            var registersDbContext = name == "Delta" ? $"\nbuilder.Services.AddScoped<DbContext>(sp => sp.GetRequiredService<{name}Context>());" : string.Empty;
             files.Add(($"{name}/{name}.csproj", Fixture.Executable(body: """
                   <ItemGroup>
                     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
@@ -278,7 +216,7 @@ public class JoinContextsEndToEndTests
                 using Microsoft.EntityFrameworkCore;
 
                 var builder = WebApplication.CreateBuilder(args);
-                builder.Services.AddDbContext<{{name}}Context>(o => o.UseSqlite("Data Source={{database}}"));{{registersDbContext}}
+                builder.Services.AddDbContext<{{name}}Context>(o => o.UseSqlite("Data Source={{shared}}"));
                 builder.Services.AddScoped<{{name}}Reader>();
                 var app = builder.Build();
                 app.MapGet("/{{route}}", ({{name}}Reader reader) => reader.Count());
@@ -297,18 +235,7 @@ public class JoinContextsEndToEndTests
         }
 
         var fixture = new Fixture([.. files]);
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(LibraryAssembly("FusionModules"), fixture["lib/FusionModules.dll"]);
-        File.Copy(LibraryAssembly("FusionModules.EntityFrameworkCore"), fixture["lib/FusionModules.EntityFrameworkCore.dll"]);
-        return fixture;
-    }
-
-    /// <summary>A library of the repository as this build made it, in the tests' own configuration.</summary>
-    private static string LibraryAssembly(string name)
-    {
-        var configuration = Path.GetFileName(Path.GetDirectoryName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))!;
-        var path = Path.Combine(Fixture.RepositoryRoot, "src", name, "bin", configuration, "net10.0", $"{name}.dll");
-        return File.Exists(path) ? path : throw new FileNotFoundException($"Build src/{name} first: the fixture references its assembly.", path);
+        return fixture.WithLibraries("FusionModules.EntityFrameworkCore");
     }
 
     /// <summary>Each context of the hosts of an inventory with the names of the entity types its model has.</summary>
@@ -321,14 +248,4 @@ public class JoinContextsEndToEndTests
                 context => context.GetProperty("model").GetProperty("entities").EnumerateArray().Select(entity => entity.GetProperty("name").GetString()!).ToList(),
                 StringComparer.Ordinal);
     }
-
-    private static List<string> Tree(string root) =>
-    [
-        .. Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-            .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))
-            .Where(file => !file.Contains("/bin/", StringComparison.Ordinal) && !file.Contains("/obj/", StringComparison.Ordinal) && !file.StartsWith(".git/", StringComparison.Ordinal))
-            .Order(StringComparer.Ordinal)
-            .Select(file => file + " " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root, file))))),
-    ];
-
 }

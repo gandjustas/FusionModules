@@ -11,12 +11,24 @@ internal static class TestSupport
 
     public static string WorkDirectory(string name) => Path.Combine(Path.GetTempPath(), "fusion-modules-tool-tests", $"work-{name}-{Checkout}");
 
+    /// <summary>The fixture with FusionModules, and the other libraries named, in lib/, where its projects' HintPath is.</summary>
+    public static Fixture WithLibraries(this Fixture fixture, params string[] names)
+    {
+        Directory.CreateDirectory(fixture["lib"]);
+        foreach (var name in names.Prepend("FusionModules"))
+        {
+            File.Copy(LibraryAssembly(name), fixture[$"lib/{name}.dll"]);
+        }
+
+        return fixture;
+    }
+
     /// <summary>The library as this build of the repository made it, in the tests' own configuration.</summary>
-    public static string FusionModulesAssembly()
+    public static string LibraryAssembly(string name)
     {
         var configuration = Path.GetFileName(Path.GetDirectoryName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))!;
-        var path = Path.Combine(Fixture.RepositoryRoot, "src", "FusionModules", "bin", configuration, "net10.0", "FusionModules.dll");
-        return File.Exists(path) ? path : throw new FileNotFoundException("Build src/FusionModules first: the fixture references its assembly.", path);
+        var path = Path.Combine(Fixture.RepositoryRoot, "src", name, "bin", configuration, "net10.0", $"{name}.dll");
+        return File.Exists(path) ? path : throw new FileNotFoundException($"Build src/{name} first: the fixture references its assembly.", path);
     }
 
     public static Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments) => RunToolAsync(directory, null, arguments);

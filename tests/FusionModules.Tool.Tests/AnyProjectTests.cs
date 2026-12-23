@@ -34,7 +34,7 @@ public class AnyProjectTests
 
     private static async Task<(Analysis Analysis, EvaluateOptions Options)> AnalyseAsync(Fixture fixture, string solution, params string[] more)
     {
-        var options = Program.ParseEvaluate([fixture[solution], .. more.Contains("--inventory") ? [] : (string[])["--no-inventory"], "-q", "--work-dir", TestSupport.WorkDirectory("any-" + Path.GetFileName(fixture.Root)), .. more]);
+        var options = CommandLine.Evaluate().Of([fixture[solution], .. more.Contains("--inventory") ? [] : (string[])["--no-inventory"], "-q", "--work-dir", TestSupport.WorkDirectory("any-" + Path.GetFileName(fixture.Root)), .. more]);
         return (await Analyzer.RunAsync(options, _ => { }, _ => { }), options);
     }
 

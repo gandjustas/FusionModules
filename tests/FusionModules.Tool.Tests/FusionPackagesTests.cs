@@ -27,6 +27,8 @@ public class FusionPackagesTests
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.*\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.17.0-preview.0.3\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.17\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.9.0]\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.0\" />", null)]
     [Arguments("<PackageReference Include=\"FusionModulesOfAnother\" Version=\"0.1.0\" />", null)]
     [Arguments("<!-- <PackageReference Include=\"FusionModules\" Version=\"0.1.0\" /> --><PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />", null)]
@@ -117,13 +119,4 @@ public class FusionPackagesTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Orders/Orders.csproj"])).Contains("<PackageReference Include=\"FusionModules\" />");
         await Assert.That((await File.ReadAllTextAsync(fixture["Directory.Packages.props"])).Split("<PackageVersion Include=\"FusionModules\" Version=\"0.17.0\" />").Length).IsEqualTo(2);
     }
-
-    [Test]
-    [Arguments("0.9.0", "0.10.0", -1)]
-    [Arguments("0.17.0", "0.17", 0)]
-    [Arguments("0.17.0-preview.0.9", "0.17.0-preview.0.10", -1)]
-    [Arguments("0.17.0", "0.17.0-preview.0.10", 1)]
-    [Arguments("0.17.0-alpha", "0.17.0-alpha.1", -1)]
-    public async Task Versions_AreOrderedAsNuGetOrdersThem(string left, string right, int order) =>
-        await Assert.That(Math.Sign(FusionPackages.Compare(FusionPackages.Parse(left)!, FusionPackages.Parse(right)!))).IsEqualTo(order);
 }

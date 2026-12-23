@@ -94,4 +94,31 @@ public class JoinContextsTests
         await Assert.That(Joiner.DatabaseKey(Context(""))).IsNull();
         await Assert.That(Joiner.DatabaseKey(Context("Host=db;Port=5432"))).IsNull();
     }
+
+    [Test]
+    public async Task AModuleThatRegistersDbContextItself_LeavesTheGroupAsItIs_AndTheLineNamesIt()
+    {
+        // The host would have two DbContext registrations: the group stays, and the line says whose the other is.
+        using var fixture = new Fixture(("Alpha/Alpha.csproj", "<Project />"));
+        static (HostInfo, ProjectInfo) Module(string name, string database, params string[] services) =>
+            (new HostInfo
+            {
+                Service = name,
+                Project = $"{name}/{name}.csproj",
+                Runtime = new ProbeOutput
+                {
+                    Status = "started",
+                    DbContexts = [new() { Type = $"{name}.{name}Context", Provider = "Npgsql.EntityFrameworkCore.PostgreSQL", ConnectionString = $"Host=db;Database={database}" }],
+                    Services = [.. services.Select(service => new ProbeService { ServiceType = service })],
+                },
+            }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name });
+
+        var joiner = Joiner.Over(fixture.Root);
+        joiner.MergeContexts([Module("Alpha", "shop"), Module("Beta", "shop"), Module("Delta", "gadgets", "Microsoft.EntityFrameworkCore.DbContext")], fixture["Host/Host.csproj"]);
+
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Alpha's AlphaContext stays as it is", StringComparison.Ordinal) && note.EndsWith("Delta registers DbContext itself: the host's context would be a second one", StringComparison.Ordinal))
+            .Because(string.Join("\n", joiner.Report.Notes));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Beta's BetaContext stays as it is", StringComparison.Ordinal) && note.Contains("Delta registers DbContext itself", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Delta's DeltaContext stays as it is", StringComparison.Ordinal) && note.EndsWith("no other context of a service join takes reaches its database", StringComparison.Ordinal));
+    }
 }

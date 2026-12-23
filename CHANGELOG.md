@@ -22,6 +22,24 @@ names answer "Unknown command" in the installed tool until the next release.
 - join: a service's own method that takes the `WebApplication` or its builder, such as
   `UseApiServices(this WebApplication app)`, is replaced by its statements. It was a compile error
   and an edit by hand.
+- `dotnet modules <command> --help`: each command has a help of its own, with its exit codes.
+- join: `--report` has `phases`, the time of each stage; they are printed too, but with `-q`.
+
+### Changed
+
+- join, convert: faster. A solution join has just built is not built, restored and loaded again.
+- The command line: an option of one value given twice is an error; before, the last one won.
+  `--option=value` and `--option:value` are taken.
+
+### Fixed
+
+- join, convert, evaluate: a worktree under `.claude`, and a repository below a folder named `bin` or
+  `obj`, are read as any other.
+- join, convert: your own extension methods of generic types and those in C# 14 `extension` blocks are
+  found; so is a FusionModules reference in `Directory.Build.props`.
+- join: a launch profile's settings are read whatever the case of their names.
+- A project whose name only ends in the letters "tests", such as `Contests`, is not taken for a test
+  project.
 
 ## 0.16.0 — 2026-12-23
 

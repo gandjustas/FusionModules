@@ -22,7 +22,7 @@ public class ArtifactNamesTests
     {
         using var fixture = TwoHosts();
         var work = TestSupport.WorkDirectory("names-" + Path.GetFileName(fixture.Root));
-        var options = Program.ParseEvaluate([fixture["Samples.slnx"], "--no-inventory", "-q", "--work-dir", work]);
+        var options = CommandLine.Evaluate().Of([fixture["Samples.slnx"], "--no-inventory", "-q", "--work-dir", work]);
 
         await Analyzer.RunAsync(options, _ => { }, _ => { });
 

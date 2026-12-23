@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <RootNamespace>FusionModules.Tool.Tests</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,10 +25,11 @@
     <ProjectReference Include="../../src/FusionModules.Tool/FusionModules.Tool.csproj" />
   </ItemGroup>
 
-  <!-- Built before the tests: ConvertEndToEndTests' fixture references its assembly, not its project; JoinContextsEndToEndTests' host references FusionModules.EntityFrameworkCore's too. -->
+  <!-- Built before the tests: ConvertEndToEndTests' fixture references its assembly, not its project; JoinContextsEndToEndTests' host references FusionModules.EntityFrameworkCore's too, and JoinEndToEndTests' test project FusionModules.Testing's. -->
   <ItemGroup>
     <ProjectReference Include="../../src/FusionModules/FusionModules.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/FusionModules.EntityFrameworkCore/FusionModules.EntityFrameworkCore.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/FusionModules.Testing/FusionModules.Testing.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!--

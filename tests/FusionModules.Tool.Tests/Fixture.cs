@@ -88,7 +88,7 @@ internal sealed class Fixture : IDisposable
     /// <summary>The same, for a test of the errors themselves.</summary>
     public static Task<InventoryDocument> StaticInventoryWithErrorsAsync(string path, params string[] extra)
     {
-        var options = Program.Parse([path, "--static", "-q", .. extra]);
+        var options = CommandLine.Inventory().Of([path, "--static", "-q", .. extra]);
         return new Inventory(options, _ => { }).RunAsync();
     }
 }

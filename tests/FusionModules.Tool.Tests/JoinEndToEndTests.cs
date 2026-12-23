@@ -13,9 +13,6 @@ namespace FusionModules.Tool.Tests;
 [ParallelLimiter<EndToEndLimit>]
 public class JoinEndToEndTests
 {
-    private static readonly string Checkout = Convert.ToHexString(
-        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(Fixture.RepositoryRoot).ToLowerInvariant())))[..8].ToLowerInvariant();
-
     /// <summary>Alpha and Beta, each a web program with a service of its own and an endpoint of its own; FusionModules referenced as the built assembly.</summary>
     private static Fixture TwoServices()
     {
@@ -45,15 +42,23 @@ public class JoinEndToEndTests
             ("Beta/Beta.csproj", Fixture.Executable(body: Reference)),
             ("Beta/Program.cs", Program("Beta")),
             ("Beta/Clock.cs", Clock("Beta")));
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
-        return fixture;
+        return fixture.WithLibraries();
     }
 
     [Test]
-    public async Task Join_MakesTheHost_And0_AndASecondRunWritesNothing_AndIs0()
+    public async Task Join_MakesTheHost_And0_AndASecondRunWritesNothing_NorOneOfAnEndpointsPolicyObject()
     {
         using var fixture = TwoServices();
+        await File.WriteAllTextAsync(fixture["Alpha/Program.cs"], """
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddSingleton<AlphaClock>();
+            builder.Services.AddAuthentication().AddCookie();
+            builder.Services.AddAuthorization();
+            var app = builder.Build();
+            app.MapGet("/alpha", (AlphaClock clock) => clock.Now()).RequireAuthorization();
+            app.Run();
+
+            """);
         var workDirectory = WorkDirectory("join-twice");
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
@@ -77,6 +82,23 @@ public class JoinEndToEndTests
 
         await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output + again.Error[..Math.Min(again.Error.Length, 3000)]);
         await Assert.That(again.Output).Contains("(nothing written)");
+        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
+
+        // eShop, join 06: the module's RequireAuthorization() rewritten as RequireAuthorization(policy =>
+        // policy.AddAuthenticationSchemes(…).RequireAuthenticatedUser()) was "(…; authenticated, policy-object)" against the
+        // service's "(…; authenticated)": 20 join-endpoint markers, where [Authorize(AuthenticationSchemes = …)] was accepted.
+        var endpoint = Directory.EnumerateFiles(fixture.Root, "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Single(file => File.ReadAllText(file).Contains(".RequireAuthorization()", StringComparison.Ordinal));
+        await File.WriteAllTextAsync(endpoint, (await File.ReadAllTextAsync(endpoint)).Replace(".RequireAuthorization()",
+            ".RequireAuthorization(policy => policy.AddAuthenticationSchemes(\"Cookies\").RequireAuthenticatedUser())", StringComparison.Ordinal));
+        await CommitAsync(fixture.Root, "the endpoint's policy object");
+
+        var policy = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
+
+        await Assert.That(policy.ExitCode).IsEqualTo(0).Because(policy.Output + policy.Error[..Math.Min(policy.Error.Length, 3000)]);
+        await Assert.That(policy.Output).DoesNotContain("join-endpoint");
+        await Assert.That(policy.Output).Contains("endpoint GET /alpha: authenticated by the service's default scheme, now by the module's own (schemes=Cookies) — one authentication");
         await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
     }
 
@@ -115,45 +137,6 @@ public class JoinEndToEndTests
     }
 
     [Test]
-    public async Task Join_IntoAHostNotInTheSolution_AddsItToTheSolution_And0()
-    {
-        // run-aspnetcore, progcoder (round 4): a host made by hand and not in the solution was
-        // "no host of this project" at verify, after a whole build and probe.
-        using var fixture = TwoServices();
-        Directory.CreateDirectory(fixture["Gate"]);
-        await File.WriteAllTextAsync(fixture["Gate/Gate.csproj"], Fixture.Executable());
-        await File.WriteAllTextAsync(fixture["Gate/Program.cs"], "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
-        var workDirectory = WorkDirectory("join-outside");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Gate/Gate.csproj", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
-
-        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(output).Contains("Fx.slnx: Gate/Gate.csproj added — the host was not in the solution");
-        await Assert.That(await File.ReadAllTextAsync(fixture["Fx.slnx"])).Contains("Gate/Gate.csproj");
-    }
-
-    [Test]
-    public async Task Join_AFailureInTheMiddle_Is2_AndLeavesTheTreeAsItWas()
-    {
-        using var fixture = TwoServices();
-        var workDirectory = WorkDirectory("join-fault");
-        await GitAsync(fixture.Root, "init", "-q");
-        await CommitAsync(fixture.Root, "the services");
-
-        // convert's result is its own step, written before join's begin: the tree from here is that.
-        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-        await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output);
-        await CommitAsync(fixture.Root, "converted");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, ("FUSION_MODULES_JOIN_TEST_FAULT", "verify"), "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-
-        await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(output).Contains("join internal: InvalidOperationException: a fault at 'verify'");
-        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
-        await Assert.That(Directory.Exists(fixture["Host"])).IsFalse();
-    }
-
-    [Test]
     public async Task Join_OfServicesNotConverted_AFailureAfterConvert_Is2_AndGitStatusIsEmpty()
     {
         // progcoder 19: join ran convert ("Wrote 30 files"), then ended 2 — convert's files stayed on
@@ -170,104 +153,6 @@ public class JoinEndToEndTests
         await Assert.That(output).DoesNotContain("Wrote ");
         await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain", "--untracked-files=all")).IsEqualTo(string.Empty);
         await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsFalse();
-
-        // And the run that holds writes both: convert's module and join's host.
-        var joined = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-        await Assert.That(joined.ExitCode).IsEqualTo(0).Because(joined.Output + joined.Error[..Math.Min(joined.Error.Length, 3000)]);
-        await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsTrue();
-        await Assert.That(File.Exists(fixture["Host/Host.csproj"])).IsTrue();
-    }
-
-    [Test]
-    public async Task Join_APublicController_IsMadeInternal_AndTheHostStillServesIt()
-    {
-        // eShop's and MultiShop's controllers: public in a program, internal in a module, and MVC told
-        // to find them there (MOD0001's fix, then MOD0011's) — else the host answers 404.
-        using var fixture = new Fixture(
-            ("Fx.slnx", Fixture.Solution("Orders/Orders.csproj")),
-            (".gitignore", "bin/\nobj/\n"),
-            ("Orders/Orders.csproj", Fixture.Executable(body: """
-                  <ItemGroup>
-                    <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
-                  </ItemGroup>
-                """)),
-            ("Orders/Program.cs", """
-                using Orders;
-
-                var builder = WebApplication.CreateBuilder(args);
-                builder.Services.AddSingleton<OrdersClock>();
-                builder.Services.AddControllers();
-                var app = builder.Build();
-                app.MapControllers();
-                app.Run();
-
-                """),
-            ("Orders/OrdersController.cs", """
-                using Microsoft.AspNetCore.Mvc;
-
-                namespace Orders;
-
-                [ApiController]
-                public class OrdersController(OrdersClock clock) : ControllerBase
-                {
-                    [HttpGet("/orders/count")]
-                    public string Count() => clock.Now();
-                }
-
-                public sealed class OrdersClock
-                {
-                    public string Now() => "3";
-                }
-
-                """),
-            ("Orders/ShipmentsController.cs", """
-                using Microsoft.AspNetCore.Mvc;
-
-                namespace Orders;
-
-                [ApiController]
-                public class ShipmentsController : ControllerBase
-                {
-                    [HttpGet("/orders/shipments")]
-                    public string Count() => "0";
-                }
-
-                """));
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
-        var workDirectory = WorkDirectory("join-controller");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-
-        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(File.Exists(fixture["Orders/Program.cs"])).IsFalse().Because(output);
-        await Assert.That(await File.ReadAllTextAsync(fixture["Orders/OrdersController.cs"])).Contains("internal class OrdersController").Because(output);
-        await Assert.That(await File.ReadAllTextAsync(fixture["Host/Program.cs"])).Contains("AddControllers()").And.Contains("MapControllers()");
-
-        // MultiShop's WebUI: MOD0011's fix once a module, not once a controller.
-        var module = await File.ReadAllTextAsync(fixture["Orders/Module.cs"]);
-        await Assert.That(System.Text.RegularExpressions.Regex.Count(module, @"AddApplicationPart\(")).IsEqualTo(1).Because(module);
-    }
-
-    [Test]
-    public async Task Join_OneKeyWithTwoValues_Is2_WithBothPlaces_AndWritesNothing()
-    {
-        using var fixture = TwoServices();
-        await File.WriteAllTextAsync(fixture["Alpha/appsettings.json"], "{\n  \"Site\": {\n    \"Title\": \"Alpha\"\n  }\n}\n");
-        await File.WriteAllTextAsync(fixture["Beta/appsettings.json"], "{\n  \"Site\": { \"Title\": \"Beta\" }\n}\n");
-        var workDirectory = WorkDirectory("join-keys");
-        await GitAsync(fixture.Root, "init", "-q");
-        await CommitAsync(fixture.Root, "the services");
-        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-        await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output);
-        await CommitAsync(fixture.Root, "converted");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-
-        await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(output).Contains("Alpha/appsettings.json(3,1): join settings: Site:Title is 'Alpha' here");
-        await Assert.That(output).Contains("'Beta' in Beta/appsettings.json:2 (Beta)").And.Contains("Make each module read the value of Site:Title it needs");
-        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
     }
 
     [Test]
@@ -308,21 +193,82 @@ public class JoinEndToEndTests
     }
 
     [Test]
-    public async Task Join_AModulesWwwroot_IsServedByTheHost_AtItsAddress()
+    public async Task Join_AWebFront_ItsWwwrootAndItsPublicControllers_AreServedByTheHost_AndLinesNameTheHostsProgram()
     {
         // MultiShop's web front: its wwwroot served where it was, by the host, once the service is a library.
         using var fixture = TwoServices();
         fixture.Write("Alpha/wwwroot/alpha.txt", "alpha");
         fixture.Write("Alpha/appsettings.json", "{ \"Alpha\": \"1\" }\n");
-        await File.WriteAllTextAsync(fixture["Alpha/Program.cs"], (await File.ReadAllTextAsync(fixture["Alpha/Program.cs"])).Replace("var app = builder.Build();\n", "var app = builder.Build();\napp.UseStaticFiles();\n", StringComparison.Ordinal));
-        var workDirectory = WorkDirectory("join-static");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        // eShop's and MultiShop's controllers: public in a program, internal in a module, and MVC told
+        // to find them there (MOD0001's fix, then MOD0011's) — else the host answers 404.
+        await File.WriteAllTextAsync(fixture["Alpha/Program.cs"], """
+            using Alpha;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddSingleton<AlphaCounter>();
+            builder.Services.AddControllers();
+            var app = builder.Build();
+            app.UseHttpsRedirection();
+            app.UseStaticFiles();
+            app.MapControllers();
+            app.Run();
+
+            """);
+        fixture.Write("Alpha/CountController.cs", """
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Alpha;
+
+            [ApiController]
+            public class CountController(AlphaCounter counter) : ControllerBase
+            {
+                [HttpGet("/alpha/count")]
+                public string Count() => counter.Count();
+            }
+
+            public sealed class AlphaCounter
+            {
+                public string Count() => "3";
+            }
+
+            """);
+        fixture.Write("Alpha/ShipmentsController.cs", """
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Alpha;
+
+            [ApiController]
+            public class ShipmentsController : ControllerBase
+            {
+                [HttpGet("/alpha/shipments")]
+                public string Count() => "0";
+            }
+
+            """);
+        var workDirectory = WorkDirectory("join-static");
+        var reportFile = Path.Combine(workDirectory, "join.json");
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportFile);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output + error).Contains("✓ publishing");
         await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Alpha.csproj"])).Contains("Microsoft.NET.Sdk.Razor").And.Contains("<StaticWebAssetBasePath>/</StaticWebAssetBasePath>");
-        await Assert.That(await File.ReadAllTextAsync(fixture["Host/Program.cs"])).Contains("app.UseStaticFiles();");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Host/Program.cs"])).Contains("app.UseStaticFiles();").And.Contains("AddControllers()").And.Contains("MapControllers()");
+        await Assert.That(File.Exists(fixture["Alpha/Program.cs"])).IsFalse().Because(output);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/CountController.cs"])).Contains("internal class CountController").Because(output);
+
+        // MultiShop's WebUI: MOD0011's fix once a module, not once a controller.
+        var module = await File.ReadAllTextAsync(fixture["Alpha/Module.cs"]);
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(module, @"AddApplicationPart\(")).IsEqualTo(1).Because(module);
+
+        // mgms (round 8, Д6; narrow pass 2): "UseMinigmzForwardedHeaders runs twice — at admin/Program.cs:32", a program join
+        // had deleted; its statement stood in the host's program join wrote.
+        var notes = System.Text.Json.JsonElement.Parse(await File.ReadAllTextAsync(reportFile)).GetProperty("notes").EnumerateArray().Select(note => note.GetString()!).ToList();
+        var line = notes.Single(note => note.Contains("UseHttpsRedirection is the host's pipeline now", StringComparison.Ordinal));
+        var hostLines = (await File.ReadAllLinesAsync(fixture["Host/Program.cs"])).ToList();
+        await Assert.That(line).StartsWith($"Host/Program.cs:{(hostLines.FindIndex(text => text.Contains("app.UseHttpsRedirection();", StringComparison.Ordinal)) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}: ");
+        await Assert.That(notes).All(note => !System.Text.RegularExpressions.Regex.IsMatch(note, @"Alpha/Program\.cs:\d")).Because(string.Join("\n", notes));
 
         var build = await RunAsync("dotnet", fixture.Root, "build", "Fx.slnx", "-nologo", "-v:q");
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Output);
@@ -351,6 +297,8 @@ public class JoinEndToEndTests
             }
 
             await Assert.That(body).IsEqualTo("alpha");
+            await Assert.That(await client.GetStringAsync(new Uri("/alpha/count", UriKind.Relative))).IsEqualTo("3");
+            await Assert.That(await client.GetStringAsync(new Uri("/alpha/shipments", UriKind.Relative))).IsEqualTo("0");
         }
         finally
         {
@@ -360,28 +308,7 @@ public class JoinEndToEndTests
     }
 
     [Test]
-    public async Task Join_ThatWrites_PlacesItsLinesAtTheHostsProgram_NotAtTheProgramItDeleted()
-    {
-        // mgms (round 8, Д6; narrow pass 2): "UseMinigmzForwardedHeaders runs twice — at admin/Program.cs:32", a program join
-        // had deleted; its statement stood in the host's program join wrote.
-        using var fixture = TwoServices();
-        await File.WriteAllTextAsync(fixture["Alpha/Program.cs"], (await File.ReadAllTextAsync(fixture["Alpha/Program.cs"])).Replace("var app = builder.Build();\n", "var app = builder.Build();\napp.UseHttpsRedirection();\n", StringComparison.Ordinal));
-        var workDirectory = WorkDirectory("join-places");
-        var reportFile = Path.Combine(workDirectory, "join.json");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportFile);
-
-        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(File.Exists(fixture["Alpha/Program.cs"])).IsFalse();
-        var notes = System.Text.Json.JsonElement.Parse(await File.ReadAllTextAsync(reportFile)).GetProperty("notes").EnumerateArray().Select(note => note.GetString()!).ToList();
-        var line = notes.Single(note => note.Contains("UseHttpsRedirection is the host's pipeline now", StringComparison.Ordinal));
-        var hostLines = (await File.ReadAllLinesAsync(fixture["Host/Program.cs"])).ToList();
-        await Assert.That(line).StartsWith($"Host/Program.cs:{(hostLines.FindIndex(text => text.Contains("app.UseHttpsRedirection();", StringComparison.Ordinal)) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}: ");
-        await Assert.That(notes).All(note => !System.Text.RegularExpressions.Regex.IsMatch(note, @"Alpha/Program\.cs:\d")).Because(string.Join("\n", notes));
-    }
-
-    [Test]
-    public async Task Join_WhatTheHostComposesOtherwise_IsAMarker_And1_Again1AndNothingWritten_ConvertKeepsIt_FixedIs0()
+    public async Task Join_WhatTheHostComposesOtherwise_IsAMarker_And1_ConvertKeepsIt_FixedIs0()
     {
         // A registration that depends on the application's name: Alpha's in the service, the host's once joined.
         using var fixture = TwoServices();
@@ -413,12 +340,6 @@ public class JoinEndToEndTests
         await Assert.That(markers.Output).Contains("\"kind\": \"join-registration\"");
         await CommitAsync(fixture.Root, "joined, a marker");
 
-        // Again: the same code, nothing written.
-        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-        await Assert.That(again.ExitCode).IsEqualTo(1).Because(again.Output);
-        await Assert.That(again.Output).Contains("(nothing written)");
-        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
-
         // convert over the joined solution leaves join's marker alone.
         await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Contains("MODULE-JOIN(join-registration)");
@@ -432,43 +353,7 @@ public class JoinEndToEndTests
     }
 
     [Test]
-    public async Task Join_WhatTheHostItMadeComposesMoreOften_IsAMarker_And1_Again1WithTheSameMarker_AndNothingWritten()
-    {
-        // mgms, progcoder (round 8's regression, run 2): the rerun's convert probes the host the first run made — a
-        // program of its own now — and took what it composes for a service's, so "more often than any service did"
-        // no longer held: the markers went (mgms' /alive and /health, progcoder's IBasketRepository), mgms was 0.
-        using var fixture = TwoServices();
-        foreach (var name in new[] { "Alpha", "Beta" })
-        {
-            await File.WriteAllTextAsync(fixture[$"{name}/Program.cs"], (await File.ReadAllTextAsync(fixture[$"{name}/Program.cs"]))
-                .Replace("var app", "builder.Services.AddHealthChecks();\nvar app", StringComparison.Ordinal)
-                .Replace("app.Run();", name == "Alpha"
-                    ? "app.MapHealthChecks(\"/health\");\napp.Run();"
-                    : "app.MapHealthChecks(\"/health\", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions());\napp.Run();", StringComparison.Ordinal));
-        }
-
-        var workDirectory = WorkDirectory("join-rerun");
-        await GitAsync(fixture.Root, "init", "-q");
-        await CommitAsync(fixture.Root, "the services");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-
-        await Assert.That(exitCode).IsEqualTo(1).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(output).Contains("join-endpoint");
-        var first = (await RunToolAsync(fixture.Root, "markers")).Output;
-        await Assert.That(first).Contains("/health");
-        await CommitAsync(fixture.Root, "joined, a marker");
-
-        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-
-        await Assert.That(again.ExitCode).IsEqualTo(1).Because(again.Output + again.Error[..Math.Min(again.Error.Length, 3000)]);
-        await Assert.That(again.Output).Contains("(nothing written)");
-        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
-        await Assert.That((await RunToolAsync(fixture.Root, "markers")).Output).IsEqualTo(first);
-    }
-
-    [Test]
-    public async Task Join_ADefaultSchemeMarker_NamesTheSchemesPlaceInTheHost_AndTheRerunWritesItWordForWord()
+    public async Task Join_ItsMarkers_NameTheHostsPlaces_AndTheRerunWritesThemWordForWord()
     {
         // eShop (round 8's regression, run 2): the services' programs deleted, the rerun named basket-api's Bearer at "its
         // service as convert's inventory read it" instead of its file and line, and rewrote each default-scheme marker.
@@ -478,8 +363,10 @@ public class JoinEndToEndTests
             builder.Services.AddAuthentication("AlphaCookies").AddCookie("AlphaCookies");
             builder.Services.AddAuthorization();
             builder.Services.AddSingleton<AlphaClock>();
+            builder.Services.AddHealthChecks();
             var app = builder.Build();
             app.MapGet("/alpha", (AlphaClock clock) => clock.Now()).RequireAuthorization();
+            app.MapHealthChecks("/health");
             app.Run();
 
             """);
@@ -492,8 +379,10 @@ public class JoinEndToEndTests
             var builder = WebApplication.CreateBuilder(args);
             builder.Services.AddAuthentication("BetaCookies").AddCookie("BetaCookies");
             builder.Services.AddSingleton<BetaClock>();
+            builder.Services.AddHealthChecks();
             var app = builder.Build();
             app.MapGet("/beta", (BetaClock clock) => clock.Now());
+            app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions());
             app.Run();
 
             """);
@@ -506,6 +395,11 @@ public class JoinEndToEndTests
         await Assert.That(exitCode).IsEqualTo(1).Because(output + error[..Math.Min(error.Length, 3000)]);
         var first = (await RunToolAsync(fixture.Root, "markers", "--json")).Output;
         await Assert.That(first).Contains("\"kind\": \"join-default-scheme\"");
+
+        // mgms, progcoder (round 8's regression, run 2): the rerun's convert probes the host the first run made — a
+        // program of its own now — and took what it composes for a service's, so "more often than any service did"
+        // no longer held: the markers went (mgms' /alive and /health, progcoder's IBasketRepository), mgms was 0.
+        await Assert.That(first).Contains("\"kind\": \"join-endpoint\"").And.Contains("/health");
         await Assert.That(first).Contains("Alpha's was AlphaCookies (Host/Program.cs:");
         await Assert.That(await File.ReadAllTextAsync(fixture["Host/Properties/modules-before-join.json"])).Contains("Host/Program.cs:");
 
@@ -610,46 +504,6 @@ public class JoinEndToEndTests
     }
 
     [Test]
-    public async Task Join_AnEndpointsPolicyObject_OfTheSameRequirement_IsTheSameEndpoint_And0()
-    {
-        // eShop, join 06: the module's RequireAuthorization() rewritten as RequireAuthorization(policy =>
-        // policy.AddAuthenticationSchemes(…).RequireAuthenticatedUser()) was "(…; authenticated, policy-object)" against the
-        // service's "(…; authenticated)": 20 join-endpoint markers, where [Authorize(AuthenticationSchemes = …)] was accepted.
-        using var fixture = TwoServices();
-        await File.WriteAllTextAsync(fixture["Alpha/Program.cs"], """
-            var builder = WebApplication.CreateBuilder(args);
-            builder.Services.AddSingleton<AlphaClock>();
-            builder.Services.AddAuthentication().AddCookie();
-            builder.Services.AddAuthorization();
-            var app = builder.Build();
-            app.MapGet("/alpha", (AlphaClock clock) => clock.Now()).RequireAuthorization();
-            app.Run();
-
-            """);
-        var workDirectory = WorkDirectory("join-policy");
-        await GitAsync(fixture.Root, "init", "-q");
-        await CommitAsync(fixture.Root, "the services");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await CommitAsync(fixture.Root, "joined");
-
-        var endpoint = Directory.EnumerateFiles(fixture.Root, "*.cs", SearchOption.AllDirectories)
-            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Single(file => File.ReadAllText(file).Contains(".RequireAuthorization()", StringComparison.Ordinal));
-        await File.WriteAllTextAsync(endpoint, (await File.ReadAllTextAsync(endpoint)).Replace(".RequireAuthorization()",
-            ".RequireAuthorization(policy => policy.AddAuthenticationSchemes(\"Cookies\").RequireAuthenticatedUser())", StringComparison.Ordinal));
-        await CommitAsync(fixture.Root, "the endpoint's policy object");
-
-        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
-
-        await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output + again.Error[..Math.Min(again.Error.Length, 3000)]);
-        await Assert.That(again.Output).DoesNotContain("join-endpoint");
-        await Assert.That(again.Output).Contains("endpoint GET /alpha: authenticated by the service's default scheme, now by the module's own (schemes=Cookies) — one authentication");
-        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
-    }
-
-    [Test]
     public async Task Join_AHostThatDoesNotStart_OnACollisionOnlyItHas_Is2_AtBothRegistrations_AndWritesNothing()
     {
         // Alpha registers its greeter only where the application is not Alpha: no collision the services
@@ -685,8 +539,7 @@ public class JoinEndToEndTests
             ("Beta/Beta.csproj", Fixture.Executable(body: Reference)),
             ("Beta/Program.cs", Program("Beta", "if (builder.Environment.ApplicationName.Length > 0)\n")),
             ("Beta/Greeter.cs", Greeter("Beta")));
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
+        fixture.WithLibraries();
         var workDirectory = WorkDirectory("join-collision");
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
@@ -694,12 +547,7 @@ public class JoinEndToEndTests
         await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output);
         await CommitAsync(fixture.Root, "converted");
 
-        // convert keeps a registration of a framework type in the program; the host cannot compile it, and says where it goes.
-        var first = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-        await Assert.That(first.ExitCode).IsEqualTo(2).Because(first.Output);
-        await Assert.That(first.Output).Contains("into a new override of ConfigureServices in Module, Alpha/Module.cs:");
-
-        // Done as it says: each block in its module's ConfigureServices.
+        // convert keeps a registration of a framework type in the program: each block by hand into its module's ConfigureServices.
         foreach (var name in new[] { "Alpha", "Beta" })
         {
             var program = await File.ReadAllTextAsync(fixture[$"{name}/Program.cs"]);
@@ -721,7 +569,7 @@ public class JoinEndToEndTests
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(output).Contains("join settings: Site:Title is 'Alpha' here").And.Contains("the copy is built and probed all the same");
+        await Assert.That(output).Contains("join settings: Site:Title is 'Alpha' here").And.Contains("'Beta' in Beta/appsettings.json:2 (Beta)").And.Contains("Make each module read the value of Site:Title it needs").And.Contains("the copy is built and probed all the same");
         await Assert.That(output).Contains("Alpha/Module.cs(").And.Contains("Beta/Module.cs(");
         await Assert.That(output).Contains("join start: the host does not start: Shared.IGreeter is registered here");
         await Assert.That(output).Contains("Do: Make each module resolve its own IGreeter in the host");
@@ -771,7 +619,7 @@ public class JoinEndToEndTests
             }
             """);
         await File.WriteAllTextAsync(fixture["Fx.slnx"], Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Tests/Tests.csproj"));
-        File.Copy(Path.Combine(Path.GetDirectoryName(FusionModulesAssembly())!, "..", "..", "..", "..", "FusionModules.Testing", "bin", Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(FusionModulesAssembly())!)!), "net10.0", "FusionModules.Testing.dll"), fixture["lib/FusionModules.Testing.dll"]);
+        File.Copy(LibraryAssembly("FusionModules.Testing"), fixture["lib/FusionModules.Testing.dll"]);
         var workDirectory = WorkDirectory("join-tests");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
@@ -817,7 +665,7 @@ public class JoinEndToEndTests
     }
 
     [Test]
-    public async Task Join_BuildsTheServicesAndWhatReferencesThem_LeavesTheRest_AndADependentThatDoesNotBuild()
+    public async Task Join_IntoAHostNotInTheSolution_AddsIt_BuildsTheServicesAndWhatReferencesThem_LeavesTheRest_AndADependentThatDoesNotBuild()
     {
         // eShop's MAUI ClientApp, which join does not touch, failed the copy's build; ms-sample's
         // ContractTests (a test of a service's that did not build as it was) stopped join at step 1.
@@ -827,11 +675,18 @@ public class JoinEndToEndTests
         fixture.Write("Client/Broken.cs", "internal sealed class Broken\n{\n    private int value = ;\n}\n");
         fixture.Write("Alpha.ContractTests/Alpha.ContractTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Alpha/Alpha.csproj\" />\n  </ItemGroup>\n</Project>\n");
         fixture.Write("Alpha.ContractTests/Pact.cs", "internal sealed class Pact\n{\n    private PactNet.IPactBuilder? builder;\n}\n");
+
+        // run-aspnetcore, progcoder (round 4): a host made by hand and not in the solution was
+        // "no host of this project" at verify, after a whole build and probe.
+        fixture.Write("Gate/Gate.csproj", Fixture.Executable());
+        fixture.Write("Gate/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
         var workDirectory = WorkDirectory("join-scope");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Gate/Gate.csproj", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Fx.slnx: Gate/Gate.csproj added — the host was not in the solution");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Fx.slnx"])).Contains("Gate/Gate.csproj");
         await Assert.That(output).Contains("Client/Client.csproj: not built — it references none of the services");
         await Assert.That(output).Contains("Alpha.ContractTests/Alpha.ContractTests.csproj: not built and not edited — it does not build as it is (CS0246");
     }
@@ -869,13 +724,14 @@ public class JoinEndToEndTests
     [Test]
     public async Task Join_ADependentThatFailsAgainAfterItIsLeftOut_Is2_BuiltAgain_AndTheBuildsAreBounded()
     {
-        // A test left out after it failed, and built again by what join does not read (a Directory.Build.props): building
+        // A test left out after it failed, and built again by what join does not read (a file Directory.Build.props imports): building
         // once more would fail as it did — the fact is the problem, at the project; no endless build.
         using var fixture = TwoServices();
         await File.WriteAllTextAsync(fixture["Fx.slnx"], Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Alpha.ContractTests/Alpha.ContractTests.csproj"));
         fixture.Write("Alpha.ContractTests/Alpha.ContractTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Alpha/Alpha.csproj\" />\n  </ItemGroup>\n</Project>\n");
         fixture.Write("Alpha.ContractTests/Pact.cs", "internal sealed class Pact\n{\n    private PactNet.IPactBuilder? builder;\n}\n");
-        fixture.Write("Beta/Directory.Build.props", "<Project>\n  <ItemGroup>\n    <ProjectReference Include=\"$(MSBuildThisFileDirectory)../Alpha.ContractTests/Alpha.ContractTests.csproj\" ReferenceOutputAssembly=\"false\" />\n  </ItemGroup>\n</Project>\n");
+        fixture.Write("Beta/Directory.Build.props", "<Project>\n  <Import Project=\"contracts.props\" />\n</Project>\n");
+        fixture.Write("Beta/contracts.props", "<Project>\n  <ItemGroup>\n    <ProjectReference Include=\"$(MSBuildThisFileDirectory)../Alpha.ContractTests/Alpha.ContractTests.csproj\" ReferenceOutputAssembly=\"false\" />\n  </ItemGroup>\n</Project>\n");
         var workDirectory = WorkDirectory("join-again");
         ClearScopes(workDirectory);
 

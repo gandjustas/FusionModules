@@ -93,37 +93,36 @@ public class RunnerTests
     [Arguments("--parallel", "0")]
     [Arguments("--env", "NOEQUALS")]
     public async Task ABadArgument_IsAUsageError(string option, string value) =>
-        await Assert.That(() => Program.Parse([".", option, value])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Inventory().Of([".", option, value])).Throws<Program.UsageException>();
 
     [Test]
     public async Task Markers_TakesAPathAndJson_AndRefusesTheRest()
     {
-        await Assert.That(Program.ParseMarkers(["src/App.sln", "--json"])).IsEqualTo(((string?)"src/App.sln", true));
-        await Assert.That(Program.ParseMarkers([])).IsEqualTo(((string?)null, false));
-        await Assert.That(() => Program.ParseMarkers(["--jsno"])).Throws<Program.UsageException>().WithMessageContaining("--jsno", StringComparison.Ordinal);
-        await Assert.That(() => Program.ParseMarkers(["a.sln", "b.sln"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseMarkers(["--help"])).Throws<Exception>();
+        await Assert.That(CommandLine.MarkersOf().Of(["src/App.sln", "--json"])).IsEqualTo(((string?)"src/App.sln", true));
+        await Assert.That(CommandLine.MarkersOf().Of([])).IsEqualTo(((string?)null, false));
+        await Assert.That(() => CommandLine.MarkersOf().Of(["--jsno"])).Throws<Program.UsageException>().WithMessageContaining("--jsno", StringComparison.Ordinal);
+        await Assert.That(() => CommandLine.MarkersOf().Of(["a.sln", "b.sln"])).Throws<Program.UsageException>();
     }
 
     [Test]
     public async Task AnOptionWithoutItsValue_IsAUsageError() =>
-        await Assert.That(() => Program.Parse([".", "--timeout"])).Throws<Program.UsageException>().WithMessageContaining("needs a value", StringComparison.Ordinal);
+        await Assert.That(() => CommandLine.Inventory().Of([".", "--timeout"])).Throws<Program.UsageException>().WithMessageContaining("--timeout", StringComparison.Ordinal);
 
     [Test]
     public async Task CompareAndTopology_TakeTheirArguments()
     {
-        var plain = Program.ParseCompare(["a.json", "b.json"]);
+        var plain = CommandLine.Compare().Of(["a.json", "b.json"]);
         await Assert.That((plain.Before, plain.After, plain.Host, plain.Services.Count)).IsEqualTo(("a.json", "b.json", (string?)null, 0));
-        var merged = Program.ParseCompare(["a.json", "b.json", "--merged", "webapp", "catalog-api", "basket-api"]);
+        var merged = CommandLine.Compare().Of(["a.json", "b.json", "--merged", "webapp", "catalog-api", "basket-api"]);
         await Assert.That((merged.Host, merged.Services.Count)).IsEqualTo(("webapp", 2));
 
-        var topology = Program.ParseTopology(["inventory.json", "catalog-api", "ordering-api", "--pairs"]);
+        var topology = CommandLine.Topology().Of(["inventory.json", "catalog-api", "ordering-api", "--pairs"]);
         await Assert.That((topology.Inventory, topology.Hosts.Count, topology.Pairs)).IsEqualTo(("inventory.json", 2, true));
         await Assert.That(topology.Output).IsNull();
-        await Assert.That(Program.ParseTopology(["inventory.json", "-o", "t.json"]).Output).IsEqualTo("t.json");
-        var both = Program.ParseTopology(["inventory.json", "a", "--output", "t.json", "--pairs"]);
+        await Assert.That(CommandLine.Topology().Of(["inventory.json", "-o", "t.json"]).Output).IsEqualTo("t.json");
+        var both = CommandLine.Topology().Of(["inventory.json", "a", "--output", "t.json", "--pairs"]);
         await Assert.That((both.Output, both.Pairs, both.Hosts.Count)).IsEqualTo(("t.json", true, 1));
-        await Assert.That(Program.Parse([".", "--compare", "before.json"]).Compare).IsEqualTo("before.json");
+        await Assert.That(CommandLine.Inventory().Of([".", "--compare", "before.json"]).Compare).IsEqualTo("before.json");
     }
 
     [Test]
@@ -131,12 +130,12 @@ public class RunnerTests
     [Arguments("compare", new[] { "a.json", "b.json", "--merged", "webapp" })]
     [Arguments("compare", new[] { "a.json", "b.json", "--pairs" })]
     [Arguments("topology", new string[0])]
-    [Arguments("topology", new[] { "inventory.json", "--pairs", "catalog-api" })]
+    [Arguments("topology", new[] { "inventory.json", "--pairs", "--objective", "mq" })]
     [Arguments("topology", new[] { "inventory.json", "-o" })]
-    [Arguments("topology", new[] { "inventory.json", "-o", "a.json", "b.json" })]
+    [Arguments("topology", new[] { "inventory.json", "--no-inventory" })]
     [Arguments("topology", new[] { "inventory.json", "-o", "a.json", "--output", "b.json" })]
     public async Task CompareAndTopology_RefuseWhatTheyDoNotTake(string command, string[] args) =>
-        await Assert.That(() => command == "compare" ? (object)Program.ParseCompare(args) : Program.ParseTopology(args)).Throws<Program.UsageException>();
+        await Assert.That(() => command == "compare" ? (object)CommandLine.Compare().Of(args) : CommandLine.Topology().Of(args)).Throws<Program.UsageException>();
 
     [Test]
     public async Task AFileThatIsNotAnInventory_IsAnInputError()

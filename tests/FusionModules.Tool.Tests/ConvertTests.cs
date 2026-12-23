@@ -9,7 +9,7 @@ public class ConvertTests
     [Test]
     public async Task ConvertsOwnOptions_AreTakenOut_AndTheRestAreTheInventorys()
     {
-        var options = Program.ParseConvert(["src/App.sln", "--before", "before.json", "--verify", "--dry-run", "--report", "r.json", "--no-docker", "-q"]);
+        var options = CommandLine.Convert().Of(["src/App.sln", "--before", "before.json", "--verify", "--dry-run", "--report", "r.json", "--no-docker", "-q"]);
 
         await Assert.That(options.Before).IsEqualTo("before.json");
         await Assert.That(options.Verify).IsTrue();
@@ -24,7 +24,7 @@ public class ConvertTests
     public async Task TheInventoryAfter_IsTakenWithEveryOptionTheRunWasGiven()
     {
         // --all-services was not passed on: the inventory after listed fewer registrations than the one before.
-        var given = Program.Parse(["x.sln", "-c", "Release", "-f", "net9.0", "--work-dir", "w", "--environment", "Staging", "--launch-profile", "p", "--compose-file", "c.yml",
+        var given = CommandLine.Inventory().Of(["x.sln", "-c", "Release", "-f", "net9.0", "--work-dir", "w", "--environment", "Staging", "--launch-profile", "p", "--compose-file", "c.yml",
             "--no-docker", "--all-services", "--env", "A=1", "--env", "h:B=2", "--timeout", "9", "--parallel", "3", "-q", "-o", "out.json", "--compare", "b.json", "--statements"]);
 
         var after = Converter.After(given, "y.sln");
@@ -111,7 +111,7 @@ public class ConvertTests
     [Arguments("--static")]
     public async Task TheInventorysOptionsConvertWouldIgnore_AreAnInputError(string option)
     {
-        var exception = Assert.Throws<Program.UsageException>(() => Program.ParseConvert(["src/App.sln", option, "x.json"]));
+        var exception = Assert.Throws<Program.UsageException>(() => CommandLine.Convert().Of(["src/App.sln", option, "x.json"]));
 
         await Assert.That(exception.Message).StartsWith($"convert does not take {option}:");
     }
