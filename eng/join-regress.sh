@@ -8,7 +8,7 @@
 #
 #   eng/join-regress.sh --tool <dotnet-modules.dll> [--out <dir>] [--caches <dir>] [--only <name,...>] [--commit <rev>] [--record]
 #
-# For each solution: <out>/<name>/work is a copy of the state (git archive of the fusion-join8 worktree,
+# For each solution: <out>/<name>/work is a copy of the state (git archive of the trial repository's commit,
 # which is only read), a git repository of its own; join runs there with --keep-contexts --no-docker and
 # --report run1.json, what it wrote is committed in the copy, and the rerun writes run2.json. Every dotnet
 # call restores into NUGET_PACKAGES=<caches>/<name> (round 8's caches): nothing is installed or downloaded
@@ -75,14 +75,13 @@ while IFS='|' read -r name repo state solution host; do
     if [ -n "$only" ] && [[ ",$only," != *",$name,"* ]]; then continue; fi
     dir=$out/$name
     work=$dir/work
-    worktree=$repo/.claude/worktrees/fusion-join8
     rev=${commit:-$state}
-    echo "== $name: $worktree at $rev"
+    echo "== $name: $repo at $rev"
     case $work in "$out"/*) rm -rf "$work";; *) echo "refusing to clear $work" >&2; exit 2;; esac
     mkdir -p "$work"
     # A symbolic link Windows tar cannot make — mgms' ui/.claude/skills/pixijs-2d, whose target is not in the commit — is
     # left out and named; any other error of the copy stops this solution.
-    git -C "$worktree" archive "$rev" | tar -x -C "$work" 2> "$dir/copy.txt"
+    git -C "$repo" archive "$rev" | tar -x -C "$work" 2> "$dir/copy.txt"
     if grep -v -e "Cannot create symlink" -e "Exiting with failure status due to previous errors" "$dir/copy.txt" | grep -q .; then
         cat "$dir/copy.txt" >&2
         echo "$name	copy-failed" >> "$summary"; status=1; continue

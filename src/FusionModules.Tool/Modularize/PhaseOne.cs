@@ -58,7 +58,10 @@ internal static class PhaseOnes
         // application — a web app's migrator or seeder (the mig fixture of the review: Web and Migrator over Core were "services").
         var reached = programs.ToDictionary(p => p, p => Reached(graph, p), StringComparer.Ordinal);
         var withEntries = facts.Entries.Where(e => e.Kind != "main").Select(e => e.Project).ToHashSet(StringComparer.Ordinal);
-        var partOf = programs.Where(p => !withEntries.Contains(p))
+        // A web program that reaches no project but its own shares nothing with any: a reverse proxy, whose routes are its settings
+        // (run-aspnetcore's YARP gateway was "a migrator, a seeder" of Basket's), is a service of its own.
+        var web = inventory.Projects.Where(p => Analyzer.KindOf(inventory, p) == "web").Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var partOf = programs.Where(p => !withEntries.Contains(p) && !(web.Contains(p) && reached[p].All(x => x == p)))
             .Select(p => (Program: p, Host: programs.FirstOrDefault(h => h != p && withEntries.Contains(h) && reached[p].All(x => x == p || reached[h].Contains(x)))))
             .Where(x => x.Host is not null).ToList();
         var hosts = programs.Where(p => partOf.All(x => x.Program != p)).ToList();

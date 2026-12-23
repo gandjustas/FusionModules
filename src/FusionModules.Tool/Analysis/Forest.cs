@@ -179,6 +179,9 @@ internal sealed class Forest
     /// <summary>For a node that may not be cut: links among its children whose removal leaves them without a cycle.</summary>
     public Dictionary<int, CycleBreak> CycleBreaks { get; } = [];
 
+    /// <summary>For each node, whether a generator wrote every type under it.</summary>
+    private bool[] generatedOnly = [];
+
     /// <summary>For two leaves that use each other: the node that holds both, and the children of it that hold each.</summary>
     private readonly Dictionary<(int, int), (int Node, int From, int To)> childPair = [];
 
@@ -399,6 +402,29 @@ internal sealed class Forest
     }
 
     /// <summary>
+    /// Links between parts an author can cut apart: not those of a part every type of which a generator wrote. A folder such as
+    /// obj (Refit's client of an interface in Services) becomes no project, and its links are no one's to take out:
+    /// "cut Services → obj" was the second case's advice (0.15).
+    /// </summary>
+    public Dictionary<(int From, int To), long> Authored(Dictionary<(int From, int To), long> links) =>
+        links.Where(l => !generatedOnly[l.Key.From] && !generatedOnly[l.Key.To]).ToDictionary(l => l.Key, l => l.Value);
+
+    /// <summary>The nodes every type of which a generator wrote.</summary>
+    private bool[] GeneratedOnly()
+    {
+        var only = Collections.Filled(Nodes.Count, true);
+        foreach (var leaf in LeafOf.Values.Distinct().Where(leaf => !Nodes[leaf].Generated))
+        {
+            for (var n = leaf; n >= 0 && only[n]; n = Nodes[n].Parent)
+            {
+                only[n] = false;
+            }
+        }
+
+        return only;
+    }
+
+    /// <summary>
     /// Parts that depend on each other both ways are one module: cut apart they could not become
     /// projects, since project references cannot form a cycle. A link between two leaves is a link
     /// between the two children of their lowest common node that hold them; where those children
@@ -406,11 +432,13 @@ internal sealed class Forest
     /// </summary>
     private void FindCycles()
     {
+        generatedOnly = GeneratedOnly();
         var edges = new Dictionary<int, HashSet<(int From, int To)>>();
         foreach (var (a, b) in Between.Keys)
         {
             var (x, belowX, belowY) = Meet(a, b);
-            if (x >= 0 && belowX >= 0 && belowY >= 0)
+            // What a generator alone wrote is in no cycle an author could cut: see Authored.
+            if (x >= 0 && belowX >= 0 && belowY >= 0 && !generatedOnly[belowX] && !generatedOnly[belowY])
             {
                 childPair[(a, b)] = (x, belowX, belowY);
                 var set = edges.GetOrNew(x);

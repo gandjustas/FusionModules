@@ -50,6 +50,17 @@ public class PhaseOneTests
     }
 
     [Test]
+    public async Task AWebProgramThatReachesNoOtherProject_IsAServiceOfItsOwn_NotAnothersMigrator()
+    {
+        // The second case (0.15): run-aspnetcore's YARP gateway, all its routes in its settings, was "a migrator, a seeder" of Basket's.
+        var gateway = Program("Gateway", [], ("Program.cs", "return;"));
+        var phase = PhaseOf([Service("Basket"), gateway]);
+
+        await Assert.That(phase.Notes).DoesNotContain(n => n.StartsWith("Gateway: a program whose only entry is its Main", StringComparison.Ordinal));
+        await Assert.That(phase.Kind).IsEqualTo("services");
+    }
+
+    [Test]
     public async Task AProgramWithoutModules_BesideTheHost_DoesNotMakeTheSolutionServices()
     {
         // The joined eShop: the host with its modules and WebhookClient, a sample receiver — "2 services, none a module yet".

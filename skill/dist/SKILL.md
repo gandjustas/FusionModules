@@ -2420,8 +2420,8 @@ dotnet modules join <solution> --host <host> --verify-command "dotnet test <func
 ```
 
 The ? lines — middleware behaviour, authentication behaviour, data and migrations, brokers,
-deployment files — are the user's to check: say so in the summary, item by item, rather than
-calling the join verified.
+publishing, deployment files — are the user's to check: say so in the summary, item by item,
+rather than calling the join verified.
 
 ### 4. Boot every topology
 

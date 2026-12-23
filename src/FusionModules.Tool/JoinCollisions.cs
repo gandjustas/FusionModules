@@ -108,7 +108,7 @@ internal sealed partial class Joiner
     /// most such calls are idempotent and harmless). A package joins this table, one at a time, once a
     /// finding on a real solution shows its modules sharing one store; its row says what to do instead.
     /// </summary>
-    private static readonly (string Service, string Method, string Do)[] OneStore =
+    internal static readonly (string Service, string Method, string Do)[] OneStore =
     [
         ("Marten.IDocumentStore", "AddMarten",
             "Make each module keep its documents in a store of its own; then run join again."),
@@ -121,6 +121,16 @@ internal sealed partial class Joiner
     /// </summary>
     private static string MartenDo(string service, List<string> sessions, List<(string Type, string Place)>? seeds) =>
         $"Make {service}'s module keep its documents in a store of its own{(sessions.Count > 0 ? $", taken where its sessions are taken ({string.Join(", ", sessions)})" : string.Empty)}{(seeds is { Count: > 0 } ? $", and seeded where it seeds Marten's default store ({string.Join(", ", seeds.Select(seed => seed.Place))})" : string.Empty)}; then run join again.";
+
+    /// <summary>The calls of a package's method in a source: the line of each, and its text on one line.</summary>
+    internal static IEnumerable<(int Line, string Text)> StoreCalls(string text, string method) =>
+        CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } && name == method)
+            .Select(call => (call.GetLocation().GetLineSpan().StartLinePosition.Line + 1, string.Join(" ", call.ToString().Split((char[])['\r', '\n', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries))));
+
+    /// <summary>Whether a line declares what takes a session of Marten's default store.</summary>
+    internal static bool TakesASession(string line) =>
+        Regex.IsMatch(line, @"\b(IDocumentSession|IQuerySession)\s+\w+\s*[,)=;]") && !line.TrimStart().StartsWith("//", StringComparison.Ordinal);
 
     /// <summary>
     /// Two modules' calls of a package's method that registers the one store a process has, each with
@@ -177,18 +187,14 @@ internal sealed partial class Joiner
                         continue;
                     }
 
-                    foreach (var call in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-                                 .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } && name == method))
-                    {
-                        calls.Add((host.Service, file, call.GetLocation().GetLineSpan().StartLinePosition.Line + 1, string.Join(" ", call.ToString().Split((char[])['\r', '\n', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries))));
-                    }
+                    calls.AddRange(StoreCalls(text, method).Select(call => (host.Service, file, call.Line, call.Text)));
                 }
 
                 // What takes the store's sessions: each a place, the store's interface its type now (run-aspnetcore 1, round 6, 2.6:
                 // six of Catalog's handlers and BasketRepository were found by hand).
                 sessions[host.Service] = [.. SourceTree.Files(reach).Where(Files.Exists)
                     .SelectMany(file => Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line)))
-                    .Where(place => Regex.IsMatch(place.Text, @"\b(IDocumentSession|IQuerySession)\s+\w+\s*[,)=;]") && !place.Text.TrimStart().StartsWith("//", StringComparison.Ordinal))
+                    .Where(place => TakesASession(place.Text))
                     .Select(place => $"{Relative(place.File)}:{place.Line.ToString(CultureInfo.InvariantCulture)}")];
             }
 

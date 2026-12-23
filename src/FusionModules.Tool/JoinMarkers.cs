@@ -1,4 +1,8 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool;
 
@@ -544,6 +548,110 @@ internal sealed partial class Joiner
                 });
             }
         }
+    }
+
+    /// <summary>
+    /// An IExceptionHandler that answers every exception — no return but true — beside another answer: a page
+    /// (UseExceptionHandler("/Error")), a handler registered after it. In its own process it answered its service's exceptions;
+    /// every UseExceptionHandler of one process asks the registered handlers first, so the other answer is never given:
+    /// run-aspnetcore's storefront showed the APIs' JSON where its error page was, the middleware order verified (the second
+    /// case, 0.15). Read from the host as it is joined, so that a later run says the same, and nothing once the handler
+    /// returns false for what is not its own.
+    /// </summary>
+    internal void ExceptionHandlers(string hostPath, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> joined)
+    {
+        var program = Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs");
+        List<(string Text, string Origin)> texts = [.. ModuleRegistrations(joined)];
+        if (Files.Exists(program))
+        {
+            texts.AddRange(CSharpSyntaxTree.ParseText(Files.ReadAllText(program)).GetRoot().DescendantNodes().OfType<GlobalStatementSyntax>()
+                .Select(global => (global.Statement.ToString(), $"{Relative(program)}:{ProgramParts.Line(global.Statement).ToString(CultureInfo.InvariantCulture)}")));
+        }
+
+        texts.AddRange(joined.SelectMany(module => ModuleConfigure(Path.GetDirectoryName(Path.Combine(root, module.Project.Path))!)));
+        texts.AddRange(OwnBodies(texts, deep: true));
+
+        // Each call with the line it is on, in a block of several too.
+        List<(MemberAccessExpressionSyntax Access, ArgumentListSyntax Arguments, string File, int Line)> Calls(string name) =>
+        [
+            .. texts.SelectMany(item => SyntaxFactory.ParseStatement(item.Text).DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+                    .Where(call => call.Expression is MemberAccessExpressionSyntax access && access.Name.Identifier.ValueText == name)
+                    .Select(call => (Access: (MemberAccessExpressionSyntax)call.Expression, call.ArgumentList, File: item.Origin[..item.Origin.LastIndexOf(':')],
+                        Line: int.Parse(item.Origin[(item.Origin.LastIndexOf(':') + 1)..], CultureInfo.InvariantCulture) +
+                              ((MemberAccessExpressionSyntax)call.Expression).Name.GetLocation().GetLineSpan().StartLinePosition.Line)))
+                .DistinctBy(call => (call.File, call.Line)),
+        ];
+
+        var handlers = Calls("AddExceptionHandler")
+            .Select(call => (Type: (call.Access.Name as GenericNameSyntax)?.TypeArgumentList.Arguments is [var type] ? type.ToString().Split('.')[^1] : null, call.File, call.Line))
+            .Where(handler => handler.Type is not null).DistinctBy(handler => handler.Type, StringComparer.Ordinal).ToList();
+        var pages = Calls("UseExceptionHandler").Where(call => call.Arguments.Arguments is [var argument, ..] && argument.Expression is not LambdaExpressionSyntax { Block.Statements.Count: 0 })
+            .Select(call => $"UseExceptionHandler({(call.Arguments.Arguments[0].Expression is LiteralExpressionSyntax path ? path.ToString() : "…")}) at {Markers.LineToken(call.File, call.Line)}").ToList();
+        for (var index = 0; index < handlers.Count; index++)
+        {
+            var handler = handlers[index];
+            List<string> unheard = [.. handlers.Skip(index + 1).Select(later => $"{later.Type}, registered at {Markers.LineToken(later.File, later.Line)}"), .. pages];
+            if (unheard.Count == 0)
+            {
+                return;
+            }
+
+            var found = Markers.Sources(root).Where(file => Files.ReadAllText(file).Contains(handler.Type!, StringComparison.Ordinal))
+                .SelectMany(file => CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+                    .Where(type => type.Identifier.ValueText == handler.Type).SelectMany(type => type.Members.OfType<MethodDeclarationSyntax>())
+                    .Where(method => method.Identifier.ValueText == "TryHandleAsync").Select(method => (File: file, Method: method)))
+                .FirstOrDefault();
+            if (found.Method is null)
+            {
+                report.Notes.Add($"{handler.File}:{handler.Line.ToString(CultureInfo.InvariantCulture)}: {handler.Type} gets every module's exceptions in one host, before {string.Join(", ", unheard.Select(PlainPlaces))}; its TryHandleAsync is not in the solution's sources, so whether it leaves any to {(unheard.Count == 1 ? "it" : "them")} is not read");
+                continue;
+            }
+
+            if (!AnswersEverything(found.Method))
+            {
+                continue;
+            }
+
+            var line = found.Method.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            var file = Path.GetFullPath(found.File);
+            LeftOut.Add(new Card
+            {
+                Kind = Markers.JoinKind + "exception-handler",
+                Key = $"{Markers.JoinKind}exception-handler|{Relative(found.File)}: {handler.Type}",
+                Title = $"{handler.Type} answers every module's exceptions in one host, so {(unheard.Count == 1 ? "this never answers" : "these never answer")}: {string.Join("; ", unheard)}",
+                Why = "The exception handlers a process registers are asked first, whichever module's request failed, and this one returns true for each. In its own process it answered its service's exceptions only: another module's page that fails now shows this handler's answer, not its own.",
+                Choice = $"Make {handler.Type} return false for the requests that are not its modules' — by the endpoint of HttpContext.Features.Get<IExceptionHandlerFeature>(), say, before it writes the response —; then run join again.",
+                OwnersEdit = true,
+                Services = [with(global::System.StringComparer.Ordinal), .. joined.Where(module => Reach(Path.Combine(root, module.Project.Path))
+                    .Any(directory => file.StartsWith(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))).Select(module => module.Host.Service)],
+                Places = [new CardPlace { File = Relative(found.File), Line = line, Quote = Files.ReadAllLines(found.File)[line - 1].Trim() }],
+            });
+
+            // The handlers after it are in its marker: whether they answer everything is asked once they are heard.
+            return;
+        }
+
+        static string PlainPlaces(string text) => text.Replace("⟦", string.Empty, StringComparison.Ordinal).Replace("⟧", string.Empty, StringComparison.Ordinal);
+    }
+
+    /// <summary>Whether each return of a TryHandleAsync is true: a literal, or a ValueTask of it.</summary>
+    private static bool AnswersEverything(MethodDeclarationSyntax method)
+    {
+        static bool True(ExpressionSyntax? value) => value switch
+        {
+            LiteralExpressionSyntax literal => literal.IsKind(SyntaxKind.TrueLiteralExpression),
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "FromResult" }, ArgumentList.Arguments: [var given] } => True(given.Expression),
+            BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: [var given] } => True(given.Expression),
+            _ => false,
+        };
+
+        if (method.ExpressionBody is { } arrow)
+        {
+            return True(arrow.Expression);
+        }
+
+        var returns = method.Body?.DescendantNodes(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)).OfType<ReturnStatementSyntax>().ToList() ?? [];
+        return returns.Count > 0 && returns.All(item => True(item.Expression));
     }
 
     /// <summary>The statement of the host's program that names a path in quotes, itself or in a method of the solution's it calls.</summary>

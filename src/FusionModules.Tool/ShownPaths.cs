@@ -22,6 +22,7 @@ internal static partial class ShownPaths
 
         var solution = Path.GetFullPath(root);
         var repository = Markers.Base(solution);
+        var folder = ProcessFacts.Relative(repository, solution);
         return PathToken().Replace(text, match =>
         {
             var token = match.Value;
@@ -37,10 +38,13 @@ internal static partial class ShownPaths
             }
 
             // Not there (yet): a path with a folder is the solution's, as join and convert make theirs; a
-            // bare name — "the host's appsettings.json" — is a name, not a path.
+            // bare name — "the host's appsettings.json" — is a name, not a path. A marker's is from the repository's root,
+            // and starts with the solution's own folder: convert's new src/…/Module.cs was printed src/src/…
             if (full is null && token.Contains('/', StringComparison.Ordinal))
             {
-                full = Path.GetFullPath(Path.Combine(solution, token));
+                var fromRepository = folder is not ("" or ".") && token.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase) &&
+                                     !Directory.Exists(Path.Combine(solution, folder));
+                full = Path.GetFullPath(Path.Combine(fromRepository ? repository : solution, token));
             }
 
             return full is null ? token : Path.GetRelativePath(current, full).Replace('\\', '/');

@@ -37,6 +37,7 @@ internal static partial class Compatibility
         cards.AddRange(Routes(before, modules, view, files));
         cards.AddRange(EndpointNames(before, modules, view, files, reads));
         cards.AddRange(Tables(modules, view, root, files));
+        cards.AddRange(Stores(modules, view, files));
         if (UserSecrets(before, modules, view, root) is { } secrets)
         {
             cards.Add(secrets);

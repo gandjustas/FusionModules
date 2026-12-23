@@ -72,13 +72,23 @@ internal sealed partial class Joiner
 
             steps.Add($"Sdk {(razor ? "Microsoft.NET.Sdk.Razor" : "Microsoft.NET.Sdk")} with ASP.NET Core and the Web SDK's usings");
 
-            // The Web SDK's Content items — every .json, .config — are None items without it: a <Content Update> of one
-            // updates nothing then, and eShop's Setup\catalog.json, copied by convert's content-root edit, was not in
-            // the host's output (round 6, 1.4). Under wwwroot a file is Content of the Razor SDK still.
-            var retyped = edit.RetypeUpdates("Content", "None", update => !(razor && Regex.IsMatch(update, @"^wwwroot[\\/]", RegexOptions.IgnoreCase)));
+            // The Web SDK's Content items — every .json, .config — are None items of Microsoft.NET.Sdk: a <Content Update> of
+            // one updates nothing then, and eShop's Setup\catalog.json, copied by convert's content-root edit, was not in
+            // the host's output (round 6, 1.4). They are Content of the Razor SDK, as they were: a None update of one
+            // would update nothing there.
+            var retyped = razor ? [] : edit.RetypeUpdates("Content", "None");
             if (retyped.Count > 0)
             {
                 steps.Add($"<Content Update> of {string.Join(", ", retyped)} a <None Update>: without the Web SDK the file is a None item, and the copy to the output stays");
+            }
+
+            // Published with the host, the module's appsettings.json met the host's (NETSDK1152, the second case, 0.15), and
+            // join runs no `dotnet publish`. The Razor SDK publishes every .json; another project's goes where its build
+            // copies it. The host has their keys.
+            if (SettingsFiles(directory).Any() && (razor || retyped.Any(update => update.StartsWith("appsettings", StringComparison.OrdinalIgnoreCase))))
+            {
+                edit.AddUpdate(razor ? "Content" : "None", "appsettings*.json", ("CopyToPublishDirectory", "Never"));
+                steps.Add("its appsettings*.json not published: the host's are, with its keys");
             }
         }
 

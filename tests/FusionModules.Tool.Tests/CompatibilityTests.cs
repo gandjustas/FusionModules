@@ -539,6 +539,30 @@ public class CompatibilityTests
     }
 
     [Test]
+    public async Task TwoModulesMartenStores_AreAMarkerOfConverts_BeforeJoinStopsAtThem()
+    {
+        // The second case (0.15): convert said nothing of Catalog's and Basket's AddMarten, each with a database of its own;
+        // join stopped at them, a step later.
+        using var solution = new Solution();
+        solution.Write("Alpha/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddMarten(opts => opts.Connection(builder.Configuration.GetConnectionString(\"Alpha\")!)).UseLightweightSessions();\n");
+        solution.Write("Alpha/Repository.cs", "class Repository(IDocumentSession session)\n{\n}\n");
+        solution.Write("Beta/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddMarten(opts => opts.Connection(builder.Configuration.GetConnectionString(\"Beta\")!)).UseLightweightSessions();\n");
+
+        var card = solution.Find(solution.Inventory(new CollisionsInfo())).Single();
+
+        await Assert.That(card.Key).IsEqualTo("one-per-process|Marten.IDocumentStore");
+        await Assert.That(card.Title).IsEqualTo("IDocumentStore: Alpha and Beta each configure one with AddMarten, and one process has one");
+        await Assert.That(Settle.Unmade(card)).IsEqualTo(Settlement.Mark);
+        await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Alpha/Program.cs:2", "Beta/Program.cs:2", "Alpha/Repository.cs:1"]);
+
+        // A store of its own, as the marker says; or the same store, which the two services share already.
+        solution.Write("Beta/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddMartenStore<IBetaStore>(opts => opts.Connection(builder.Configuration.GetConnectionString(\"Beta\")!));\n");
+        await Assert.That(solution.Find(solution.Inventory(new CollisionsInfo()))).IsEmpty();
+        solution.Write("Beta/Program.cs", await File.ReadAllTextAsync(Path.Combine(solution.Root, "Alpha", "Program.cs")));
+        await Assert.That(solution.Find(solution.Inventory(new CollisionsInfo()))).IsEmpty();
+    }
+
+    [Test]
     public async Task TheLinesOfAFile_AreMappedThroughAnEdit()
     {
         string[] then = ["a", "b", "c", "d", "e"];

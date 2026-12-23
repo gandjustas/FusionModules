@@ -1611,7 +1611,8 @@ public class JoinProgramsTests
         string DoOf(string origin) => joiner.MoveDo(origin, joiner.HostOrigins.Values.Single(moved => moved.Origin == origin).Into);
 
         var ordering = DoOf("Ordering/Program.cs:9");
-        await Assert.That(ordering).Contains("into a new override of Configure in Module, Ordering/Module.cs:5");
+        // The second case (0.15): Module.Configure has an IApplicationBuilder, and UseApiServices(this WebApplication) does not compile there.
+        await Assert.That(ordering).IsEqualTo("Configure has no WebApplication, which UseApiServices takes: write the statements of UseApiServices (Ordering/DependencyInjection.cs:6) in the service's program, in place of its call at Ordering/Program.cs:9 — join puts each where it belongs —; then run join again.");
         await Assert.That(ordering).DoesNotContain("ahead of it").And.DoesNotContain("AddApiServices");
 
         var admin = DoOf("Admin/Program.cs:8");
@@ -2047,6 +2048,91 @@ public class JoinProgramsTests
         var asking = Joiner.Over(fixture.Root);
         asking.EntryAssemblyUses(fixture["Host/Host.csproj"], [Module("Ordering")]);
         await Assert.That(asking.LeftOut).IsEmpty();
+    }
+
+    private const string ApiErrors = "public class ApiErrors(ILogger<ApiErrors> logger) : IExceptionHandler\n{\n    public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken token)\n    {\n        Func<bool> unrelated = () => { return false; };\n        await context.Response.WriteAsJsonAsync(exception.Message, token);\n        return true;\n    }\n}\n";
+
+    private static List<Card> ExceptionHandlersOf(out List<string> notes, string host, params (string Path, string Content)[] files)
+    {
+        using var fixture = new Fixture([
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Program.cs", host),
+            ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\Blocks\\Blocks.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Shopping/Shopping.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Blocks/Blocks.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
+            .. files]);
+        var joiner = Joiner.Over(fixture.Root);
+        joiner.ExceptionHandlers(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Shopping")]);
+        notes = joiner.Report.Notes;
+        return joiner.LeftOut;
+    }
+
+    [Test]
+    public async Task AnExceptionHandlerThatAnswersEverything_BesideAnotherModulesErrorPage_IsAMarker()
+    {
+        // The second case (0.15): Catalog's CustomExceptionHandler answered the storefront's failing page with JSON where its
+        // /Error page was — "middleware order ✓", and "keep one" of the two UseExceptionHandler, which does not help.
+        const string Both = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddExceptionHandler<ApiErrors>();\nvar app = builder.Build();\napp.UseExceptionHandler(options => { });\nif (!app.Environment.IsDevelopment())\n{\n    app.UseExceptionHandler(\"/Error\");\n}\napp.Run();\n";
+
+        var card = ExceptionHandlersOf(out _, Both, ("Blocks/ApiErrors.cs", ApiErrors)).Single();
+
+        await Assert.That(card.Kind).IsEqualTo("join-exception-handler");
+        await Assert.That(card.Key).IsEqualTo("join-exception-handler|Blocks/ApiErrors.cs: ApiErrors");
+        await Assert.That(card.Title).IsEqualTo("ApiErrors answers every module's exceptions in one host, so this never answers: UseExceptionHandler(\"/Error\") at ⟦Host/Program.cs:7⟧");
+        await Assert.That($"{card.Places.Single().File}:{card.Places.Single().Line}").IsEqualTo("Blocks/ApiErrors.cs:3");
+        await Assert.That(card.Services).IsEquivalentTo(["Catalog"]);
+
+        // Registered in a module, and answered by an expression: the same.
+        var inModule = ExceptionHandlersOf(out _, Both.Replace("builder.Services.AddExceptionHandler<ApiErrors>();\n", string.Empty, StringComparison.Ordinal),
+            ("Catalog/Module.cs", "internal sealed class Module : ModuleBase\n{\n    public override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.Services.AddExceptionHandler<ApiErrors>();\n    }\n}\n"),
+            ("Blocks/ApiErrors.cs", "public class ApiErrors : IExceptionHandler\n{\n    public ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken token) => ValueTask.FromResult(true);\n}\n"));
+        await Assert.That(inModule.Single().Title).Contains("UseExceptionHandler(\"/Error\") at ⟦Host/Program.cs:6⟧");
+    }
+
+    [Test]
+    public async Task AnExceptionHandler_IsNoMarker_OnceItLeavesWhatIsNotItsOwn_OrIsAlone()
+    {
+        const string Both = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddExceptionHandler<ApiErrors>();\nvar app = builder.Build();\napp.UseExceptionHandler(\"/Error\");\napp.Run();\n";
+
+        // The marker's own instruction, done.
+        await Assert.That(ExceptionHandlersOf(out _, Both, ("Blocks/ApiErrors.cs", ApiErrors.Replace("        await ", "        if (context.Request.Path.StartsWithSegments(\"/shop\"))\n            return false;\n        await ", StringComparison.Ordinal)))).IsEmpty();
+
+        // No other answer: the handler's options, as every sample writes them.
+        await Assert.That(ExceptionHandlersOf(out _, Both.Replace("\"/Error\"", "options => { }", StringComparison.Ordinal), ("Blocks/ApiErrors.cs", ApiErrors))).IsEmpty();
+
+        // A package's handler: what it returns is not read, and that is said.
+        await Assert.That(ExceptionHandlersOf(out var notes, Both)).IsEmpty();
+        await Assert.That(notes.Single()).StartsWith("Host/Program.cs:2: ApiErrors gets every module's exceptions in one host, before UseExceptionHandler(\"/Error\") at Host/Program.cs:4; its TryHandleAsync is not in the solution's sources");
+    }
+
+    [Test]
+    public async Task ASecondExceptionHandler_AfterOneThatAnswersEverything_IsInItsMarker()
+    {
+        var card = ExceptionHandlersOf(out _, "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddExceptionHandler<ApiErrors>();\nbuilder.Services.AddExceptionHandler<ShopErrors>();\nvar app = builder.Build();\napp.UseExceptionHandler(options => { });\napp.Run();\n",
+            ("Blocks/ApiErrors.cs", ApiErrors), ("Shopping/ShopErrors.cs", ApiErrors.Replace("ApiErrors", "ShopErrors", StringComparison.Ordinal))).Single();
+
+        await Assert.That(card.Key).EndsWith(": ApiErrors");
+        await Assert.That(card.Title).EndsWith("so this never answers: ShopErrors, registered at ⟦Host/Program.cs:3⟧");
+    }
+
+    [Test]
+    public async Task AReadOfASetting_InAModulesMethodAndInTheHost_IsNotMadeTwice()
+    {
+        // The second case (0.15): Ordering's AddInfrastructureServices reads the connection string the host's health check reads too —
+        // a join-twice marker, "what it registers is registered twice".
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Ordering/Module.cs", "using FusionModules;\n\nnamespace Ordering;\n\ninternal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n    }\n}\n"),
+            ("Ordering/DependencyInjection.cs", "namespace Ordering;\n\npublic static class DependencyInjection\n{\n    internal static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)\n    {\n        var connectionString = configuration.GetConnectionString(\"Database\");\n        services.AddScoped<Orders>();\n        services.AddMemoryCache();\n        return services;\n    }\n}\n"),
+            ("Ordering/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddInfrastructure(builder.Configuration);\nvar app = builder.Build();\napp.Run();\n"),
+            ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddHealthChecks().AddSqlServer(builder.Configuration.GetConnectionString(\"Database\"));\nbuilder.Services.AddMemoryCache();\nvar app = builder.Build();\napp.Run();\n"));
+
+        var joiner = Joiner.Over(fixture.Root);
+        Run(fixture, step => { joiner = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Ordering"), Module("Basket")]); });
+
+        await Assert.That(joiner.LeftOut).DoesNotContain(card => card.Key.Contains("GetConnectionString", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Notes).DoesNotContain(note => note.Contains("GetConnectionString(\"Database\") in AddInfrastructure", StringComparison.Ordinal));
     }
 
     [Test]

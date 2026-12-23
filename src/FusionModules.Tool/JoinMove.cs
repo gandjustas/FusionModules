@@ -1157,7 +1157,9 @@ internal sealed partial class Joiner
                 }
 
                 string Where(string origin) => inModules.Contains(origin) ? $"{origin}, in the module's Configure" : origin;
-                report.Notes.Add($"{group.Key} runs twice in the host — {string.Join(", ", places.Select(found => found.Via is null ? $"at {Where(found.Origin)}" : $"in the method at {found.Via}, called at {Where(found.Origin)}"))}: once in one process, as each service ran it once; keep one");
+                report.Notes.Add($"{group.Key} runs twice in the host — {string.Join(", ", places.Select(found => found.Via is null ? $"at {Where(found.Origin)}" : $"in the method at {found.Via}, called at {Where(found.Origin)}"))}: {(group.Key == "UseExceptionHandler"
+                    ? "the last of them in the pipeline gets an exception first, and what it answers the others never see; keep the ones that answer for requests of their own"
+                    : "once in one process, as each service ran it once; keep one")}");
             }
         }
 
@@ -1771,6 +1773,10 @@ internal sealed partial class Joiner
     [GeneratedRegex(@"\.AddAuthentication\(\s*(?:(?<scheme>(?![^()]*=>)[^()\s,][^(),]*?)\s*\)|[^)]*?DefaultScheme\s*=\s*(?<scheme>[^;,}()\r\n]+(?:\([^()]*\))?))")]
     private static partial Regex DefaultScheme();
 
+    /// <summary>A call that reads a value and registers nothing, by its name: GetConnectionString, GetSection, Get&lt;T&gt;, IsDevelopment.</summary>
+    [GeneratedRegex("^(Get|Is)(?![a-z])")]
+    private static partial Regex Reads();
+
     /// <summary>
     /// A package's call in a service's own method that join moved into its module, which the host's
     /// program makes too: two programs' one call join made one, this one it cannot take out of the
@@ -1826,7 +1832,9 @@ internal sealed partial class Joiner
                         // A method of the solution's own the host's program calls too: by its name, its arguments each
                         // program's spelling of the same configuration (progcoder 20–21: AddSwaggerServices in eight
                         // modules' AddApiServices and in the host's program, SwaggerDoc("v1") nine times, silent).
-                        if (call.Expression is not MemberAccessExpressionSyntax access || access.Name.Identifier.ValueText == name ||
+                        // So is a read anywhere — var connection = configuration.GetConnectionString("Database"), IsDevelopment() —:
+                        // it registers nothing, and made twice it is no different (run-aspnetcore's Ordering, the second case).
+                        if (call.Expression is not MemberAccessExpressionSyntax access || access.Name.Identifier.ValueText == name || Reads().IsMatch(access.Name.Identifier.ValueText) ||
                             call.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } || call.Ancestors().Any(node => node is ArgumentSyntax) ||
                             !(own.ContainsKey(access.Name.Identifier.ValueText)
                                 ? madeByName.TryGetValue(access.Name.ToString(), out var hostCall)

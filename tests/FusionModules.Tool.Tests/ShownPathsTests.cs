@@ -31,6 +31,10 @@ public class ShownPathsTests
         await Assert.That(ShownPaths.Line(Problem, solution, solution)).IsEqualTo(Problem);
         await Assert.That(ShownPaths.Line(Marker, solution, solution)).IsEqualTo("Services/Basket/Program.cs:3 join-twice — AddCarter()");
 
+        // The second case (0.15): a marker in a file convert only makes, not on disk yet, was src/src/Services/Basket/Module.cs.
+        await Assert.That(ShownPaths.Line("src/Services/Basket/Module.cs:9 route-collision", solution, repository)).IsEqualTo("src/Services/Basket/Module.cs:9 route-collision");
+        await Assert.That(ShownPaths.Line("Services/Basket/Module.cs:9", solution, repository)).IsEqualTo("src/Services/Basket/Module.cs:9");
+
         // From a folder of the solution's.
         await Assert.That(ShownPaths.Line("Services/Basket/Program.cs(3,1)", solution, Path.Combine(solution, "Services"))).IsEqualTo("Basket/Program.cs(3,1)");
     }

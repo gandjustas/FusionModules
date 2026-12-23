@@ -77,7 +77,7 @@ internal static partial class Markers
 
         // A place in the title by its line before the markers go in (Markers.LineToken): its line once they are in.
         var title = Regex.Replace(card.Title, @"⟦(?<file>[^⟧]+):(?<line>\d+)⟧", match =>
-            $"{match.Groups["file"].Value}:{line(match.Groups["file"].Value, int.Parse(match.Groups["line"].Value, CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)}");
+            $"{Shown(match.Groups["file"].Value)}:{line(match.Groups["file"].Value, int.Parse(match.Groups["line"].Value, CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)}");
         var lines = new List<string> { $"{Tag}{card.Kind}): {Sentence(title)}" };
         lines.AddRange(Wrap(card.Why));
         if (card.Choice is { } choice)

@@ -71,6 +71,7 @@ What was verified:
   ? data and migrations — not verified: no database is opened: data is not moved, migrations are not run
   ? message brokers — not verified: no message is sent or received
   ? configuration per environment — not verified: the host is probed in one environment, with its settings as they are
+  ? publishing — not verified: the host is built and started from its build's output: run dotnet publish on it
   ? deployment files — not verified: compose, Dockerfiles, Kubernetes manifests and gateways are named, not run
 Structural verification passed; your command passed.
 ```
@@ -433,7 +434,12 @@ join writes MODULE-JOIN comments of its own kinds:
   solution's own that keys a registry by `typeof(T).Name` (an event bus's `AddSubscription<T, THandler>`): one
   process holds one type of a name, and what the other modules registered for theirs is never
   called;
-- `join-twice` — a call the host's program makes too, in a method join moved into a module;
+- `join-twice` — a call the host's program makes too, in a method join moved into a module. A read
+  of a value (`GetConnectionString`, `IsDevelopment`) registers nothing and is no marker;
+- `join-exception-handler` — an `IExceptionHandler` that returns true for every exception, beside
+  another answer: `UseExceptionHandler("/Error")`, or a handler registered after it. One process
+  asks its handlers first, so another module's failing page would show this handler's answer. It
+  goes once the handler returns false for requests that are not its modules';
 - `join-entry-assembly` — `Assembly.GetEntryAssembly()` in code a module reaches: in one host it is
   the host's assembly, and a type or a resource of the module's is not found in it. One compared
   with a name (`GetEntryAssembly()?.GetName().Name == "GetDocument.Insider"`) asks which process

@@ -17,10 +17,15 @@ internal sealed class Snapshot
     public SnapshotLibraries? Libraries { get; init; }
 
     /// <summary>The level's names in the cycles, as sets.</summary>
-    public List<List<string>> Cycles => CyclesOf(Modules, Links.Keys);
+    public List<List<string>> Cycles => CyclesOf(Modules, CycleKeys);
 
     /// <summary>The dependencies inside a cycle: from and to in one strongly connected component.</summary>
-    public HashSet<(string From, string To)> CyclicLinks => CyclicOf(Modules, Links.Keys);
+    public HashSet<(string From, string To)> CyclicLinks => CyclicOf(Modules, CycleKeys);
+
+    /// <summary>The dependencies a cycle may be of, where they are not all: what a generator alone wrote is in none.</summary>
+    public HashSet<(string From, string To)>? Authored { get; init; }
+
+    private IEnumerable<(string From, string To)> CycleKeys => Authored ?? (IEnumerable<(string From, string To)>)Links.Keys;
 
     /// <summary>The level asked for: projects, folders (the first folder level), or a level's own name.</summary>
     public static (string Name, List<int> Modules) LevelOf(Analysis analysis, string level)
@@ -78,6 +83,7 @@ internal sealed class Snapshot
             Modules = [.. modules.Select(Name).Order(StringComparer.Ordinal)],
             Links = links.ToDictionary(l => (Name(l.Key.From), Name(l.Key.To)), l => l.Value),
             Places = places,
+            Authored = [.. forest.Authored(links).Keys.Select(l => (Name(l.From), Name(l.To)))],
             Measures = new CheckMeasures
             {
                 Modules = modules.Count,

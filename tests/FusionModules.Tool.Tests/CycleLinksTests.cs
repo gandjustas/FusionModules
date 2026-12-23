@@ -112,6 +112,34 @@ public class CycleLinksTests
     ]);
 
     [Test]
+    public async Task WhatAGeneratorWrote_IsInNoCycle_AndNoLinkToItIsToBeCut()
+    {
+        // The second case (0.15): Refit writes the client of Services/IBasket into obj — "take out Shopping.Web/Services →
+        // Shopping.Web/obj". The same two files by hand are a cycle.
+        static Analysis Clients(string client) => Code.Analyze(
+        [
+            Code.Program("Shop", [],
+                ("Program.cs", "return;"),
+                ("Pages/Cart.cs", "using Microsoft.AspNetCore.Mvc;\n\npublic class Cart : ControllerBase\n{\n    public int Go() => Basket.Load();\n}\n"),
+                ("Services/Basket.cs", "public static class Basket\n{\n    public static int Load() => Client.Send();\n\n    public static int Retry() => 1;\n}\n"),
+                (client, "public static class Client\n{\n    public static int Send() => Basket.Retry();\n}\n")),
+        ]);
+
+        foreach (var (client, cyclic) in new[] { ("obj/generated/Client.g.cs", false), ("Clients/Client.cs", true) })
+        {
+            var analysis = Clients(client);
+            var document = Evaluate.Report(analysis, new EvaluateOptions());
+            var folders = document.Levels.First(l => l.Level.StartsWith("folders", StringComparison.Ordinal));
+
+            await Assert.That(folders.Profile.Cycles).IsEqualTo(cyclic ? 1 : 0).Because(client);
+            await Assert.That(folders.CycleLinks is not null).IsEqualTo(cyclic).Because(client);
+            await Assert.That(document.Cut.KeptWhole.Count).IsEqualTo(cyclic ? 1 : 0).Because(client);
+            await Assert.That(document.Summary!.Findings.Any(f => f.Kind == "folder-cycle")).IsEqualTo(cyclic).Because(client);
+            await Assert.That(FusionModules.Tool.Check.Snapshot.Of(analysis, "folders", null).Cycles.Count).IsEqualTo(cyclic ? 1 : 0).Because(client);
+        }
+    }
+
+    [Test]
     public async Task ANodeKeptWholeForACycle_SaysTheLinksThatHoldItAndWhereTheyAreMade()
     {
         var document = Evaluate.Report(Cycle(), new EvaluateOptions());
