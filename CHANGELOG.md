@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.15.0 — 2026-12-23
+
 ### Added
 
 - topology: `--modules <module>...` says what a list of modules lacks — a module whose types one uses, a
