@@ -34,6 +34,8 @@ Two checks of the module list come before these, and are not configured here eit
 did not run (see [MOD0012](rules/MOD0012.md)). And a module that uses another module's types needs that
 module activated: the compiler emits a reference only for an assembly whose types are used, so a
 module's references are exactly the modules it depends on, and a missing one fails startup naming both.
+What it needs through a contract is not checked at startup: [topology --modules](topology.md) finds it in
+the code.
 
 ## Turning the runtime checks off
 

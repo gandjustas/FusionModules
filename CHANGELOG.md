@@ -11,6 +11,20 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Added
+
+- topology: `--modules <module>...` says what a list of modules lacks — a module whose types one uses, a
+  service, an entity that only a module left out gives — with the place, and the smallest list that lacks
+  nothing, as `HOSTINGSTARTUPASSEMBLIES` takes it. Exit code 2 when something is missing. Without names, the
+  smallest list of each module ([docs/topology.md](docs/topology.md)).
+- evaluate: a service a module can do without (`GetService<T>()`, `IEnumerable<T>`, a parameter with a
+  default) is marked optional; `optional` in the JSON.
+
+### Fixed
+
+- evaluate: "Checked at startup" is yes only where the module's own project uses the other module's types.
+  It was yes for any reference, a library's or an unused one too, which the runtime does not check.
+
 ## 0.14.0 — 2026-12-23
 
 The tools take the modules from the code: a project with a `ModuleBase` and the libraries only it uses.

@@ -229,12 +229,17 @@ in `boundaries.json`, or was measured project by project.
 No strict mode and no list of allowed dependencies: a rule is worth having where something breaks
 without it, and a new dependency through a contract breaks nothing; it is visible in the pull request.
 
-Next: `topology` says what a chosen set of modules lacks, and the smallest set each module starts with.
-
 Open, to be decided by what the redo and users show: C# attributes or a fluent API for boundaries;
 accepting a finding in the code; decisions tied to Roslyn symbols instead of report lines; the same
 findings in the IDE; writes to another module's data and shared static state, which need rules with few
 false alarms.
+
+## 0.15 — which modules a deployment needs
+
+| Item | Done when |
+|---|---|
+| **What a list of modules lacks**, with the place in the code and the list that lacks nothing. | `topology --modules A B`, exit code 2 when it lacks something (done) |
+| **The smallest list each module works in.** | `topology --modules` (done) |
 
 ## The redo — eShop migrated again with the tools
 

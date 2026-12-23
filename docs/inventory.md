@@ -48,6 +48,9 @@ dotnet modules topology before.json orders catalog
 It lists what would clash: routes, service registrations, settings, endpoint names, databases. Exit
 code 2: the host would not start.
 
+For modules that share a host already, [topology --modules](topology.md) says which of them a
+deployment needs.
+
 ## Main options
 
 | Option | |

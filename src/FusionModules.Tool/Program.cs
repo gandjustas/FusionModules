@@ -83,7 +83,14 @@ internal sealed record ProbeTarget(string Assembly, string? ContentRoot);
 internal sealed record CompareOptions(string Before, string After, string? Host, List<string> Services);
 
 /// <summary><c>dotnet modules topology</c>: the hosts of one inventory as one host.</summary>
-internal sealed record TopologyOptions(string Inventory, List<string> Hosts, bool Pairs, string? Output = null);
+internal sealed record TopologyOptions(string Inventory, List<string> Hosts, bool Pairs, string? Output = null)
+{
+    /// <summary>--modules: the set asked about, empty for a report of each module; null for a preview of the hosts.</summary>
+    public List<string>? Modules { get; init; }
+
+    /// <summary>For --modules: the code and the inventory it is read from, as evaluate takes them.</summary>
+    public EvaluateOptions Analysis { get; init; } = new();
+}
 
 internal static class Program
 {
@@ -91,6 +98,7 @@ internal static class Program
         Usage: dotnet modules inventory [path] [options]
                dotnet modules compare <before.json> <after.json> [--merged <host> <service>...]
                dotnet modules topology <inventory.json> [<service>...] [--pairs] [-o <file.json>]
+               dotnet modules topology [path | inventory.json] --modules [<module>...] [options]
                dotnet modules evaluate [path] [options]
                dotnet modules modularize [path] [options]
                dotnet modules baseline create [path] [options]
@@ -213,6 +221,13 @@ internal static class Program
           --pairs                  One line per pair of hosts instead: which ones merge cleanly.
           -o, --output <file>      Also write the same as JSON to this file; what is printed and the
                                    exit code stay as they are.
+          --modules [<module>...]  For a solution whose modules are there already: what this set of them
+                                   lacks — a module whose types one uses, a service, an entity that only a
+                                   module left out gives — and the smallest set that lacks nothing, as
+                                   HOSTINGSTARTUPASSEMBLIES takes it. No name: the smallest set of each
+                                   module. Reads the source as evaluate does and takes its input and
+                                   inventory options (--no-inventory, --inventory, --include, …). Exit
+                                   code 2 when the set lacks something.
 
         evaluate: how coupled and how cohesive the code is as it is laid out now — by project, folder,
         file and type, along the calls that run from where requests, messages and timers come in — and
@@ -799,6 +814,22 @@ internal static class Program
 
     private static async Task<int> TopologyAsync(TopologyOptions options)
     {
+        if (options.Modules is { } modules)
+        {
+            var (log, verbose) = Logs(options.Analysis);
+            var sets = ModuleSets.Of(await Analyzer.RunAsync(options.Analysis, log, verbose), modules);
+            ModuleSets.Write(Console.Out, sets);
+            if (options.Output is not null)
+            {
+                sets.Inventory = options.Analysis.InventoryFile is { } file ? Path.GetFullPath(file) : null;
+                var output = Path.GetFullPath(options.Output);
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                await File.WriteAllTextAsync(output, sets.Serialize());
+            }
+
+            return sets.Lacks ? 2 : 0;
+        }
+
         var inventory = await ReadAsync(options.Inventory);
         if (options.Pairs)
         {
@@ -919,6 +950,11 @@ internal static class Program
 
     internal static TopologyOptions ParseTopology(string[] args)
     {
+        if (args.Contains("--modules"))
+        {
+            return ParseTopologyOfModules(args);
+        }
+
         var (names, flags) = Split(args, "--pairs", "-o", "--output");
         if (flags.ContainsKey("-o") && flags.ContainsKey("--output"))
         {
@@ -932,6 +968,46 @@ internal static class Program
         }
 
         return new TopologyOptions(names[0], names[1..], flags.ContainsKey("--pairs"), output?[0]);
+    }
+
+    /// <summary>topology --modules: the names up to the next option, separated by spaces, commas or, as in HOSTINGSTARTUPASSEMBLIES, semicolons; the rest is evaluate's input.</summary>
+    private static TopologyOptions ParseTopologyOfModules(string[] args)
+    {
+        var modules = new List<string>();
+        var rest = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--modules":
+                    while (i + 1 < args.Length && !args[i + 1].StartsWith('-'))
+                    {
+                        modules.AddRange(args[++i].Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                    }
+
+                    break;
+                case "--pairs":
+                    throw new UsageException("--pairs compares hosts, and --modules chooses modules: topology takes one of them.");
+                case "--objective" or "--detail" or "--label" or "--compare" or "--boundaries" or "--underused-below" or "--format" or "--include-tests":
+                    throw new UsageException($"{args[i]} is evaluate's: topology --modules does not take it.");
+                default: rest.Add(args[i]); break;
+            }
+        }
+
+        var analysis = ParseEvaluate([.. rest]);
+        if (analysis.Inventory.Path is { } path && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            // The inventory by its place, as topology takes it without --modules.
+            if (analysis.InventoryFile is not null || analysis.NoInventory)
+            {
+                throw new UsageException("topology --modules takes one inventory, or none with --no-inventory.");
+            }
+
+            analysis.InventoryFile = path;
+            analysis.Inventory.Path = new InventoryOptions().Path;
+        }
+
+        return new TopologyOptions(analysis.InventoryFile ?? "", [], Pairs: false, analysis.Output) { Modules = modules, Analysis = analysis };
     }
 
     /// <summary>The arguments before the first flag, and each flag's own: the arguments up to the next flag.</summary>

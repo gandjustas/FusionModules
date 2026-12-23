@@ -47,6 +47,7 @@ With two or more projects that have a `ModuleBase`, the report starts with them:
   dangerous for a module's data or rules: [why](check.md#when-a-library-gets-another-user).
 - **What each needs of another**: a service another module registers, an entity another module
   configures. A deployment without that other module fails, sometimes only at the first request.
+  [topology --modules](topology.md) checks a list of modules for that.
 
 ```text
 | Module | Needs    | Kind    | Given by | Checked at startup | Where                              |

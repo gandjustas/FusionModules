@@ -382,9 +382,12 @@ library does not make the modules look less coupled.
 
 **What a module needs of another**: a service it takes that only another module implements, and an
 entity it queries (`Set<T>()`, a `DbSet`) that another module configures. Every module that gives it is
-listed. *Checked at startup* is yes where the module references the one that gives it: a host that calls
-`ValidateModules()` then fails at once without it. Where it does not, the failure comes when the service
-is resolved or the query runs. With an inventory the table also says when no host registers the service.
+listed. *Checked at startup* is yes where the module's own project uses the types of the one that gives
+it: the module then does not start without it. A project reference that nothing uses, and a use from a
+library of the module, are not checked, and the failure comes when the service is resolved or the query
+runs. A service the module can do without (`GetService<T>()`, `IEnumerable<T>`, a parameter with a
+default) is marked *optional*. With an inventory the table also says when no host registers the service.
+[`topology --modules`](../topology.md) says what a chosen list of modules lacks.
 These are facts of the code: `check` does not fail on them.
 
 ## The radius of a change and the use of the references

@@ -669,6 +669,9 @@ it was; an entity type only the host has is a note.
 
 ## Previewing a topology
 
+For services that do not share a host yet. What a deployment of a modular host lacks is
+[`topology --modules`](../topology.md).
+
 ```bash
 dotnet modules topology inventory.json                           # every host of the inventory
 dotnet modules topology inventory.json catalog-api ordering-api  # these, as one host

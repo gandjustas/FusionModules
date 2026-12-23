@@ -38,6 +38,9 @@ internal sealed class ModuleComposition
     /// <summary>The modules a module references, itself or through its libraries: what the runtime activates it with.</summary>
     public required List<(string From, string To)> References { get; init; }
 
+    /// <summary>The programs that reference modules, and may themselves be one: each host with the modules it can run.</summary>
+    public required SortedDictionary<string, List<string>> Hosts { get; init; }
+
     /// <summary>The project each reference a consumer reaches a library by is written in: (consumer, library) to the project files that name the library.</summary>
     public required Dictionary<(string Consumer, string Library), List<string>> Through { get; init; }
 
@@ -105,7 +108,7 @@ internal sealed class ModuleComposition
         // user of what it opens. Neither is a client: it runs elsewhere.
         var clients = inventory.Projects.Where(p => Analyzer.KindOf(inventory, p) == "client").Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var withEntries = graph.Nodes.Where(n => n.Entry is not (null or "main")).Select(n => n.Project).ToHashSet(StringComparer.Ordinal);
-        var hosts = graph.Mains.Keys.Where(p => !isRoot.Contains(p) && !clients.Contains(p) && (withEntries.Contains(p) || Loads(direct, p, isRoot)))
+        var hosts = graph.Mains.Keys.Where(p => !isRoot.Contains(p) && !clients.Contains(p) && (withEntries.Contains(p) || Loaded(direct, p, isRoot).Count > 0))
             .Order(StringComparer.Ordinal).ToList();
         foreach (var host in hosts)
         {
@@ -128,27 +131,32 @@ internal sealed class ModuleComposition
                 isRoot.Contains(project) || hosts.Contains(project) ? [] : by);
         }
 
-        return new ModuleComposition { Modules = roots, Projects = projects, References = references, Through = through };
+        var running = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var program in graph.Mains.Keys.Where(p => !clients.Contains(p)))
+        {
+            if (Loaded(direct, program, isRoot) is { Count: > 0 } loaded)
+            {
+                running[program] = loaded;
+            }
+        }
+
+        return new ModuleComposition { Modules = roots, Projects = projects, References = references, Hosts = running, Through = through };
     }
 
-    private static bool Loads(Dictionary<string, List<string>> direct, string program, HashSet<string> roots)
+    /// <summary>The modules a program can run: all it references, those behind other modules too, itself left out.</summary>
+    private static List<string> Loaded(Dictionary<string, List<string>> direct, string program, HashSet<string> roots)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var stack = new Stack<string>([program]);
         while (stack.TryPop(out var project))
         {
-            if (roots.Contains(project))
-            {
-                return true;
-            }
-
             if (seen.Add(project))
             {
                 (direct.GetValueOrDefault(project) ?? []).ForEach(stack.Push);
             }
         }
 
-        return false;
+        return [.. seen.Where(p => p != program && roots.Contains(p)).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>The module a project is part of; null for a shared library, a host's and what is outside.</summary>

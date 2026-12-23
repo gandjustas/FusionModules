@@ -32,7 +32,7 @@ internal sealed class ComposedModule
     /// <summary>The shared libraries it references, with the links to each: apart from those to modules, so that code moved to a shared library does not read as fewer dependencies.</summary>
     public List<LibraryUse> Shared { get; set; } = [];
 
-    /// <summary>The modules it references: the runtime wants them activated with it.</summary>
+    /// <summary>The modules it references, itself or through a library of its own.</summary>
     public List<string> References { get; set; } = [];
 
     /// <summary>The links of its code to other modules' code.</summary>
@@ -93,14 +93,21 @@ internal sealed class ModuleNeed
     /// <summary>The modules that give it: any one of them will do when there are several.</summary>
     public List<string> ProvidedBy { get; set; } = [];
 
-    /// <summary>The module references one of them: a host that validates its modules does not start without it. Otherwise nothing checks that it is there.</summary>
+    /// <summary>The module does not start without one of them: its project uses that one's types, or those of a module that does. Otherwise nothing checks that it is there.</summary>
     public bool Referenced { get; set; }
+
+    /// <summary>For a service: the module does without it — it takes it by GetService, as an IEnumerable or by a parameter with a default, and in no other way.</summary>
+    public bool? Optional { get; set; }
 
     /// <summary>For a service: whether a host of the inventory had it registered. Absent without a probed host: the source alone says who implements it, not who registers it.</summary>
     public bool? Registered { get; set; }
 
     /// <summary>Where the module uses it, at most five: Project/File.cs:line.</summary>
     public List<string> Places { get; set; } = [];
+
+    /// <summary>The project the use is in, where the need is of no module (<see cref="ModulesMeasure.HostNeeds"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Consumer { get; set; } = "";
 }
 
 internal sealed class ModuleOffer
@@ -156,7 +163,7 @@ internal static class ModulesMeasure
         }
 
         var places = toModules.Count == 0 ? [] : CycleLinks.Places(graph, analysis.Reach, node => moduleOf[node]);
-        var needs = Needs(analysis, composition, moduleOf);
+        var needs = Needs(analysis, composition);
         for (var module = 0; module < names.Count; module++)
         {
             var name = names[module];
@@ -190,18 +197,32 @@ internal static class ModulesMeasure
     /// <c>DbSet&lt;E&gt;</c> property and that only other modules configure. Both compile, and fail when the module that gives them is
     /// left out: the service when it is resolved, the entity at the query.
     /// </summary>
-    private static Dictionary<string, List<ModuleNeed>> Needs(Analysis analysis, ModuleComposition composition, int[] moduleOf)
+    public static Dictionary<string, List<ModuleNeed>> Needs(Analysis analysis, ModuleComposition composition) =>
+        Needs(analysis, composition, composition.Modules, composition.Assign(analysis.Graph));
+
+    /// <summary>What the hosts' own code, and that of the libraries only they use, takes and only modules give: by project.</summary>
+    public static Dictionary<string, List<ModuleNeed>> HostNeeds(Analysis analysis, ModuleComposition composition)
+    {
+        var projects = composition.Projects.Values.Where(p => p.Role == ProjectRole.Host).Select(p => p.Name).ToList();
+        var index = projects.Select((name, i) => (name, i)).ToDictionary(x => x.name, x => x.i, StringComparer.Ordinal);
+        return Needs(analysis, composition, projects, [.. analysis.Graph.Nodes.Select(n => index.GetValueOrDefault(n.Project, -1))]);
+    }
+
+    /// <param name="consumers">Whose needs: the modules, or the hosts' projects.</param>
+    /// <param name="consumerOf">The consumer of each node, −1 for none.</param>
+    private static Dictionary<string, List<ModuleNeed>> Needs(Analysis analysis, ModuleComposition composition, List<string> consumers, int[] consumerOf)
     {
         var graph = analysis.Graph;
         var reached = analysis.Reach.Reached;
         var names = composition.Modules;
+        var moduleOf = composition.Assign(graph);
         var found = new Dictionary<(int Module, string Kind, int Type), (SortedSet<string> By, List<(int Weight, string Place)> Places)>();
 
         // Everyone who gives it, and none but modules other than this one: a host, a shared library or the module itself is always there with it.
         void Need(int from, string kind, int type, IReadOnlyCollection<int> givers, int weight, IEnumerable<int> lines)
         {
-            var module = moduleOf[from];
-            if (module < 0 || !reached[from] || givers.Count == 0 || givers.Any(giver => moduleOf[giver] == module || (moduleOf[giver] < 0 && !IsOutside(giver))))
+            var module = consumerOf[from];
+            if (module < 0 || !reached[from] || givers.Count == 0 || givers.Any(giver => consumerOf[giver] == module || (moduleOf[giver] < 0 && !IsOutside(giver))))
             {
                 return;
             }
@@ -258,28 +279,52 @@ internal static class ModulesMeasure
 
         // What the hosts of the inventory had registered, a factory's too: the walk keeps only what names its implementation.
         var registered = analysis.Inventory.Hosts.SelectMany(h => h.Runtime?.Services ?? []).Select(s => CodeGraph.Normalize(s.ServiceType)).ToHashSet(StringComparer.Ordinal);
-        return found.GroupBy(f => names[f.Key.Module], StringComparer.Ordinal).ToDictionary(
+        var startsWith = StartsWith(graph, composition);
+        var sources = analysis.Sources.ToLookup(s => s.Name, StringComparer.Ordinal);
+        bool Optional(string consumer, int type) =>
+            OptionalServices.Only((names.Contains(consumer) ? composition.ProjectsOf(consumer) : [consumer]).SelectMany(p => sources[p]), graph[type]);
+
+        return found.GroupBy(f => consumers[f.Key.Module], StringComparer.Ordinal).ToDictionary(
             g => g.Key,
             g => g.OrderBy(f => f.Key.Kind, StringComparer.Ordinal).ThenBy(f => graph[f.Key.Type].Name, StringComparer.Ordinal).Select(f => new ModuleNeed
             {
                 Kind = f.Key.Kind,
                 Name = graph[f.Key.Type].Name,
                 ProvidedBy = [.. f.Value.By],
-                Referenced = f.Value.By.Overlaps(Behind(composition, names[f.Key.Module])),
+                Referenced = f.Value.By.Overlaps(Behind(startsWith, consumers[f.Key.Module])),
+                Optional = f.Key.Kind == "service" && Optional(consumers[f.Key.Module], f.Key.Type) ? true : null,
+                Consumer = g.Key,
                 Registered = f.Key.Kind != "service" || registered.Count == 0 ? null : registered.Contains(CodeGraph.Normalize(graph[f.Key.Type].Name)),
                 Places = [.. f.Value.Places.OrderByDescending(p => p.Weight).ThenBy(p => p.Place, StringComparer.Ordinal).Select(p => p.Place).Distinct(StringComparer.Ordinal).Take(MostPlaces)],
             }).ToList(),
             StringComparer.Ordinal);
     }
 
-    /// <summary>The modules a module references, and those they do: the host wants each of them activated.</summary>
-    private static HashSet<string> Behind(ModuleComposition composition, string module)
+    /// <summary>
+    /// The modules a module does not start without: those whose types its own project uses. The runtime reads the module's assembly
+    /// references (<c>ModuleBase.ValidateReferences</c>), and the compiler writes one for an assembly the code names, and for no other: a
+    /// project reference nothing uses, and a use from a library of the module, are checked by nobody.
+    /// </summary>
+    public static Dictionary<(string From, string To), List<string>> StartsWith(CodeGraph graph, ModuleComposition composition)
+    {
+        var roots = composition.Modules.ToHashSet(StringComparer.Ordinal);
+        return graph.Links
+            .Where(l => graph[l.Key.From].Project != graph[l.Key.To].Project && roots.Contains(graph[l.Key.From].Project) && roots.Contains(graph[l.Key.To].Project))
+            .GroupBy(l => (graph[l.Key.From].Project, graph[l.Key.To].Project))
+            .ToDictionary(
+                g => g.Key,
+                g => g.SelectMany(l => (graph.Sites.GetValueOrDefault(l.Key) ?? []).Where(line => line > 0).Select(line => (l.Value, Place: CycleLinks.Place(graph, l.Key.From, line))))
+                    .OrderByDescending(p => p.Value).ThenBy(p => p.Place, StringComparer.Ordinal).Select(p => p.Place).Distinct(StringComparer.Ordinal).Take(MostPlaces).ToList());
+    }
+
+    /// <summary>The modules a module does not start without, and those they do not.</summary>
+    private static HashSet<string> Behind(Dictionary<(string From, string To), List<string>> startsWith, string module)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var stack = new Stack<string>([module]);
         while (stack.TryPop(out var next))
         {
-            foreach (var (_, to) in composition.References.Where(r => r.From == next && seen.Add(r.To)))
+            foreach (var (_, to) in startsWith.Keys.Where(r => r.From == next && seen.Add(r.To)))
             {
                 stack.Push(to);
             }
@@ -302,7 +347,6 @@ internal static class ModulesMeasure
         writer.WriteLine("|---|---:|---|---|---|");
         foreach (var module in modules.Modules)
         {
-            // A module referenced and not used is activated with this one all the same.
             var uses = module.Uses.Select(u => $"{u.Module} ({Links(u.Links)})").Concat(module.References.Where(r => module.Uses.All(u => u.Module != r)).Select(r => $"{r} (0)"));
             writer.WriteLine($"| {Format.Cell(module.Name)} | {module.Types} | {List(module.Libraries)} | {List(module.Shared.Select(s => $"{s.Library} ({Links(s.Links)})"))} | {List(uses)} |");
         }
@@ -328,14 +372,14 @@ internal static class ModulesMeasure
         writer.WriteLine();
         writer.WriteLine("### What a module needs of another");
         writer.WriteLine();
-        writer.WriteLine("A deployment that leaves out the module that gives it has a module that does not work: a service fails when it is resolved, an entity at the query. Where the module references the other, a host that validates its modules says so at startup; where it does not, nothing does.");
+        writer.WriteLine("A deployment that leaves out the module that gives it has a module that does not work: a service fails when it is resolved, an entity at the query. Where the module's own project uses the other's types, the module says so at startup; where it does not, nothing does. `dotnet modules topology --modules` says what a chosen set of modules lacks.");
         writer.WriteLine();
         writer.WriteLine("| Module | Needs | Kind | Given by | Checked at startup | Where |");
         writer.WriteLine("|---|---|---|---|---|---|");
         foreach (var (module, need) in needs)
         {
             var given = string.Join(" or ", need.ProvidedBy) + (need.Registered == false ? "; not registered in the inventory's hosts" : "");
-            writer.WriteLine($"| {Format.Cell(module)} | `{Format.Cell(need.Name)}` | {need.Kind} | {Format.Cell(given)} | {(need.Referenced ? "yes" : "no")} | {List(need.Places)} |");
+            writer.WriteLine($"| {Format.Cell(module)} | `{Format.Cell(need.Name)}` | {need.Kind}{(need.Optional == true ? ", optional" : "")} | {Format.Cell(given)} | {(need.Referenced ? "yes" : "no")} | {List(need.Places)} |");
         }
     }
 }
