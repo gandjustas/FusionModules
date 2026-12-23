@@ -288,8 +288,22 @@ public class JoinEndToEndTests
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("join-publish"));
 
         await Assert.That(exitCode).IsEqualTo(2).Because(output + error);
-        await Assert.That(output + error).Contains("join publish: dotnet publish of the joined host: NETSDK1152").And.Contains("NETSDK1152").And.Contains("CopyToPublishDirectory");
+        await Assert.That(output + error).Contains("join publish: dotnet publish of the joined host: NETSDK1152").And.Contains("CopyToPublishDirectory");
         await Assert.That((await GitAsync(fixture.Root, "status", "--porcelain")).Trim()).IsEmpty();
+    }
+
+    [Test]
+    public async Task Join_AHostThatCannotBePublished_AsTheServicesCouldNot_IsJoined_AndSaysSo()
+    {
+        // What stops the publishing was there before join: not join's to stop on, nor to call verified.
+        using var fixture = TwoServices();
+        fixture.Write("Directory.Build.targets", "<Project>\n  <Target Name=\"NotHere\" BeforeTargets=\"PrepareForPublish\">\n    <Error Code=\"SHOP001\" Text=\"published by the build server only\" />\n  </Target>\n</Project>\n");
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("join-publish-before"));
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output + error);
+        await Assert.That(output + error).Contains("Host/Host.csproj: not published here, and nor was Alpha/Alpha.csproj before join").And.Contains("SHOP001").And.Contains("? publishing");
+        await Assert.That(output + error).DoesNotContain("✓ publishing");
     }
 
     [Test]

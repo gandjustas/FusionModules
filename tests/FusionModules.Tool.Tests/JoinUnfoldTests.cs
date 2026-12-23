@@ -74,13 +74,14 @@ public class JoinUnfoldTests
                 {
                     app.MapGet(path, () =>
                     {
+                        // One more than asked for.
                         var next = count + 1;
                         return next;
                     });
                 }
             """);
 
-        await Assert.That(host).Contains("app.MapGet(\"/v1\", () =>\n{\n    var next = 5 + 1;\n    return next;\n});");
+        await Assert.That(host).Contains("app.MapGet(\"/v1\", () =>\n{ /* One more than asked for. */\n    var next = 5 + 1;\n    return next;\n});");
         await Assert.That(extensions).DoesNotContain("UseApi(").And.DoesNotContain("UseInner");
     }
 

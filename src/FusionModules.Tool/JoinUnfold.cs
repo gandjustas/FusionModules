@@ -230,7 +230,17 @@ internal sealed partial class Joiner
         }
 
         var rewriter = new OwnBuilder.Renamer(renames);
-        return [.. statements.Select(statement => OwnBuilder.Flat(rewriter.Visit(statement)!))];
+        return [.. statements.Select(statement => OwnBuilder.Flat(InBlocks(rewriter.Visit(statement)!)))];
+    }
+
+    /// <summary>
+    /// The comments inside a statement as <c>/* … */</c>, which one line can hold: the method goes, and what its owner wrote in it
+    /// does not go with it. Those before the statement are left out, as a program's own are.
+    /// </summary>
+    private static SyntaxNode InBlocks(SyntaxNode statement)
+    {
+        var inside = statement.DescendantTrivia().Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) && statement.Span.Contains(trivia.Span)).ToList();
+        return statement.ReplaceTrivia(inside, (trivia, _) => SyntaxFactory.Comment($"/* {trivia.ToString().TrimStart('/').Trim().Replace("*/", "* /", StringComparison.Ordinal)} */"));
     }
 
     /// <summary>A statement unfolded, as the host's program has it: over several lines where it holds a block.</summary>
