@@ -34,6 +34,7 @@ public class ShownPathsTests
         // The second case (0.15): a marker in a file convert only makes, not on disk yet, was src/src/Services/Basket/Module.cs.
         await Assert.That(ShownPaths.Line("src/Services/Basket/Module.cs:9 route-collision", solution, repository)).IsEqualTo("src/Services/Basket/Module.cs:9 route-collision");
         await Assert.That(ShownPaths.Line("Services/Basket/Module.cs:9", solution, repository)).IsEqualTo("src/Services/Basket/Module.cs:9");
+        await Assert.That(ShownPaths.Line("wrote Services/Basket/.editorconfig", solution, repository)).IsEqualTo("wrote src/Services/Basket/.editorconfig");
 
         // From a folder of the solution's.
         await Assert.That(ShownPaths.Line("Services/Basket/Program.cs(3,1)", solution, Path.Combine(solution, "Services"))).IsEqualTo("Basket/Program.cs(3,1)");

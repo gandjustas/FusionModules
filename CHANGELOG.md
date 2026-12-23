@@ -37,6 +37,7 @@ names answer "Unknown command" in the installed tool until the next release.
   `obj`, are read as any other.
 - join, convert: your own extension methods of generic types and those in C# 14 `extension` blocks are
   found; so is a FusionModules reference in `Directory.Build.props`.
+- join: an `.editorconfig` it wrote is named by its path from the current folder, as every other file.
 - join: a launch profile's settings are read whatever the case of their names.
 - A project whose name only ends in the letters "tests", such as `Contests`, is not taken for a test
   project.
