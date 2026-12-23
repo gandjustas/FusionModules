@@ -27,7 +27,9 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Changed
 
-- join, convert: faster. A solution join has just built is not built, restored and loaded again.
+- join, convert: a solution join has just built is not built, restored and loaded again. On two larger
+  solutions the first join took 10 and 30 % less time, a repeated one about a third less; on a small
+  one nothing changed.
 - The command line: an option of one value given twice is an error; before, the last one won.
   `--option=value` and `--option:value` are taken.
 
