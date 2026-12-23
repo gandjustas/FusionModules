@@ -261,7 +261,7 @@ it finds goes into 0.11.x fixes before 1.0.
 |---|---|
 | **Feature maturity table** and the public contracts frozen for the stable parts: runtime API (`PublicAPI.Shipped.txt`, already locked), rule IDs and their default severities, CLI commands and exit codes, JSON schema, configuration file format. | Preview parts explicitly listed as outside SemVer |
 | **The eShop case, closed for 1.0**: the redo re-run with the 1.0 packages end to end, start-up time and latency added to memory and threads (from [docs/performance.md](docs/performance.md)'s method), the way back to separate deployments, and what could still not be automated. | Reproducible from the bench workflow alone |
-| **A second case** from another solution `join-regress.sh` runs (a smaller one, e.g. MultiShop or simple-store), so the claims do not rest on one reference application. | — |
+| **A second case** from another solution `join-regress.sh` runs (a smaller one, e.g. MultiShop or simple-store), so the claims do not rest on one reference application. | The first pass is [published](docs/experiments/run-aspnetcore-microservices.md) (done); its findings are fixed and the pass repeated |
 | **Runtime diagnostics endpoint** (optional, off by default): `app.MapModuleDiagnostics()` showing known, active and excluded modules, which endpoints and hosted services belong to which module, and conflicts — built from data the startup report already has, no configuration values or secrets. | — |
 | **Aspire**: a sample (or a tiny separate package) with `.WithModules("Orders", "Catalog")` on a project resource, so a topology is chosen in AppHost. Never a dependency of the runtime. | — |
 | **Versioned documentation**: docs for each release reachable by tag, linked from each package's README. | — |
