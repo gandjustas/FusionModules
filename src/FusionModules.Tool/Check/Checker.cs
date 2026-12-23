@@ -77,10 +77,6 @@ internal static class Checker
             : throw new CheckInputException($"{file} is not a baseline this tool reads (kind baseline, schemaVersion 1): make it again with baseline create.");
     }
 
-    /// <summary>Whether a name matches a glob: * any run of characters, ? one; case as written.</summary>
-    internal static bool Matches(string glob, string name) =>
-        Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal).Replace("\\?", ".", StringComparison.Ordinal) + "$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-
     /// <summary>The separations boundaries.json declares, as forbid rules both ways: at the level 'declared', whose modules they name.</summary>
     public static CheckConfig WithSeparations(CheckConfig config, Boundaries? boundaries, string level)
     {
@@ -229,7 +225,7 @@ internal static class Checker
         // A forbidden dependency: new, an error; in the baseline already, a warning, so it is not forgotten.
         foreach (var link in now.Links.Keys.OrderBy(l => l.From, StringComparer.Ordinal).ThenBy(l => l.To, StringComparer.Ordinal))
         {
-            if (config.Forbid.FirstOrDefault(r => Matches(r.From, link.From) && Matches(r.To, link.To)) is not { } rule)
+            if (config.Forbid.FirstOrDefault(r => Boundaries.Matches(r.From, link.From) && Boundaries.Matches(r.To, link.To)) is not { } rule)
             {
                 continue;
             }

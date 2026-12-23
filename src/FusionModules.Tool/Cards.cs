@@ -97,7 +97,7 @@ internal static partial class Cards
     {
         var tree = CSharpSyntaxTree.ParseText(Files.ReadAllText(module));
         var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault(candidate => candidate.Identifier.ValueText == "ConfigureServices");
-        return method?.Body is { } body ? body.CloseBraceToken.GetLocation().GetLineSpan().StartLinePosition.Line + 1 : null;
+        return method?.Body is { } body ? body.CloseBraceToken.Line() : null;
     }
 
     /// <summary>The methods a statement's own call chain calls, outermost last: not the calls in its arguments.</summary>
@@ -598,14 +598,14 @@ internal static partial class Cards
 
         foreach (var call in placed.OrderBy(call => view.Relative(call.File), StringComparer.Ordinal))
         {
-            var line = call.Call.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            var line = call.Call.Line();
             var quote = texts[call.File].Split((char)10)[line - 1].Trim();
             card.Places.Add(new CardPlace { File = view.Relative(call.File), Line = line, Quote = quote, Was = quote });
         }
 
         foreach (var (file, method) in declarations)
         {
-            var line = method.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            var line = method.Identifier.Line();
             var quote = texts[file].Split((char)10)[line - 1].Trim();
             card.Places.Add(new CardPlace { File = view.Relative(file), Line = line, Quote = quote, Was = quote });
         }

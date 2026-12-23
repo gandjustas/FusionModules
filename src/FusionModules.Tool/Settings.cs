@@ -27,7 +27,7 @@ internal static class AppSettingsReader
             var keys = new SortedDictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                using var document = JsonDocument.Parse(Files.ReadAllText(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                using var document = JsonDocument.Parse(Files.ReadAllText(file), Json.Reading);
                 Flatten(document.RootElement, "", keys);
             }
             catch (JsonException exception)
@@ -152,7 +152,7 @@ internal static class LaunchSettingsReader
 
         try
         {
-            using var document = JsonDocument.Parse(Files.ReadAllText(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            using var document = JsonDocument.Parse(Files.ReadAllText(path), Json.Reading);
             if (!document.RootElement.TryGetProperty("profiles", out var elements))
             {
                 return profiles;

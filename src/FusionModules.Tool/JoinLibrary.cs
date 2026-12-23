@@ -429,16 +429,13 @@ internal sealed partial class Joiner
     {
         var directory = Path.GetDirectoryName(projectPath)!;
         var sources = SourceTree.Files(directory, "*.cs").Concat(SourceTree.Files(directory, "*.razor")).Concat(SourceTree.Files(directory, "*.cshtml")).ToList();
-        var module = sources.Where(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-            .Select(file => ModuleDeclaration().Match(Files.ReadAllText(file)) is { Success: true } match ? (File: file, Match: match) : default)
-            .FirstOrDefault(pair => pair.File is not null);
-        if (module.File is null)
+        if (ModuleClass.Below(directory).FirstOrDefault() is not { File: { } moduleFile, Class: { } module })
         {
             return;
         }
 
-        var space = NamespaceLine().Match(Files.ReadAllText(module.File)).Groups["name"].Value;
-        var qualified = space.Length > 0 ? $"global::{space}.{module.Match.Groups["name"].Value}" : $"global::{module.Match.Groups["name"].Value}";
+        var space = NamespaceLine().Match(Files.ReadAllText(moduleFile)).Groups["name"].Value;
+        var qualified = space.Length > 0 ? $"global::{space}.{module.Identifier.ValueText}" : $"global::{module.Identifier.ValueText}";
         var changed = new List<string>();
         foreach (var file in sources)
         {
@@ -453,7 +450,7 @@ internal sealed partial class Joiner
 
         if (changed.Count > 0)
         {
-            report.Notes.Add($"{Relative(projectPath)}: the program's class named by the module's ({module.Match.Groups["name"].Value}) where its code named it: {string.Join(", ", changed)}");
+            report.Notes.Add($"{Relative(projectPath)}: the program's class named by the module's ({module.Identifier.ValueText}) where its code named it: {string.Join(", ", changed)}");
         }
     }
 
@@ -479,7 +476,7 @@ internal sealed partial class Joiner
             return false;
         }
 
-        using var msbuild = MSBuildWorkspace.Create(workspace.GlobalProperties.Select(property => property.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1], StringComparer.OrdinalIgnoreCase));
+        using var msbuild = LoadedSolution.Create(workspace);
         var original = await msbuild.OpenSolutionAsync(scoped, cancellationToken: cancellationToken);
         var current = original;
         var kinds = new Dictionary<ProjectId, string>();
@@ -654,7 +651,7 @@ internal sealed partial class Joiner
                 current = current.WithDocumentSyntaxRoot(program.Id, pruned);
 
                 // The lines below each using taken out move up one: where the moved statements stand now.
-                var removed = unused.Select(directive => directive.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToList();
+                var removed = unused.Select(directive => directive.Line()).ToList();
                 var moved = hostOrigins.ToList();
                 hostOrigins.Clear();
                 foreach (var (line, origin) in moved)

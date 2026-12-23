@@ -50,7 +50,7 @@ internal static class OwnBuilder
             SimpleNameSyntax simple => simple.Identifier.ValueText,
             _ => null,
         };
-        var line = create.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        var line = create.Line();
         if (name is null)
         {
             return new(text, null, null, 0);
@@ -193,7 +193,7 @@ internal static class OwnBuilder
         string At(SyntaxNode node)
         {
             var statement = node.AncestorsAndSelf().OfType<StatementSyntax>().First();
-            return $"({Flat(statement)}, at {file}:{statement.GetLocation().GetLineSpan().StartLinePosition.Line + 1})";
+            return $"({Flat(statement)}, at {file}:{statement.Line()})";
         }
 
         string? Parameter(ExpressionSyntax? expression) =>

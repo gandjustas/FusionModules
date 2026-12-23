@@ -80,7 +80,7 @@ internal sealed partial class Joiner
         var own = OwnExtensionMethods();
         var bodies = OwnMethodCalls();
         var hostStatements = host.Root.Members.OfType<GlobalStatementSyntax>().Select(global => global.Statement).ToList();
-        var hostReach = Reach(hostPath);
+        var hostReach = ProjectReferences.Reach(hostPath);
 
         // What the host's own code declares: not the modules' — the host references them under an alias, and names none of their types.
         var moduleDirectories = modules.Concat(joining).Select(module => Path.GetDirectoryName(Path.GetFullPath(Path.Combine(root, module.Project.Path)))!).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -110,7 +110,7 @@ internal sealed partial class Joiner
 
         foreach (var declaration in hostStatements.OfType<LocalDeclarationStatementSyntax>())
         {
-            Declares(declaration, new Dictionary<string, string>(StringComparer.Ordinal), hostReach, $"{Relative(hostProgram)}:{ProgramParts.Line(declaration).ToString(CultureInfo.InvariantCulture)}");
+            Declares(declaration, new Dictionary<string, string>(StringComparer.Ordinal), hostReach, $"{Relative(hostProgram)}:{declaration.Line().ToString(CultureInfo.InvariantCulture)}");
         }
         var ownCalls = new Dictionary<string, (string Normalized, string Original, string Arguments, string Origin, string File, int Line, string Text)>(StringComparer.Ordinal);
 
@@ -125,7 +125,7 @@ internal sealed partial class Joiner
         var after = new List<Moved>();
         var usings = new List<string>();
         var movedOwn = new List<(string Service, string Name, List<string> Reach)>();
-        var allReach = modules.Concat(joining).SelectMany(module => Reach(Path.Combine(root, module.Project.Path))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var allReach = modules.Concat(joining).SelectMany(module => ProjectReferences.Reach(Path.Combine(root, module.Project.Path))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var held = true;
 
         // What a service had between routing and authentication (eShop's UseIdentityServer): its module's ConfigureRouting,
@@ -161,7 +161,7 @@ internal sealed partial class Joiner
             // or a service before has too is the service's own name.
             var renames = new Dictionary<string, string>(StringComparer.Ordinal) { [parts.Builder] = host.Builder, [parts.App] = host.App };
             var suffix = Regex.Replace(service.Service, "[^A-Za-z0-9]", string.Empty);
-            var reach = Reach(Path.Combine(root, project.Path));
+            var reach = ProjectReferences.Reach(Path.Combine(root, project.Path));
             foreach (var local in Declared(parts.Kept).Where(locals.Contains))
             {
                 // One variable, declared with the same text the host's is, of the builder — one in the host, its registrations
@@ -171,7 +171,7 @@ internal sealed partial class Joiner
                     declaredAs.TryGetValue(local, out var all) &&
                     all.FirstOrDefault(earlier => earlier.Value == Normalize(Renamed(same.Declaration.Variables[0].Initializer!.Value, renames)) + Identity(same, reach)) is { Name: not null } match)
                 {
-                    report.Notes.Add($"{Relative(program)}:{ProgramParts.Line(same).ToString(CultureInfo.InvariantCulture)}: '{local}' is declared as at {match.Origin}, the same value — one local in the host{(match.Name == local ? string.Empty : $", {match.Name}")}");
+                    report.Notes.Add($"{Relative(program)}:{same.Line().ToString(CultureInfo.InvariantCulture)}: '{local}' is declared as at {match.Origin}, the same value — one local in the host{(match.Name == local ? string.Empty : $", {match.Name}")}");
                     if (match.Name != local)
                     {
                         renames[local] = match.Name;
@@ -209,7 +209,7 @@ internal sealed partial class Joiner
                 foreach (var original in statements)
                 {
                     var statement = original;
-                    var origin = $"{Relative(program)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}";
+                    var origin = $"{Relative(program)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}";
 
                     var into = section == pipeline ? configuring : registering;
 
@@ -223,8 +223,8 @@ internal sealed partial class Joiner
                             var innerName = ProgramParts.Called(inner);
                             if (innerName is not null && (ProgramParts.ModuleRouting.Contains(innerName) || ProgramParts.OncePerPipeline.Contains(innerName)) && ProgramParts.Chained(inner))
                             {
-                                Problem("program", Relative(program), $"{Normalize(inner.ToString())} chains calls after {innerName}, which the host's pipeline makes once: dropping {innerName} would drop them too", "pipeline-chain", ProgramParts.Line(inner),
-                                    doing: $"Write each call of the chain at {Relative(program)}:{ProgramParts.Line(inner).ToString(CultureInfo.InvariantCulture)} as a statement of its own on {parts.App}; then run join again.");
+                                Problem("program", Relative(program), $"{Normalize(inner.ToString())} chains calls after {innerName}, which the host's pipeline makes once: dropping {innerName} would drop them too", "pipeline-chain", inner.Line(),
+                                    doing: $"Write each call of the chain at {Relative(program)}:{inner.Line().ToString(CultureInfo.InvariantCulture)} as a statement of its own on {parts.App}; then run join again.");
                                 held = false;
                                 continue;
                             }
@@ -285,7 +285,7 @@ internal sealed partial class Joiner
                             .Select(token => $"'{token.ValueText}'").Distinct(StringComparer.Ordinal).ToList();
                         if (usedLocals.Count > 0)
                         {
-                            Problem("program", Relative(program), $"{ambiguous} is declared by more than one module's code, so the statement goes into {service.Service}'s module, where the call is its own — but it uses {string.Join(", ", usedLocals)}, a local of the program, which the module has not", "own-call", ProgramParts.Line(statement),
+                            Problem("program", Relative(program), $"{ambiguous} is declared by more than one module's code, so the statement goes into {service.Service}'s module, where the call is its own — but it uses {string.Join(", ", usedLocals)}, a local of the program, which the module has not", "own-call", statement.Line(),
                                 doing: $"Make the statement at {origin} build in {service.Service}'s module without {string.Join(", ", usedLocals)}, a local of the program; then run join again.");
                             held = false;
                             continue;
@@ -339,7 +339,7 @@ internal sealed partial class Joiner
 
                                 Problem("program", Relative(program),
                                     $"{name ?? "the block"} stands {SideName(now)} here and {SideName(was)} at {earlier.Origin}: one host's pipeline has one place for it",
-                                    "pipeline-side", ProgramParts.Line(statement),
+                                    "pipeline-side", statement.Line(),
                                     doing: $"Make {name ?? "the block"} stand on one side of routing and authentication at {origin} and at {earlier.Origin}; then run join again.");
                                 held = false;
                             }
@@ -362,7 +362,7 @@ internal sealed partial class Joiner
                         // seven join-endpoint markers no one could do (round 5, 2.2). One host is one Blazor app.
                         if (shadowed.Name is not null && name is "MapRazorComponents" or "MapBlazorHub")
                         {
-                            Problem("program", Relative(program), $"{Normalize(statement.ToString())} maps {service.Service}'s Blazor app ({shadowed.Name}), and the host maps its own ({string.Join(", ", shadowed.Host.Select(Relative))}): one host is one Blazor app — in Configure, the module's would map a second /_blazor hub and its pages over the host's", "program", ProgramParts.Line(statement),
+                            Problem("program", Relative(program), $"{Normalize(statement.ToString())} maps {service.Service}'s Blazor app ({shadowed.Name}), and the host maps its own ({string.Join(", ", shadowed.Host.Select(Relative))}): one host is one Blazor app — in Configure, the module's would map a second /_blazor hub and its pages over the host's", "program", statement.Line(),
                                 // eShop D3 (round 6, 1.6): "remove its FusionModules reference" alone did not build — convert had written
                                 // WebhookClient its Module.cs, moved its statements and renamed its schemes.
                                 doing: "Make the host map one Blazor app; then run join again.");
@@ -372,7 +372,7 @@ internal sealed partial class Joiner
 
                         if (shadowed.Name is not null)
                         {
-                            Problem("program", Relative(program), $"{Normalize(statement.ToString())} names {shadowed.Name}, {service.Service}'s own; in the host's program {shadowed.Name} is the host's ({string.Join(", ", shadowed.Host.Select(Relative))}), so moved there the statement would be the host's {shadowed.Name}, not the module's", "program", ProgramParts.Line(statement),
+                            Problem("program", Relative(program), $"{Normalize(statement.ToString())} names {shadowed.Name}, {service.Service}'s own; in the host's program {shadowed.Name} is the host's ({string.Join(", ", shadowed.Host.Select(Relative))}), so moved there the statement would be the host's {shadowed.Name}, not the module's", "program", statement.Line(),
                                 doing: $"Make the statement name {service.Service}'s {shadowed.Name}, not the host's; then run join again.");
                             held = false;
                             continue;
@@ -383,7 +383,7 @@ internal sealed partial class Joiner
                     // would go with it, and join cannot tell what they return: the owner splits the chain.
                     if (name is not null && (ProgramParts.ModuleRouting.Contains(name) || ProgramParts.OncePerPipeline.Contains(name)) && ProgramParts.Chained(statement))
                     {
-                        Problem("program", Relative(program), $"{Normalize(statement.ToString())} chains calls after {name}, which the host's pipeline makes once: dropping {name} would drop them too", "pipeline-chain", ProgramParts.Line(statement),
+                        Problem("program", Relative(program), $"{Normalize(statement.ToString())} chains calls after {name}, which the host's pipeline makes once: dropping {name} would drop them too", "pipeline-chain", statement.Line(),
                             doing: $"Write each call of the chain at {origin} as a statement of its own on {parts.App}; then run join again.");
                         held = false;
                         continue;
@@ -436,18 +436,18 @@ internal sealed partial class Joiner
                                 Problem("program", first.File, $"{name} is called here {Differs(origin)}: one host calls the solution's own method once{InBuilder(first.File, first.Line, name)}", "own-call", first.Line, doing: once);
                             }
 
-                            Problem("program", Relative(program), $"{name} is called here {Differs(first.Origin)}: one host calls the solution's own method once{InBuilder(Relative(program), ProgramParts.Line(statement), name)}", "own-call", ProgramParts.Line(statement), doing: once);
+                            Problem("program", Relative(program), $"{name} is called here {Differs(first.Origin)}: one host calls the solution's own method once{InBuilder(Relative(program), statement.Line(), name)}", "own-call", statement.Line(), doing: once);
                             held = false;
                             continue;
                         }
 
-                        ownCalls.TryAdd(method, (normalized, originalText, arguments, origin, Relative(program), ProgramParts.Line(statement), statement.ToString()));
+                        ownCalls.TryAdd(method, (normalized, originalText, arguments, origin, Relative(program), statement.Line(), statement.ToString()));
                     }
 
                     // A filter every controller of the process takes: in one host, every module's (MultiShop's Basket).
                     if (GlobalAuthorizeFilter().IsMatch(statement.ToString()))
                     {
-                        Problem("program", Relative(program), "an AuthorizeFilter in MVC's options applies to every controller of the process: in one host to every module's controllers, not this service's only", "global-filter", ProgramParts.Line(statement),
+                        Problem("program", Relative(program), "an AuthorizeFilter in MVC's options applies to every controller of the process: in one host to every module's controllers, not this service's only", "global-filter", statement.Line(),
                             doing: AuthorizeFilterDo(program, original));
                         held = false;
                         continue;
@@ -456,7 +456,7 @@ internal sealed partial class Joiner
                     // The content root is the host's folder in one host: what the service found by its own (eShop's Catalog pictures) is not there.
                     if (ContentRoot().IsMatch(statement.ToString()) && !statement.ToString().Contains("SetBasePath(", StringComparison.Ordinal))
                     {
-                        Problem("program", Relative(program), "the statement finds files by the content root, which is the host's folder in one host, not this service's", "content-root", ProgramParts.Line(statement),
+                        Problem("program", Relative(program), "the statement finds files by the content root, which is the host's folder in one host, not this service's", "content-root", statement.Line(),
                             doing: $"Make the statement at {origin} find the service's files from its module's own assembly folder; then run join again.");
                         held = false;
                         continue;
@@ -606,7 +606,7 @@ internal sealed partial class Joiner
         foreach (var (service, project) in joined)
         {
             var directory = Path.GetDirectoryName(Path.Combine(root, project.Path))!;
-            var moduleReach = Reach(Path.Combine(root, project.Path));
+            var moduleReach = ProjectReferences.Reach(Path.Combine(root, project.Path));
             foreach (var calledName in OwnCallsInModule(directory, own).Where(calledName => !movedOwn.Any(item => item.Service == service.Service && item.Name == calledName)))
             {
                 movedOwn.Add((service.Service, calledName, moduleReach));
@@ -732,31 +732,19 @@ internal sealed partial class Joiner
     private Dictionary<string, List<(string Name, string Arguments)>> OwnMethodCalls()
     {
         var calls = new Dictionary<string, List<(string Name, string Arguments)>>(StringComparer.Ordinal);
-        foreach (var file in SourceTree.Files(root))
+        foreach (var method in Code.Extensions.SelectMany(named => named))
         {
-            var text = Files.ReadAllText(file);
-            if (!OwnExtension().IsMatch(text))
+            // `return builder.AddX();` and `=> builder.AddX();` call it as a statement does.
+            var expressions = method.Method.Body?.Statements.Select(statement => statement switch
             {
-                continue;
-            }
-
-            foreach (var method in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
-            {
-                if (method.ParameterList.Parameters.FirstOrDefault() is not { } receiver || !receiver.Modifiers.Any(SyntaxKind.ThisKeyword) || method.Body is null)
-                {
-                    continue;
-                }
-
-                var list = calls.TryGetValue(method.Identifier.ValueText, out var known) ? known : calls[method.Identifier.ValueText] = [];
-                foreach (var statement in method.Body.Statements.OfType<ExpressionStatementSyntax>())
-                {
-                    if (statement.Expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax target, Name: var name } } call &&
-                        target.Identifier.ValueText == receiver.Identifier.ValueText)
-                    {
-                        list.Add((name.Identifier.ValueText, Normalize(call.ArgumentList.ToString())));
-                    }
-                }
-            }
+                ExpressionStatementSyntax of => of.Expression,
+                ReturnStatementSyntax of => of.Expression,
+                _ => null,
+            }) ?? [method.Method.ExpressionBody?.Expression];
+            var list = calls.TryGetValue(method.Name, out var known) ? known : calls[method.Name] = [];
+            list.AddRange(expressions.OfType<InvocationExpressionSyntax>()
+                .Where(call => call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax target } && target.Identifier.ValueText == method.Receiver.Identifier.ValueText)
+                .Select(call => (((MemberAccessExpressionSyntax)call.Expression).Name.Identifier.ValueText, Normalize(call.ArgumentList.ToString()))));
         }
 
         return calls;
@@ -790,7 +778,7 @@ internal sealed partial class Joiner
         // IdentityConstants.ApplicationScheme", where WebApp's DefaultChallengeScheme came last. And the modules a run
         // before joined register theirs too: simple-store's rerun lost Identity's AddIdentity and named Payment's Bearer.
         var texts = ModuleRegistrations([.. modules.Concat(joining).DistinctBy(module => module.Project.Path, StringComparer.OrdinalIgnoreCase)])
-            .Concat(host.Select(statement => (Text: statement.ToString(), Origin: $"{Relative(hostProgram)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}")))
+            .Concat(host.Select(statement => (Text: statement.ToString(), Origin: $"{Relative(hostProgram)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}")))
             .Concat(moved.Select(statement => (statement.Text, statement.Origin))).ToList();
         texts = [.. texts.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(PlaceOf, StringComparer.Ordinal)];
         var schemes = texts.Select(item => (item.Origin, Scheme: DefaultScheme().Match(item.Text)))
@@ -898,7 +886,7 @@ internal sealed partial class Joiner
         {
             var hostTree = CSharpSyntaxTree.ParseText(Files.ReadAllText(hostProgram)).GetCompilationUnitRoot();
             hostOwn = [.. hostTree.Members.OfType<GlobalStatementSyntax>().Where(global => !moved.Any(item => item.Text.Trim() == global.Statement.ToString().Trim()))
-                .Select(global => (Text: global.Statement.ToString(), Origin: $"{Relative(hostProgram)}:{ProgramParts.Line(global.Statement).ToString(CultureInfo.InvariantCulture)}"))];
+                .Select(global => (Text: global.Statement.ToString(), Origin: $"{Relative(hostProgram)}:{global.Statement.Line().ToString(CultureInfo.InvariantCulture)}"))];
             hostOwn = [.. hostOwn.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(PlaceOf, StringComparer.Ordinal)];
         }
 
@@ -919,7 +907,7 @@ internal sealed partial class Joiner
             var program = Path.GetFullPath(Path.Combine(directory, "Program.cs"));
             var programOwn = programTexts.TryGetValue(program, out var programText)
                 ? CSharpSyntaxTree.ParseText(programText).GetCompilationUnitRoot().Members.OfType<GlobalStatementSyntax>()
-                    .Select(global => (Text: global.Statement.ToString(), Origin: $"{Relative(program)}:{ProgramParts.Line(global.Statement).ToString(CultureInfo.InvariantCulture)}")).ToList()
+                    .Select(global => (Text: global.Statement.ToString(), Origin: $"{Relative(program)}:{global.Statement.Line().ToString(CultureInfo.InvariantCulture)}")).ToList()
                 : [.. moved.Where(item => item.Origin.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Select(item => (item.Text, item.Origin))];
             var own = given ?? [.. ModuleRegistrations([.. modules.Concat(joining).Where(module => Path.GetDirectoryName(Path.Combine(root, module.Project.Path)) == directory).DistinctBy(module => module.Project.Path, StringComparer.OrdinalIgnoreCase)]).Concat(programOwn)];
             if (given is null)
@@ -962,7 +950,7 @@ internal sealed partial class Joiner
             // What names no scheme: [Authorize], RequireAuthorization(), the code that reads the request's user — eShop's
             // Basket gRPC, without [Authorize], read HttpContext.User — and a token of the default scheme (GetTokenAsync("access_token")).
             var lines = SourceTree.Files(directory, "*.cs").Concat(SourceTree.Files(directory, "*.razor")).Concat(beyond)
-                .Where(file => !Relative(file).Split('/').Any(part => part.EndsWith("Tests", StringComparison.OrdinalIgnoreCase)) && Files.Exists(file))
+                .Where(file => !InTests(file) && Files.Exists(file))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .SelectMany(file => Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line.Trim())))
                 .Where(place => !place.Text.StartsWith("//", StringComparison.Ordinal)).ToList();
@@ -1127,7 +1115,7 @@ internal sealed partial class Joiner
                 .Select(call => call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.ValueText : null)
                 .OfType<string>().Where(take);
 
-        var hostTexts = host.Select(statement => (Text: statement.ToString(), Origin: $"{Relative(hostProgram)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}")).ToList();
+        var hostTexts = host.Select(statement => (Text: statement.ToString(), Origin: $"{Relative(hostProgram)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}")).ToList();
         // A module's Configure runs in the host's pipeline too, at UseModuleRouting(): run-aspnetcore's UseApiServices, moved there by
         // hand, ran UseHealthChecks("/health") beside the host program's — a line on the run before the move, none after (narrow pass, 1.4).
         var inModules = configures.Select(item => item.Origin).ToHashSet(StringComparer.Ordinal);
@@ -1201,11 +1189,7 @@ internal sealed partial class Joiner
 
         // The method's parameters after its receiver, where the solution declares one method of the name with as many.
         var count = Math.Max(hereCall.ArgumentList.Arguments.Count, thereCall.ArgumentList.Arguments.Count);
-        var declared = (DeclaredIn(root).GetValueOrDefault(name) ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists)
-            .SelectMany(file => CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
-            .Where(method => method.Identifier.ValueText == name && method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true &&
-                             method.ParameterList.Parameters.Count - 1 >= count)
-            .Select(method => method.ParameterList.Parameters.Skip(1).ToList()).ToList();
+        var declared = Code.Extensions[name].Where(method => method.Parameters.Count >= count).Select(method => method.Parameters).ToList();
         var parameters = declared.Count == 1 ? declared[0] : null;
 
         // The value, and how it is shown: a default is the same value as the same text given.
@@ -1254,7 +1238,7 @@ internal sealed partial class Joiner
         }
 
         var statement = CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<StatementSyntax>()
-            .FirstOrDefault(node => node is ExpressionStatementSyntax or ReturnStatementSyntax && ProgramParts.Line(node) == line);
+            .FirstOrDefault(node => node is ExpressionStatementSyntax or ReturnStatementSyntax && node.Line() == line);
         if (statement?.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { } method)
         {
             return false;
@@ -1316,15 +1300,13 @@ internal sealed partial class Joiner
         var callers = new Dictionary<string, (string Name, string File, List<string> Services)>(StringComparer.OrdinalIgnoreCase);
         foreach (var module in modules)
         {
-            var reach = Reach(Path.Combine(root, module.Project.Path));
+            var reach = ProjectReferences.Reach(Path.Combine(root, module.Project.Path));
             foreach (var name in ModuleRegistrations([module])
                          .SelectMany(item => SyntaxFactory.ParseStatement(item.Text).DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
                          .Select(call => call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.ValueText : null)
                          .OfType<string>().Where(own.ContainsKey).Distinct(StringComparer.Ordinal))
             {
-                var declared = (DeclaredIn(root).GetValueOrDefault(name) ?? []).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists).ToList();
-                var reached = declared.Where(file => reach.Any(directory => file.StartsWith(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))).ToList();
-                foreach (var file in reached.Count > 0 ? reached : declared)
+                foreach (var file in Code.Reached(name, reach).Select(method => Path.GetFullPath(method.File)).Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     var key = name + "|" + file;
                     (callers.TryGetValue(key, out var known) ? known : callers[key] = (name, file, [])).Services.Add(module.Host.Service);
@@ -1334,16 +1316,15 @@ internal sealed partial class Joiner
 
         foreach (var (name, file, services) in callers.Values.Where(item => item.Services.Distinct(StringComparer.Ordinal).Count() > 1))
         {
-            foreach (var method in CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-                         .Where(method => method.Identifier.ValueText == name && method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true))
+            foreach (var method in Code.ExtensionsOf(file).Where(method => method.Name == name).Select(method => method.Method))
             {
                 var again = method.DescendantNodes().OfType<InvocationExpressionSyntax>()
                     .Where(call => call.Expression is MemberAccessExpressionSyntax access && NotIdempotent().IsMatch(access.Name.Identifier.ValueText))
-                    .Select(call => $"{((MemberAccessExpressionSyntax)call.Expression).Name}{Regex.Replace(call.ArgumentList.ToString(), @"\s+", " ")} at {Relative(file)}:{(call.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}")
+                    .Select(call => $"{((MemberAccessExpressionSyntax)call.Expression).Name}{Regex.Replace(call.ArgumentList.ToString(), @"\s+", " ")} at {Relative(file)}:{call.Line().ToString(CultureInfo.InvariantCulture)}")
                     .ToList();
                 if (again.Count > 0)
                 {
-                    report.Notes.Add($"{Relative(file)}:{(method.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}: {name} is called by {string.Join(" and ", services.Distinct(StringComparer.Ordinal))} — in one host twice, and what it adds runs twice: {string.Join("; ", again)} — each a second time over the first's; call it once in the host (one module, or the host's program), or make those calls once");
+                    report.Notes.Add($"{Relative(file)}:{method.Line().ToString(CultureInfo.InvariantCulture)}: {name} is called by {string.Join(" and ", services.Distinct(StringComparer.Ordinal))} — in one host twice, and what it adds runs twice: {string.Join("; ", again)} — each a second time over the first's; call it once in the host (one module, or the host's program), or make those calls once");
                 }
             }
         }
@@ -1386,7 +1367,7 @@ internal sealed partial class Joiner
         var declared = new Dictionary<(string Module, string Name), HashSet<string>>(EqualityComparer<(string Module, string Name)>.Default);
         foreach (var (service, project) in modules)
         {
-            foreach (var file in Reach(Path.Combine(root, project.Path)).SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists))
+            foreach (var file in ProjectReferences.Reach(Path.Combine(root, project.Path)).SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists))
             {
                 var lines = Files.ReadAllLines(file);
                 var whole = string.Join('\n', lines);
@@ -1401,7 +1382,7 @@ internal sealed partial class Joiner
                     foreach (var type in CSharpSyntaxTree.ParseText(whole).GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
                                  .Where(type => type.BaseList?.Types.Any(baseType => baseType.Type is GenericNameSyntax { Identifier.ValueText: "IConsumer" } or QualifiedNameSyntax { Right: GenericNameSyntax { Identifier.ValueText: "IConsumer" } }) == true))
                     {
-                        consumers.Add((type.Identifier.ValueText, $"{Relative(file)}:{(type.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}", service.Service));
+                        consumers.Add((type.Identifier.ValueText, $"{Relative(file)}:{type.Identifier.Line().ToString(CultureInfo.InvariantCulture)}", service.Service));
                     }
                 }
 
@@ -1439,7 +1420,7 @@ internal sealed partial class Joiner
                         if (access.ArgumentList.Arguments is [{ Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Name", Expression: TypeOfExpressionSyntax { Type: IdentifierNameSyntax keyed } } }] &&
                             parameters.IndexOf(keyed.Identifier.ValueText) is >= 0 and var index)
                         {
-                            registries.TryAdd(method.Identifier.ValueText, (index, $"{Relative(file)}:{(access.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}"));
+                            registries.TryAdd(method.Identifier.ValueText, (index, $"{Relative(file)}:{access.Line().ToString(CultureInfo.InvariantCulture)}"));
                         }
                     }
                 }
@@ -1463,7 +1444,7 @@ internal sealed partial class Joiner
         {
             var moduleDirectories = modules.Select(module => Path.GetDirectoryName(Path.GetFullPath(Path.Combine(root, module.Project.Path)))!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var hostName = $"{Path.GetFileNameWithoutExtension(hostPath)} (the host)";
-            foreach (var file in Reach(Path.GetFullPath(hostPath)).Where(directory => !moduleDirectories.Contains(directory))
+            foreach (var file in ProjectReferences.Reach(Path.GetFullPath(hostPath)).Where(directory => !moduleDirectories.Contains(directory))
                          .SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists))
             {
                 NameKeyedScan(hostName, file, Files.ReadAllText(file).ReplaceLineEndings("\n"));
@@ -1577,16 +1558,7 @@ internal sealed partial class Joiner
     /// <summary>The project file nearest a source file, where it generates gRPC code from a .proto of its own (a Protobuf item); else null.</summary>
     private string? GeneratedBy(string file)
     {
-        var top = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar).Length;
-        for (var directory = Path.GetDirectoryName(Path.GetFullPath(file)); directory is not null && directory.Length >= top; directory = Path.GetDirectoryName(directory))
-        {
-            if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.csproj").FirstOrDefault() is { } project)
-            {
-                return Files.ReadAllText(project).Contains("<Protobuf ", StringComparison.Ordinal) ? project : null;
-            }
-        }
-
-        return null;
+        return ProcessFacts.NearestProject(file, root) is { } project && Files.ReadAllText(project).Contains("<Protobuf ", StringComparison.Ordinal) ? project : null;
     }
 
     /// <summary>
@@ -1627,12 +1599,11 @@ internal sealed partial class Joiner
         var found = new List<(string Text, string Origin)>();
         foreach (var (_, project) in modules)
         {
-            foreach (var (file, text) in SourceTree.Files(Path.GetDirectoryName(Path.Combine(root, project.Path))!, "*.cs").Where(Files.Exists)
-                         .Select(file => (File: file, Text: Files.ReadAllText(file))).Where(source => ModuleDeclaration().IsMatch(source.Text)))
+            foreach (var (file, module) in ModuleClass.Below(Path.GetDirectoryName(Path.Combine(root, project.Path))!))
             {
-                foreach (var method in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == "ConfigureServices"))
+                foreach (var method in module.Members.OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == "ConfigureServices"))
                 {
-                    found.AddRange(Statements(method).Select(statement => (statement.ToString(), $"{Relative(file)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}")));
+                    found.AddRange(Statements(method).Select(statement => (statement.ToString(), $"{Relative(file)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}")));
                 }
             }
         }
@@ -1689,15 +1660,10 @@ internal sealed partial class Joiner
                 var reach = ReachOf(item.Origin);
                 foreach (var name in names)
                 {
-                    var declared = (DeclaredIn(root).GetValueOrDefault(name) ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists).ToList();
-                    var reached = declared.Where(file => reach.Any(directory => Path.GetFullPath(file).StartsWith(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))).ToList();
-                    foreach (var file in (reached.Count > 0 ? reached : declared).Where(file => seen.Add(name + "|" + file)))
+                    foreach (var file in Code.Reached(name, reach).GroupBy(method => method.File, StringComparer.OrdinalIgnoreCase).Where(file => seen.Add(name + "|" + file.Key)))
                     {
-                        foreach (var method in CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-                                     .Where(method => method.Identifier.ValueText == name && method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true))
-                        {
-                            next.AddRange(Statements(method).Select(statement => (statement.ToString(), $"{Relative(file)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}")));
-                        }
+                        next.AddRange(file.SelectMany(method => Statements(method.Method))
+                            .Select(statement => (statement.ToString(), $"{Relative(file.Key)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}")));
                     }
                 }
             }
@@ -1716,21 +1682,8 @@ internal sealed partial class Joiner
     {
         var colon = origin.LastIndexOf(':');
         var file = Path.GetFullPath(Path.Combine(root, colon > 1 ? origin[..colon] : origin));
-        var top = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar).Length;
-        for (var directory = Path.GetDirectoryName(file); directory is not null && directory.Length >= top; directory = Path.GetDirectoryName(directory))
-        {
-            if (reachOf.TryGetValue(directory, out var known))
-            {
-                return known;
-            }
-
-            if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.csproj").FirstOrDefault() is { } project)
-            {
-                return reachOf[directory] = Reach(project);
-            }
-        }
-
-        return [];
+        return ProcessFacts.NearestProject(file, root) is not { } project ? []
+            : reachOf.TryGetValue(project, out var known) ? known : reachOf[project] = ProjectReferences.Reach(project);
     }
 
     /// <summary>A method's statements, nested blocks' too; an expression body as one.</summary>
@@ -1809,7 +1762,7 @@ internal sealed partial class Joiner
         var takenOut = new Dictionary<string, List<InvocationExpressionSyntax>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (service, name, reach) in moved)
         {
-            foreach (var file in reach.SelectMany(directory => DeclaredIn(directory).GetValueOrDefault(name) ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var file in SolutionCode.Within(Code.Extensions[name], reach).Select(method => method.File).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 var unit = CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetCompilationUnitRoot();
                 foreach (var method in unit.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method =>
@@ -1847,7 +1800,7 @@ internal sealed partial class Joiner
                             continue;
                         }
 
-                        var line = call.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                        var line = call.Line();
                         var called = $"{access.Name}{call.ArgumentList}";
                         if (!marked.Add($"{file}:{line.ToString(CultureInfo.InvariantCulture)}"))
                         {
@@ -2122,7 +2075,7 @@ internal sealed partial class Joiner
             : [];
         foreach (var statement in ownAntiforgery)
         {
-            report.Notes.Add($"{Relative(file)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}: {host.App}.UseAntiforgery() taken out — before UseModuleRouting() it sees no endpoint; UseModuleRouting() adds antiforgery after authentication");
+            report.Notes.Add($"{Relative(file)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}: {host.App}.UseAntiforgery() taken out — before UseModuleRouting() it sees no endpoint; UseModuleRouting() adds antiforgery after authentication");
         }
         if (routing is null || replaced is not null)
         {
@@ -2271,18 +2224,12 @@ internal sealed partial class Joiner
     /// <summary>The statements of a module's Configure, each with its origin: what the host's pipeline runs of the module's.</summary>
     private List<(string Text, string Origin)> ModuleConfigure(string directory)
     {
-        foreach (var file in SourceTree.Files(directory, "*.cs"))
+        foreach (var (file, module) in ModuleClass.Below(directory).Take(1))
         {
-            var text = Files.ReadAllText(file);
-            if (!ModuleDeclaration().IsMatch(text))
-            {
-                continue;
-            }
-
-            return [.. CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            return [.. module.Members.OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText == "Configure" && method.Modifiers.Any(SyntaxKind.OverrideKeyword))
                 .SelectMany(method => method.Body?.Statements.Select(statement => (SyntaxNode)statement) ?? (method.ExpressionBody is { } arrow ? [arrow.Expression] : []))
-                .Select(node => (Text: node is StatementSyntax ? node.ToString() : node + ";", Origin: $"{Relative(file)}:{(node.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}"))];
+                .Select(node => (Text: node is StatementSyntax ? node.ToString() : node + ";", Origin: $"{Relative(file)}:{node.Line().ToString(CultureInfo.InvariantCulture)}"))];
         }
 
         return [];
@@ -2291,15 +2238,9 @@ internal sealed partial class Joiner
     /// <summary>The solution's own extension methods a module's ConfigureServices calls, by name.</summary>
     private static List<string> OwnCallsInModule(string directory, Dictionary<string, List<(string Receiver, int Parameters)>> own)
     {
-        foreach (var file in SourceTree.Files(directory, "*.cs"))
+        foreach (var (_, module) in ModuleClass.Below(directory).Take(1))
         {
-            var text = Files.ReadAllText(file);
-            if (!ModuleDeclaration().IsMatch(text))
-            {
-                continue;
-            }
-
-            return [.. CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            return [.. module.Members.OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText == "ConfigureServices")
                 .SelectMany(method => ((SyntaxNode?)method.Body ?? method.ExpressionBody)?.DescendantNodes().OfType<InvocationExpressionSyntax>() ?? [])
                 .Select(call => call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.ValueText : null)
@@ -2326,20 +2267,12 @@ internal sealed partial class Joiner
     /// </summary>
     private string ModulePlace(string directory, string method)
     {
-        foreach (var file in SourceTree.Files(directory, "*.cs"))
+        if (ModuleClass.Below(directory).FirstOrDefault() is { File: { } file, Class: { } module })
         {
-            var text = Files.ReadAllText(file);
-            if (ModuleDeclaration().Match(text) is not { Success: true } module)
-            {
-                continue;
-            }
-
-            var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-            var at = Array.FindIndex(lines, line => line.Contains($" {method}(", StringComparison.Ordinal) && line.Contains("override", StringComparison.Ordinal));
-            var classLine = text[..module.Index].Count(c => c == '\n') + 1;
-            return at >= 0
-                ? $"{module.Groups["name"].Value}.{method} in {Relative(file)}:{(at + 1).ToString(CultureInfo.InvariantCulture)}"
-                : $"a new override of {method} in {module.Groups["name"].Value}, {Relative(file)}:{classLine.ToString(CultureInfo.InvariantCulture)}";
+            var name = module.Identifier.ValueText;
+            return module.Members.OfType<MethodDeclarationSyntax>().FirstOrDefault(declared => declared.Identifier.ValueText == method && declared.Modifiers.Any(SyntaxKind.OverrideKeyword)) is { } there
+                ? $"{name}.{method} in {Relative(file)}:{there.Identifier.Line().ToString(CultureInfo.InvariantCulture)}"
+                : $"a new override of {method} in {name}, {Relative(file)}:{module.Keyword.Line().ToString(CultureInfo.InvariantCulture)}";
         }
 
         return $"the module's {method}";
@@ -2356,7 +2289,7 @@ internal sealed partial class Joiner
     /// </summary>
     private string AuthorizeFilterDo(string program, StatementSyntax statement)
     {
-        string At(SyntaxNode node) => $"{Relative(program)}:{(node.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}";
+        string At(SyntaxNode node) => $"{Relative(program)}:{node.Line().ToString(CultureInfo.InvariantCulture)}";
         var filter = statement.DescendantNodes().OfType<InvocationExpressionSyntax>().FirstOrDefault(call => GlobalAuthorizeFilter().IsMatch(call.ToString()) && call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Add" });
 
         // The service's controllers that say nothing of authorization themselves.
@@ -2383,9 +2316,6 @@ internal sealed partial class Joiner
 
     [GeneratedRegex(@"\b(ContentRootPath|ContentRootFileProvider|WebRootPath|WebRootFileProvider)\b")]
     private static partial Regex ContentRoot();
-
-    [GeneratedRegex(@"class\s+(?<name>\w+)\s*:\s*(global::)?(FusionModules\.)?ModuleBase\b")]
-    private static partial Regex ModuleDeclaration();
 
     /// <summary>The namespaces a project imports for every file: its &lt;Using&gt; items and its sources' <c>global using</c> directives, as plain usings.</summary>
     private static IEnumerable<string> GlobalUsings(string projectPath)
@@ -2486,7 +2416,7 @@ internal sealed partial class Joiner
 
         var bare = value.ReplaceTrivia(value.DescendantTrivia().Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia)), (_, _) => default);
         var shown = Regex.Replace(bare.ToString(), @"\s+", " ").Trim();
-        return (shown.Length > 200 ? shown[..180] + "…" : shown, $"{program}:{ProgramParts.Line(variable).ToString(CultureInfo.InvariantCulture)}");
+        return (shown.Length > 200 ? shown[..180] + "…" : shown, $"{program}:{variable.Line().ToString(CultureInfo.InvariantCulture)}");
     }
 
     /// <summary>
@@ -2495,20 +2425,16 @@ internal sealed partial class Joiner
     /// </summary>
     private Dictionary<string, List<(string Receiver, int Parameters)>> OwnExtensionMethods()
     {
-        var own = new Dictionary<string, List<(string Receiver, int Parameters)>>(StringComparer.Ordinal);
-        foreach (Match match in SourceTree.Files(root).SelectMany(file => OwnExtension().Matches(Files.ReadAllText(file))))
+        // The index's own answer once a version of the files: asked for each statement.
+        if (ownExtensions is not { } known || known.Of != Code.Extensions)
         {
-            var receiver = match.Groups["receiver"].Value.Split('.')[^1].Split('<')[0].TrimEnd('?');
-            // A params array takes any number of arguments: progcoder's AddMessageBroker(cfg, params string[] …)
-            // called with six names was "a package's (rule 11: idempotent)" — its second AddMassTransit stops the start (2.3).
-            var parameters = Regex.IsMatch(match.Groups["rest"].Value, @"\bparams\b")
-                ? int.MaxValue
-                : match.Groups["rest"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
-            (own.TryGetValue(match.Groups["name"].Value, out var list) ? list : own[match.Groups["name"].Value] = []).Add((receiver, parameters));
+            ownExtensions = known = (Code.Extensions, Code.Extensions.ToDictionary(named => named.Key, named => named.Select(method => (method.ReceiverType, method.MostArguments)).ToList(), StringComparer.Ordinal));
         }
 
-        return own;
+        return known.Methods;
     }
+
+    private (ILookup<string, ExtensionMethod> Of, Dictionary<string, List<(string Receiver, int Parameters)>> Methods)? ownExtensions;
 
     /// <summary>
     /// Whether a call of this name returns the builder it is called on, so that a call chained after it is on the
@@ -2518,135 +2444,9 @@ internal sealed partial class Joiner
     /// </summary>
     private bool ReturnsItsBuilder(string name)
     {
-        if (!DeclaredIn(root).TryGetValue(name, out var files))
-        {
-            return true;
-        }
-
-        static string Bare(TypeSyntax type) => type.ToString().Split('.')[^1].Split('<')[0].TrimEnd('?').Trim();
-        foreach (var file in files.Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists))
-        {
-            foreach (var method in CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-                         .Where(method => method.Identifier.ValueText == name && method.ParameterList.Parameters.FirstOrDefault() is { } first && first.Modifiers.Any(SyntaxKind.ThisKeyword)))
-            {
-                var returned = Bare(method.ReturnType);
-                if (returned != Bare(method.ParameterList.Parameters[0].Type!) && returned is not ("IApplicationBuilder" or "WebApplication"))
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        return Code.Extensions[name].All(method => ExtensionMethod.Bare(method.Method.ReturnType) is var returned &&
+            (returned == method.ReceiverType || returned is "IApplicationBuilder" or "WebApplication"));
     }
-
-    /// <summary>The directories a project's code reaches: its own and its project references', transitively.</summary>
-    private static List<string> Reach(string projectFile)
-    {
-        var reached = new List<string>();
-        var queue = new Queue<string>([Path.GetFullPath(projectFile)]);
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        while (queue.Count > 0)
-        {
-            var next = queue.Dequeue();
-            if (!visited.Add(next) || !Files.Exists(next))
-            {
-                continue;
-            }
-
-            reached.Add(Path.GetDirectoryName(next)!);
-            try
-            {
-                var project = System.Xml.Linq.XDocument.Parse(Files.ReadAllText(next));
-                foreach (var reference in project.Descendants().Where(element => element.Name.LocalName == "ProjectReference"))
-                {
-                    queue.Enqueue(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(next)!, ((string?)reference.Attribute("Include") ?? "").Replace('\\', '/'))));
-                }
-
-                // The references the nearest Directory.Build.props and .targets give it: mgms' services reach shared/utils
-                // by `<ProjectReference Include="$(MSBuildThisFileDirectory)shared\utils\…" />` under
-                // `Condition="'$(MinigmzService)' == 'true'"` — admin's statements, unseen there, were not dice's, and the
-                // builder's body stood twice in the host's program (round 5, 1.7).
-                foreach (var reference in ImplicitReferences(next, project))
-                {
-                    queue.Enqueue(reference);
-                }
-            }
-            catch (System.Xml.XmlException)
-            {
-                // A project file join cannot read: what it reaches is not known; its own directory stands.
-            }
-        }
-
-        return reached;
-    }
-
-    /// <summary>
-    /// The project references the nearest Directory.Build.props and Directory.Build.targets above a project add to it:
-    /// those whose condition — `'$(Name)' == 'value'`, by the project's property, or the props' — holds, or which join
-    /// cannot evaluate.
-    /// </summary>
-    private static IEnumerable<string> ImplicitReferences(string projectFile, System.Xml.Linq.XDocument project)
-    {
-        var imports = BuildImports
-            .Select(name => Nearest(Path.GetDirectoryName(projectFile)!, name)).OfType<string>().ToList();
-        var documents = new List<(string File, System.Xml.Linq.XDocument Document)>();
-        foreach (var file in imports)
-        {
-            try
-            {
-                documents.Add((file, System.Xml.Linq.XDocument.Parse(Files.ReadAllText(file))));
-            }
-            catch (System.Xml.XmlException)
-            {
-                // An import join cannot read adds nothing it knows.
-            }
-        }
-
-        string? Property(string name) =>
-            new[] { project }.Concat(documents.Select(document => document.Document))
-                .SelectMany(document => document.Descendants().Where(element => element.Name.LocalName == name && element.Parent?.Name.LocalName == "PropertyGroup"))
-                .Select(element => element.Value.Trim()).FirstOrDefault();
-
-        bool Holds(System.Xml.Linq.XElement element) =>
-            element.AncestorsAndSelf().Select(item => (string?)item.Attribute("Condition")).OfType<string>().All(condition =>
-                PropertyCondition().Match(condition) is not { Success: true } match ||
-                string.Equals(Property(match.Groups["name"].Value) ?? string.Empty, match.Groups["value"].Value, StringComparison.OrdinalIgnoreCase) == (match.Groups["op"].Value == "=="));
-
-        foreach (var (file, document) in documents)
-        {
-            var directory = Path.GetDirectoryName(file)! + Path.DirectorySeparatorChar;
-            foreach (var reference in document.Descendants().Where(element => element.Name.LocalName == "ProjectReference" && Holds(element)))
-            {
-                var include = ((string?)reference.Attribute("Include") ?? string.Empty)
-                    .Replace("$(MSBuildThisFileDirectory)", directory, StringComparison.OrdinalIgnoreCase).Replace('\\', '/');
-                if (include.Length > 0 && !include.Contains("$(", StringComparison.Ordinal))
-                {
-                    yield return Path.GetFullPath(Path.Combine(directory, include));
-                }
-            }
-        }
-    }
-
-    private static readonly string[] BuildImports = ["Directory.Build.props", "Directory.Build.targets"];
-
-    /// <summary>The nearest file of a name in a directory or above it, as MSBuild imports Directory.Build.props.</summary>
-    private static string? Nearest(string directory, string name)
-    {
-        for (var current = directory; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
-        {
-            var file = Path.Combine(current, name);
-            if (Files.Exists(file))
-            {
-                return file;
-            }
-        }
-
-        return null;
-    }
-
-    [GeneratedRegex(@"^\s*'\$\((?<name>\w+)\)'\s*(?<op>==|!=)\s*'(?<value>[^']*)'\s*$", RegexOptions.ExplicitCapture)]
-    private static partial Regex PropertyCondition();
 
     /// <summary>Per directory, the solution's declarations in it — types and extension methods — by name, each with its files.</summary>
     private readonly Dictionary<string, Dictionary<string, List<string>>> declarations = new(StringComparer.OrdinalIgnoreCase);
@@ -2668,9 +2468,7 @@ internal sealed partial class Joiner
 
         foreach (var file in SourceTree.Files(directory, "*.cs"))
         {
-            var text = Files.ReadAllText(file);
-            foreach (var name in TypeDeclaration().Matches(text).Select(match => match.Groups["name"].Value)
-                         .Concat(OwnExtension().Matches(text).Select(match => match.Groups["name"].Value)).Distinct(StringComparer.Ordinal))
+            foreach (var name in Code.NamesOf(file))
             {
                 (found.TryGetValue(name, out var files) ? files : found[name] = []).Add(file);
             }
@@ -2734,9 +2532,6 @@ internal sealed partial class Joiner
         report.Notes.Add($"{origin}: {name} is a package's — the solution's {name} takes {string.Join(" or ", declared.Select(method => method.Receiver).Distinct(StringComparer.Ordinal))} and other arguments (rule 11: idempotent)");
         return false;
     }
-
-    [GeneratedRegex(@"\bstatic\s+[\w<>\[\]?,.\s]+?\s+(?<name>\w+)\s*(<[^>()]*>)?\s*\(\s*this\s+(?<receiver>[\w.<>?]+)\s+\w+(?<rest>[^)]*)\)")]
-    private static partial Regex OwnExtension();
 
     /// <summary>A receiver that is a type parameter by its name: T, TBuilder.</summary>
     [GeneratedRegex(@"^T([A-Z]\w*)?$")]

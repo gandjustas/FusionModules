@@ -92,7 +92,7 @@ internal sealed partial class Joiner
             // eShop 3 (round 7, 2.4): a gRPC method's endpoint is mapped by MapGrpcService<T>() — the marker stood at the class Module line.
             place ??= section == "endpoint" && what.Contains("(grpc,", StringComparison.Ordinal) ? Find(new Regex(@"\bMapGrpcService\s*<"), directories) : null;
             var reach = (module.Project is { } own ? [own] : modules.Select(item => item.Project))
-                .SelectMany(item => Reach(Path.Combine(root, item.Path))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                .SelectMany(item => ProjectReferences.Reach(Path.Combine(root, item.Path))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
             // progcoder 14 (round 4, 3.1): Scrutor's Decorate<IBasketRepository, …> in Basket.Infrastructure, a library the module
             // references — the marker stood at the host's UseModuleRouting; progcoder 5 (round 7, 2.4): and, the decorator found
@@ -269,7 +269,7 @@ internal sealed partial class Joiner
             var info = after.Projects.FirstOrDefault(candidate => string.Equals(candidate.Path, host.Project, StringComparison.OrdinalIgnoreCase));
             if (info is not { OutputType: "Exe" or "WinExe", IsTestProject: false } || info.Kind == "aspire-host" ||
                 string.Equals(project, Path.GetFullPath(hostPath), StringComparison.OrdinalIgnoreCase) ||
-                !ReferencesFusionModules(project) || ProcessFacts.HasModule(project))
+                !ProjectReferences.HasFusionModules(project) || ProcessFacts.HasModule(project))
             {
                 continue;
             }
@@ -313,7 +313,7 @@ internal sealed partial class Joiner
             var project = Path.GetFullPath(Path.Combine(root, info.Path));
             if (string.Equals(project, Path.GetFullPath(hostPath), StringComparison.OrdinalIgnoreCase) ||
                 after.Hosts.Any(host => string.Equals(Path.GetFullPath(Path.Combine(root, host.Project)), project, StringComparison.OrdinalIgnoreCase)) ||
-                !ReferencesFusionModules(project) || !ProcessFacts.HasModule(project))
+                !ProjectReferences.HasFusionModules(project) || !ProcessFacts.HasModule(project))
             {
                 continue;
             }
@@ -435,14 +435,10 @@ internal sealed partial class Joiner
     /// <summary>The line a module's class is declared on, in the first of these directories that has one.</summary>
     private CardPlace? ModuleClassPlace(IReadOnlyList<string> directories)
     {
-        foreach (var file in directories.SelectMany(directory => SourceTree.Files(directory, "*.cs")))
+        if (directories.SelectMany(ModuleClass.Below).FirstOrDefault() is { File: { } file, Class: { } module })
         {
-            var lines = Files.ReadAllLines(file);
-            var index = Array.FindIndex(lines, line => ModuleDeclaration().IsMatch(line));
-            if (index >= 0)
-            {
-                return new CardPlace { File = Relative(file), Line = index + 1, Quote = lines[index].Trim() };
-            }
+            var line = module.Keyword.GetLocation().GetLineSpan().StartLinePosition.Line;
+            return new CardPlace { File = Relative(file), Line = line + 1, Quote = Files.ReadAllLines(file)[line].Trim() };
         }
 
         return null;
@@ -512,7 +508,7 @@ internal sealed partial class Joiner
     {
         report.Notes.RemoveAll(note => note.Contains(": Assembly.GetEntryAssembly() is the host's assembly in one host", StringComparison.Ordinal));
         var hostDirectory = Path.GetFullPath(Path.GetDirectoryName(hostPath)!);
-        var files = joined.SelectMany(module => Reach(Path.Combine(root, module.Project.Path)).Select(directory => (module.Host.Service, Directory: Path.GetFullPath(directory))))
+        var files = joined.SelectMany(module => ProjectReferences.Reach(Path.Combine(root, module.Project.Path)).Select(directory => (module.Host.Service, Directory: Path.GetFullPath(directory))))
             .Where(item => !string.Equals(item.Directory, hostDirectory, StringComparison.OrdinalIgnoreCase))
             .SelectMany(item => SourceTree.Files(item.Directory, "*.cs").Where(Files.Exists).Select(file => (item.Service, File: file)))
             .GroupBy(item => item.File, item => item.Service, StringComparer.OrdinalIgnoreCase)
@@ -565,7 +561,7 @@ internal sealed partial class Joiner
         if (Files.Exists(program))
         {
             texts.AddRange(CSharpSyntaxTree.ParseText(Files.ReadAllText(program)).GetRoot().DescendantNodes().OfType<GlobalStatementSyntax>()
-                .Select(global => (global.Statement.ToString(), $"{Relative(program)}:{ProgramParts.Line(global.Statement).ToString(CultureInfo.InvariantCulture)}")));
+                .Select(global => (global.Statement.ToString(), $"{Relative(program)}:{global.Statement.Line().ToString(CultureInfo.InvariantCulture)}")));
         }
 
         texts.AddRange(joined.SelectMany(module => ModuleConfigure(Path.GetDirectoryName(Path.Combine(root, module.Project.Path))!)));
@@ -612,7 +608,7 @@ internal sealed partial class Joiner
                 continue;
             }
 
-            var line = found.Method.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            var line = found.Method.Identifier.Line();
             var file = Path.GetFullPath(found.File);
             LeftOut.Add(new Card
             {
@@ -622,7 +618,7 @@ internal sealed partial class Joiner
                 Why = "The exception handlers a process registers are asked first, whichever module's request failed, and this one returns true for each. In its own process it answered its service's exceptions only: another module's page that fails now shows this handler's answer, not its own.",
                 Choice = $"Make {handler.Type} return false for the requests that are not its modules' — by the endpoint of HttpContext.Features.Get<IExceptionHandlerFeature>(), say, before it writes the response —; then run join again.",
                 OwnersEdit = true,
-                Services = [with(global::System.StringComparer.Ordinal), .. joined.Where(module => Reach(Path.Combine(root, module.Project.Path))
+                Services = [with(global::System.StringComparer.Ordinal), .. joined.Where(module => ProjectReferences.Reach(Path.Combine(root, module.Project.Path))
                     .Any(directory => file.StartsWith(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))).Select(module => module.Host.Service)],
                 Places = [new CardPlace { File = Relative(found.File), Line = line, Quote = Files.ReadAllLines(found.File)[line - 1].Trim() }],
             });
@@ -667,10 +663,10 @@ internal sealed partial class Joiner
         var quoted = $"\"{path}\"";
         foreach (var statement in Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.GlobalStatementSyntax>().Select(global => global.Statement))
         {
-            var origin = $"{Relative(program)}:{ProgramParts.Line(statement).ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+            var origin = $"{Relative(program)}:{statement.Line().ToString(System.Globalization.CultureInfo.InvariantCulture)}";
             if (statement.ToString().Contains(quoted, StringComparison.Ordinal) || OwnBodies([(statement.ToString(), origin)], deep: true).Any(body => body.Text.Contains(quoted, StringComparison.Ordinal)))
             {
-                var line = ProgramParts.Line(statement);
+                var line = statement.Line();
                 return new CardPlace { File = Relative(program), Line = line, Quote = Files.ReadAllLines(program).ElementAtOrDefault(line - 1)?.Trim() ?? string.Empty };
             }
         }
@@ -691,9 +687,7 @@ internal sealed partial class Joiner
             return;
         }
 
-        var declaration = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>()
-            .FirstOrDefault(type => type.Identifier.ValueText == "Module" && type.BaseList?.Types.Any(item => item.Type.ToString().EndsWith("ModuleBase", StringComparison.Ordinal)) == true);
-        if (declaration is { Members.Count: 0 })
+        if (ModuleClass.In(Files.ReadAllText(file)) is { Identifier.ValueText: "Module", Members.Count: 0 })
         {
             report.Notes.Add($"{Relative(file)}: an empty module of the host's own project — convert made it for the service join now takes as the host; the host is no module of the join, and its class adds nothing: delete the file (its [assembly: HostingStartup(…)] with it)");
         }

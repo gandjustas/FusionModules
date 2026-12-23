@@ -191,7 +191,7 @@ internal static class SolutionReader
         List<string> projects;
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(filter), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            using var document = JsonDocument.Parse(File.ReadAllText(filter), Json.Reading);
             var solution = document.RootElement.GetProperty("solution");
             solutionPath = solution.TryGetProperty("path", out var path) ? path.GetString() : null;
             projects = solution.TryGetProperty("projects", out var list) && list.ValueKind == JsonValueKind.Array

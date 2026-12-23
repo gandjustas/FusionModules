@@ -340,7 +340,7 @@ internal sealed partial class Joiner
         // Every use of the type outside its class.
         foreach (var (file, name) in uses.Where(item => !(item.File == classFile && type.Span.Contains(item.Name.Span))))
         {
-            var place = $"{Relative(file)}:{(name.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}";
+            var place = $"{Relative(file)}:{name.Line().ToString(CultureInfo.InvariantCulture)}";
             if (IsMigrationFile(Relative(file)))
             {
                 site.MigrationFiles.Add(file);
@@ -395,7 +395,7 @@ internal sealed partial class Joiner
             foreach (var call in parse(file).Root.DescendantNodes().OfType<InvocationExpressionSyntax>()
                          .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Migrate" or "MigrateAsync" }))
             {
-                site.MigrateCalls.Add($"{Relative(file)}:{(call.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}");
+                site.MigrateCalls.Add($"{Relative(file)}:{call.Line().ToString(CultureInfo.InvariantCulture)}");
             }
         }
 
@@ -480,7 +480,7 @@ internal sealed partial class Joiner
         return null;
     }
 
-    private static string Line(SyntaxNode node) => (node.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture);
+    private static string Line(SyntaxNode node) => node.Line().ToString(CultureInfo.InvariantCulture);
 
     /// <summary>A registration join can move: <c>builder.Services.AddDbContext&lt;X&gt;(options => …);</c>, its options a lambda of one expression that needs nothing of the module.</summary>
     private string? RegistrationOf(ContextSite site, string file, GenericNameSyntax generic)

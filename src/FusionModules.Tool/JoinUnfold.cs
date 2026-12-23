@@ -63,10 +63,8 @@ internal sealed partial class Joiner
 
         var takes = receiver == parts.App ? "WebApplication" : "WebApplicationBuilder";
         var directory = Path.GetDirectoryName(program)!;
-        var methods = (DeclaredIn(directory).GetValueOrDefault(name) ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists)
-            .SelectMany(file => CSharpSyntaxTree.ParseText(Files.ReadAllText(file), path: file).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
-            .Where(method => method.Identifier.ValueText == name && method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true).ToList();
-        if (methods is not [var only] || only.ParameterList.Parameters[0].Type?.ToString().Split('.')[^1].TrimEnd('?') != takes ||
+        var methods = SourceTree.Files(directory).SelectMany(Code.ExtensionsOf).Where(method => method.Name == name).ToList();
+        if (methods is not [{ OfThisParameter: true, Method: var only } found] || found.ReceiverType != takes ||
             StatementsFor(only, call, receiver, parts, awaits: expression is AwaitExpressionSyntax) is not { Count: > 0 } statements)
         {
             return null;
@@ -104,12 +102,12 @@ internal sealed partial class Joiner
     private string WithoutTheMethod(string program, MethodDeclarationSyntax method, string file)
     {
         var name = method.Identifier.ValueText;
-        var place = $"{Relative(file)}:{(method.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}";
+        var place = $"{Relative(file)}:{method.Identifier.Line().ToString(CultureInfo.InvariantCulture)}";
         var uses = 0;
 
         // A method of the name in another project is that project's (progcoder: UseApi in each service).
         var own = ProjectOf(file);
-        var others = (DeclaredIn(root).GetValueOrDefault(name) ?? []).Select(ProjectOf).Where(directory => !string.Equals(directory, own, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var others = Code.Extensions[name].Select(method => ProjectOf(method.File)).Where(directory => !string.Equals(directory, own, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var text in SourceTree.Files(root, "*.cs").Concat(SourceTree.Files(root, "*.razor")).Concat(SourceTree.Files(root, "*.cshtml"))
                      .Where(candidate => !others.Contains(ProjectOf(candidate))).Select(Files.ReadAllText).Where(text => text.Contains(name, StringComparison.Ordinal)))
         {
@@ -127,18 +125,7 @@ internal sealed partial class Joiner
     }
 
     /// <summary>The directory of the project a file is in; its own where none is found up to the solution's.</summary>
-    private string ProjectOf(string file)
-    {
-        for (var directory = Path.GetDirectoryName(Path.GetFullPath(file)); directory is not null && directory.Length >= root.Length; directory = Path.GetDirectoryName(directory))
-        {
-            if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.csproj").Any())
-            {
-                return directory;
-            }
-        }
-
-        return Path.GetDirectoryName(Path.GetFullPath(file))!;
-    }
+    private string ProjectOf(string file) => Path.GetDirectoryName(ProcessFacts.NearestProject(file, root) ?? Path.GetFullPath(file))!;
 
     /// <summary>The method's statements as the program's, each on one line, or null where they would mean something else there.</summary>
     private static List<string>? StatementsFor(MethodDeclarationSyntax method, InvocationExpressionSyntax call, string receiver, ProgramParts parts, bool awaits)

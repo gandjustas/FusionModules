@@ -74,6 +74,18 @@ internal sealed class InventoryOptions
     /// already, the others are as they were.
     /// </summary>
     public Func<HostInfo, ProjectInfo, CancellationToken, Task<ProbeTarget?>>? Targets { get; set; }
+
+    /// <summary>
+    /// The projects, by full path, the caller has just built as they are now, with this inventory's own properties — join, before
+    /// convert and in the copy: they are not built again, nor is the solution restored where every other project was before.
+    /// </summary>
+    public Func<string, bool>? Built { get; set; }
+
+    /// <summary>With <see cref="Built"/>: what was not built has no part in what is asked — the copy join compares the host in.</summary>
+    public bool OnlyTheBuilt { get; set; }
+
+    /// <summary>The solution loaded, or to load, for the whole run the inventory is a part of: convert's.</summary>
+    public LoadedSolution? Loaded { get; set; }
 }
 
 /// <summary>An assembly to probe in place of a host's build output, and the folder it reads its settings from when not the project's.</summary>
@@ -444,9 +456,12 @@ internal static class Program
         // Where the time went, -q or not: on standard error, beside the report's own copy — after the report, not in it
         // (run-aspnetcore, mgms: "convert phases" between two services' sections, round 6, 3.3).
         await Console.Out.FlushAsync();
-        await Console.Error.WriteLineAsync("convert phases: " + string.Join("; ", report.Phases.Select(phase => $"{phase.Name} {phase.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s")));
+        await Console.Error.WriteLineAsync(PhasesLine("convert", report.Phases));
         return exitCode;
     }
+
+    private static string PhasesLine(string command, IEnumerable<ConvertPhase> phases) =>
+        $"{command} phases: " + string.Join("; ", phases.Select(phase => $"{phase.Name} {phase.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s"));
 
     private static async Task<int> JoinAsync(JoinOptions options)
     {
@@ -459,6 +474,12 @@ internal static class Program
         var report = await new Joiner(options, log).RunAsync();
         var root = report.Solution.Length > 0 && File.Exists(report.Solution) ? Path.GetDirectoryName(Path.GetFullPath(report.Solution))! : report.Convert?.Root ?? string.Empty;
         await Joiner.WriteAsync(report, new ShownPaths.Writer(Console.Out, root), options.Report);
+        await Console.Out.FlushAsync();
+        if (report.Phases.Count > 0)
+        {
+            await Console.Error.WriteLineAsync(PhasesLine("join", report.Phases));
+        }
+
         return report.ExitCode;
     }
 

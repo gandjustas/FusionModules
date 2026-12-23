@@ -24,9 +24,6 @@ internal sealed class ProjectFile
 
     private string NewLine => Markers.NewLineOf(document.ToString());
 
-    public IEnumerable<string> ProjectReferences() =>
-        Root.Descendants().Where(element => element.Name.LocalName == "ProjectReference").Select(element => (string?)element.Attribute("Include") ?? "");
-
     public void SetProperty(string name, string value)
     {
         if (Root.Descendants().FirstOrDefault(element => element.Name.LocalName == name && element.Parent?.Name.LocalName == "PropertyGroup") is { } existing)
@@ -213,7 +210,8 @@ internal sealed class ProjectFile
 /// <summary>Settings files read and written as JSON, merged key by key.</summary>
 internal static class Json
 {
-    private static readonly JsonDocumentOptions Reading = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+    /// <summary>How settings files are read: comments and trailing commas are theirs, as .NET's configuration takes them.</summary>
+    internal static readonly JsonDocumentOptions Reading = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
     public static JsonNode? Read(string path)
     {

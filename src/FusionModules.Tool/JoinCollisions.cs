@@ -70,7 +70,7 @@ internal sealed partial class Joiner
                 var others = string.Join("; ", collision.Sites.Where(other => other.Service != site.Service).Select(other => $"{other.Service}: {string.Join(", ", other.Implementations)}"));
                 // run-aspnetcore D8, progcoder 9: ICarterModule is registered by AddCarter(), IValidator by
                 // AddValidatorsFromAssembly — no line names the type, and the problem stood at Program.cs(1,1).
-                var reach = Reach(Path.Combine(root, project.Path));
+                var reach = ProjectReferences.Reach(Path.Combine(root, project.Path));
                 var place = RegistrationPlace(ShortType(type), reach) ??
                             RegisteringCallOf(ShortType(type), reach) ??
                             new CardPlace { File = Relative(Path.Combine(root, Path.GetDirectoryName(project.Path) ?? "", "Program.cs")), Line = 1 };
@@ -126,7 +126,7 @@ internal sealed partial class Joiner
     internal static IEnumerable<(int Line, string Text)> StoreCalls(string text, string method) =>
         CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } && name == method)
-            .Select(call => (call.GetLocation().GetLineSpan().StartLinePosition.Line + 1, string.Join(" ", call.ToString().Split((char[])['\r', '\n', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries))));
+            .Select(call => (call.Line(), string.Join(" ", call.ToString().Split((char[])['\r', '\n', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries))));
 
     /// <summary>Whether a line declares what takes a session of Marten's default store.</summary>
     internal static bool TakesASession(string line) =>
@@ -161,7 +161,7 @@ internal sealed partial class Joiner
                 // The program as it was, too: join deleted it in memory once its statements moved, and Catalog's
                 // AddMarten, bound for the host's program, was no call of any service's — one store left, silent
                 // (run-aspnetcore, round 5, 1.1; the test of round 4 called this before the programs moved).
-                var reach = Reach(Path.Combine(root, project.Path));
+                var reach = ProjectReferences.Reach(Path.Combine(root, project.Path));
                 var programs = programTexts.Where(program => !Files.Exists(program.Key) &&
                                                              reach.Any(directory => string.Equals(Path.GetDirectoryName(program.Key), Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase)))
                     .ToDictionary(program => program.Key, program => program.Value, StringComparer.OrdinalIgnoreCase);
@@ -178,7 +178,7 @@ internal sealed partial class Joiner
                             }
 
                             var type = argument.ToString();
-                            (initializers.TryGetValue(host.Service, out var found) ? found : initializers[host.Service] = []).Add((type, $"{Relative(file)}:{(initialize.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}"));
+                            (initializers.TryGetValue(host.Service, out var found) ? found : initializers[host.Service] = []).Add((type, $"{Relative(file)}:{initialize.Line().ToString(CultureInfo.InvariantCulture)}"));
                         }
                     }
 

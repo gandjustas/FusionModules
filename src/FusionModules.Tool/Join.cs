@@ -105,6 +105,9 @@ internal sealed class JoinReport
 
     public int ExitCode { get; set; }
 
+    /// <summary>Where the run's time went, stage by stage; convert's own stages are in its report.</summary>
+    public List<ConvertPhase> Phases { get; set; } = [];
+
     /// <summary>What the run verified and what it did not; null when the command line was wrong.</summary>
     public VerificationReport? Verification { get; set; }
 }
@@ -129,6 +132,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     private FusionPackages? fusionPackages;
 
     private string root = "";
+    private SolutionCode? solutionCode;
+
+    /// <summary>The solution's own declarations as the run has them; made once the root is known.</summary>
+    private SolutionCode Code => solutionCode ??= new SolutionCode(root);
+
+    private TestCode? testCode;
 
     /// <summary>Whether FusionModules' analyzers — the generator of ValidateModules — reach the modules, and so the host.</summary>
     private bool generator;
@@ -197,8 +206,26 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         return report;
     }
 
+    private readonly System.Diagnostics.Stopwatch clock = new();
+
+    /// <summary>The seconds since a stage last ended, and the next begins.</summary>
+    private double Seconds()
+    {
+        var seconds = Math.Round(clock.Elapsed.TotalSeconds, 1);
+        clock.Restart();
+        return seconds;
+    }
+
+    /// <summary>The end of a stage: its time, and in the tests its fault.</summary>
+    private void Phase(string stage, string? name = null)
+    {
+        report.Phases.Add(new ConvertPhase(name ?? stage, Seconds()));
+        Fault(stage);
+    }
+
     private async Task<int> JoinAsync(Overlay overlay, CancellationToken cancellationToken)
     {
+        clock.Start();
         var input = InputResolver.Resolve(options.Inventory.Path);
         if (input.Solution is not { } solution)
         {
@@ -230,7 +257,10 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return 2;
         }
 
-        Fault("build");
+        Phase("build");
+
+        // convert's inventory before is of what was just built.
+        options.Inventory.Built = BuiltHere(solution);
 
         // 2. convert, in this process: what it leaves to do is its report, its exit code join's.
         // Its result held in join's overlay: written with join's, or not at all — on join's 2 the tree is as it was.
@@ -244,6 +274,8 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         var (converted, convertCode) = await converter.RunAsync(cancellationToken);
         report.Convert = converted;
         report.ConvertExitCode = convertCode;
+        report.Phases.Add(new ConvertPhase("convert", Seconds()));
+        options.Inventory.Built = null;
         if (convertCode != 0)
         {
             // Its markers are convert's result, to do before join: written, as convert alone writes them.
@@ -426,7 +458,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return 2;
         }
 
-        Fault("host");
+        Phase("host", "the host and the modules");
 
         // FusionModules' rules over the result, their fixes applied until none is.
         if (libraries.Count > 0 && !await FixAsync(solution, overlay, workspace, libraries, hostPath, keptPublic, cancellationToken))
@@ -434,7 +466,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return 2;
         }
 
-        Fault("fix");
+        Phase("fix", "rules and fixes");
 
         // Over the host's program as written: the fixes above change it after the programs' step — ms-sample's line said
         // Program.cs:70 for the call at 64 (round 7, 2.2).
@@ -471,11 +503,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             }
         }
 
-        Fault("verify");
+        Phase("verify", "build, in the copy");
         builtCopy = true;
         DeclareMerge(expected);
         List<(HostInfo Host, ProjectInfo Project)> compared = [.. modules.Concat(joinedBefore.Where(_ => baseline is not null))];
         var composed = await CompareAsync(expected, compared, copiedSolution, copy, hostPath, cancellationToken);
+        report.Phases.Add(new ConvertPhase("probe and compare the host", Seconds()));
         if (composed)
         {
             startedHost = true;
@@ -502,7 +535,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return 2;
         }
 
-        Fault("publish");
+        Phase("publish", "publish the host");
 
         HostsOwnSchemes(hostPath);
         EntryAssemblyUses(hostPath, all);
@@ -586,6 +619,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         if (options.VerifyCommand is { } command)
         {
             commandRun = await Verification.RunCommandAsync(command, root, overlay, workDirectory, log, cancellationToken);
+            report.Phases.Add(new ConvertPhase("your command", Seconds()));
             if (commandRun.ExitCode != 0)
             {
                 Problem("verify-command", Relative(solution), commandRun.TimedOut ? $"your command did not finish in {Verification.CommandTimeout.TotalMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture)} minutes: {command}" : $"your command failed (exit {commandRun.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture)}): {command}", "verify-command", 1,
@@ -683,11 +717,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     /// </summary>
     private List<(HostInfo Host, ProjectInfo Project)> JoinedModules(string hostPath, InventoryDocument after, InventoryDocument? baseline)
     {
-        var directory = Path.GetDirectoryName(hostPath)!;
-        var referenced = System.Xml.Linq.XDocument.Parse(Files.ReadAllText(hostPath)).Descendants()
-            .Where(element => element.Name.LocalName == "ProjectReference")
-            .Select(element => Path.GetFullPath(Path.Combine(directory, ((string?)element.Attribute("Include") ?? "").Replace('\\', '/'))))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var referenced = ProjectReferences.Own(hostPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. after.Projects
             .Where(project => referenced.Contains(Path.GetFullPath(Path.Combine(root, project.Path))) && project.OutputType is not ("Exe" or "WinExe") &&
                               ProcessFacts.HasModule(Path.Combine(root, project.Path)) && !Files.Exists(Path.Combine(root, Path.GetDirectoryName(project.Path) ?? "", "Program.cs")))
@@ -707,15 +737,14 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 continue;
             }
 
-            var document = System.Xml.Linq.XDocument.Load(appHost, System.Xml.Linq.LoadOptions.PreserveWhitespace);
             var host = Path.GetRelativePath(Path.GetDirectoryName(appHost)!, Path.Combine(copy, Path.GetRelativePath(root, hostPath)));
             var hostFull = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(appHost)!, host));
-            if (document.Descendants().Any(element => element.Name.LocalName == "ProjectReference" &&
-                                                      string.Equals(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(appHost)!, ((string?)element.Attribute("Include") ?? "").Replace('\\', '/'))), hostFull, StringComparison.OrdinalIgnoreCase)))
+            if (ProjectReferences.Own(appHost).Contains(hostFull, StringComparer.OrdinalIgnoreCase))
             {
                 continue;
             }
 
+            var document = System.Xml.Linq.XDocument.Load(appHost, System.Xml.Linq.LoadOptions.PreserveWhitespace);
             var ns = document.Root!.Name.Namespace;
             document.Root.Add(new System.Xml.Linq.XElement(ns + "ItemGroup", new System.Xml.Linq.XElement(ns + "ProjectReference", new System.Xml.Linq.XAttribute("Include", host))));
             document.Save(appHost);
@@ -916,16 +945,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     private void ReferenceModules(string project, List<(HostInfo Host, ProjectInfo Project)> modules)
     {
         var text = Files.ReadAllText(project);
-        var document = XDocument.Parse(text);
         var directory = Path.GetDirectoryName(project)!;
-        var referenced = document.Descendants().Where(element => element.Name.LocalName == "ProjectReference")
-            .Select(element => Path.GetFullPath(Path.Combine(directory, ((string?)element.Attribute("Include") ?? "").Replace('\\', '/'))))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var referenced = ProjectReferences.Own(project).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = modules.Where(module => !referenced.Contains(Path.GetFullPath(Path.Combine(root, module.Project.Path)))).ToList();
 
         // A host of its own without FusionModules (ms-sample's ModulesHost): its program calls UseModuleRouting.
-        var fusion = document.Descendants().Any(element => element.Name.LocalName is "PackageReference" or "Reference" or "ProjectReference" &&
-                                                           Path.GetFileNameWithoutExtension(((string?)element.Attribute("Include") ?? "").Replace('\\', '/')) is "FusionModules");
+        var fusion = ProjectReferences.HasFusionModules(project);
         if (missing.Count == 0 && fusion)
         {
             return;
@@ -958,7 +983,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         // In one order, whatever order a run found them in (MultiShop's changed between runs).
         var assemblies = string.Join(';', modules.Select(module => module.Project.AssemblyName ?? module.Project.Name).Order(StringComparer.Ordinal));
         var settings = Files.Exists(path)
-            ? System.Text.Json.Nodes.JsonNode.Parse(Files.ReadAllText(path), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })?.AsObject() ?? []
+            ? Json.Read(path) as System.Text.Json.Nodes.JsonObject ?? []
             : [];
         var profiles = settings["profiles"] as System.Text.Json.Nodes.JsonObject ?? [];
         settings["profiles"] = profiles;
@@ -995,7 +1020,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return;
         }
 
-        Files.Write(path, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        Json.Write(path, settings);
     }
 
     /// <summary>
@@ -1124,6 +1149,8 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         ReferenceTheHostFromUnbuiltAppHosts(copy, hostPath);
 
         var inventoryOptions = Converter.After(options.Inventory, copiedSolution);
+        inventoryOptions.Built = BuiltHere(copiedSolution);
+        inventoryOptions.OnlyTheBuilt = true;
         var joined = await new Inventory(inventoryOptions, log).RunAsync(cancellationToken);
         var hostRelative = Path.GetRelativePath(root, hostPath).Replace('\\', '/');
         var program = Relative(Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs"));
@@ -1286,7 +1313,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             Path.GetFullPath(Path.Combine(root, origin[..colon])) is var file &&
             (programTexts.TryGetValue(file, out var read) ? read : Files.Exists(file) ? Files.ReadAllText(file) : null) is not { } text ||
             CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot().Members.OfType<GlobalStatementSyntax>()
-                .FirstOrDefault(global => global.GetLocation().GetLineSpan().StartLinePosition.Line + 1 == line) is not { Statement: ExpressionStatementSyntax { Expression: var expression } })
+                .FirstOrDefault(global => global.Line() == line) is not { Statement: ExpressionStatementSyntax { Expression: var expression } })
         {
             return null;
         }
@@ -1298,19 +1325,9 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         var reach = ReachOf(origin);
-        foreach (var declared in (DeclaredIn(root).GetValueOrDefault(name) ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists)
-                     .OrderBy(declared => reach.Any(directory => Path.GetFullPath(declared).StartsWith(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) ? 0 : 1))
-        {
-            foreach (var method in CSharpSyntaxTree.ParseText(Files.ReadAllText(declared)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-                         .Where(method => method.Identifier.ValueText == name && method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true))
-            {
-                return method.ParameterList.Parameters[0].Type?.ToString().Split('.')[^1].TrimEnd('?') == takes
-                    ? (name, takes, $"{Relative(declared)}:{(method.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}")
-                    : null;
-            }
-        }
-
-        return null;
+        return Code.Reached(name, reach).FirstOrDefault() is { } method && method.ReceiverType == takes
+            ? (name, takes, $"{Relative(method.File)}:{method.Line.ToString(CultureInfo.InvariantCulture)}")
+            : null;
     }
 
     /// <summary>What join moves into a module's method from lines of the same program before this one.</summary>
@@ -1374,7 +1391,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         var statements = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot().Members.OfType<GlobalStatementSyntax>().Select(global => global.Statement).ToList();
-        var index = statements.FindIndex(statement => statement.GetLocation().GetLineSpan().StartLinePosition.Line + 1 == line);
+        var index = statements.FindIndex(statement => statement.Line() == line);
         if (index < 0 || statements[index] is not LocalDeclarationStatementSyntax declaration)
         {
             return string.Empty;
@@ -1383,7 +1400,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         var names = declaration.Declaration.Variables.Select(variable => variable.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
         var readers = statements.Skip(index + 1)
             .Where(statement => statement.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => names.Contains(name.Identifier.ValueText)))
-            .Select(statement => $"{origin[..colon]}:{(statement.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}")
+            .Select(statement => $"{origin[..colon]}:{statement.Line().ToString(CultureInfo.InvariantCulture)}")
             .ToList();
         return readers.Count == 0 ? string.Empty : $" and the statements that read {string.Join(", ", names.Select(name => $"'{name}'"))} (at {string.Join(", ", readers)})";
     }

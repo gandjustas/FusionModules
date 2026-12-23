@@ -16,8 +16,19 @@ internal static class Files
     public static Overlay? Overlay
     {
         get => Current.Value;
-        set => Current.Value = value;
+        set
+        {
+            Current.Value = value;
+            Changed();
+        }
     }
+
+    private static long version;
+
+    /// <summary>Another number after each write or deletion, in memory or on disk: what was read before may be another text now.</summary>
+    public static long Version => Interlocked.Read(ref version);
+
+    internal static void Changed() => Interlocked.Increment(ref version);
 
     public static string ReadAllText(string path) => Overlay?.Text(path) ?? (Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllText(path));
 
@@ -56,6 +67,7 @@ internal static class Files
         else
         {
             Markers.Write(path, text);
+            Changed();
         }
     }
 }
@@ -79,6 +91,7 @@ internal sealed class Overlay
             var full = Path.GetFullPath(path);
             texts.Remove(full);
             deleted.Add(full);
+            Files.Changed();
         }
     }
 
@@ -114,6 +127,7 @@ internal sealed class Overlay
             var full = Path.GetFullPath(path);
             texts[full] = text;
             deleted.Remove(full);
+            Files.Changed();
         }
     }
 

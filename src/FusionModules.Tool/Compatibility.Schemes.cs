@@ -284,7 +284,7 @@ internal static partial class Compatibility
             : [.. services.SelectMany(service => files.Own(service)
                 .SelectMany(file => files.Tree(file).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
                     .Where(call => methods.Contains(CalledName(call)))
-                    .Select(call => $"{view.Relative(file)}:{(call.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}")))
+                    .Select(call => $"{view.Relative(file)}:{call.Line().ToString(System.Globalization.CultureInfo.InvariantCulture)}")))
                 .Distinct(StringComparer.OrdinalIgnoreCase)];
 
     private static string CalledName(InvocationExpressionSyntax call) => call.Expression switch

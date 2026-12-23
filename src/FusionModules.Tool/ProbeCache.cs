@@ -17,9 +17,6 @@ namespace FusionModules.Tool;
 /// </remarks>
 internal sealed class ProbeCache(string directory)
 {
-    /// <summary>Folders below a project that hold none of what a probe reads from it.</summary>
-    private static readonly HashSet<string> Skipped = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", ".git", ".vs", ".idea", ".claude", "node_modules", "TestResults" };
-
     /// <summary>The tool's and the probe's builds: another build may probe otherwise.</summary>
     private static readonly string Tool =
         typeof(ProbeCache).Assembly.ManifestModule.ModuleVersionId + "|" +
@@ -107,10 +104,8 @@ internal sealed class ProbeCache(string directory)
             return known;
         }
 
-        var files = Directory.Exists(folder) ? Walk(folder).ToList() : [];
-        files.AddRange(Files.Overlay?.Added(folder, "*") ?? []);
         var text = new StringBuilder();
-        foreach (var file in files.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        foreach (var file in SourceTree.Files(folder, "*").Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
         {
             // Text as text — no byte order mark, one kind of line end: what convert writes keeps the
             // file's own, what it holds in memory may not; C# without markers.
@@ -118,7 +113,8 @@ internal sealed class ProbeCache(string directory)
             var bytes = TextFiles.Contains(extension)
                 ? Encoding.UTF8.GetBytes(Normalized(extension.Equals(".cs", StringComparison.OrdinalIgnoreCase) ? Markers.Strip(Files.ReadAllText(file)).Text : Files.ReadAllText(file)))
                 : Files.ReadAllBytes(file);
-            text.Append(ProcessFacts.Relative(folder, file)).Append('=').Append(Convert.ToHexString(SHA256.HashData(bytes))).Append('\n');        }
+            text.Append(ProcessFacts.Relative(folder, file)).Append('=').Append(Convert.ToHexString(SHA256.HashData(bytes))).Append('\n');
+        }
 
         return folders[folder] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
@@ -130,20 +126,4 @@ internal sealed class ProbeCache(string directory)
     };
 
     private static string Normalized(string text) => text.TrimStart('﻿').Replace("\r\n", "\n", StringComparison.Ordinal);
-
-    private static IEnumerable<string> Walk(string folder)
-    {
-        foreach (var file in Directory.EnumerateFiles(folder))
-        {
-            yield return file;
-        }
-
-        foreach (var child in Directory.EnumerateDirectories(folder).Where(child => !Skipped.Contains(Path.GetFileName(child))))
-        {
-            foreach (var file in Walk(child))
-            {
-                yield return file;
-            }
-        }
-    }
 }

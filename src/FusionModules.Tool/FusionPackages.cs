@@ -201,7 +201,7 @@ internal sealed partial class FusionPackages
 
     private void Add(List<string> projects, string? leave)
     {
-        if (projects.Any(project => References(project) && !(leave is not null && string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase))))
+        if (projects.Any(project => ProjectReferences.HasFusionModules(project) && !(leave is not null && string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase))))
         {
             return;
         }
@@ -231,11 +231,14 @@ internal sealed partial class FusionPackages
         }
     }
 
+    /// <summary>Whether a project file is of the web's or a worker's SDK.</summary>
+    internal static bool HasServiceSdk(string projectText) => ServiceSdk().IsMatch(projectText);
+
     /// <summary>A web program or a worker FusionModules runs on; no library, test, AppHost, or host of modules.</summary>
     private static bool IsService(string project)
     {
         var text = File.ReadAllText(project);
-        if (!ServiceSdk().IsMatch(text) || NoService().IsMatch(text) || Joiner.IsAppHost(text))
+        if (!HasServiceSdk(text) || NoService().IsMatch(text) || Joiner.IsAppHost(text))
         {
             return false;
         }
@@ -249,9 +252,6 @@ internal sealed partial class FusionPackages
         var program = Path.Combine(Path.GetDirectoryName(project)!, "Program.cs");
         return File.Exists(program) && !File.ReadAllText(program).Contains("UseModuleRouting", StringComparison.Ordinal);
     }
-
-    /// <summary>Whether a project has FusionModules by any way: a package, a project, an assembly; its own file or one above it.</summary>
-    private static bool References(string project) => Above(project).Prepend(project).Any(file => AnyReference().IsMatch(File.ReadAllText(file)));
 
     /// <summary>Whether a project's own file names one of the packages.</summary>
     private static bool Names(string project) => Item().Matches(File.ReadAllText(project)).Any(item => Ids.Contains(item.Groups["id"].Value, StringComparer.OrdinalIgnoreCase));
@@ -337,9 +337,6 @@ internal sealed partial class FusionPackages
 
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex Comment();
-
-    [GeneratedRegex("""<(PackageReference|GlobalPackageReference|Reference)\s[^>]*Include\s*=\s*"FusionModules["',]|<ProjectReference\s[^>]*Include\s*=\s*"([^"]*[\\/])?FusionModules\.csproj""", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
-    private static partial Regex AnyReference();
 
     [GeneratedRegex(@"Sdk\s*=\s*""Microsoft\.NET\.Sdk\.(Web|Worker)\b", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
     private static partial Regex ServiceSdk();

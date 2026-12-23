@@ -310,7 +310,7 @@ internal sealed class Declarations
 
                     var declared = method.ReducedFrom ?? method;
                     var receiver = Hosting(declared.Parameters.FirstOrDefault()?.Type) ?? "";
-                    calls.Add(new RegistrationCall(project.Name, file.Display.Replace('\\', '/'), invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                    calls.Add(new RegistrationCall(project.Name, file.Display.Replace('\\', '/'), invocation.Line(),
                         invocation.ToString().Split('\n')[0].Trim(), CodeFacts.Id(target), method.Name, receiver)
                     {
                         FirstType = declared.Parameters.FirstOrDefault()?.Type.Name ?? "",
