@@ -270,17 +270,42 @@ public class JoinEndToEndTests
     }
 
     [Test]
+    public async Task Join_AHostThatCannotBePublished_Is2_NamingTheFile_AndWritesNothing()
+    {
+        // The build passed and `dotnet publish` did not (NETSDK1152): the second case, 0.15, after join's 0. Each service publishes
+        // its seed.json; one host has one place for it.
+        using var fixture = TwoServices();
+        foreach (var name in new[] { "Alpha", "Beta" })
+        {
+            fixture.Write($"{name}/seed.json", "{}");
+            var project = await File.ReadAllTextAsync(fixture[$"{name}/{name}.csproj"]);
+            fixture.Write($"{name}/{name}.csproj", project.Replace("</Project>", "  <ItemGroup>\n    <Content Update=\"seed.json\" CopyToPublishDirectory=\"Always\" />\n  </ItemGroup>\n</Project>", StringComparison.Ordinal));
+        }
+
+        await GitAsync(fixture.Root, "init", "-q");
+        await CommitAsync(fixture.Root, "the services");
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("join-publish"));
+
+        await Assert.That(exitCode).IsEqualTo(2).Because(output + error);
+        await Assert.That(output + error).Contains("join publish: dotnet publish of the joined host: NETSDK1152").And.Contains("NETSDK1152").And.Contains("CopyToPublishDirectory");
+        await Assert.That((await GitAsync(fixture.Root, "status", "--porcelain")).Trim()).IsEmpty();
+    }
+
+    [Test]
     public async Task Join_AModulesWwwroot_IsServedByTheHost_AtItsAddress()
     {
         // MultiShop's web front: its wwwroot served where it was, by the host, once the service is a library.
         using var fixture = TwoServices();
         fixture.Write("Alpha/wwwroot/alpha.txt", "alpha");
+        fixture.Write("Alpha/appsettings.json", "{ \"Alpha\": \"1\" }\n");
         await File.WriteAllTextAsync(fixture["Alpha/Program.cs"], (await File.ReadAllTextAsync(fixture["Alpha/Program.cs"])).Replace("var app = builder.Build();\n", "var app = builder.Build();\napp.UseStaticFiles();\n", StringComparison.Ordinal));
         var workDirectory = WorkDirectory("join-static");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output + error).Contains("✓ publishing");
         await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Alpha.csproj"])).Contains("Microsoft.NET.Sdk.Razor").And.Contains("<StaticWebAssetBasePath>/</StaticWebAssetBasePath>");
         await Assert.That(await File.ReadAllTextAsync(fixture["Host/Program.cs"])).Contains("app.UseStaticFiles();");
 

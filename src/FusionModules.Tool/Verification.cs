@@ -48,8 +48,8 @@ internal sealed class VerifyCommandReport
     public string Output { get; set; } = "";
 }
 
-/// <summary>How far the run's own checks got: null where it did not get to the check.</summary>
-internal sealed record VerifiedStages(bool? Built, bool? Started, bool? Compared);
+/// <summary>How far the run's own checks got: null where it did not get to the check. Published is join's: null, and it is listed as not verified.</summary>
+internal sealed record VerifiedStages(bool? Built, bool? Started, bool? Compared, bool? Published = null);
 
 internal static class Verification
 {
@@ -68,7 +68,9 @@ internal static class Verification
         ("DbContexts", ["DbContext"]),
     ];
 
-    /// <summary>What no run checks: said with each report, with what to check it with.</summary>
+    private const string Publishing = "publishing";
+
+    /// <summary>What no run checks: said with each report, with what to check it with. Publishing is, where join published the host.</summary>
     internal static readonly (string Check, string Detail)[] NotChecked =
     [
         ("middleware behaviour", "the order is compared, not what each middleware does with a request"),
@@ -76,7 +78,7 @@ internal static class Verification
         ("data and migrations", "no database is opened: data is not moved, migrations are not run"),
         ("message brokers", "no message is sent or received"),
         ("configuration per environment", "the host is probed in one environment, with its settings as they are"),
-        ("publishing", "the host is built and started from its build's output: run dotnet publish on it"),
+        (Publishing, "the host is built and started from its build's output: run dotnet publish on it"),
         ("deployment files", "compose, Dockerfiles, Kubernetes manifests and gateways are named, not run"),
     ];
 
@@ -109,6 +111,11 @@ internal static class Verification
                 : new VerificationItem { Check = check, Status = differencesFail ? "failed" : "differs", Detail = Count(mine) });
         }
 
+        if (stages.Published is not null)
+        {
+            items.Add(Item(Publishing, stages.Published, null));
+        }
+
         items.Add(command is null
             ? new VerificationItem { Check = "your command", Status = "not-verified", Detail = "no --verify-command: the application's tests were not run" }
             : new VerificationItem
@@ -119,7 +126,7 @@ internal static class Verification
                     ? $"{command.Command}: stopped after {CommandTimeout.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes"
                     : $"{command.Command}: exit {command.ExitCode?.ToString(CultureInfo.InvariantCulture)}",
             });
-        items.AddRange(NotChecked.Select(item => new VerificationItem { Check = item.Check, Status = "not-verified", Detail = item.Detail }));
+        items.AddRange(NotChecked.Where(item => item.Check != Publishing || stages.Published is null).Select(item => new VerificationItem { Check = item.Check, Status = "not-verified", Detail = item.Detail }));
 
         var own = items.Where(item => item.Check != "your command" && item.Status != "not-verified").ToList();
         var guarantee = own.Any(item => item.Status is "failed" or "not-reached")

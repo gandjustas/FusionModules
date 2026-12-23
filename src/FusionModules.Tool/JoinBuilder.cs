@@ -317,7 +317,7 @@ internal static class OwnBuilder
     }
 
     /// <summary>A literal, a name, or a member access of names (DbTlsMode.VerifyServerCertificate).</summary>
-    private static bool Simple(ExpressionSyntax value) => value switch
+    internal static bool Simple(ExpressionSyntax value) => value switch
     {
         LiteralExpressionSyntax or IdentifierNameSyntax or DefaultExpressionSyntax => true,
         MemberAccessExpressionSyntax access => Simple(access.Expression),
@@ -326,7 +326,7 @@ internal static class OwnBuilder
     };
 
     /// <summary>A statement on one line, its comments gone.</summary>
-    private static string Flat(SyntaxNode statement)
+    internal static string Flat(SyntaxNode statement)
     {
         var bare = statement.ReplaceTrivia(statement.DescendantTrivia(descendIntoTrivia: true).Where(trivia =>
             trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia) ||
@@ -335,7 +335,7 @@ internal static class OwnBuilder
     }
 
     /// <summary>Replaces names by the program's: the builder's local, and each parameter by its argument — not a member's name after a dot.</summary>
-    private sealed class Renamer(Dictionary<string, ExpressionSyntax> renames) : CSharpSyntaxRewriter
+    internal sealed class Renamer(Dictionary<string, ExpressionSyntax> renames) : CSharpSyntaxRewriter
     {
         public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node) =>
             renames.TryGetValue(node.Identifier.ValueText, out var value) &&

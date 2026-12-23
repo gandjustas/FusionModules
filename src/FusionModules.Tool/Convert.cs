@@ -249,12 +249,23 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         var directory = BuildLeftovers.DirectoryOf(options.Inventory.Path);
         var changedBefore = await BuildLeftovers.ChangedAsync(directory, cancellationToken);
         ConvertReport? done = null;
+        FusionPackages? packages = null;
+        FusionPackages? kept = null;
         try
         {
+            // FusionModules at this tool's version, before anything is read; inside join, join did it.
+            if (options.Into is null)
+            {
+                var input = InputResolver.Resolve(options.Inventory.Path);
+                IReadOnlyList<string> projects = input.Solution is { } solution ? await SolutionReader.ProjectsAsync(solution, cancellationToken) : [input.Project!];
+                packages = await FusionPackages.BringAsync(input.Root, projects, null, Program.Version, FusionPackages.RestoreAsync, log, cancellationToken);
+            }
+
             var (before, report) = await InventoryBeforeAsync(cancellationToken);
             done = report;
             Joiner.Fault("convert");
             report.Root = before.Root;
+            report.Notes.AddRange(packages?.Notes ?? []);
 
             // The host join made or took — its program routes the modules — is no service: convert after
             // join converted progcoder's src/Monolith and could not compile it (UseModuleRouting, CS1061).
@@ -341,12 +352,18 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             if (report.Failures.Count == 0 && !options.DryRun && options.Into is null)
             {
                 // ms-sample D10, simple-store: "Wrote 0 files." beside "(nothing written)".
-                var written = overlay.WriteToDisk().Count;
+                var written = overlay.WriteToDisk().Select(Path.GetFullPath).Union(packages?.Changed ?? [], StringComparer.OrdinalIgnoreCase).Count();
                 report.Written = written > 0;
                 if (written > 0)
                 {
                     log($"Wrote {written} files.");
                 }
+            }
+
+            report.Changed = [.. report.Changed.Union((packages?.Changed ?? []).Select(file => ProcessFacts.Relative(before.Root, file)), StringComparer.OrdinalIgnoreCase)];
+            if (report.Written)
+            {
+                kept = packages;
             }
 
             Phase(report, "write");
@@ -356,9 +373,14 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         {
             Files.Overlay = null;
             workspace?.Dispose();
+            var brought = packages?.Changed.ToList() ?? [];
+            if (kept is null)
+            {
+                packages?.Undo();
+            }
 
             // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was.
-            foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()), CancellationToken.None))
+            foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()).Concat(brought), CancellationToken.None))
             {
                 done?.Notes.Add($"{(done.Root.Length > 0 ? ProcessFacts.Relative(done.Root, file) : file)}: rewritten by a build with other line endings only — restored from git");
             }

@@ -1521,7 +1521,7 @@ public class JoinProgramsTests
             ("Host/Program.cs", HostProgram),
             ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
             ("Ordering/Module.cs", "using FusionModules;\n\nnamespace Ordering;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"),
-            ("Ordering/DependencyInjection.cs", "namespace Ordering;\n\npublic static class DependencyInjection\n{\n    public static WebApplication UseApiServices(this WebApplication app)\n    {\n        app.MapCarter();\n        app.UseExceptionHandler(options => { });\n        app.UseSwaggerApi();\n        return app;\n    }\n\n    public static WebApplication UseSwaggerApi(this WebApplication app)\n    {\n        app.UseSwagger();\n        app.UseAuthentication();\n        return app;\n    }\n}\n"),
+            ("Ordering/DependencyInjection.cs", "namespace Ordering;\n\npublic static class DependencyInjection\n{\n    public static IApplicationBuilder UseApiServices(this IApplicationBuilder app)\n    {\n        app.MapCarter();\n        app.UseExceptionHandler(options => { });\n        app.UseSwaggerApi();\n        return app;\n    }\n\n    public static IApplicationBuilder UseSwaggerApi(this IApplicationBuilder app)\n    {\n        app.UseSwagger();\n        app.UseAuthentication();\n        return app;\n    }\n}\n"),
             ("Ordering/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseApiServices();\napp.Run();\n"),
             ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseExceptionHandler(options => { });\napp.Run();\n"));
 
@@ -1592,7 +1592,7 @@ public class JoinProgramsTests
             ("BuildingBlocks/Messaging.cs", "namespace BuildingBlocks.Messaging.MassTransit;\n\npublic static class Extensions\n{\n    public static IServiceCollection AddMessageBroker(this IServiceCollection services, IConfiguration configuration) => services;\n}\n"),
             ("Ordering/Ordering.csproj", Web),
             ("Ordering/Module.cs", "using FusionModules;\n\nnamespace Ordering.API;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"),
-            ("Ordering/DependencyInjection.cs", "namespace Ordering.API;\n\npublic static class DependencyInjection\n{\n    public static IServiceCollection AddApiServices(this IServiceCollection services, IConfiguration configuration) => services;\n    public static WebApplication UseApiServices(this WebApplication app) { app.UseHealthChecks(\"/health\"); return app; }\n}\n"),
+            ("Ordering/DependencyInjection.cs", "namespace Ordering.API;\n\npublic static class DependencyInjection\n{\n    public static IServiceCollection AddApiServices(this IServiceCollection services, IConfiguration configuration) => services;\n    public static WebApplication UseApiServices(this WebApplication app) { using var scope = app.Services.CreateScope(); app.UseHealthChecks(\"/health\"); return app; }\n}\n"),
             ("Ordering/Program.cs", "using Ordering.API;\nusing Microsoft.FeatureManagement;\nusing BuildingBlocks.Messaging.MassTransit;\nusing System.Text;\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddApiServices(builder.Configuration);\nbuilder.Services.AddMessageBroker(builder.Configuration);\nvar app = builder.Build();\napp.UseApiServices();\napp.Run();\n"),
             ("Admin/Admin.csproj", Web),
             ("Admin/Module.cs", "using FusionModules;\n\nnamespace Admin;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"),
@@ -1611,7 +1611,8 @@ public class JoinProgramsTests
         string DoOf(string origin) => joiner.MoveDo(origin, joiner.HostOrigins.Values.Single(moved => moved.Origin == origin).Into);
 
         var ordering = DoOf("Ordering/Program.cs:9");
-        // The second case (0.15): Module.Configure has an IApplicationBuilder, and UseApiServices(this WebApplication) does not compile there.
+        // The second case (0.15): Module.Configure has an IApplicationBuilder, and UseApiServices(this WebApplication) does not compile there;
+        // its scope ends with the method, so join does not write its statements in the program itself.
         await Assert.That(ordering).IsEqualTo("Configure has no WebApplication, which UseApiServices takes: write the statements of UseApiServices (Ordering/DependencyInjection.cs:6) in the service's program, in place of its call at Ordering/Program.cs:9 — join puts each where it belongs —; then run join again.");
         await Assert.That(ordering).DoesNotContain("ahead of it").And.DoesNotContain("AddApiServices");
 
@@ -2425,12 +2426,12 @@ public class JoinProgramsTests
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Basket/Basket.csproj", Project("catalog.proto")),
-            ("Basket/Api.cs", "public static class Api\n{\n    public static WebApplication UseApi(this WebApplication app)\n    {\n        app.UseCors();\n        return app;\n    }\n}\n"),
+            ("Basket/Api.cs", "public static class Api\n{\n    public static IApplicationBuilder UseApi(this IApplicationBuilder app)\n    {\n        app.UseCors();\n        return app;\n    }\n}\n"),
             ("Basket/Infrastructure.cs", "public static class Infrastructure\n{\n    public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)\n    {\n        services.Decorate<IBasketRepository, CachedBasketRepository>();\n        services.AddGrpcClient<CatalogGrpc.CatalogGrpcClient>(\"Basket.Catalog\", o => { });\n        return services;\n    }\n}\n"),
             ("Basket/Module.cs", ModuleText("Basket")),
             ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseApi();\napp.Run();\n"),
             ("Search/Search.csproj", Project("catalog.proto")),
-            ("Search/Api.cs", "public static class Api\n{\n    public static WebApplication UseApi(this WebApplication app)\n    {\n        app.UseOutputCache();\n        app.UseCors();\n        return app;\n    }\n}\n"),
+            ("Search/Api.cs", "public static class Api\n{\n    public static IApplicationBuilder UseApi(this IApplicationBuilder app)\n    {\n        app.UseOutputCache();\n        app.UseCors();\n        return app;\n    }\n}\n"),
             ("Search/Infrastructure.cs", "public static class Infrastructure\n{\n    public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)\n    {\n        services.Decorate<ISearchRepository, CachedSearchRepository>();\n        services.AddGrpcClient<CatalogGrpc.CatalogGrpcClient>(\"Search.Catalog\", o => { });\n        return services;\n    }\n}\n"),
             ("Search/Module.cs", ModuleText("Search")),
             ("Search/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseApi();\napp.Run();\n"));
