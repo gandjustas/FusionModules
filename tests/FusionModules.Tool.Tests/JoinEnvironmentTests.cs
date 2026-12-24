@@ -608,6 +608,42 @@ public class JoinEnvironmentTests
     }
 
     [Test]
+    public async Task ANoteAtTheHostsProgram_IsAtTheLineAsWritten_AndAsOnTheDisk_WhereNothingIs()
+    {
+        // eShop: the forwarder was at Program.cs:143 of a program of 52 lines. The notes about GetEntryAssembly before it were
+        // taken out for their marker, and the place was looked for by the note's index.
+        const string forwarder = "app.MapForwarder(\"/product-images/{id}\", \"https+http://catalog\", \"/api/items/{id}/pic\");\n";
+        using var fixture = new Fixture(
+            ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("ModulesHost/Program.cs", "using System;\n" + forwarder),
+            ("ModulesHost/ModulesHost.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        var program = fixture["ModulesHost/Program.cs"];
+        var host = fixture["ModulesHost/ModulesHost.csproj"];
+        string Place() => joiner.Report.Notes.Single(note => note.Contains("— MapForwarder to catalog", StringComparison.Ordinal)).Split(" — ")[0];
+        Files.Overlay = new Overlay();
+        try
+        {
+            joiner.Report.Notes.Add("Lib/Log.cs:3: Assembly.GetEntryAssembly() is the host's assembly in one host, not a service's");
+            Files.Write(program, "using System;\nusing System.IO;\nusing System.Linq;\n\n" + forwarder);
+            joiner.Surroundings(host, [Module("catalog", "Catalog")], new InventoryDocument());
+            await Assert.That(Place()).IsEqualTo("ModulesHost/Program.cs:5");
+
+            joiner.EntryAssemblyUses(host, []);
+            Files.Write(program, "using System;\n\n" + forwarder);
+            joiner.PlaceHostProgramNotes(program);
+            await Assert.That(Place()).IsEqualTo("ModulesHost/Program.cs:3");
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        joiner.PlaceHostProgramNotes(program);
+        await Assert.That(Place()).IsEqualTo("ModulesHost/Program.cs:2");
+    }
+
+    [Test]
     public async Task TheHostsResource_HasANameAspireTakes()
     {
         // simple-store: the host's project SimpleStore.Host made the resource "simplestore.host" (ASPIRE006).

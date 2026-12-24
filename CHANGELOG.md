@@ -24,6 +24,7 @@ names answer "Unknown command" in the installed tool until the next release.
 ### Fixed
 
 - convert: a package with a known vulnerability is no longer reported as a project that failed to load.
+- join: the line of the host's `Program.cs` a note names is the one it has there; it could be past the file's end.
 
 ## 0.18.0 — 2026-12-24
 

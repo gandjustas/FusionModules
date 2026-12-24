@@ -411,10 +411,35 @@ internal sealed partial class Joiner
     /// a service that is a module now: lines of the output. join does not edit them.
     /// </summary>
     /// <summary>
-    /// Notes at a line of the host's program, by their index, with the line they quote: written before the fix loop takes out the
-    /// usings the host does not use — eShop's forwarder was "Program.cs:143" of a program of 51 lines —, placed once it is written.
+    /// Notes at a line of the host's program, by what follows their place, with the line they quote: written before the fix loop
+    /// takes out the usings the host does not use — eShop's forwarder was "Program.cs:143" of a program of 51 lines —, placed once
+    /// it is written. Not by their index: a note taken out in between moved it, and the place stayed as it was.
     /// </summary>
-    private readonly List<(int Note, string Quote)> hostProgramNotes = [];
+    private readonly List<(string Tail, string Quote)> hostProgramNotes = [];
+
+    /// <summary>
+    /// The notes at a line of the host's program, at the line their quote is on in it as it is read now: join's result, or,
+    /// where nothing is written, the program on the disk.
+    /// </summary>
+    internal void PlaceHostProgramNotes(string hostProgramPath)
+    {
+        if (hostProgramNotes.Count == 0 || !Files.Exists(hostProgramPath))
+        {
+            return;
+        }
+
+        var lines = Files.ReadAllLines(hostProgramPath);
+        var prefix = Relative(hostProgramPath) + ":";
+        foreach (var (tail, quote) in hostProgramNotes)
+        {
+            var index = report.Notes.FindIndex(note => note.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && note.EndsWith(tail, StringComparison.Ordinal));
+            var line = Array.FindIndex(lines, candidate => candidate.Trim() == quote) + 1;
+            if (index >= 0 && line > 0)
+            {
+                report.Notes[index] = prefix + line.ToString(System.Globalization.CultureInfo.InvariantCulture) + tail;
+            }
+        }
+    }
 
     /// <summary>MapForwarder(pattern, address, path): the pattern the host forwards, and the path it forwards to.</summary>
     [GeneratedRegex(@"\.MapForwarder\(\s*""(?<from>[^""]+)""\s*,\s*""[^""]+""\s*,\s*""(?<to>[^""]+)""")]
@@ -491,10 +516,11 @@ internal sealed partial class Joiner
                     var said = forwarder.Success
                         ? $"MapForwarder to {service}, which is a module of {hostName} now: {forwarder.Groups["from"].Value} leaves the process and comes back in to {forwarder.Groups["to"].Value}, which the module answers in the process; where the links point at {forwarder.Groups["to"].Value}, the forwarder goes"
                         : $"points at {service}, which is a module of {hostName} now";
-                    report.Notes.Add($"{Relative(file)}:{(at[0] + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} — {said} (not edited: {lines[at[0]].Trim()}{more})");
+                    var tail = $" — {said} (not edited: {lines[at[0]].Trim()}{more})";
+                    report.Notes.Add($"{Relative(file)}:{(at[0] + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}{tail}");
                     if (string.Equals(Path.GetFullPath(file), Path.GetFullPath(Path.Combine(hostDirectory, "Program.cs")), StringComparison.OrdinalIgnoreCase))
                     {
-                        hostProgramNotes.Add((report.Notes.Count - 1, lines[at[0]].Trim()));
+                        hostProgramNotes.Add((tail, lines[at[0]].Trim()));
                     }
                 }
             }
