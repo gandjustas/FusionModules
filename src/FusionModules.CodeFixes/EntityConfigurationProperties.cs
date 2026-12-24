@@ -476,8 +476,11 @@ internal static class EntityConfigurationProperties
         {
             // An expression tree may not read an extension property, and EF Core translates no call of
             // an extension method on a query's own parameter: Set<T>() is what both of them read.
-            var imported = ImportedFor(entity, model, whole, cancellationToken);
-            return new Use(document, whole.Span, $"{receiver}.Set<{(imported is null ? entity.ToMinimalDisplayString(model, whole.SpanStart) : entity.Name)}>()", inTree: true, imported);
+            // The entity as this file's compilation has it: with another version of a package than the context's project, it is
+            // another symbol, and the context's would be written by its full name beside the using.
+            var here = ((model.GetTypeInfo(whole, cancellationToken).Type as INamedTypeSymbol)?.TypeArguments.FirstOrDefault() as INamedTypeSymbol) ?? entity;
+            var imported = ImportedFor(here, model, whole, cancellationToken);
+            return new Use(document, whole.Span, $"{receiver}.Set<{(imported is null ? here.ToMinimalDisplayString(model, whole.SpanStart) : here.Name)}>()", inTree: true, imported);
         }
 
         var import = ns.Length > 0 && !Sees(model, whole.SpanStart, ns, cancellationToken) ? ns : null;
