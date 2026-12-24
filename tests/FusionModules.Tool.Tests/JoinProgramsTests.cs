@@ -3284,6 +3284,68 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task AModuleThatOpensTheHostsDatabase_ByAKeyItNeverHad_IsAMarker_NotALine()
+    {
+        // The trial of 0.19: each service opened the file its code names without ConnectionStrings:DefaultConnection; the host's
+        // appsettings.json has the key, for a context of its own — both modules opened one database, and join said it was the probe's.
+        using var fixture = new Fixture(
+            ("Host/Program.cs", "var app = WebApplication.CreateBuilder(args).Build();\napp.UseModuleRouting();\napp.Run();\n"),
+            ("Host/appsettings.json", "{\n  \"ConnectionStrings\": {\n    \"DefaultConnection\": \"Data Source=store.db\"\n  }\n}\n"),
+            ("Stock/Stock.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />"),
+            ("Stock/Module.cs", "class Module\n{\n    void Add(WebHostBuilderContext context, IServiceCollection services) =>\n        services.AddDbContext<StockContext>(options => options.UseSqlite(context.Configuration.GetConnectionString(\"DefaultConnection\") ?? \"Data Source=stock.db\"));\n}\n"));
+        List<string> differences =
+        [
+            "- DbContext Stock.StockContext (Microsoft.EntityFrameworkCore.Sqlite: Data Source=stock.db; Scoped; migrations - -)",
+            "+ DbContext Stock.StockContext (Microsoft.EntityFrameworkCore.Sqlite: Data Source=store.db; Scoped; migrations - -)",
+        ];
+        (HostInfo Host, ProjectInfo Project) Stock(SortedDictionary<string, string>? environment = null) =>
+            (new HostInfo { Service = "stock", Project = "Stock/Stock.csproj", Environment = environment, Runtime = new() { DbContexts = [new() { Type = "Stock.StockContext" }] } },
+             new ProjectInfo { Path = "Stock/Stock.csproj", Name = "Stock", AssemblyName = "Stock" });
+
+        List<string> kept = [];
+        List<Card> cards = [];
+        var (held, _, report) = Run(fixture, joiner =>
+        {
+            var settled = joiner.Settings(fixture["Host/Host.csproj"], [Stock()]);
+            kept = joiner.WhatDiffers(differences, hostPath: fixture["Host/Host.csproj"], modules: [Stock()]);
+            cards = joiner.DifferenceCards(kept, [Stock()], fixture["Host/Host.csproj"]);
+            return settled;
+        });
+
+        await Assert.That(held).IsTrue();
+        await Assert.That(kept).IsEquivalentTo([differences[0]]);
+        await Assert.That(cards.Single().Kind).IsEqualTo("join-dbcontext");
+        await Assert.That(cards.Single().Title).IsEqualTo("StockContext opens another database in the host than stock did: ConnectionStrings:DefaultConnection, the host's own setting");
+        await Assert.That(cards.Single().Why).Contains("Host/appsettings.json:3 has the key, 'Data Source=store.db'");
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("the host composes it with other options", StringComparison.Ordinal));
+
+        // The service's deployment gave it the key: what differs is the probe's environment, a line as before.
+        var (_, _, deployed) = Run(fixture, joiner =>
+        {
+            var given = Stock(new(StringComparer.Ordinal) { ["ConnectionStrings__DefaultConnection"] = "Data Source=stock.db" });
+            kept = joiner.WhatDiffers(differences, hostPath: fixture["Host/Host.csproj"], modules: [given]);
+            return true;
+        });
+        await Assert.That(kept).IsEmpty();
+        await Assert.That(deployed.Said()).Contains(note => note.Contains("the host composes it with other options", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task AKeyOfTheHostsOwn_ThatAModuleReads_AndItsServiceRanWithout_IsSaid()
+    {
+        using var fixture = new Fixture(
+            ("Host/appsettings.json", "{\n  \"Paging\": { \"Size\": 50, \"Other\": 1 }\n}\n"),
+            ("Stock/Stock.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />"),
+            ("Stock/Module.cs", "class Module\n{\n    int Size(IConfiguration configuration) => configuration.GetValue<int?>(\"Paging:Size\") ?? 10;\n}\n"));
+
+        var (held, _, report) = Run(fixture, joiner => joiner.Settings(fixture["Host/Host.csproj"], [Module("Stock")]));
+
+        await Assert.That(held).IsTrue();
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Host/appsettings.json:2: Paging:Size is the host's own, '50', and Stock reads it (Stock/Module.cs:3", StringComparison.Ordinal));
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("Paging:Other", StringComparison.Ordinal));
+    }
+
+    [Test]
     public async Task AnEndpointOfNoModulesCode_IsMarkedAtTheHostsMappingLine_AndTheMarkerReadsRight()
     {
         // MultiShop: Ocelot's controllers by the host's MapControllers, the static assets by MapStaticAssets — not app.UseModuleRouting().

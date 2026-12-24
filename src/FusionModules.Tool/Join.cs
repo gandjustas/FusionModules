@@ -1220,7 +1220,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         // Each difference a marker at its cause, written with the rest: the host builds and starts. Not
         // what join itself composes, nor what only the probe's environment made differ (a line each).
         report.Differences.AddRange(WhatDiffers([.. comparison.Hosts.SelectMany(item => item.Differences).Concat(comparison.OnlyBefore).Concat(comparison.OnlyAfter)],
-                Comparison.EndpointLines(host.Runtime))
+                Comparison.EndpointLines(host.Runtime), hostPath, modules)
             // With a service not compared, what the host composes besides is no one's to say: only what it lacks —
             // but what a compared module's own code composes besides is that module's (run-aspnetcore's Catalog
             // endpoints twice, unmarked while Basket and Ordering were not compared).

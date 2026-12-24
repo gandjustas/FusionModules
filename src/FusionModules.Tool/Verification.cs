@@ -65,7 +65,7 @@ internal static class Verification
         ("hosted services", ["hosted service", "start order of the application's hosted services"]),
         ("health checks", ["health check"]),
         ("authentication schemes", ["authentication scheme"]),
-        ("DbContexts", ["DbContext"]),
+        ("DbContexts", ["DbContext", "model"]),
     ];
 
     private const string Publishing = "publishing";
@@ -86,7 +86,8 @@ internal static class Verification
     /// <param name="decided">join: the differences the owner decided to keep, not among <paramref name="differences"/>.</param>
     /// <param name="markers">join: the decided markers no difference shows — what only the source says, a service left out. They do not change the guarantee, which is about what was compared; the verdict names them.</param>
     /// <param name="open">join: the kinds of the markers written that no difference shows. They do not change the guarantee either; without them the verdict said "passed" beside an open marker (the second case, 0.15).</param>
-    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail, IReadOnlyList<string>? decided = null, IReadOnlyList<JoinDecision>? markers = null, IReadOnlyList<string>? open = null)
+    /// <param name="inPart">The services whose endpoints were not all there to compare: the host stopped before it mapped them, before convert.</param>
+    public static VerificationReport Of(VerifiedStages stages, IEnumerable<string> differences, VerifyCommandReport? command, bool differencesFail, IReadOnlyList<string>? decided = null, IReadOnlyList<JoinDecision>? markers = null, IReadOnlyList<string>? open = null, IReadOnlyList<string>? inPart = null)
     {
         var items = new List<VerificationItem>
         {
@@ -94,16 +95,29 @@ internal static class Verification
             Item("host starts", stages.Started, null),
         };
         var lines = differences.ToList();
-        var start = lines.Where(line => Category(line) is "probe" or "error" or "module" or "environment" or "build").ToList();
+        var start = lines.Where(line => Category(line).Split(' ')[0] is "probe" or "status" or "error" or "module" or "environment" or "build").ToList();
         if (start.Count > 0 && stages.Started is true)
         {
             items[1] = new VerificationItem { Check = "host starts", Status = differencesFail ? "failed" : "differs", Detail = Count(start) };
+        }
+
+        // A line of no check here is a difference all the same: "passed" beside it was wrong (0.19's trial: a model's line).
+        var others = lines.Except(start, StringComparer.Ordinal).Where(line => !Compared.Any(compared => compared.Categories.Any(category => Category(line).StartsWith(category, StringComparison.Ordinal)))).ToList();
+        if (others.Count > 0)
+        {
+            items.Add(new VerificationItem { Check = "what the hosts compose otherwise", Status = differencesFail ? "failed" : "differs", Detail = Count(others) });
         }
 
         foreach (var (check, categories) in Compared)
         {
             var mine = lines.Where(line => categories.Any(category => Category(line).StartsWith(category, StringComparison.Ordinal))).ToList();
             var kept = (decided ?? []).Where(line => categories.Any(category => Category(line).StartsWith(category, StringComparison.Ordinal))).ToList();
+            if (check == "endpoints" && stages.Compared is true && mine.Count == 0 && inPart is { Count: > 0 })
+            {
+                items.Add(new VerificationItem { Check = check, Status = "not-verified", Detail = $"compared in part: {string.Join(", ", inPart)} stopped before mapping all of its endpoints when it ran before convert" });
+                continue;
+            }
+
             items.Add(stages.Compared is true && mine.Count == 0 && kept.Count > 0
                 ? new VerificationItem { Check = check, Status = "decided", Detail = Count(kept) }
                 : stages.Compared is not true || mine.Count == 0
@@ -148,6 +162,11 @@ internal static class Verification
         if (guarantee != "none" && markers is { Count: > 0 })
         {
             verdict += Besides(markers);
+        }
+
+        if (guarantee != "none" && inPart is { Count: > 0 })
+        {
+            verdict += $"; the endpoints of {string.Join(", ", inPart)} were compared in part";
         }
 
         if (command is not null)

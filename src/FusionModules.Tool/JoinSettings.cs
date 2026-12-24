@@ -64,6 +64,7 @@ internal sealed partial class Joiner
         var hostDirectory = Path.GetDirectoryName(hostPath)!;
         settingsModules = modules;
         RelativeSqlite(hostDirectory, modules);
+        KeysOfTheHost(hostDirectory, modules);
         var held = true;
         var http2 = new List<(string Owner, CardPlace Place)>();
         var hostHttp2 = false;

@@ -33,6 +33,27 @@ public class VerificationTests
     }
 
     [Test]
+    [Arguments("- model Shop.ShopContext: Order: ToTable(orders)", "DbContexts")]
+    [Arguments("- status timeout", "host starts")]
+    [Arguments("+ something new: X", "what the hosts compose otherwise")]
+    public async Task NoDifference_IsBesideAVerdictOfPassed(string difference, string check)
+    {
+        var verification = Verification.Of(new VerifiedStages(true, true, true), [difference], null, differencesFail: true);
+
+        await Assert.That(verification.Guarantee).IsEqualTo("none");
+        await Assert.That(verification.Verdict).IsEqualTo($"Not verified: {check} failed.");
+    }
+
+    [Test]
+    public async Task EndpointsOfAHostThatStoppedBeforeMappingThem_AreNotVerified_AndTheVerdictSaysSo()
+    {
+        var verification = Verification.Of(new VerifiedStages(true, true, true), [], null, differencesFail: true, inPart: ["shop"]);
+
+        await Assert.That(verification.Items.Single(i => i.Check == "endpoints").Status).IsEqualTo("not-verified");
+        await Assert.That(verification.Verdict).IsEqualTo("Structural verification passed; the endpoints of shop were compared in part.");
+    }
+
+    [Test]
     public async Task AFailedBuild_LeavesTheRestNotReached()
     {
         var verification = Verification.Of(new VerifiedStages(false, null, null), [], null, differencesFail: false);
