@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.19.0 — 2026-12-24
+
 ### Changed
 
 - convert, join: the console gets a short report: what is left to you, what will differ in one host, what
