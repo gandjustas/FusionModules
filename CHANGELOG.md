@@ -11,6 +11,34 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Added
+
+- `dotnet modules <command> --help`: each command has a help of its own, with its exit codes.
+- join: `--report` has `phases`, the time of each stage; they are printed too, but with `-q`.
+
+### Changed
+
+- join, convert: a solution join has just built is not built, restored and loaded again. On two larger
+  solutions the first join took 10 and 30 % less time, a repeated one about a third less; on a small
+  one nothing changed.
+- The command line: an option of one value given twice is an error; before, the last one won.
+  `--option=value` and `--option:value` are taken.
+
+### Fixed
+
+- join, convert, evaluate: a worktree under `.claude`, and a repository below a folder named `bin` or
+  `obj`, are read as any other.
+- join, convert: your own extension methods of generic types and those in C# 14 `extension` blocks are
+  found; so is a FusionModules reference in `Directory.Build.props`.
+- convert: two web applications that sign in by OpenID Connect and keep the user in a cookie, as eShop's
+  storefront and its webhook client, get a marker. convert gave each cookie scheme a name of its own and
+  wrote it into `[Authorize]`, which sent the user to the cookie's `/Account/Login`; its own check then
+  refused to write anything.
+- join: an `.editorconfig` it wrote is named by its path from the current folder, as every other file.
+- join: a launch profile's settings are read whatever the case of their names.
+- A project whose name only ends in the letters "tests", such as `Contests`, is not taken for a test
+  project.
+
 ## 0.17.0 — 2026-12-24
 
 ### Added

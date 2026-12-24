@@ -65,7 +65,7 @@ internal sealed class Snapshot
         var links = Cuts.ModuleLinks(forest, modules, byLeaf);
         var profile = Cuts.Profile(forest, analysis.Cohesion, modules, links);
         var moduleOf = Footprints.ModuleOfNodes(analysis.Graph, forest, byLeaf);
-        var root = RepositoryRoot(analysis.Inventory.Root);
+        var root = Markers.Base(analysis.Inventory.Root);
         var directories = analysis.Inventory.Projects
             .GroupBy(p => p.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => Path.GetDirectoryName(Path.Combine(analysis.Inventory.Root, g.First().Path)) ?? analysis.Inventory.Root, StringComparer.Ordinal);
@@ -147,7 +147,7 @@ internal sealed class Snapshot
             }
         }
 
-        var root = RepositoryRoot(analysis.Inventory.Root);
+        var root = Markers.Base(analysis.Inventory.Root);
         var directories = analysis.Inventory.Projects
             .GroupBy(p => p.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => Path.GetDirectoryName(Path.Combine(analysis.Inventory.Root, g.First().Path)) ?? analysis.Inventory.Root, StringComparer.Ordinal);
@@ -188,20 +188,6 @@ internal sealed class Snapshot
             ? Path.GetRelativePath(root, Path.Combine(directory, path[(slash + 1)..]))
             : path;
         return new CodePlace { File = file.Replace('\\', '/'), Line = line };
-    }
-
-    /// <summary>The nearest directory up from the solution's with a .git: where a pull request's paths start. The solution's own outside a repository.</summary>
-    internal static string RepositoryRoot(string start)
-    {
-        for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, ".git")) || File.Exists(Path.Combine(directory.FullName, ".git")))
-            {
-                return directory.FullName;
-            }
-        }
-
-        return start;
     }
 
     public BaselineDocument Baseline(string tool, string? commit, string inventory) => new()
@@ -255,7 +241,7 @@ internal sealed class SnapshotLibraries
 
     public static SnapshotLibraries Of(Analysis analysis, ModuleComposition composition)
     {
-        var root = Snapshot.RepositoryRoot(analysis.Inventory.Root);
+        var root = Markers.Base(analysis.Inventory.Root);
         var files = analysis.Inventory.Projects.GroupBy(p => p.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => Path.GetFullPath(Path.Combine(analysis.Inventory.Root, g.First().Path)), StringComparer.Ordinal);
         var lines = new Dictionary<string, string[]>(StringComparer.Ordinal);

@@ -2599,10 +2599,10 @@ public class JoinProgramsTests
     [Test]
     public async Task TheSettingOption_TakesKeyEqualsValue_AsConfigurationReadsTheKey()
     {
-        var options = Program.ParseJoin(["--host", "Host", "--setting", "Identity__Audience=eshop", "--setting", "A:B=x=y"]);
+        var options = CommandLine.Join().Of(["--host", "Host", "--setting", "Identity__Audience=eshop", "--setting", "A:B=x=y"]);
         await Assert.That(options.Settings["Identity:Audience"]).IsEqualTo("eshop");
         await Assert.That(options.Settings["a:b"]).IsEqualTo("x=y");
-        await Assert.That(() => Program.ParseJoin(["--host", "Host", "--setting", "novalue"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Join().Of(["--host", "Host", "--setting", "novalue"])).Throws<Program.UsageException>();
     }
 
     [Test]

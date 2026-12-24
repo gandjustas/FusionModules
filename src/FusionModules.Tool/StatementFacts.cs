@@ -60,13 +60,10 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
         await gate.WaitAsync(cancellationToken);
         try
         {
-            // The inventory's own build properties: its intermediate files, generated ones included, are
-            // what the project is compiled from.
-            msbuild ??= MSBuildWorkspace.Create(workspace.GlobalProperties
-                .Select(property => property.Split('=', 2))
-                .ToDictionary(pair => pair[0], pair => pair[1], StringComparer.OrdinalIgnoreCase));
-            var opened = msbuild.CurrentSolution.Projects.FirstOrDefault(candidate => string.Equals(candidate.FilePath, project.FullPath, StringComparison.OrdinalIgnoreCase))
-                         ?? await msbuild.OpenProjectAsync(project.FullPath, cancellationToken: cancellationToken);
+            // convert's own load of the solution where the inventory is convert's, else the host's project alone.
+            var solution = options.Loaded is { } loaded ? await loaded.OpenAsync(cancellationToken) : (msbuild ??= LoadedSolution.Create(workspace)).CurrentSolution;
+            var opened = solution.Projects.FirstOrDefault(candidate => string.Equals(candidate.FilePath, project.FullPath, StringComparison.OrdinalIgnoreCase))
+                         ?? await (msbuild ??= LoadedSolution.Create(workspace)).OpenProjectAsync(project.FullPath, cancellationToken: cancellationToken);
 
             // The program's own sources, the generators set aside — they run on the instrumented
             // sources below — and the projects it references as they were built: a Razor class

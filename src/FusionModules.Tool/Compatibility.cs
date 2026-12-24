@@ -99,7 +99,7 @@ internal static partial class Compatibility
 
     /// <summary>A file of a test project, or of a project named as tests' (fair.Testing, X.Tests).</summary>
     private static bool IsTestCode(InventoryDocument before, string root, string file) =>
-        Owner(before, root, file) is { } info && (info.IsTestProject || TestProjectSuffix.IsMatch(Path.GetFileNameWithoutExtension(info.Path)));
+        Owner(before, root, file) is { } info && (info.IsTestProject || TestCode.IsName(Path.GetFileNameWithoutExtension(info.Path)));
 
     /// <summary>The project of the inventory a file belongs to: the one whose folder is the nearest above it.</summary>
     private static ProjectInfo? Owner(InventoryDocument before, string root, string file) => before.Projects
@@ -145,9 +145,6 @@ internal static partial class Compatibility
 
     [GeneratedRegex(@"""[^""]+""\s*:\s*(""(?:[^""\\]|\\.)*""|[^,\s}]+)")]
     private static partial Regex JsonValue { get; }
-
-    [GeneratedRegex(@"[.\-](Tests?|Testing|IntegrationTests|UnitTests|FunctionalTests)$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
-    private static partial Regex TestProjectSuffix { get; }
 
     [GeneratedRegex(@"\(([^)]*)\)")]
     private static partial Regex Parenthesized { get; }

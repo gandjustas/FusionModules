@@ -6,8 +6,6 @@ namespace FusionModules.Tool;
 /// </summary>
 internal static class SourceCopy
 {
-    private static readonly HashSet<string> Skipped = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "artifacts", ".git", ".vs", ".idea", ".claude", "node_modules", "TestResults" };
-
     /// <summary>The sources of <paramref name="root"/> in <paramref name="copy"/>, the overlay's changes and deletions applied.</summary>
     /// <remarks>
     /// The copy is at a work directory's <c>&lt;kind&gt;/&lt;id&gt;</c>; a work directory inside the tree (--work-dir
@@ -35,7 +33,7 @@ internal static class SourceCopy
 
         foreach (var folder in Directory.EnumerateDirectories(from))
         {
-            if (!Skipped.Contains(Path.GetFileName(folder)) && !excluded.Contains(Path.GetFullPath(folder), StringComparer.OrdinalIgnoreCase))
+            if (!SourceTree.IsSkipped(Path.GetFileName(folder)) && !excluded.Contains(Path.GetFullPath(folder), StringComparer.OrdinalIgnoreCase))
             {
                 Copy(folder, Path.Combine(to, Path.GetFileName(folder)), excluded);
             }

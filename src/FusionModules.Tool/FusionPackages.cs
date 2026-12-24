@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
+using NuGet.Versioning;
 
 namespace FusionModules.Tool;
 
@@ -37,7 +37,7 @@ internal sealed partial class FusionPackages
     public static async Task<FusionPackages> BringAsync(string root, IReadOnlyList<string> projects, string? leave, string version, Func<string, CancellationToken, Task<string>> restore, Action<string> log, CancellationToken cancellationToken)
     {
         var packages = new FusionPackages(Path.GetFullPath(root), version);
-        if (Parse(version) is not { } parsed || parsed.Numbers.All(number => number == 0))
+        if (!NuGetVersion.TryParse(version, out var parsed) || parsed.Version == new Version(0, 0, 0, 0))
         {
             // A tool built without a version (no git tags) has no package of its own to ask for.
             return packages;
@@ -160,7 +160,8 @@ internal sealed partial class FusionPackages
     /// <summary>Whether a version is to be raised, and the place it is in, noted; a higher one is a line.</summary>
     private bool Lower(string file, string written, SortedDictionary<string, SortedSet<string>> raised)
     {
-        var order = Parse(written.Trim()) is { } was ? Compare(was, Parse(version)!) : -1;
+        // [1.2.3] is that version alone; a range or 0.* is none.
+        var order = NuGetVersion.TryParse(written.Trim().TrimStart('[').TrimEnd(']'), out var was) ? was.CompareTo(NuGetVersion.Parse(version)) : -1;
         if (order > 0)
         {
             Notes.Add($"{Shown(root, file)}: FusionModules {written.Trim()} is newer than this tool, {version}: dotnet tool update FusionModules.Tool");
@@ -201,7 +202,7 @@ internal sealed partial class FusionPackages
 
     private void Add(List<string> projects, string? leave)
     {
-        if (projects.Any(project => References(project) && !(leave is not null && string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase))))
+        if (projects.Any(project => ProjectReferences.HasFusionModules(project) && !(leave is not null && string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase))))
         {
             return;
         }
@@ -231,11 +232,14 @@ internal sealed partial class FusionPackages
         }
     }
 
+    /// <summary>Whether a project file is of the web's or a worker's SDK.</summary>
+    internal static bool HasServiceSdk(string projectText) => ServiceSdk().IsMatch(projectText);
+
     /// <summary>A web program or a worker FusionModules runs on; no library, test, AppHost, or host of modules.</summary>
     private static bool IsService(string project)
     {
         var text = File.ReadAllText(project);
-        if (!ServiceSdk().IsMatch(text) || NoService().IsMatch(text) || Joiner.IsAppHost(text))
+        if (!HasServiceSdk(text) || TestCode.IsProject(project) || Joiner.IsAppHost(text) || ProjectFile.Load(project).Property("OutputType")?.Trim().Equals("Library", StringComparison.OrdinalIgnoreCase) == true)
         {
             return false;
         }
@@ -249,9 +253,6 @@ internal sealed partial class FusionPackages
         var program = Path.Combine(Path.GetDirectoryName(project)!, "Program.cs");
         return File.Exists(program) && !File.ReadAllText(program).Contains("UseModuleRouting", StringComparison.Ordinal);
     }
-
-    /// <summary>Whether a project has FusionModules by any way: a package, a project, an assembly; its own file or one above it.</summary>
-    private static bool References(string project) => Above(project).Prepend(project).Any(file => AnyReference().IsMatch(File.ReadAllText(file)));
 
     /// <summary>Whether a project's own file names one of the packages.</summary>
     private static bool Names(string project) => Item().Matches(File.ReadAllText(project)).Any(item => Ids.Contains(item.Groups["id"].Value, StringComparer.OrdinalIgnoreCase));
@@ -280,54 +281,6 @@ internal sealed partial class FusionPackages
 
     private static string Shown(string root, string file) => Markers.Shown(root, file);
 
-    /// <summary>A version as NuGet orders it: the numbers, then the labels of a pre-release.</summary>
-    internal sealed record Parsed(int[] Numbers, string[] Labels);
-
-    internal static Parsed? Parse(string text) =>
-        Exact().Match(text) is { Success: true } match
-            ? new Parsed(
-                [.. match.Groups["numbers"].Value.Split('.').Select(number => int.Parse(number, CultureInfo.InvariantCulture)).Concat([0, 0, 0]).Take(4)],
-                match.Groups["labels"].Success ? match.Groups["labels"].Value.Split('.') : [])
-            : null;
-
-    internal static int Compare(Parsed left, Parsed right)
-    {
-        for (var i = 0; i < 4; i++)
-        {
-            if (left.Numbers[i] != right.Numbers[i])
-            {
-                return left.Numbers[i].CompareTo(right.Numbers[i]);
-            }
-        }
-
-        // A release is above its pre-releases; labels by number where both are, else by text; the longer list is above.
-        if (left.Labels.Length == 0 || right.Labels.Length == 0)
-        {
-            return right.Labels.Length.CompareTo(left.Labels.Length);
-        }
-
-        foreach (var (one, other) in left.Labels.Zip(right.Labels))
-        {
-            var numbers = (int.TryParse(one, NumberStyles.None, CultureInfo.InvariantCulture, out var a), int.TryParse(other, NumberStyles.None, CultureInfo.InvariantCulture, out var b));
-            var order = numbers switch
-            {
-                (true, true) => a.CompareTo(b),
-                (true, false) => -1,
-                (false, true) => 1,
-                _ => string.Compare(one, other, StringComparison.OrdinalIgnoreCase),
-            };
-            if (order != 0)
-            {
-                return order;
-            }
-        }
-
-        return left.Labels.Length.CompareTo(right.Labels.Length);
-    }
-
-    [GeneratedRegex(@"^\[?(?<numbers>\d{1,9}(\.\d{1,9}){0,3})(-(?<labels>[0-9A-Za-z.-]+))?(\+[0-9A-Za-z.-]+)?\]?$", RegexOptions.ExplicitCapture)]
-    private static partial Regex Exact();
-
     /// <summary>A package item with the version it names, an attribute or an element: Version, VersionOverride.</summary>
     [GeneratedRegex("""<(PackageReference|PackageVersion|GlobalPackageReference)\b(?=[^>]*?\b(Include|Update)\s*=\s*"(?<id>[^"]+)")(?=[^>]*?\bVersion(Override)?\s*=\s*"(?<version>[^"]*)"|[^>]*[^/>]>\s*<Version(Override)?>(?<version>[^<]*)<|)""", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
     private static partial Regex Item();
@@ -338,14 +291,8 @@ internal sealed partial class FusionPackages
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex Comment();
 
-    [GeneratedRegex("""<(PackageReference|GlobalPackageReference|Reference)\s[^>]*Include\s*=\s*"FusionModules["',]|<ProjectReference\s[^>]*Include\s*=\s*"([^"]*[\\/])?FusionModules\.csproj""", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
-    private static partial Regex AnyReference();
-
     [GeneratedRegex(@"Sdk\s*=\s*""Microsoft\.NET\.Sdk\.(Web|Worker)\b", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
     private static partial Regex ServiceSdk();
-
-    [GeneratedRegex(@"<OutputType>\s*Library|<IsTestProject>\s*true|""(Microsoft\.NET\.Test\.Sdk|TUnit|xunit(\.v3)?|NUnit|MSTest(\.TestFramework)?)""", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
-    private static partial Regex NoService();
 
     [GeneratedRegex(@"<TargetFrameworks?>(?<value>[^<]+)<", RegexOptions.ExplicitCapture)]
     private static partial Regex Framework();

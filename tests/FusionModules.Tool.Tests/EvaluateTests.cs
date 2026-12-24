@@ -343,7 +343,7 @@ public class EvaluateTests
     [Test]
     public async Task TheCommandLine_KeepsItsOwnOptions_AndGivesTheRestToTheInventory()
     {
-        var options = Program.ParseEvaluate(
+        var options = CommandLine.Evaluate().Of(
         [
             "src/Shop.slnx", "--objective", "mq", "--detail", "types", "--label", "step 1", "--compare", "before", "--format", "json", "-o", "out",
             "--exclude", "*.Tests", "--include-tests", "--allow-partial-inventory", "-v", "--environment", "Staging", "--env", "A=1", "--timeout", "5", "-q",
@@ -359,15 +359,15 @@ public class EvaluateTests
         await Assert.That(options.Inventory.Environment["A"]).IsEqualTo("1");
         await Assert.That((options.Inventory.Output, options.Inventory.Compare)).IsEqualTo(((string?)null, (string?)null));
 
-        await Assert.That(Program.ParseEvaluate(["--no-inventory"]).NoInventory).IsTrue();
-        await Assert.That(() => Program.ParseEvaluate(["--objective", "best"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseEvaluate(["--inventory", "a.json", "--no-inventory"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseEvaluate(["--label"])).Throws<Program.UsageException>();
+        await Assert.That(CommandLine.Evaluate().Of(["--no-inventory"]).NoInventory).IsTrue();
+        await Assert.That(() => CommandLine.Evaluate().Of(["--objective", "best"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Evaluate().Of(["--inventory", "a.json", "--no-inventory"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Evaluate().Of(["--label"])).Throws<Program.UsageException>();
         // A report that cannot be written as asked is said before the analysis, not after it.
-        await Assert.That(() => Program.ParseEvaluate(["-o", "report.md", "--format", "json"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseEvaluate(["--format", "md", "--format", "json"])).Throws<Program.UsageException>();
-        await Assert.That(Program.ParseEvaluate(["-o", "report.json", "--format", "json"]).Output).IsEqualTo("report.json");
-        await Assert.That(Program.ParseEvaluate(["-o", "out", "--format", "md", "--format", "json"]).Formats).IsEquivalentTo(["md", "json"]);
+        await Assert.That(() => CommandLine.Evaluate().Of(["-o", "report.md", "--format", "json"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Evaluate().Of(["--format", "md", "--format", "json"])).Throws<Program.UsageException>();
+        await Assert.That(CommandLine.Evaluate().Of(["-o", "report.json", "--format", "json"]).Output).IsEqualTo("report.json");
+        await Assert.That(CommandLine.Evaluate().Of(["-o", "out", "--format", "md", "--format", "json"]).Formats).IsEquivalentTo(["md", "json"]);
     }
 
     [Test]

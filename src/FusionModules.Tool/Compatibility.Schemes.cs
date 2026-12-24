@@ -131,12 +131,23 @@ internal static partial class Compatibility
 
             var places = new List<CardPlace>();
             var renamed = new List<string>();
+
+            // The modules that read the user by one scheme and send to sign in by another, and where they name neither.
+            var divided = new List<string>();
+            var unnamed = new List<string>();
             foreach (var service in registering)
             {
                 var project = found.First(item => item.Service == service).File;
                 var owner = NotAlphanumeric.Replace(ProjectName(view.OwnDirectories(service), project), "");
                 var own = owner + name;
                 renamed.Add($"{service}: '{own}'");
+                var two = modules.First(module => string.Equals(module.Service, service, StringComparison.OrdinalIgnoreCase)).Runtime
+                    is { DefaultAuthenticateScheme: { } user, DefaultChallengeScheme: { } signIn } && user != signIn ? $"{service}: {user}, then {signIn}" : null;
+                if (two is not null)
+                {
+                    divided.Add(two);
+                }
+
                 foreach (var (_, file, line, _) in found.Where(item => item.Service == service))
                 {
                     var text = files.Lines(file)[line];
@@ -157,6 +168,7 @@ internal static partial class Compatibility
                         if (Authorizing(lines[i], name, own) is { } became && became != lines[i])
                         {
                             places.Add(Place(view, file, i, lines[i], became));
+                            Unnamed(file, i, lines[i]);
                         }
                     }
                 }
@@ -171,9 +183,40 @@ internal static partial class Compatibility
                         if (AuthorizeDirective.IsMatch(lines[i]) && Authorizing(lines[i], name, own) is { } became && became != lines[i])
                         {
                             places.Add(Place(view, file, i, lines[i], became));
+                            Unnamed(file, i, lines[i]);
                         }
                     }
                 }
+
+                void Unnamed(string file, int line, string text)
+                {
+                    if (two is not null && OnDefaults(text, own) != text)
+                    {
+                        unnamed.Add($"{view.Shown(file)}:{(line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+                    }
+                }
+            }
+
+            // A scheme named at an endpoint reads the user and answers who has none. Where the module's defaults are two
+            // schemes, naming either loses the other: eShop's cart sent to the cookie's /Account/Login, not to Identity.
+            if (unnamed.Count > 0)
+            {
+                yield return new Card
+                {
+                    Kind = "auth-scheme",
+                    Key = $"auth-scheme|{name}",
+                    StopsStart = true,
+                    OwnersEdit = true,
+                    Title = $"The authentication scheme '{name}' is registered by {string.Join(", ", registering)}, and one process has one scheme of a name",
+                    Why = $"In one host the second registration stops the start: \"Scheme already exists: {name}\". convert does not name each module's own here: the user is read by one scheme and sent to sign in by another " +
+                          $"({string.Join("; ", divided)}), " +
+                          $"and a scheme named at {string.Join(", ", unnamed)} would do both.",
+                    Choice = "If one of these services is to be the host, or stays a process of its own, it is no module: undo this run, reference FusionModules in the services that become modules and in no other, and run convert again. " +
+                             $"Else give each module's scheme a name of its own ({string.Join(", ", renamed)}) in its registration, its defaults and its SignInScheme; set ForwardChallenge on the one that reads the user to the module's scheme that signs in; and name the first where the module authorizes.",
+                    Services = [with(global::System.StringComparer.Ordinal), .. registering],
+                    Places = [.. found.Select(item => Waiting(view, item.File, item.Line, files.Lines(item.File)[item.Line]))],
+                };
+                continue;
             }
 
             var fallback = registering.SelectMany(service => files.Own(service))
@@ -284,7 +327,7 @@ internal static partial class Compatibility
             : [.. services.SelectMany(service => files.Own(service)
                 .SelectMany(file => files.Tree(file).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
                     .Where(call => methods.Contains(CalledName(call)))
-                    .Select(call => $"{view.Relative(file)}:{(call.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}")))
+                    .Select(call => $"{view.Relative(file)}:{call.Line().ToString(System.Globalization.CultureInfo.InvariantCulture)}")))
                 .Distinct(StringComparer.OrdinalIgnoreCase)];
 
     private static string CalledName(InvocationExpressionSyntax call) => call.Expression switch
@@ -320,8 +363,15 @@ internal static partial class Compatibility
                 match.Value.StartsWith('"') || PackageRules.SchemeConstant(match.Value, name) ? $"\"{own}\"" : match.Value);
         }
 
+        result = OnDefaults(result, own);
+        return result == line ? null : result;
+    }
+
+    /// <summary>A line that authorizes by the default schemes, with the module's named; the line itself where it does not.</summary>
+    private static string OnDefaults(string line, string own)
+    {
         // [Authorize] and [Authorize(...)] without schemes of their own.
-        result = BareAuthorize.Replace(result, $"[Authorize(AuthenticationSchemes = \"{own}\")]");
+        var result = BareAuthorize.Replace(line, $"[Authorize(AuthenticationSchemes = \"{own}\")]");
         result = AuthorizeWithoutSchemes.Replace(result, match =>
             $"[Authorize({match.Groups[1].Value}{(match.Groups[1].Value.Trim().Length > 0 ? ", " : "")}AuthenticationSchemes = \"{own}\")]");
 
@@ -332,8 +382,7 @@ internal static partial class Compatibility
                 : $".RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute({match.Groups[1].Value}) {{ AuthenticationSchemes = \"{own}\" }})");
 
         // A policy built for a filter or a default: with the module's scheme.
-        result = BarePolicyBuilder.Replace(result, $"new AuthorizationPolicyBuilder(\"{own}\")");
-        return result == line ? null : result;
+        return BarePolicyBuilder.Replace(result, $"new AuthorizationPolicyBuilder(\"{own}\")");
     }
 
     /// <summary>The settings a statement reads — keys and sections named in it — as the module values them.</summary>

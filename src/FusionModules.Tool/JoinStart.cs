@@ -213,7 +213,7 @@ internal sealed partial class Joiner
             return null;
         }
 
-        var line = lambdas[ordinal].GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        var line = lambdas[ordinal].Line();
         return hostOrigins.TryGetValue(line, out var origin) && !origin.Origin.StartsWith("join:", StringComparison.Ordinal) ? origin.Origin : null;
     }
 
@@ -329,9 +329,8 @@ internal sealed partial class Joiner
     [GeneratedRegex(@"\.AddGrpcClient\s*<\s*(?<type>[\w.+]+)\s*>\s*\(\s*(?!"")", RegexOptions.ExplicitCapture)]
     private static partial Regex UnnamedGrpcClient();
 
-    /// <summary>Whether a file of the solution is under a folder of tests: one whose name ends in "Tests".</summary>
-    private bool InTests(string file) =>
-        Path.GetRelativePath(root, file).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part.EndsWith("Tests", StringComparison.OrdinalIgnoreCase));
+    /// <summary>Whether a file of the solution is under a folder of tests: see <see cref="TestCode"/>.</summary>
+    private bool InTests(string file) => (testCode ??= new TestCode(root)).Holds(file);
 
     /// <summary>The lines of these directories' C# that call a method by name.</summary>
     private List<CardPlace> Calls(string method, IReadOnlyList<string> directories)

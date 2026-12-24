@@ -16,14 +16,12 @@ namespace FusionModules.Tool;
 internal sealed partial class Joiner
 {
     /// <summary>The names a service's own code declares: its types and its extension methods.</summary>
-    private static HashSet<string> OwnNames(string directory)
+    private HashSet<string> OwnNames(string directory)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in SourceTree.Files(directory, "*.cs").Where(file => !string.Equals(Path.GetFileName(file), "Program.cs", StringComparison.OrdinalIgnoreCase)))
         {
-            var text = Files.ReadAllText(file);
-            names.UnionWith(TypeDeclaration().Matches(text).Select(match => match.Groups["name"].Value));
-            names.UnionWith(OwnExtension().Matches(text).Select(match => match.Groups["name"].Value));
+            names.UnionWith(Code.NamesOf(file));
         }
 
         names.Remove("Program");
@@ -70,24 +68,17 @@ internal sealed partial class Joiner
         return identifiers.Overlaps(own) && !identifiers.Overlaps(locals) && !identifiers.Contains(parts.App);
     }
 
-    /// <summary>The first C# file of a directory that declares a module class, and its text.</summary>
-    private static (string File, string Text)? ModuleFile(string directory) =>
-        SourceTree.Files(directory, "*.cs").Select(candidate => (File: candidate, Text: Files.ReadAllText(candidate)))
-            .FirstOrDefault(source => ModuleDeclaration().IsMatch(source.Text)) is { File: not null } found ? found : null;
-
     /// <summary>The statements of the module's ConfigureServices(IHostApplicationBuilder builder), each with its line; none where it has none.</summary>
     private static (string File, List<(string Text, int Line)> Statements) ModuleRegistrations(string directory)
     {
-        if (ModuleFile(directory) is not { File: { } file, Text: var text })
+        if (ModuleClass.Below(directory).FirstOrDefault() is not { File: { } file, Class: { } module })
         {
             return (string.Empty, []);
         }
 
-        var unit = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot();
-        var target = unit.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(type => ModuleDeclaration().IsMatch(type.ToString()))?
-            .Members.OfType<MethodDeclarationSyntax>().FirstOrDefault(method => method.Identifier.ValueText == "ConfigureServices" &&
+        var target = module.Members.OfType<MethodDeclarationSyntax>().FirstOrDefault(method => method.Identifier.ValueText == "ConfigureServices" &&
                 method.ParameterList.Parameters is [{ Type: { } type }] && type.ToString().EndsWith("IHostApplicationBuilder", StringComparison.Ordinal) && method.Body is not null);
-        return (file, target is null ? [] : [.. target.Body!.Statements.Select(statement => (statement.ToString(), statement.GetLocation().GetLineSpan().StartLinePosition.Line + 1))]);
+        return (file, target is null ? [] : [.. target.Body!.Statements.Select(statement => (statement.ToString(), statement.Line()))]);
     }
 
     /// <summary>
@@ -99,16 +90,13 @@ internal sealed partial class Joiner
     private static bool AddToModule(string directory, string builder, List<StatementSyntax> statements, IReadOnlyList<UsingDirectiveSyntax> usings,
         string method = "ConfigureServices", string parameterType = "IHostApplicationBuilder", string parameterName = "builder")
     {
-        if (ModuleFile(directory) is not { File: { } file, Text: var text })
+        if (ModuleClass.Below(directory).FirstOrDefault() is not { File: { } file, Class: { } module })
         {
             return false;
         }
 
-        var unit = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot();
-        if (unit.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(type => ModuleDeclaration().IsMatch(type.ToString())) is not { } module)
-        {
-            return false;
-        }
+        var unit = (CompilationUnitSyntax)module.SyntaxTree.GetRoot();
+        var text = unit.ToFullString();
 
         var methods = module.Members.OfType<MethodDeclarationSyntax>().Where(declared => declared.Identifier.ValueText == method).ToList();
         var target = methods.FirstOrDefault(declared => declared.ParameterList.Parameters is [{ Type: { } type }] && type.ToString().EndsWith(parameterType, StringComparison.Ordinal) && declared.Body is not null);
@@ -153,7 +141,4 @@ internal sealed partial class Joiner
         Files.Write(file, text);
         return true;
     }
-
-    [GeneratedRegex(@"\b(class|record|struct|interface|enum)\s+(?<name>\w+)", RegexOptions.ExplicitCapture)]
-    private static partial Regex TypeDeclaration();
 }

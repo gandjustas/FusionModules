@@ -121,7 +121,7 @@ internal sealed class Boundaries
 
     /// <summary>Whether a glob matches the whole text: * any run of characters, ? one; case as written.</summary>
     internal static bool Matches(string glob, string text) =>
-        Regex.IsMatch(text, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal).Replace("\\?", ".", StringComparison.Ordinal) + "$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(glob, text, ignoreCase: false);
 
     /// <summary>A top-level type's namespace from its name: "Ordering.Api.OrdersApi" → "Ordering.Api"; "" for the global namespace.</summary>
     internal static string NamespaceOf(string typeName)

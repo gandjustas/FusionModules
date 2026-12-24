@@ -26,7 +26,7 @@ internal static partial class PerProcessValues
     /// </summary>
     public static CardPlace? ReadByTheSharedCode(string root, CardPlace declaration, string shortName, Func<string, string> relative)
     {
-        var project = ProjectDirectory(Path.Combine(root, declaration.File));
+        var project = Path.GetDirectoryName(ProcessFacts.NearestProject(Path.Combine(root, declaration.File)));
         if (project is null)
         {
             return null;
@@ -57,13 +57,14 @@ internal static partial class PerProcessValues
     public static (List<CardPlace> Calls, List<CardPlace> Registrations, List<string> Methods) Places(IReadOnlyList<string> sources, string method, Func<string, string> relative)
     {
         var projects = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        string ProjectOf(string file) => projects.TryGetValue(file, out var known) ? known : projects[file] = ProjectDirectory(file) ?? file;
+        string ProjectOf(string file) => projects.TryGetValue(file, out var known) ? known : projects[file] = Path.GetDirectoryName(ProcessFacts.NearestProject(file)) ?? file;
 
         // mgms 9 (round 7, 3.4): "38 call(s)" with fair.Testing's FairPostgresFixture — a library of tests, TUnit.Core and
         // Testcontainers, not named "Tests" — and admin.IntegrationTests' fixture among the singletons: test code makes no
         // singleton of a process, its calls and its registrations alike.
         var tests = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        var trees = sources.Where(file => !(tests.TryGetValue(ProjectOf(file), out var known) ? known : tests[ProjectOf(file)] = TestCode(ProjectOf(file))))
+        bool InTests(string file) => ProcessFacts.NearestProject(file) is { } project && (tests.TryGetValue(project, out var known) ? known : tests[project] = TestCode.IsProject(project));
+        var trees = sources.Where(file => !InTests(file))
             .Select(file => (File: file, Root: CSharpSyntaxTree.ParseText(Files.ReadAllText(file), path: file).GetCompilationUnitRoot())).ToList();
         var declared = trees.SelectMany(tree => tree.Root.DescendantNodes().OfType<MethodDeclarationSyntax>().Select(declaration => (tree.File, Declaration: declaration)))
             .GroupBy(item => item.Declaration.Identifier.ValueText, StringComparer.Ordinal)
@@ -203,7 +204,7 @@ internal static partial class PerProcessValues
 
         var tree = CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetCompilationUnitRoot();
         var call = tree.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .FirstOrDefault(invocation => invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1 == registration.Line);
+            .FirstOrDefault(invocation => invocation.Line() == registration.Line);
         var parameters = call?.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.ParameterList.Parameters
             .Where(parameter => !parameter.Modifiers.Any(SyntaxKind.ThisKeyword)).Select(parameter => parameter.Identifier.ValueText).ToList();
         return call is null || parameters is null ? null
@@ -220,41 +221,7 @@ internal static partial class PerProcessValues
 
     private static CardPlace Place(string file, SyntaxNode node, Func<string, string> relative)
     {
-        var line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        var line = node.Line();
         return new CardPlace { File = relative(file), Line = line, Quote = Files.ReadAllLines(file).ElementAtOrDefault(line - 1)?.Trim() ?? string.Empty };
-    }
-
-    /// <summary>
-    /// A project of tests or of their support: one named as tests' (X.Tests, fair.Testing), one marked IsTestProject, or one
-    /// that references a test framework or Testcontainers.
-    /// </summary>
-    private static bool TestCode(string project)
-    {
-        if (TestName().IsMatch(Path.GetFileName(project)))
-        {
-            return true;
-        }
-
-        return Directory.Exists(project) && Directory.EnumerateFiles(project, "*.csproj").Any(csproj =>
-            Files.ReadAllText(csproj) is var text && (TestName().IsMatch(Path.GetFileNameWithoutExtension(csproj)) || TestReference().IsMatch(text)));
-    }
-
-    [GeneratedRegex(@"[.\-](?:Tests?|Testing|IntegrationTests|UnitTests|FunctionalTests)$", RegexOptions.IgnoreCase)]
-    private static partial Regex TestName();
-
-    [GeneratedRegex(@"<IsTestProject>\s*true\s*</IsTestProject>|Include=""(?:Microsoft\.NET\.Test\.Sdk|xunit|NUnit|MSTest|TUnit|Testcontainers)\b|Sdk=""MSTest\.Sdk", RegexOptions.IgnoreCase)]
-    private static partial Regex TestReference();
-
-    private static string? ProjectDirectory(string file)
-    {
-        for (var directory = Path.GetDirectoryName(file); directory is not null; directory = Path.GetDirectoryName(directory))
-        {
-            if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.csproj").Any())
-            {
-                return directory;
-            }
-        }
-
-        return null;
     }
 }

@@ -7,12 +7,12 @@ namespace FusionModules.Tool.Tests;
 /// inside each application's runtime. The work directories are kept between runs, so only the
 /// first run pays for a full build.
 /// </summary>
-[NotInParallel("end-to-end")]
+[NotInParallel("samples")]
 public class EndToEndTests
 {
     private static Task<InventoryDocument> RunAsync(string path, string workName, params string[] extra)
     {
-        var options = Program.Parse([path, "-q", "--work-dir", WorkDirectory(workName), "--timeout", "60", .. extra]);
+        var options = CommandLine.Inventory().Of([path, "-q", "--work-dir", WorkDirectory(workName), .. extra.Contains("--timeout") ? extra : [.. extra, "--timeout", "60"]]);
         return new Inventory(options, _ => { }).RunAsync();
     }
 
@@ -220,7 +220,7 @@ public class EndToEndTests
         async Task<(InventoryDocument, List<string>)> RunOnceAsync()
         {
             var lines = new List<string>();
-            var document = await new Inventory(Program.Parse([path, "-q", "--work-dir", work, "--timeout", "60"]), lines.Add).RunAsync();
+            var document = await new Inventory(CommandLine.Inventory().Of([path, "-q", "--work-dir", work, "--timeout", "60"]), lines.Add).RunAsync();
             return (document, lines);
         }
 
@@ -432,7 +432,7 @@ public class EndToEndTests
             ("docker-compose.yml", "services:\n  api:\n    build: ./Api\n  db:\n    image: postgres:16\n"));
         var log = new List<string>();
 
-        var options = Program.Parse([fixture["Shop.slnx"], "--work-dir", WorkDirectory($"apphost-{Path.GetFileName(fixture.Root)}"), "--no-docker"]);
+        var options = CommandLine.Inventory().Of([fixture["Shop.slnx"], "--work-dir", WorkDirectory($"apphost-{Path.GetFileName(fixture.Root)}"), "--no-docker"]);
         var document = await new Inventory(options, log.Add).RunAsync();
 
         await Assert.That(document.Deployment.Kind).IsEqualTo("compose");

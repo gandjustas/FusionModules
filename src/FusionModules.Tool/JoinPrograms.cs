@@ -217,9 +217,6 @@ internal sealed class ProgramParts
     /// <summary>The statements of its own the program keeps: not what the host's pipeline does once already.</summary>
     public IEnumerable<StatementSyntax> Own => Kept.Where(statement => Called(statement) is not { } called || !(OncePerPipeline.Contains(called) || ModuleRouting.Contains(called)));
 
-    /// <summary>The 1-based line a node starts on.</summary>
-    public static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-
     /// <summary>
     /// The program's parts, or why it has none join can read: no top-level statements (a Main), no
     /// WebApplication builder, no Build() or Run — each with its place, a line of the file.
@@ -231,7 +228,7 @@ internal sealed class ProgramParts
         if (statements.Count == 0)
         {
             var main = root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault(method => method.Identifier.ValueText == "Main");
-            return (null, main is null ? 1 : main.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+            return (null, main is null ? 1 : main.Line(),
                 ("the program is not in top-level statements (a Main method): join moves top-level statements only",
                  "Write the program as top-level statements — its Main's body at the file's top, the class gone —, then run join again."));
         }
@@ -242,7 +239,7 @@ internal sealed class ProgramParts
                 .Any(access => access.Expression.ToString() == "WebApplication" && access.Name.Identifier.ValueText is "CreateBuilder" or "CreateSlimBuilder" or "CreateEmptyBuilder") == true);
         if (create < 0)
         {
-            return (null, statements[0].GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+            return (null, statements[0].Line(),
                 ("no WebApplication.CreateBuilder(...) in the program: join reads a WebApplication's program only",
                  "Build the application with var builder = WebApplication.CreateBuilder(args); … var app = builder.Build(); … app.Run();, then run join again."));
         }
@@ -254,7 +251,7 @@ internal sealed class ProgramParts
             access.Expression.ToString() == builder);
         if (build < 0)
         {
-            return (null, statements[create].GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+            return (null, statements[create].Line(),
                 ($"no 'var app = {builder}.Build();' after the builder: join reads a program that builds its application so",
                  $"Build the application in a statement of its own, var app = {builder}.Build();, then run join again."));
         }
@@ -263,7 +260,7 @@ internal sealed class ProgramParts
         var run = statements.FindIndex(build + 1, statement => statement is ExpressionStatementSyntax expression && IsRun(expression.Expression, app));
         if (run < 0)
         {
-            return (null, statements[build].GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+            return (null, statements[build].Line(),
                 ($"no {app}.Run() or await {app}.RunAsync() after Build(): join reads a program that runs its application so",
                  $"Run the application in a statement of its own, {app}.Run(); or await {app}.RunAsync();, then run join again."));
         }

@@ -9,8 +9,12 @@ namespace FusionModules.Tool;
 /// </summary>
 internal static class SourceTree
 {
-    /// <summary>Folders that hold none of the solution's sources: build output (bin, obj, the artifacts layout), node packages, git's and Visual Studio's.</summary>
-    private static readonly HashSet<string> Skipped = new(["bin", "obj", "artifacts", "node_modules", ".git", ".vs"], StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Folders that hold none of the solution's sources: build output (bin, obj, the artifacts layout, test results), node
+    /// packages, git's and the editors' — .claude/worktrees holds whole checkouts of the same solution, each class of it twice.
+    /// </summary>
+    private static readonly HashSet<string> Skipped =
+        new(["bin", "obj", "artifacts", "TestResults", "node_modules", ".git", ".vs", ".idea", ".claude"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether a folder of this name holds none of the solution's sources.</summary>
     public static bool IsSkipped(string folderName) => Skipped.Contains(folderName);

@@ -908,20 +908,13 @@ else
     fail "did not install"; cat "$work/tool-install.log"
 fi
 
-# evaluate, from the tool as installed, on a sample, twice: the same report both times.
+# evaluate, from the tool as installed, on a sample. That two runs write the same report is EvaluateTests'.
 log "The tool evaluates"
 sample="$(native "$root/samples/03-modular-data/Host/Host.csproj")"
-for run in a b; do
-    if "$work/tool/dotnet-modules" evaluate "$sample" --no-inventory -q --work-dir "$(native "$work/evaluate-work")" -o "$(native "$work/eval-$run")" > "$work/eval-$run.log" 2>&1; then
-        pass "evaluate, run $run"
-    else
-        fail "evaluate, run $run"; cat "$work/eval-$run.log"
-    fi
-done
-if [ -f "$work/eval-a/evaluate.md" ] && [ -f "$work/eval-b/evaluate.md" ]; then
-    if cmp -s "$work/eval-a/evaluate.md" "$work/eval-b/evaluate.md"; then pass "evaluate: the two runs wrote the same markdown"; else fail "evaluate: the two runs wrote different markdown"; fi
+if "$work/tool/dotnet-modules" evaluate "$sample" --no-inventory -q --work-dir "$(native "$work/evaluate-work")" -o "$(native "$work/eval")" > "$work/eval.log" 2>&1 && [ -s "$work/eval/evaluate.md" ]; then
+    pass "evaluate wrote its report"
 else
-    fail "evaluate wrote no report"
+    fail "evaluate"; cat "$work/eval.log"
 fi
 
 log "Result"

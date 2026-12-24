@@ -89,7 +89,7 @@ public class ModulesCheckTests
 
     /// <summary>The done criterion of the review of 0.13, on a real solution: no settings file, and the place is the line of the project file.</summary>
     [Test]
-    [NotInParallel("end-to-end")]
+    [ParallelLimiter<EndToEndLimit>]
     public async Task OnASolution_BaselineTakesTheModules_AndCheckNamesTheReferencesLine()
     {
         const string Module = """

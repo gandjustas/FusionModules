@@ -12,8 +12,6 @@ namespace FusionModules.Tool;
 /// </summary>
 internal sealed partial class Joiner
 {
-    private static readonly JsonDocumentOptions Reading = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-
     /// <summary>
     /// The clients that call a gRPC module over http, without TLS: the settings' gRPC addresses that start with http://, and the
     /// solution's code that gives a gRPC client or channel the address http://{module}. Tests aside.
@@ -34,7 +32,7 @@ internal sealed partial class Joiner
             }
         }
 
-        foreach (var file in SourceTree.Files(root, "*.cs").Where(file => !Relative(file).Split('/').Any(part => part.EndsWith("Tests", StringComparison.OrdinalIgnoreCase))))
+        foreach (var file in SourceTree.Files(root, "*.cs").Where(file => !InTests(file)))
         {
             var lines = Files.ReadAllLines(file);
             for (var index = 0; index < lines.Length; index++)
@@ -378,8 +376,7 @@ internal sealed partial class Joiner
     /// </summary>
     private string UnderAppHost(List<string> owners)
     {
-        var appHosts = Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories)
-            .Where(file => !file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part is "bin" or "obj" or "node_modules" or ".git"))
+        var appHosts = SourceTree.Files(root, "*.csproj")
             .Where(file => IsAppHost(Files.ReadAllText(file))).Select(Relative).ToList();
         return appHosts.Count == 0 ? string.Empty
             : $". Under the AppHost ({string.Join(", ", appHosts)}) these entries are the endpoints of the host's resource, by their names — Aspire's, made of the host's Kestrel:Endpoints, each given its port —, and join's edit of the AppHost points {string.Join(", ", owners.Select(owner => $"services__{owner}__http__0 at GetEndpoint(\"{GrpcEndpointOf.GetValueOrDefault(owner, "grpc")}\")"))}";
@@ -697,7 +694,7 @@ internal sealed partial class Joiner
     {
         configReads ??= ConfigReads.Of(Markers.Sources(root));
         var owned = settingsModules.Select(module => Path.GetDirectoryName(Path.GetFullPath(Path.Combine(root, module.Project.Path)))! + Path.DirectorySeparatorChar).ToList();
-        var reaches = settingsModules.Select(module => (module.Host.Service, Directories: Reach(Path.Combine(root, module.Project.Path)).Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase))).ToList();
+        var reaches = settingsModules.Select(module => (module.Host.Service, Directories: ProjectReferences.Reach(Path.Combine(root, module.Project.Path)).Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase))).ToList();
         var segments = key.Split(':');
         var parent = string.Join(':', segments[..^1]);
         // Every section above the key: eShop's AddDefaultOpenApi reads GetSection("OpenApi") once a process, and
@@ -713,7 +710,7 @@ internal sealed partial class Joiner
         foreach (var file in Markers.Sources(root))
         {
             var full = Path.GetFullPath(file);
-            if (Path.GetRelativePath(root, full).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part.EndsWith("Tests", StringComparison.OrdinalIgnoreCase) || part.EndsWith(".Test", StringComparison.OrdinalIgnoreCase)))
+            if (InTests(full))
             {
                 continue;
             }
@@ -747,18 +744,7 @@ internal sealed partial class Joiner
     }
 
     /// <summary>The directory of the nearest project file above a file, within the solution; null without one.</summary>
-    private string? ProjectDirectory(string file)
-    {
-        for (var directory = Path.GetDirectoryName(file); directory is not null && SourceCopy.Relative(root, directory) is not null; directory = Path.GetDirectoryName(directory))
-        {
-            if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.csproj").Any())
-            {
-                return Path.GetFullPath(directory);
-            }
-        }
-
-        return null;
-    }
+    private string? ProjectDirectory(string file) => Path.GetDirectoryName(ProcessFacts.NearestProject(file, root));
 
     /// <summary>
     /// A value as a problem's line shows it: a secret's masked as convert masks it (progcoder's passwords,
@@ -793,7 +779,7 @@ internal sealed partial class Joiner
         foreach (var (service, project) in modules)
         {
             var projectPath = Path.Combine(root, project.Path);
-            if (!Reach(projectPath).Any(directory => SourceTree.Files(directory, "*.csproj").Any(file => Files.Exists(file) && Files.ReadAllText(file).Contains("Sqlite", StringComparison.OrdinalIgnoreCase))))
+            if (!ProjectReferences.Reach(projectPath).Any(directory => SourceTree.Files(directory, "*.csproj").Any(file => Files.Exists(file) && Files.ReadAllText(file).Contains("Sqlite", StringComparison.OrdinalIgnoreCase))))
             {
                 continue;
             }
@@ -878,7 +864,7 @@ internal sealed partial class Joiner
 
         if (added.Count > 0)
         {
-            Files.Write(hostSettings, target.Root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            Json.Write(hostSettings, target.Root);
             report.Notes.Add($"{Relative(hostSettings)}: the modules' launch variables {string.Join(", ", added)}");
         }
 
@@ -888,7 +874,7 @@ internal sealed partial class Joiner
     /// <summary>A launchSettings.json's first profile that runs the project: its variables, and the JSON to add to.</summary>
     private static (JsonObject Root, JsonObject Json, Dictionary<string, string?> Variables)? ProfileVariables(string file)
     {
-        if (JsonNode.Parse(Files.ReadAllText(file), documentOptions: Reading) is not JsonObject settings ||
+        if (Read(file) is not { } settings ||
             settings["profiles"] is not JsonObject profiles ||
             profiles.Select(pair => pair.Value).OfType<JsonObject>().FirstOrDefault(profile => (string?)profile["commandName"] == "Project") is not { } profile)
         {
@@ -908,17 +894,7 @@ internal sealed partial class Joiner
     private static IEnumerable<string> SettingsFiles(string directory) =>
         Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "appsettings*.json").Where(file => !(Files.Overlay?.IsDeleted(file) ?? false)) : [];
 
-    private static JsonObject? Read(string file)
-    {
-        try
-        {
-            return JsonNode.Parse(Files.ReadAllText(file), documentOptions: Reading) as JsonObject;
-        }
-        catch (JsonException exception)
-        {
-            throw new InventoryInputException($"{file} is not JSON ({exception.Message}): fix it, then run join again.");
-        }
-    }
+    private static JsonObject? Read(string file) => Json.Read(file) as JsonObject;
 
     /// <summary>A settings file's leaves as configuration keys: Logging:LogLevel:Default, Items:0.</summary>
     private static Dictionary<string, string?> Leaves(JsonObject json)

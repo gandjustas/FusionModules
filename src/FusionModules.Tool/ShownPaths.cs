@@ -52,7 +52,7 @@ internal static partial class ShownPaths
     }
 
     /// <summary>A relative path of a file of the kinds the commands name: not a part of a longer path, a URL or an absolute path.</summary>
-    [GeneratedRegex(@"(?<![\w./\\:\-])(?:\.{1,2}/)*(?:[\w.\-]+/)*[\w\-][\w.\-]*\.(?:cs|csproj|fsproj|vbproj|props|targets|json|slnx|sln|ya?ml|razor|cshtml|proto|xml|config|http|sql|env)(?![\w\-/])")]
+    [GeneratedRegex(@"(?<![\w./\\:\-])(?:\.{1,2}/)*(?:[\w.\-]+/)*(?:[\w\-][\w.\-]*\.(?:cs|csproj|fsproj|vbproj|props|targets|json|slnx|sln|ya?ml|razor|cshtml|proto|xml|config|http|sql|env)|\.editorconfig)(?![\w\-/])")]
     private static partial Regex PathToken();
 
     /// <summary>A writer that prints each line so, over another: what convert, join and markers print.</summary>

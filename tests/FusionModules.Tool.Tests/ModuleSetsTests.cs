@@ -163,18 +163,18 @@ public class ModuleSetsTests
     [Test]
     public async Task TheCommandLine_TakesNamesAsADeploymentWritesThem_AndEvaluatesInput()
     {
-        var options = Program.ParseTopology(["Shop.slnx", "--modules", "Orders;Stock", "Tax,Billing", "--no-inventory", "-o", "t.json"]);
+        var options = CommandLine.Topology().Of(["Shop.slnx", "--modules", "Orders;Stock", "Tax,Billing", "--no-inventory", "-o", "t.json"]);
         await Assert.That(options.Modules!).IsEquivalentTo(["Orders", "Stock", "Tax", "Billing"]);
         await Assert.That((options.Analysis.Inventory.Path, options.Analysis.NoInventory, options.Output)).IsEqualTo(("Shop.slnx", true, "t.json"));
 
-        var all = Program.ParseTopology(["before.json", "--modules"]);
+        var all = CommandLine.Topology().Of(["before.json", "--modules"]);
         await Assert.That(all.Modules!).IsEmpty();
         await Assert.That(all.Analysis.InventoryFile).IsEqualTo("before.json");
-        await Assert.That(Program.ParseTopology(["before.json"]).Modules).IsNull();
+        await Assert.That(CommandLine.Topology().Of(["before.json"]).Modules).IsNull();
 
-        await Assert.That(() => Program.ParseTopology(["before.json", "--modules", "--pairs"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseTopology(["before.json", "--modules", "--no-inventory"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseTopology(["--modules", "--detail", "types"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Topology().Of(["before.json", "--modules", "--pairs"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Topology().Of(["before.json", "--modules", "--no-inventory"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Topology().Of(["--modules", "--detail", "types"])).Throws<Program.UsageException>();
     }
 
     [Test]

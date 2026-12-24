@@ -19,11 +19,16 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  # The tool's end-to-end tests are nearly all of the time: join's and those of convert and the
+  # contexts run in jobs of their own, by their Category; `rest` is every other test, so that a test
+  # without a category is in it. A tag's release waits for this workflow instead of testing again.
   build:
+    name: build (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        part: [join, contexts, rest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -49,23 +54,31 @@ jobs:
 
       # FusionModules.slnx is the product, samples/Samples.slnx the samples: one project list each.
       - run: dotnet build FusionModules.slnx -c Release -warnaserror
-      - run: dotnet build samples/Samples.slnx -c Release -warnaserror
+
+      - if: matrix.part != 'rest'
+        run: dotnet test --project tests/FusionModules.Tool.Tests -c Release --no-build --treenode-filter "/*/*/*/*[Category=${{ matrix.part }}]"
+
+      - if: matrix.part == 'rest'
+        run: dotnet build samples/Samples.slnx -c Release -warnaserror
 
       # MTP mode, selected in global.json: the solution goes behind --solution, and VSTest's
       # --logger is not a thing here. TUnit writes an HTML report of its own.
-      - run: dotnet test --solution FusionModules.slnx -c Release --no-build
-      - run: dotnet test --solution samples/Samples.slnx -c Release --no-build
+      - if: matrix.part == 'rest'
+        run: dotnet test --solution FusionModules.slnx -c Release --no-build --treenode-filter "/*/*/*/*[(Category!=join)&(Category!=contexts)]"
+      - if: matrix.part == 'rest'
+        run: dotnet test --solution samples/Samples.slnx -c Release --no-build
 
       # What the samples' READMEs tell a newcomer to type, typed: each `dotnet run` started as
       # written, and each path its comment names requested.
       - name: The samples' README commands run
+        if: matrix.part == 'rest'
         shell: pwsh
         run: ./eng/sample-readmes.ps1
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: test-results-${{ matrix.os }}
+          name: test-results-${{ matrix.os }}-${{ matrix.part }}
           path: '**/TestResults/**'
 
   # The repository's own architecture against .fusionmodules/baseline.json, with the tool built from

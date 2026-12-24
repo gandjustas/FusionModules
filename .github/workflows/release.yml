@@ -10,6 +10,41 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  tested:
+    # The tests are ci's, on this very commit: a tag is put on a commit of master, and the push of
+    # that commit runs ci. This job waits for that run instead of testing the same tree again.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+    steps:
+      - name: ci passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          # The newest run decides: a failed run that was started again is one run, with the last attempt's result.
+          for attempt in $(seq 1 160); do
+            run=$(gh run list --workflow ci.yml --commit "$SHA" --limit 20 --json databaseId,event,status,conclusion,url \
+              --jq '[.[] | select(.event != "pull_request")] | sort_by(.databaseId) | last // empty | "\(.status) \(.conclusion) \(.url)"') || run=""
+            read -r status conclusion url <<< "$run"
+            if [ "$status" = completed ]; then
+              echo "ci: $conclusion, $url"
+              [ "$conclusion" = success ] && exit 0
+              echo "::error::ci did not pass on $SHA: nothing is published. Run it again, then this job."
+              exit 1
+            fi
+            if [ -z "$run" ] && [ "$attempt" -ge 10 ]; then
+              echo "::error::No ci run on $SHA: tag a commit pushed to master, or start ci on it by hand, then this job."
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "::error::ci on $SHA did not finish in time: start this job again once it has."
+          exit 1
+
   pack:
     runs-on: ubuntu-latest
     permissions:
@@ -27,12 +62,6 @@ jobs:
             8.0.x
             10.0.x
             11.0.x
-
-      - run: dotnet build FusionModules.slnx -c Release -warnaserror
-      - run: dotnet build samples/Samples.slnx -c Release -warnaserror
-
-      - run: dotnet test --solution FusionModules.slnx -c Release --no-build
-      - run: dotnet test --solution samples/Samples.slnx -c Release --no-build
 
       - name: The portable skill matches its source
         run: |
@@ -109,7 +138,7 @@ jobs:
     #
     # A policy on a repository nuget.org cannot see yet starts out active for 7 days only; the
     # first successful push locks it to the repository's numeric id and makes it permanent.
-    needs: [pack, eshop]
+    needs: [tested, pack, eshop]
     # Tags only. A workflow_dispatch run has no tag, so MinVer would produce a 0.0.0-preview
     # version out of the default identifiers and push it to the public feed, where nothing can be
     # deleted — only unlisted.

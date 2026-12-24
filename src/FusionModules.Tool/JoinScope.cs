@@ -45,7 +45,7 @@ internal sealed partial class Joiner
     {
         var projects = await SolutionReader.ProjectsAsync(solution, cancellationToken);
         solutionProjects = [.. projects.Select(Key).Append(Key(Path.GetFullPath(hostPath))).Distinct(StringComparer.OrdinalIgnoreCase)];
-        var references = projects.ToDictionary(project => project, ProjectReferences, StringComparer.OrdinalIgnoreCase);
+        var references = projects.ToDictionary(project => project, ProjectReferences.Direct, StringComparer.OrdinalIgnoreCase);
         referencedBy.Clear();
         foreach (var (project, referenced) in references)
         {
@@ -55,7 +55,10 @@ internal sealed partial class Joiner
             }
         }
 
-        var services = projects.Where(project => ReferencesFusionModules(project) || string.Equals(project, Path.GetFullPath(hostPath), StringComparison.OrdinalIgnoreCase))
+        // FusionModules from a Directory.Build.props is every project's below it: those that can be services are.
+        bool IsService(string project) => ProjectReferences.HasFusionModulesItself(project) ||
+            (ProjectReferences.HasFusionModules(project) && (ProcessFacts.HasModule(project) || FusionPackages.HasServiceSdk(Files.ReadAllText(project))));
+        var services = projects.Where(project => IsService(project) || string.Equals(project, Path.GetFullPath(hostPath), StringComparison.OrdinalIgnoreCase))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         core.UnionWith(services.Select(Key));
         core.Add(Key(Path.GetFullPath(hostPath)));
@@ -81,7 +84,7 @@ internal sealed partial class Joiner
 
         void Below(string project)
         {
-            foreach (var referenced in references.GetValueOrDefault(project) ?? ProjectReferences(project))
+            foreach (var referenced in references.GetValueOrDefault(project) ?? ProjectReferences.Direct(project))
             {
                 if (taken.Add(referenced))
                 {
@@ -106,6 +109,33 @@ internal sealed partial class Joiner
     private string Key(string project) => Path.GetRelativePath(root, project).Replace('\\', '/');
 
     /// <summary>
+    /// Whether join's build of a solution, here or in a copy, built a project, given by its full path: one the solution's Debug
+    /// configuration builds, in the scope and not left unbuilt. Of another configuration, none is said to be.
+    /// </summary>
+    private Func<string, bool> BuiltHere(string solution)
+    {
+        if (!string.Equals(options.Inventory.Configuration, "Debug", StringComparison.OrdinalIgnoreCase))
+        {
+            return _ => false;
+        }
+
+        var directory = Path.GetDirectoryName(solution)!;
+        var built = Listed(solution).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        built.ExceptWith(SolutionFile.NotBuiltInDebug(solution).Select(entry => Path.GetRelativePath(directory, entry.Project).Replace('\\', '/')));
+        return project => built.Contains(Path.GetRelativePath(directory, project).Replace('\\', '/'));
+    }
+
+    /// <summary>The projects of the scope, less the unbuilt, that a solution file lists: the host is in it once join added it.</summary>
+    private List<string> Listed(string solution)
+    {
+        var listed = File.ReadAllText(solution);
+        return [.. (scope ?? (IEnumerable<string>)solutionProjects)
+            .Where(project => !unbuilt.Contains(project) &&
+                              (listed.Contains(project, StringComparison.OrdinalIgnoreCase) || listed.Contains(project.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase)))
+            .Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
     /// The solution as join builds it: a solution filter of the scope's projects less the unbuilt, in
     /// the workspace, for the solution here or in a copy; the solution itself when the scope is all of it.
     /// </summary>
@@ -116,12 +146,8 @@ internal sealed partial class Joiner
             return solution;
         }
 
-        // Only what the solution file lists: the host is in it once join added it (a filter naming another project fails the build).
-        var listed = File.ReadAllText(solution);
-        var projects = (scope ?? (IEnumerable<string>)solutionProjects)
-            .Where(project => !unbuilt.Contains(project) &&
-                              (listed.Contains(project, StringComparison.OrdinalIgnoreCase) || listed.Contains(project.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase)))
-            .Order(StringComparer.Ordinal).ToList();
+        // Only what the solution file lists: a filter naming another project fails the build.
+        var projects = Listed(solution);
         var filter = Path.Combine(workspace.Directory, "join", $"scope-{Guid.NewGuid():N}.slnf");
         Directory.CreateDirectory(Path.GetDirectoryName(filter)!);
         File.WriteAllText(filter, JsonSerializer.Serialize(new { solution = new { path = solution, projects } }, Indented));
@@ -238,21 +264,4 @@ internal sealed partial class Joiner
     /// <summary>An error line's code and message, without its file and project.</summary>
     private static string ErrorText(string line) =>
         Regex.Match(line, @"error\s+(?<rest>[A-Za-z]+\d+\s*:.*?)(?:\s+\[[^\]]+\])?$") is { Success: true } match ? match.Groups["rest"].Value.Trim() : line;
-
-    /// <summary>The projects a project file references, as full paths.</summary>
-    private static List<string> ProjectReferences(string project)
-    {
-        if (!Files.Exists(project))
-        {
-            return [];
-        }
-
-        var directory = Path.GetDirectoryName(project)!;
-        return [.. Regex.Matches(Files.ReadAllText(project), @"<ProjectReference\s+Include\s*=\s*""(?<path>[^""]+)""", RegexOptions.IgnoreCase)
-            .Select(match => Path.GetFullPath(Path.Combine(directory, match.Groups["path"].Value.Replace('\\', Path.DirectorySeparatorChar))))];
-    }
-
-    /// <summary>Whether a project file references FusionModules — a package, a project, an assembly: a service add-reference made one, or a host.</summary>
-    private static bool ReferencesFusionModules(string project) =>
-        Files.Exists(project) && Regex.IsMatch(Files.ReadAllText(project), @"<(PackageReference|Reference)\s+Include\s*=\s*""FusionModules""|<ProjectReference\s+Include\s*=\s*""[^""]*[\\/]FusionModules\.csproj""", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture);
 }

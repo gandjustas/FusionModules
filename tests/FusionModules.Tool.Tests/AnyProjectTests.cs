@@ -11,7 +11,7 @@ namespace FusionModules.Tool.Tests;
 /// application, Azure Functions, a language that is not C#, a host the probe cannot run, a solution of tests only.
 /// What is entered and where that is said, never an empty report and never a project dropped without a word.
 /// </summary>
-[NotInParallel("end-to-end")]
+[ParallelLimiter<EndToEndLimit>]
 public class AnyProjectTests
 {
     private const string Library = """
@@ -34,7 +34,7 @@ public class AnyProjectTests
 
     private static async Task<(Analysis Analysis, EvaluateOptions Options)> AnalyseAsync(Fixture fixture, string solution, params string[] more)
     {
-        var options = Program.ParseEvaluate([fixture[solution], .. more.Contains("--inventory") ? [] : (string[])["--no-inventory"], "-q", "--work-dir", TestSupport.WorkDirectory("any-" + Path.GetFileName(fixture.Root)), .. more]);
+        var options = CommandLine.Evaluate().Of([fixture[solution], .. more.Contains("--inventory") ? [] : (string[])["--no-inventory"], "-q", "--work-dir", TestSupport.WorkDirectory("any-" + Path.GetFileName(fixture.Root)), .. more]);
         return (await Analyzer.RunAsync(options, _ => { }, _ => { }), options);
     }
 

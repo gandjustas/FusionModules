@@ -24,7 +24,7 @@ internal static class SourceScans
             {
                 var model = test.Compilation.GetSemanticModel(tree);
                 var path = file.Display.Replace('\\', '/');
-                int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                int Line(SyntaxNode node) => node.Line();
                 foreach (var node in tree.GetRoot().DescendantNodes())
                 {
                     switch (node)
@@ -91,7 +91,7 @@ internal static class SourceScans
                 if (invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" } && invocation.ArgumentList.Arguments is [{ Expression: var argument }]
                     && model.GetSymbolInfo(argument).Symbol is INamespaceSymbol space)
                 {
-                    found.Add(new NamespaceNameof(project, file.Display.Replace('\\', '/'), invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1, invocation.ToString(), space.Name));
+                    found.Add(new NamespaceNameof(project, file.Display.Replace('\\', '/'), invocation.Line(), invocation.ToString(), space.Name));
                 }
             }
         }

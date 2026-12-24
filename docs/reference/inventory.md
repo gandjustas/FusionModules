@@ -85,7 +85,7 @@ listed in the error. Defaults to the current directory.
 | `--parallel <n>` | Hosts probed at once. Default: half the processors, at most 4. |
 | `-q`, `--quiet` | No progress. |
 | `--compare <file>` | Compare the new document with one taken before, as [`compare`](#comparing-two-inventories) does: the report goes to standard output with `-o`, to standard error without. |
-| `-?`, `-h`, `--help` | Show the help; every command takes it. |
+| `-?`, `-h`, `--help` | Show the command's options and exit codes; every command takes it. |
 
 The exit code is 0 whenever a document was written, however many services failed to build or
 start — those are in `errors` — and with `--compare`, 2 when the two differ. It is 1 when the input cannot be resolved or an argument cannot be

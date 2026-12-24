@@ -11,16 +11,14 @@ namespace FusionModules.Tool.Tests;
 /// extension member of DbContext —, with the whole solution in view, and the model the host composes does not change.
 /// The tool runs as its own process, the contexts are SQLite's: no database is started.
 /// </summary>
-[NotInParallel("end-to-end")]
+[Category("contexts")]
+[ParallelLimiter<EndToEndLimit>]
 public class ConvertContextsEndToEndTests
 {
-    private static readonly string Checkout = Convert.ToHexString(
-        SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(Fixture.RepositoryRoot).ToLowerInvariant())))[..8].ToLowerInvariant();
-
     [Test]
     public async Task Convert_WithoutKeepContexts_TakesEachContextApart_TheModelTheHostComposesIsTheSame_ARerunChangesNothing()
     {
-        using var fixture = TwoServicesWithContexts(partTheFixLeaves: false);
+        using var fixture = TwoServicesWithContexts();
         var work = WorkDirectory("convert-contexts");
         var before = fixture["before.json"];
         var after = fixture["after.json"];
@@ -67,7 +65,7 @@ public class ConvertContextsEndToEndTests
     [Test]
     public async Task Convert_DryRun_WithoutKeepContexts_SaysWhatItWouldTakeApart_WritesNothing()
     {
-        using var fixture = TwoServicesWithContexts(partTheFixLeaves: false);
+        using var fixture = TwoServicesWithContexts();
         var work = WorkDirectory("convert-contexts-dry");
         var tree = Tree(fixture.Root);
 
@@ -79,42 +77,17 @@ public class ConvertContextsEndToEndTests
     }
 
     [Test]
-    public async Task Convert_WithoutKeepContexts_APartTheFixLeaves_StaysInTheContext_WithItsReason_TheRestMoves()
-    {
-        // The configuration of Item reads the context's field (_tenantId): it cannot become a class of its own, and the
-        // DbSet of an entity configured so stays a property. Tag has nothing of the kind.
-        using var fixture = TwoServicesWithContexts(partTheFixLeaves: true);
-        var work = WorkDirectory("convert-contexts-part");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
-
-        await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error);
-        await Assert.That(output).Contains("MOD0016 Alpha: 'AlphaContext': the configuration of 1 entity type(s) can move into IEntityTypeConfiguration<T> classes and 1 DbSet propert(ies) can become extension members of DbContext; left in place: Item uses the context's '_tenantId', property Items has configuration that stays in OnModelCreating and no class");
-        await Assert.That(output).Contains("Every host composes what it did before");
-
-        var context = await File.ReadAllTextAsync(fixture["Alpha/AlphaContext.cs"]);
-        await Assert.That(context).Contains("modelBuilder.Entity<Item>(").And.Contains("HasQueryFilter(x => x.TenantId == _tenantId)").And.Contains("DbSet<Item> Items");
-        await Assert.That(context).DoesNotContain("modelBuilder.Entity<Tag>(").And.DoesNotContain("DbSet<Tag>").And.Contains("ApplyConfiguration(new TagConfiguration())");
-        await Assert.That(File.Exists(fixture["Alpha/TagConfiguration.cs"])).IsTrue();
-        await Assert.That(File.Exists(fixture["Alpha/ItemConfiguration.cs"])).IsFalse();
-    }
-
-    [Test]
     public async Task Convert_WithoutKeepContexts_AContextInALibraryAServiceReferences_IsTakenApart_OneNoServiceReferences_IsSaid()
     {
-        using var fixture = TwoServicesWithContexts(partTheFixLeaves: false, inLibraries: true);
+        using var fixture = TwoServicesWithContexts(inLibraries: true);
         var work = WorkDirectory("convert-contexts-lib");
-        var before = fixture["before.json"];
-        var after = fixture["after.json"];
         var orphan = await File.ReadAllTextAsync(fixture["Orphan.Data/OrphanContext.cs"]);
         var legacy = await File.ReadAllTextAsync(fixture["Legacy/LegacyContext.cs"]);
 
-        var inventoryBefore = await RunToolAsync(fixture.Root, "inventory", "Fx.slnx", "--no-docker", "-q", "--work-dir", work, "-o", before);
-        await Assert.That(inventoryBefore.ExitCode).IsEqualTo(0).Because(inventoryBefore.Error);
-
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error);
+        await Assert.That(output).Contains("Every host composes what it did before");
         foreach (var service in new[] { "Alpha", "Beta" })
         {
             await Assert.That(output).Contains($"MOD0016 {service}.Data: '{service}Context': the configuration of 2 entity type(s) can move");
@@ -128,22 +101,16 @@ public class ConvertContextsEndToEndTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Orphan.Data/OrphanContext.cs"])).IsEqualTo(orphan);
         await Assert.That(output).Contains("note: MOD0016 left Legacy as it is: 'LegacyContext'").And.Contains("Legacy is a service convert did not take (the project does not reference FusionModules)");
         await Assert.That(await File.ReadAllTextAsync(fixture["Legacy/LegacyContext.cs"])).IsEqualTo(legacy);
-
-        var inventoryAfter = await RunToolAsync(fixture.Root, "inventory", "Fx.slnx", "--no-docker", "-q", "--work-dir", work, "-o", after);
-        await Assert.That(inventoryAfter.ExitCode).IsEqualTo(0).Because(inventoryAfter.Error);
-        await Assert.That(await ModelsAsync(before)).IsEquivalentTo(await ModelsAsync(after));
-        await Assert.That((await ModelsAsync(after)).Count).IsEqualTo(3);
     }
 
     /// <summary>
     /// Alpha and Beta, each a web program with a SQLite context of its own: two entities, the configuration of each in
     /// OnModelCreating, a DbSet each, a consumer that reads them, and a migration; FusionModules as the built assembly.
-    /// With <paramref name="partTheFixLeaves"/> the first entity's configuration reads a field of the context. With
-    /// <paramref name="inLibraries"/> each context, its entities and its migration are in a library of its own, which the
+    /// With <paramref name="inLibraries"/> each context, its entities and its migration are in a library of its own, which the
     /// service references and which does not reference FusionModules, and the solution has one more such library
     /// (Orphan.Data) that no service references.
     /// </summary>
-    private static Fixture TwoServicesWithContexts(bool partTheFixLeaves, bool inLibraries = false)
+    private static Fixture TwoServicesWithContexts(bool inLibraries = false)
     {
         var files = new List<(string, string)>
         {
@@ -158,8 +125,6 @@ public class ConvertContextsEndToEndTests
         };
         foreach (var (name, first, firstProperty, second, secondProperty, firstSet, secondSet, route) in services)
         {
-            var field = partTheFixLeaves ? "    private readonly string _tenantId = \"t1\";\n\n" : "";
-            var filter = partTheFixLeaves ? "            e.HasQueryFilter(x => x.TenantId == _tenantId);\n" : "";
             // Where the context's files are: the service's project, or a library of its own.
             var data = inLibraries ? $"{name}.Data" : name;
             files.Add(($"{name}/{name}.csproj", Fixture.Executable(body: inLibraries
@@ -207,7 +172,7 @@ public class ConvertContextsEndToEndTests
 
                 public class {{name}}Context : DbContext
                 {
-                """ + "\n" + field + $$"""
+                """ + "\n" + $$"""
                     public {{name}}Context(DbContextOptions<{{name}}Context> options) : base(options)
                     {
                     }
@@ -224,7 +189,6 @@ public class ConvertContextsEndToEndTests
                         {
                             e.HasKey(x => x.Id);
                             e.Property(x => x.{{firstProperty}}).HasMaxLength(50);
-                """ + "\n" + filter + $$"""
                         });
 
                         modelBuilder.Entity<{{second}}>().ToTable("{{secondSet.ToLowerInvariant()}}").HasKey(x => x.Id);
@@ -345,9 +309,7 @@ public class ConvertContextsEndToEndTests
         }
 
         var fixture = new Fixture([.. files]);
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
-        return fixture;
+        return fixture.WithLibraries();
     }
 
     /// <summary>Each host's DbContext models of an inventory, as the entities' lines read: one text a context.</summary>

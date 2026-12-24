@@ -146,9 +146,14 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
     {
         if (!options.Static)
         {
-            log($"Restoring {Path.GetFileName(target)}");
-            var restore = await HostBuilder.RestoreAsync(target, workspace, cancellationToken);
-            if (!restore.Succeeded)
+            // Just built by the caller: restored by that build.
+            var restored = options.Built is { } built && projects.Values.All(project => built(project.FullPath) || options.OnlyTheBuilt || File.Exists(project.ProjectAssetsFile));
+            if (!restored)
+            {
+                log($"Restoring {Path.GetFileName(target)}");
+            }
+
+            if (!restored && await HostBuilder.RestoreAsync(target, workspace, cancellationToken) is { Succeeded: false } restore)
             {
                 // Each project's own: a host's build counts only those of the projects it is made of.
                 restoreErrors = [.. HostBuilder.ErrorLines(restore.Output).Distinct(StringComparer.Ordinal)];
@@ -514,7 +519,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         if (!options.Static)
         {
             log($"Building and probing the AppHost {appHost.Name}");
-            var build = await HostBuilder.BuildAsync([appHost], projects, input.Root, workspace, options.Framework, cancellationToken, restoreErrors);
+            var build = await BuildAsync([appHost], cancellationToken);
             if (build[appHost.FullPath] is { Count: > 0 } errors)
             {
                 Error("build", appHost.Path, string.Join("\n", errors));
@@ -698,6 +703,24 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
 
     // --- Hosts --------------------------------------------------------------------------------
 
+    /// <summary>Builds these projects, but for those the caller has just built; per project, its build errors.</summary>
+    private async Task<Dictionary<string, List<string>>> BuildAsync(IReadOnlyList<ProjectInfo> wanted, CancellationToken cancellationToken)
+    {
+        var left = wanted.Where(project => options.Built?.Invoke(project.FullPath) != true || !File.Exists(project.TargetPath)).ToList();
+        if (left.Count > 0)
+        {
+            log($"Building {left.Count} host project(s)");
+        }
+
+        var errors = await HostBuilder.BuildAsync(left, projects, input.Root, workspace, options.Framework, cancellationToken, restoreErrors);
+        foreach (var project in wanted.Except(left))
+        {
+            errors[project.FullPath] = [];
+        }
+
+        return errors;
+    }
+
     private async Task InventoryHostsAsync(CancellationToken cancellationToken)
     {
         var units = document.Deployment.Services
@@ -739,8 +762,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         var build = distinctProjects.ToDictionary(project => project.FullPath, _ => new List<string>(), StringComparer.OrdinalIgnoreCase);
         if (options.Targets is null)
         {
-            log($"Building {distinctProjects.Count} host project(s)");
-            build = await HostBuilder.BuildAsync(distinctProjects, projects, input.Root, workspace, options.Framework, cancellationToken, restoreErrors);
+            build = await BuildAsync(distinctProjects, cancellationToken);
             Phase("build");
         }
 

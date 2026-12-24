@@ -135,16 +135,16 @@ public class JoinDecisionsTests
     [Test]
     public async Task TheCommandLine()
     {
-        var options = Program.ParseJoin(["--host", "Host", "--accept", "join-registration", "--why", "in-process calls", "App.slnx"]);
+        var options = CommandLine.Join().Of(["--host", "Host", "--accept", "join-registration", "--why", "in-process calls", "App.slnx"]);
         await Assert.That((options.Accept, options.AcceptKind, options.Why, options.Inventory.Path)).IsEqualTo((true, "join-registration", "in-process calls", "App.slnx"));
 
         // What follows --accept and is no kind is the solution.
-        var all = Program.ParseJoin(["--host", "Host", "--accept", "App.slnx", "--subject", "*IBasketService*", "--why", "x"]);
+        var all = CommandLine.Join().Of(["--host", "Host", "--accept", "App.slnx", "--subject", "*IBasketService*", "--why", "x"]);
         await Assert.That(all.AcceptSubject).IsEqualTo("*IBasketService*");
         await Assert.That((all.Accept, all.AcceptKind, all.Inventory.Path)).IsEqualTo((true, null, "App.slnx"));
-        await Assert.That(() => Program.ParseJoin(["--host", "Host", "--why", "x"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseJoin(["--host", "Host", "--subject", "x"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseJoin(["--host", "Host", "--accept"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Join().Of(["--host", "Host", "--why", "x"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Join().Of(["--host", "Host", "--subject", "x"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Join().Of(["--host", "Host", "--accept"])).Throws<Program.UsageException>();
     }
 
     [Test]

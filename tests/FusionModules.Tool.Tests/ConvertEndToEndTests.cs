@@ -8,12 +8,10 @@ namespace FusionModules.Tool.Tests;
 /// the files it writes, its markers, its exit code, its output and its report. The tool runs as its
 /// own process — MSBuild's locator, the probe and the builds as they are outside the tests.
 /// </summary>
-[NotInParallel("end-to-end")]
+[Category("contexts")]
+[ParallelLimiter<EndToEndLimit>]
 public class ConvertEndToEndTests
 {
-    private static readonly string Checkout = Convert.ToHexString(
-        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(Fixture.RepositoryRoot).ToLowerInvariant())))[..8].ToLowerInvariant();
-
     /// <summary>
     /// Alpha and Beta, each a web program, each registering its own Shared.IGreeter (by a factory),
     /// its own Shared.IClock (a plain AddSingleton&lt;IClock, AlphaClock&gt;(), taken by an endpoint), its
@@ -131,9 +129,7 @@ public class ConvertEndToEndTests
         }
 
         var fixture = new Fixture([.. files]);
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
-        return fixture;
+        return fixture.WithLibraries();
     }
 
     /// <summary>One web service, its registration and its endpoint: nothing collides, nothing is left to do before join.</summary>
@@ -148,9 +144,7 @@ public class ConvertEndToEndTests
                 """)),
             ("Alpha/Program.cs", program),
             ("Alpha/Clock.cs", "internal interface IClock\n{\n    string Now();\n}\n\ninternal sealed class Clock : IClock\n{\n    public string Now() => \"12:00\";\n}\n"));
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
-        return fixture;
+        return fixture.WithLibraries();
     }
 
     private const string OneProgram = """
@@ -218,9 +212,7 @@ public class ConvertEndToEndTests
         }
 
         var fixture = new Fixture([.. files]);
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
-        return fixture;
+        return fixture.WithLibraries();
     }
 
     [Test]
@@ -287,9 +279,7 @@ public class ConvertEndToEndTests
         }
 
         var fixture = new Fixture([.. files]);
-        Directory.CreateDirectory(fixture["lib"]);
-        File.Copy(FusionModulesAssembly(), fixture["lib/FusionModules.dll"]);
-        return fixture;
+        return fixture.WithLibraries();
     }
 
     [Test]
@@ -337,20 +327,6 @@ public class ConvertEndToEndTests
         await Assert.That(output).Contains("Not converted").And.Contains("internal: InvalidOperationException: a fault at 'convert'");
         await Assert.That(File.Exists(report)).IsTrue();
         await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsFalse().Because("nothing written");
-    }
-
-    [Test]
-    public async Task Convert_AServiceWithNothingToJoin_Is0_AndWritesItsModule()
-    {
-        using var fixture = OneService(OneProgram);
-        var workDirectory = WorkDirectory("convert-one");
-
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
-
-        await Assert.That(output).Contains("Alpha: converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
-        await Assert.That(exitCode).IsEqualTo(0);
-        await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsTrue();
-        await Assert.That(output).Contains("Every host composes what it did before").And.DoesNotContain("Before join");
     }
 
     [Test]
@@ -421,6 +397,7 @@ public class ConvertEndToEndTests
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Alpha: converted").And.Contains("Every host composes what it did before").And.DoesNotContain("Before join");
         await Assert.That(output).Contains("Gate does not start under the probe").And.Contains("not taken by convert (it does not reference FusionModules), so not a failure");
         await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsTrue();
     }

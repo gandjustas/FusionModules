@@ -117,6 +117,9 @@ internal sealed class ProbeOutput
     /// <summary>The scheme an endpoint that names none authenticates with: in one host, every module's.</summary>
     public string? DefaultAuthenticateScheme { get; set; }
 
+    /// <summary>The scheme that answers a request nobody signed in: a storefront reads its cookie, and OpenID Connect sends to the sign-in.</summary>
+    public string? DefaultChallengeScheme { get; set; }
+
     /// <summary>
     /// What each statement of the program contributed, when the probe ran an instrumented build of
     /// it (<c>--marks</c>): its registrations, hosted services, middleware and endpoints, as indexes

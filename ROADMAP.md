@@ -248,6 +248,15 @@ false alarms.
 | **The faults of [the second application](docs/experiments/run-aspnetcore-microservices.md)** fixed. | 0.16 (done) |
 | **Less by hand**: the package reference and its version, a published host, methods that take the `WebApplication`. | 0.17 (done): 40 lines by hand of 99 |
 
+## 0.18 — simpler before 1.0
+
+| Item | Done when |
+|---|---|
+| **One place for each decision**: what a test project, a module class, a solution's own method is. | No command decides it anew (done) |
+| **Libraries for what was written by hand**: the command line, NuGet versions. | `System.CommandLine`, `NuGet.Versioning` (done) |
+| **Faster `convert` and `join`.** | Nothing is built, restored or loaded twice in one run (done) |
+| **Faster CI.** | The tests run in parts; a release does not repeat them (done) |
+
 ## Later
 
 | Item | Done when |

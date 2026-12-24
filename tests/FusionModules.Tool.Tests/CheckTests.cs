@@ -121,7 +121,7 @@ public class CheckTests
     [Arguments("Ord?rs", "Orders", true)]
     [Arguments("web", "Web", false)]
     public async Task Globs_MatchTheWholeName(string glob, string name, bool matches) =>
-        await Assert.That(Checker.Matches(glob, name)).IsEqualTo(matches);
+        await Assert.That(Boundaries.Matches(glob, name)).IsEqualTo(matches);
 
     [Test]
     public async Task APlace_IsTheFileFromTheRepositorysRoot()
@@ -173,7 +173,7 @@ public class CheckTests
     }
 
     [Test]
-    [NotInParallel("end-to-end")]
+    [ParallelLimiter<EndToEndLimit>]
     public async Task BaselineThenCheck_OnASolution_FailsWithExit1WhenAFolderDependencyClosesACycle()
     {
         using var fixture = new Fixture(

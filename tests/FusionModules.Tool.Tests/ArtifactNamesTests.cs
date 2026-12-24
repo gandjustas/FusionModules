@@ -7,7 +7,7 @@ namespace FusionModules.Tool.Tests;
 /// one name — a <c>Host</c> in each of the solution's samples — must not share it: they shared one project.assets.json, which the last of
 /// the parallel restores wrote, so a project was read with the packages of another, and which one was not the same twice.
 /// </summary>
-[NotInParallel("end-to-end")]
+[ParallelLimiter<EndToEndLimit>]
 public class ArtifactNamesTests
 {
     private static Fixture TwoHosts() => new(
@@ -22,7 +22,7 @@ public class ArtifactNamesTests
     {
         using var fixture = TwoHosts();
         var work = TestSupport.WorkDirectory("names-" + Path.GetFileName(fixture.Root));
-        var options = Program.ParseEvaluate([fixture["Samples.slnx"], "--no-inventory", "-q", "--work-dir", work]);
+        var options = CommandLine.Evaluate().Of([fixture["Samples.slnx"], "--no-inventory", "-q", "--work-dir", work]);
 
         await Analyzer.RunAsync(options, _ => { }, _ => { });
 

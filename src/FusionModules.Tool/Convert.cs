@@ -137,15 +137,6 @@ internal sealed class ConvertReport
     /// <summary>The changed projects compiled in the tool's process.</summary>
     public bool? Built { get; set; }
 
-    /// <summary>
-    /// Whether the solution built before convert, as the inventory before saw it — its restore and
-    /// its hosts' builds; null when not known. A solution that did not build before is not counted
-    /// as broken by convert.
-    /// </summary>
-    public bool? BuiltBefore { get; set; }
-
-    public string? BuildOutput { get; set; }
-
     public bool? Same { get; set; }
 
     public List<ServiceConversion> Services { get; set; } = [];
@@ -191,7 +182,7 @@ internal sealed class ConvertReport
     public List<ConvertPhase> Phases { get; set; } = [];
 }
 
-/// <summary>One phase of a convert run and its wall-clock seconds.</summary>
+/// <summary>One phase of a convert or join run and its wall-clock seconds.</summary>
 internal sealed record ConvertPhase(string Name, double Seconds);
 
 /// <summary>
@@ -207,7 +198,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     private readonly System.Diagnostics.Stopwatch clock = new();
 
     /// <summary>The solution as MSBuild loads it, open for the whole run: what convert compiles is the solution it converted.</summary>
-    private MSBuildWorkspace? workspace;
+    private LoadedSolution? loaded;
 
     /// <summary>
     /// The inventory after: each host as convert leaves it, the changed ones probed from what was
@@ -337,6 +328,8 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                         ? $"your command did not finish in {Verification.CommandTimeout.TotalMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture)} minutes: {verifyCommand}"
                         : $"your command failed (exit {command.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture)}) in a copy with convert's result: {verifyCommand}");
                 }
+
+                Phase(report, "your command");
             }
 
             if (report.Changed.Count > 0 || report.Failures.Count > 0)
@@ -372,7 +365,8 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         finally
         {
             Files.Overlay = null;
-            workspace?.Dispose();
+            loaded?.Dispose();
+            options.Inventory.Loaded = null;
             var brought = packages?.Changed.ToList() ?? [];
             if (kept is null)
             {
@@ -509,6 +503,11 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         // Of the hosts that can be modules: a net6.0 service is not one convert takes.
         options.Inventory.StatementsForModulesOnly = true;
 
+        if (options.Before is null && InputResolver.Resolve(options.Inventory.Path) is var input)
+        {
+            options.Inventory.Loaded = loaded = Load(input.Solution ?? input.Project!);
+        }
+
         var inventoryPhases = new List<ConvertPhase>();
         var before = options.Before is { } path
             ? await Program.ReadAsync(path)
@@ -534,6 +533,8 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         Solution Converted,
         ProcessWideFacts ProcessWide);
 
+    private LoadedSolution Load(string path) => new(path, new Workspace(options.Inventory.WorkDirectory ?? Workspace.DefaultFor(path), options.Inventory.Configuration));
+
     /// <summary>
     /// The solution loaded as the inventory's build sees it, the markers of an earlier run taken out,
     /// and every service of it converted, in memory; MOD0016 on every project unless --keep-contexts.
@@ -542,12 +543,9 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     private async Task<ConvertPlan> PlanAsync(InventoryDocument before, ConvertReport report, CancellationToken cancellationToken)
     {
         log($"Opening {Converter.FromHere(before.Input.Path)}");
-        workspace = MSBuildWorkspace.Create(new Workspace(options.Inventory.WorkDirectory ?? Workspace.DefaultFor(before.Input.Path), options.Inventory.Configuration).GlobalProperties
-            .Select(property => property.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1], StringComparer.OrdinalIgnoreCase));
-        var original = before.Input.Kind == "project"
-            ? (await workspace.OpenProjectAsync(before.Input.Path, cancellationToken: cancellationToken)).Solution
-            : await workspace.OpenSolutionAsync(before.Input.Path, cancellationToken: cancellationToken);
-        foreach (var diagnostic in workspace.Diagnostics.Where(diagnostic => diagnostic.Kind == WorkspaceDiagnosticKind.Failure).Take(5))
+        loaded ??= Load(before.Input.Path);
+        var original = await loaded.OpenAsync(cancellationToken);
+        foreach (var diagnostic in loaded.Loaded.Diagnostics.Where(diagnostic => diagnostic.Kind == WorkspaceDiagnosticKind.Failure).Take(5))
         {
             report.Notes.Add("Workspace: " + diagnostic.Message);
         }
@@ -640,16 +638,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         }
 
         var file = System.IO.Path.GetFullPath(System.IO.Path.Combine(before.Root, info.Path));
-        for (var directory = System.IO.Path.GetDirectoryName(file); directory is not null; directory = System.IO.Path.GetDirectoryName(directory))
-        {
-            var props = System.IO.Path.Combine(directory, "Directory.Build.props");
-            if (Files.Exists(props) && Files.ReadAllText(props).Contains("FusionModules", StringComparison.OrdinalIgnoreCase))
-            {
-                return null;
-            }
-        }
-
-        return Files.Exists(file) && !Files.ReadAllText(file).Contains("FusionModules", StringComparison.OrdinalIgnoreCase) ? "it does not reference FusionModules" : null;
+        return Files.Exists(file) && !ProjectReferences.HasFusionModules(file) ? "it does not reference FusionModules" : null;
     }
 
     /// <summary>A service convert takes: an executable that is not a test, an AppHost, or a project it was told is none.</summary>
@@ -1134,7 +1123,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             return null;
         }
 
-        return first.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        return first.Line();
     }
 
     /// <summary>The solution as convert sees it for markers: paths relative to it, a service's own directories.</summary>

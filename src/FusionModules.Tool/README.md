@@ -110,7 +110,8 @@ All of them evaluate MSBuild and restore packages.
 - **A `MODULE-JOIN` comment in the code.** A decision `convert` or `join` leaves to you. Do what it says,
   delete it, run the command again.
 
-`dotnet modules --help` lists every command and option.
+`dotnet modules --help` lists the commands, `dotnet modules <command> --help` a command's options
+and exit codes.
 
 ## More
 

@@ -4,13 +4,13 @@ using FusionModules.Tool.Modularize;
 namespace FusionModules.Tool.Tests;
 
 /// <summary><c>dotnet modules modularize</c>: its options, its exit codes, and its report over real projects.</summary>
-[NotInParallel("end-to-end")]
+[ParallelLimiter<EndToEndLimit>]
 public class ModularizeCommandTests
 {
     [Test]
     public async Task WithoutOptions_TheDefaultsAreTheDesigns()
     {
-        var options = Program.ParseModularize(["Shop.slnx"]);
+        var options = CommandLine.Modularized().Of(["Shop.slnx"]);
 
         await Assert.That((options.Host, options.Variants, options.Variant, options.NoHistory)).IsEqualTo(((string?)null, 6, (string?)null, false));
         await Assert.That(options.Construction).IsEqualTo(new ConstructionOptions());
@@ -21,25 +21,25 @@ public class ModularizeCommandTests
     [Test]
     public async Task ItsOwnOptions_AndEvaluatesInput_AreTaken()
     {
-        var options = Program.ParseModularize(["Shop.slnx", "--host", "Shop.Host", "--variants", "3", "--ceiling", "40", "--floor", "2",
+        var options = CommandLine.Modularized().Of(["Shop.slnx", "--host", "Shop.Host", "--variants", "3", "--ceiling", "40", "--floor", "2",
             "--group-by", "folder", "--variant", "merge-2", "--no-history", "--label", "step 1", "--no-inventory", "-o", "out", "--format", "json"]);
 
         await Assert.That((options.Host, options.Variants, options.Variant, options.NoHistory)).IsEqualTo(("Shop.Host", 3, "merge-2", true));
         await Assert.That(options.Construction).IsEqualTo(new ConstructionOptions { Ceiling = 40, Floor = 2, GroupBy = "folder" });
         await Assert.That((options.Analysis.NoInventory, options.Analysis.Output, options.Analysis.Label)).IsEqualTo((true, "out", "step 1"));
         await Assert.That(options.Analysis.Formats).IsEquivalentTo(["json"]);
-        await Assert.That(Program.ParseModularize(["--ceiling", "0.3"]).Construction).IsEqualTo(new ConstructionOptions { CeilingShare = 0.3 });
-        await Assert.That(Program.ParseModularize(["--ceiling", "30%"]).Construction).IsEqualTo(new ConstructionOptions { CeilingShare = 0.3 });
+        await Assert.That(CommandLine.Modularized().Of(["--ceiling", "0.3"]).Construction).IsEqualTo(new ConstructionOptions { CeilingShare = 0.3 });
+        await Assert.That(CommandLine.Modularized().Of(["--ceiling", "30%"]).Construction).IsEqualTo(new ConstructionOptions { CeilingShare = 0.3 });
     }
 
     [Test]
     public async Task TheRunThatVerifiesAStep_MakesTheSameVariants()
     {
         // VSA --ceiling 30 --variant merge-0: the verify command dropped --ceiling, and its merge-0 was another variant.
-        await Assert.That(Program.ParseModularize(["Shop.slnx", "--host", "Shop Host", "--ceiling", "30", "--floor", "2", "--group-by", "folder", "--no-inventory", "--variants", "2"]).Rerun())
+        await Assert.That(CommandLine.Modularized().Of(["Shop.slnx", "--host", "Shop Host", "--ceiling", "30", "--floor", "2", "--group-by", "folder", "--no-inventory", "--variants", "2"]).Rerun())
             .IsEqualTo(" --host \"Shop Host\" --ceiling 30 --floor 2 --group-by folder --no-inventory");
-        await Assert.That(Program.ParseModularize(["Shop.slnx", "--ceiling", "0.3", "--inventory", "before.json"]).Rerun()).IsEqualTo(" --ceiling 0.3 --inventory after.json");
-        await Assert.That(Program.ParseModularize(["Shop.slnx"]).Rerun()).IsEqualTo("");
+        await Assert.That(CommandLine.Modularized().Of(["Shop.slnx", "--ceiling", "0.3", "--inventory", "before.json"]).Rerun()).IsEqualTo(" --ceiling 0.3 --inventory after.json");
+        await Assert.That(CommandLine.Modularized().Of(["Shop.slnx"]).Rerun()).IsEqualTo("");
     }
 
     [Test]
@@ -52,7 +52,7 @@ public class ModularizeCommandTests
     [Arguments("--compare evaluate.json")]
     [Arguments("--host")]
     public async Task WhatItDoesNotTake_IsAUsageError(string args) =>
-        await Assert.That(() => Program.ParseModularize(args.Split(' '))).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Modularized().Of(args.Split(' '))).Throws<Program.UsageException>();
 
     [Test]
     public async Task AWrongOption_IsExitCode4_AndNothingIsWritten()
@@ -88,7 +88,7 @@ public class ModularizeCommandTests
         async Task<(string Md, string Json)> RunOnceAsync(string name)
         {
             var output = fixture[name];
-            var options = Program.ParseModularize([fixture["Shop.slnx"], "--no-inventory", "-q", "--work-dir", fixture["work"], "--no-history", "-o", output]);
+            var options = CommandLine.Modularized().Of([fixture["Shop.slnx"], "--no-inventory", "-q", "--work-dir", fixture["work"], "--no-history", "-o", output]);
             var analysis = await Analyzer.RunAsync(options.Analysis, _ => { }, _ => { });
             var document = await Modularizer.RunAsync(analysis, options, _ => { }, CancellationToken.None);
             await Reports.WriteAsync(options.Analysis.Formats, options.Analysis.Output, Modularizer.FileName, document, writer => ModularizeWriter.Write(writer, document), _ => { });

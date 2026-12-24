@@ -18,6 +18,8 @@
     <PackageId>FusionModules.Tool</PackageId>
     <Description>dotnet modules: see how the code of a .NET solution hangs together (cycles, needless references, what each module needs of another), keep it from getting worse in CI against a saved baseline, get a plan for dividing a monolith into modules, and move a set of services into one application of FusionModules modules, with the result checked against the services. Analysis can run without executing your code.</Description>
     <PackageTags>$(PackageTags);dotnet-tool</PackageTags>
+    <!-- The tool speaks English, and so do its libraries: the command line's messages, the compiler's. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
     <!-- A tool has no API surface to validate across frameworks: it has one framework and no consumers. -->
     <EnablePackageValidation>false</EnablePackageValidation>
@@ -26,6 +28,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+    <!-- FusionModules' versions in a solution, ordered as NuGet orders them. -->
+    <PackageReference Include="NuGet.Versioning" />
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="Meziantou.Framework.Language.Json" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />

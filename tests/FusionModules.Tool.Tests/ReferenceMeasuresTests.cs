@@ -431,10 +431,10 @@ public class ReferenceMeasuresTests
     [Test]
     public async Task UnderusedBelow_TakesAShareAsAFractionOrAPercent()
     {
-        await Assert.That(Program.ParseEvaluate(["--underused-below", "0.25"]).UnderusedBelow).IsEqualTo(0.25);
-        await Assert.That(Program.ParseEvaluate(["--underused-below", "5%"]).UnderusedBelow).IsEqualTo(0.05);
-        await Assert.That(Program.ParseEvaluate([]).UnderusedBelow).IsEqualTo(0.1);
-        await Assert.That(() => Program.ParseEvaluate(["--underused-below", "0"])).Throws<Program.UsageException>();
-        await Assert.That(() => Program.ParseEvaluate(["--underused-below", "2"])).Throws<Program.UsageException>();
+        await Assert.That(CommandLine.Evaluate().Of(["--underused-below", "0.25"]).UnderusedBelow).IsEqualTo(0.25);
+        await Assert.That(CommandLine.Evaluate().Of(["--underused-below", "5%"]).UnderusedBelow).IsEqualTo(0.05);
+        await Assert.That(CommandLine.Evaluate().Of([]).UnderusedBelow).IsEqualTo(0.1);
+        await Assert.That(() => CommandLine.Evaluate().Of(["--underused-below", "0"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Evaluate().Of(["--underused-below", "2"])).Throws<Program.UsageException>();
     }
 }

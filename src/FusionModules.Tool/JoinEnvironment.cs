@@ -151,7 +151,7 @@ internal sealed partial class Joiner
                     }
                     else
                     {
-                        report.Notes.Add($"{Relative(file)}:{(call.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture)}: the AppHost gives {hostName} {key} as {value}, which a test that starts {hostName} has no value of; its fixtures do not set it");
+                        report.Notes.Add($"{Relative(file)}:{call.Line().ToString(CultureInfo.InvariantCulture)}: the AppHost gives {hostName} {key} as {value}, which a test that starts {hostName} has no value of; its fixtures do not set it");
                     }
                 }
             }

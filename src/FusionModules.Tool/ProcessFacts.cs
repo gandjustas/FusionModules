@@ -133,35 +133,19 @@ internal static partial class ProcessFacts
     internal static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
     /// <summary>Whether a project's code has a module class: convert made it a module, now or earlier.</summary>
-    internal static bool HasModule(string projectPath) =>
-        SourceTree.Files(Path.GetDirectoryName(projectPath)!).Any(file => ModuleClassLine(Files.ReadAllText(file)) >= 0);
+    internal static bool HasModule(string projectPath) => ModuleClass.Below(Path.GetDirectoryName(projectPath)!).Any();
 
-    /// <summary>
-    /// The line (0-based) of a file's module class — a class whose base list names ModuleBase,
-    /// also after a primary constructor or another base type — or -1. Parsed only where the text
-    /// names ModuleBase at all.
-    /// </summary>
-    internal static int ModuleClassLine(string text)
+    /// <summary>The line (0-based) of a text's module class, or -1.</summary>
+    internal static int ModuleClassLine(string text) => ModuleClass.In(text)?.Keyword.GetLocation().GetLineSpan().StartLinePosition.Line ?? -1;
+
+    /// <summary>The project file nearest above a file: the first folder up from it with a .csproj — within a directory, where one is given.</summary>
+    internal static string? NearestProject(string file, string? within = null)
     {
-        if (!text.Contains("ModuleBase", StringComparison.Ordinal))
+        var top = within is null ? 0 : Path.GetFullPath(within).TrimEnd(Path.DirectorySeparatorChar).Length;
+        for (var directory = Path.GetDirectoryName(Path.GetFullPath(file)); directory is not null && directory.Length >= top; directory = Path.GetDirectoryName(directory))
         {
-            return -1;
-        }
-
-        var module = CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
-            .FirstOrDefault(type => type.BaseList?.Types.Any(baseType => baseType.Type is
-                IdentifierNameSyntax { Identifier.ValueText: "ModuleBase" } or
-                QualifiedNameSyntax { Right.Identifier.ValueText: "ModuleBase" } or
-                AliasQualifiedNameSyntax { Name.Identifier.ValueText: "ModuleBase" }) == true);
-        return module?.Keyword.GetLocation().GetLineSpan().StartLinePosition.Line ?? -1;
-    }
-
-    /// <summary>The project nearest above a file: the first folder up from it with a .csproj.</summary>
-    internal static string? NearestProject(string file)
-    {
-        for (var directory = Path.GetDirectoryName(file); directory is not null; directory = Path.GetDirectoryName(directory))
-        {
-            if (Directory.EnumerateFiles(directory, "*.csproj").FirstOrDefault() is { } project)
+            // A folder the run made is not on disk yet.
+            if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.csproj").FirstOrDefault() is { } project)
             {
                 return project;
             }
@@ -172,6 +156,9 @@ internal static partial class ProcessFacts
 
     /// <summary>The line (1-based) a syntax node starts on.</summary>
     internal static int Line(this Microsoft.CodeAnalysis.SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+
+    /// <summary>The line (1-based) a token is on.</summary>
+    internal static int Line(this Microsoft.CodeAnalysis.SyntaxToken token) => token.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
     [GeneratedRegex(@"\.<(\w+)>b__")]
     private static partial Regex LambdaMethod { get; }
