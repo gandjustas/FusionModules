@@ -321,7 +321,7 @@ public class JoinLibraryTests
 
         var worker = overlay.Text(fixture["OrderProcessor/OrderProcessor.csproj"])!;
         await Assert.That(worker).Contains("Sdk=\"Microsoft.NET.Sdk\"").And.Contains("<Using Include=\"Microsoft.Extensions.Hosting\" />");
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("OrderProcessor/OrderProcessor.csproj: Sdk Microsoft.NET.Sdk, with the Worker SDK's usings", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("OrderProcessor/OrderProcessor.csproj: Sdk Microsoft.NET.Sdk, with the Worker SDK's usings", StringComparison.Ordinal));
         await Assert.That(overlay.Text(fixture["Identity.API/Identity.API.csproj"])!).Contains("<StaticWebAssetBasePath>identity</StaticWebAssetBasePath>").And.DoesNotContain("<StaticWebAssetBasePath>/</StaticWebAssetBasePath>");
         await Assert.That(overlay.Text(fixture["WebhookClient/WebhookClient.csproj"])!).Contains("<StaticWebAssetBasePath>/webhookclient</StaticWebAssetBasePath>");
     }

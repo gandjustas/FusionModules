@@ -26,6 +26,9 @@ internal sealed class JoinOptions
     /// <summary>--report: the report as JSON, here.</summary>
     public string? Report { get; set; }
 
+    /// <summary>The whole report in the console, not the short one.</summary>
+    public bool Details { get; set; }
+
     /// <summary>A command run in a copy with the result before it is written (dotnet test …): not exit 0, nothing is written.</summary>
     public string? VerifyCommand { get; set; }
 
@@ -89,7 +92,11 @@ internal sealed class JoinReport
     /// <summary>What the host composes otherwise than the services did, after convert.</summary>
     public List<string> Differences { get; set; } = [];
 
+    /// <summary>What the owner is to know: what the host does otherwise, what join left as it was and why.</summary>
     public List<string> Notes { get; set; } = [];
+
+    /// <summary>What join did, statement by statement and project by project: nothing in it asks for a look.</summary>
+    public List<string> Steps { get; set; } = [];
 
     /// <summary>join's MODULE-JOIN markers in the solution once it is done: what the host composes otherwise, at its places.</summary>
     public List<MarkerRecord> Markers { get; set; } = [];
@@ -395,7 +402,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             Files.Write(solution, withHost);
             if (hostExists)
             {
-                report.Notes.Add($"{Relative(solution)}: {Relative(hostPath)} added — the host was not in the solution");
+                report.Steps.Add($"{Relative(solution)}: {Relative(hostPath)} added — the host was not in the solution");
             }
         }
 
@@ -641,6 +648,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 // A line's place at a service's program join deleted is the line it wrote in the host's program: mgms'
                 // "UseMinigmzForwardedHeaders runs twice — at admin/Program.cs:32", a file no longer there (narrow pass, 2).
                 report.Notes = [.. report.Notes.Select(InWrittenHost)];
+                report.Steps = [.. report.Steps.Select(InWrittenHost)];
             }
         }
 
@@ -962,14 +970,14 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         if (!fusion)
         {
             group = FusionModulesReference(directory, modules).Reference.ReplaceLineEndings(newLine) + newLine + group;
-            report.Notes.Add($"{Relative(project)} references FusionModules now, as its modules do");
+            report.Steps.Add($"{Relative(project)} references FusionModules now, as its modules do");
         }
 
         var end = text.LastIndexOf("</Project>", StringComparison.Ordinal);
         Files.Write(project, string.Concat(text.AsSpan(0, end), $"  <ItemGroup>{newLine}{group}  </ItemGroup>{newLine}{newLine}", text.AsSpan(end)));
         if (missing.Count > 0)
         {
-            report.Notes.Add($"{Relative(project)} references {string.Join(", ", missing.Select(module => module.Host.Service))} now, aliased '{Alias}'");
+            report.Steps.Add($"{Relative(project)} references {string.Join(", ", missing.Select(module => module.Host.Service))} now, aliased '{Alias}'");
         }
     }
 
@@ -1467,24 +1475,73 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             ? $"; nor convert's result, {converted.Changed.Count.ToString(CultureInfo.InvariantCulture)} files: the next run converts again"
             : string.Empty;
 
-    /// <summary>The report, as the command prints it, and as JSON to --report.</summary>
-    public static async Task WriteAsync(JoinReport report, TextWriter writer, string? json)
+    /// <summary>What came of the run, what is left to the user, what was verified: what the console shows without --details.</summary>
+    public static async Task WriteBriefAsync(JoinReport report, TextWriter writer)
+    {
+        if (report.Convert is { } converted && report.ConvertExitCode is not (null or 0))
+        {
+            await Converter.WriteBriefAsync(converted, writer);
+            await writer.WriteLineAsync();
+        }
+
+        await writer.WriteLineAsync(Headline(report));
+        if (report.Modules.Count > 0)
+        {
+            await writer.WriteLineAsync($"  {ReportText.Count(report.Modules.Count, "module")}: {string.Join(", ", report.Modules)}");
+        }
+
+        if (report.Changed.Count + report.Deleted.Count > 0)
+        {
+            await writer.WriteLineAsync($"  {ReportText.Count(report.Changed.Count, "file")} {(report.Written ? "written" : "to write")}, {report.Deleted.Count.ToString(CultureInfo.InvariantCulture)} {(report.Written ? "deleted: git diff shows them" : "to delete")}");
+        }
+
+        await ReportText.ListAsync(writer, "To fix, then run join again:", report.Problems.Select(problem => problem.OneLine), whole: true);
+        await ReportText.ListAsync(writer, $"Left to you, {ReportText.Count(report.Markers.Count, "place")}. A MODULE-JOIN comment at each {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run join again. What is so on purpose, once you have read it: --accept [join-<kind>] [--subject <glob>] --why <text>",
+            report.Markers.Select(marker => marker.OneLine));
+        await ReportText.ListAsync(writer, "Worth knowing:", report.Notes.Where(note => !note.Contains("   at ", StringComparison.Ordinal)));
+        if (report.Decided.Count > 0)
+        {
+            await writer.WriteLineAsync();
+            await writer.WriteLineAsync($"Decided ({Joiner.DecisionsFile}), no marker: {string.Join(", ", report.Decided.GroupBy(decision => decision.Kind, StringComparer.Ordinal).Select(kind => $"{kind.Count().ToString(CultureInfo.InvariantCulture)} {kind.Key}"))}");
+        }
+
+        if (report.Verification is { } verification && report.ConvertExitCode is null or 0)
+        {
+            await Verification.WriteBriefAsync(writer, verification);
+        }
+
+        await NextAsync(report, writer);
+    }
+
+    // Join leaves the modules apart but for their network calls: what grows between them from here on is check's to say.
+    private static async Task NextAsync(JoinReport report, TextWriter writer)
+    {
+        if (report.ExitCode == 0 && report.Written && report.Modules.Count > 1 && !File.Exists(Path.Combine(Check.Checker.Folder(report.Solution), Check.Checker.BaselineFile)))
+        {
+            await writer.WriteLineAsync($"Next: record what the modules use of each other, commit it, and let CI compare: dotnet modules baseline create {Converter.FromHere(report.Solution)} --level modules, then dotnet modules check {Converter.FromHere(report.Solution)}");
+        }
+    }
+
+    private static string Headline(JoinReport report) => report.ExitCode switch
+    {
+        0 => $"Joined {report.Modules.Count.ToString(CultureInfo.InvariantCulture)} modules in {report.Host}{(report.Written ? string.Empty : " (nothing written)")}.",
+        1 when report.ConvertExitCode == 1 => $"convert left markers: {Converter.FromHere(report.Solution)} is not joined (nothing of join's written).",
+        1 => $"Joined {report.Modules.Count.ToString(CultureInfo.InvariantCulture)} modules in {report.Host}{(report.Written ? string.Empty : " (nothing written)")}, {report.Markers.Count.ToString(CultureInfo.InvariantCulture)} MODULE-JOIN marker(s) left: the host composes something otherwise than the services did.",
+        4 => "join did not run: the command line or its input is wrong.",
+        _ => $"Not joined: {Converter.FromHere(report.Solution)} (nothing written{ConvertHeld(report)}).",
+    };
+
+    /// <summary>The report whole: every file and every step, convert's report before it where convert left something to do.</summary>
+    public static async Task WriteAsync(JoinReport report, TextWriter writer)
     {
         // What convert left to do — its markers, each at its places — is its report's to say.
         if (report.Convert is { } converted && report.ConvertExitCode is not (null or 0))
         {
-            await Converter.WriteAsync(converted, writer, null);
+            await Converter.WriteAsync(converted, writer);
             await writer.WriteLineAsync();
         }
 
-        var headline = report.ExitCode switch
-        {
-            0 => $"Joined {report.Modules.Count.ToString(CultureInfo.InvariantCulture)} modules in {report.Host}{(report.Written ? string.Empty : " (nothing written)")}.",
-            1 when report.ConvertExitCode == 1 => $"convert left markers: {Converter.FromHere(report.Solution)} is not joined (nothing of join's written).",
-            1 => $"Joined {report.Modules.Count.ToString(CultureInfo.InvariantCulture)} modules in {report.Host}{(report.Written ? string.Empty : " (nothing written)")}, {report.Markers.Count.ToString(CultureInfo.InvariantCulture)} MODULE-JOIN marker(s) left: the host composes something otherwise than the services did.",
-            4 => "join did not run: the command line or its input is wrong.",
-            _ => $"Not joined: {Converter.FromHere(report.Solution)} (nothing written{ConvertHeld(report)}).",
-        };
+        var headline = Headline(report);
 
         // Exit 2: the last line, after the problems it is about (run-aspnetcore 7, ms-sample D5: README §4 says so).
         var last = report.ExitCode is not (0 or 1 or 4);
@@ -1508,7 +1565,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             await writer.WriteLineAsync($"  {(report.Written ? "deleted" : "would delete")} {deleted}");
         }
 
-        foreach (var note in report.Notes.Where(note => !note.Contains("   at ", StringComparison.Ordinal)))
+        foreach (var note in report.Steps.Concat(report.Notes).Where(note => !note.Contains("   at ", StringComparison.Ordinal)))
         {
             await writer.WriteLineAsync($"  {note}");
         }
@@ -1547,15 +1604,6 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             await writer.WriteLineAsync(headline);
         }
 
-        // Join leaves the modules apart but for their network calls: what grows between them from here on is check's to say.
-        if (report.ExitCode == 0 && report.Written && report.Modules.Count > 1 && !File.Exists(Path.Combine(Check.Checker.Folder(report.Solution), Check.Checker.BaselineFile)))
-        {
-            await writer.WriteLineAsync($"Next: record what the modules use of each other, commit it, and let CI compare: dotnet modules baseline create {Converter.FromHere(report.Solution)} --level modules, then dotnet modules check {Converter.FromHere(report.Solution)}");
-        }
-
-        if (json is not null)
-        {
-            await File.WriteAllTextAsync(json, JsonSerializer.Serialize(report, JsonFormat.Options));
-        }
+        await NextAsync(report, writer);
     }
 }

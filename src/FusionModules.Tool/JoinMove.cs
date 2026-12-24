@@ -171,7 +171,7 @@ internal sealed partial class Joiner
                     declaredAs.TryGetValue(local, out var all) &&
                     all.FirstOrDefault(earlier => earlier.Value == Normalize(Renamed(same.Declaration.Variables[0].Initializer!.Value, renames)) + Identity(same, reach)) is { Name: not null } match)
                 {
-                    report.Notes.Add($"{Relative(program)}:{same.Line().ToString(CultureInfo.InvariantCulture)}: '{local}' is declared as at {match.Origin}, the same value — one local in the host{(match.Name == local ? string.Empty : $", {match.Name}")}");
+                    report.Steps.Add($"{Relative(program)}:{same.Line().ToString(CultureInfo.InvariantCulture)}: '{local}' is declared as at {match.Origin}, the same value — one local in the host{(match.Name == local ? string.Empty : $", {match.Name}")}");
                     if (match.Name != local)
                     {
                         renames[local] = match.Name;
@@ -244,7 +244,7 @@ internal sealed partial class Joiner
 
                         if (kept.Count == 0)
                         {
-                            report.Notes.Add($"{origin}: the block makes only what the host's pipeline makes once already");
+                            report.Steps.Add($"{origin}: the block makes only what the host's pipeline makes once already");
                             continue;
                         }
 
@@ -392,13 +392,13 @@ internal sealed partial class Joiner
                     // The host routes the modules once: its own UseModuleRouting(), or the one join adds.
                     if (name is not null && ProgramParts.ModuleRouting.Contains(name))
                     {
-                        report.Notes.Add($"{origin}: {name} — the host's UseModuleRouting() makes it");
+                        report.Steps.Add($"{origin}: {name} — the host's UseModuleRouting() makes it");
                         continue;
                     }
 
                     if (name is not null && ProgramParts.OncePerPipeline.Contains(name) && !called.Add(name))
                     {
-                        report.Notes.Add($"{origin}: {name} — once per pipeline, the host's already");
+                        report.Steps.Add($"{origin}: {name} — once per pipeline, the host's already");
                         continue;
                     }
 
@@ -489,7 +489,7 @@ internal sealed partial class Joiner
                     // runs no module's requests; its endpoints are the host's.
                     if (section == pipeline && modules.Count > 1 && statement is IfStatementSyntax && OnlyMaps(statement, parts.App) is { Count: > 0 } maps)
                     {
-                        report.Notes.Add($"{origin}: its block maps {string.Join(", ", maps)} — endpoints, which the host maps now, once for every module; no module's requests go through it");
+                        report.Steps.Add($"{origin}: its block maps {string.Join(", ", maps)} — endpoints, which the host maps now, once for every module; no module's requests go through it");
                     }
                     else if (section == pipeline && modules.Count > 1 && (statement is IfStatementSyntax || name?.StartsWith("Use", StringComparison.Ordinal) == true))
                     {
@@ -540,7 +540,7 @@ internal sealed partial class Joiner
 
                 if (AddToModule(Path.GetDirectoryName(program)!, parts.Builder, [.. intoModule.Select(item => item.Statement)], parts.Root.Usings))
                 {
-                    report.Notes.Add($"{string.Join(", ", intoModule.Select(item => item.Moved.Origin))}: into {registering} — the service's own code, which the host does not see");
+                    report.Steps.Add($"{string.Join(", ", intoModule.Select(item => item.Moved.Origin))}: into {registering} — the service's own code, which the host does not see");
                     intoModuleWritten = intoModule.Count;
                     intoModuleMoves.AddRange(intoModule.Select(item => (item.Moved.Origin, registering)));
                     // Each method of the solution's the statement calls, not its first: progcoder's
@@ -579,13 +579,13 @@ internal sealed partial class Joiner
                 }
 
                 Files.Write(typesFile, text.ToString().TrimEnd() + "\n");
-                report.Notes.Add($"{Relative(program)}: its types kept in {Relative(typesFile)}");
+                report.Steps.Add($"{Relative(program)}: its types kept in {Relative(typesFile)}");
             }
 
             Files.Overlay!.Delete(program);
             // Its own count: "N statement(s) in the host so far" was read as this program's.
             var moved = before.Count + registrations.Count + pipeline.Count + after.Count - hostHad;
-            report.Notes.Add($"{Relative(program)}: {moved.ToString(CultureInfo.InvariantCulture)} of its statement(s) into the host's program{(intoModuleWritten > 0 ? $", {intoModuleWritten.ToString(CultureInfo.InvariantCulture)} into its module" : string.Empty)}; the rest the host makes already or convert moved; the program deleted");
+            report.Steps.Add($"{Relative(program)}: {moved.ToString(CultureInfo.InvariantCulture)} of its statement(s) into the host's program{(intoModuleWritten > 0 ? $", {intoModuleWritten.ToString(CultureInfo.InvariantCulture)} into its module" : string.Empty)}; the rest the host makes already or convert moved; the program deleted");
         }
 
         // With a statement's problem the host's program is written all the same, in memory, without it:
@@ -623,7 +623,7 @@ internal sealed partial class Joiner
             var alone = group.Where(item => !shared.Contains(item.Moved.Normalized)).ToList();
             if (alone.Count > 0 && AddToModule(group.Key, alone[0].App, [.. alone.Select(item => item.Statement)], alone[0].Usings, "ConfigureRouting", "IApplicationBuilder", "app"))
             {
-                report.Notes.Add($"{string.Join(", ", alone.Select(item => item.Moved.Origin))}: into {alone[0].Moved.Into} — between routing and authentication, in the host's UseModuleRouting(), while the module is in the process");
+                report.Steps.Add($"{string.Join(", ", alone.Select(item => item.Moved.Origin))}: into {alone[0].Moved.Into} — between routing and authentication, in the host's UseModuleRouting(), while the module is in the process");
             }
             else
             {
@@ -696,7 +696,7 @@ internal sealed partial class Joiner
                 return false;
             }
 
-            report.Notes.Add($"{moved.Origin}: {call.Name} — the host's {by} calls it already");
+            report.Steps.Add($"{moved.Origin}: {call.Name} — the host's {by} calls it already");
             return true;
         });
     }
@@ -1813,7 +1813,7 @@ internal sealed partial class Joiner
                         if (!own.ContainsKey(access.Name.Identifier.ValueText) && ProgramParts.OncePerHost.Contains(access.Name.Identifier.ValueText))
                         {
                             (takenOut.TryGetValue(file, out var spans) ? spans : takenOut[file] = []).Add(call);
-                            report.Notes.Add($"{Relative(file)}:{line.ToString(CultureInfo.InvariantCulture)}: {called} taken out of {name}, which {service}'s module calls — the host's program calls it once for every module ({hostCall}), and a second {access.Name}() makes what it registers twice");
+                            report.Steps.Add($"{Relative(file)}:{line.ToString(CultureInfo.InvariantCulture)}: {called} taken out of {name}, which {service}'s module calls — the host's program calls it once for every module ({hostCall}), and a second {access.Name}() makes what it registers twice");
                             continue;
                         }
 
@@ -2075,7 +2075,7 @@ internal sealed partial class Joiner
             : [];
         foreach (var statement in ownAntiforgery)
         {
-            report.Notes.Add($"{Relative(file)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}: {host.App}.UseAntiforgery() taken out — before UseModuleRouting() it sees no endpoint; UseModuleRouting() adds antiforgery after authentication");
+            report.Steps.Add($"{Relative(file)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}: {host.App}.UseAntiforgery() taken out — before UseModuleRouting() it sees no endpoint; UseModuleRouting() adds antiforgery after authentication");
         }
         if (routing is null || replaced is not null)
         {
@@ -2518,7 +2518,7 @@ internal sealed partial class Joiner
             : null;
         if (receivers is null)
         {
-            report.Notes.Add($"{origin}: {name} is taken for the solution's own (its declaration and a package's would both fit what the text shows)");
+            report.Steps.Add($"{origin}: {name} is taken for the solution's own (its declaration and a package's would both fit what the text shows)");
             return true;
         }
 
@@ -2529,7 +2529,7 @@ internal sealed partial class Joiner
             return true;
         }
 
-        report.Notes.Add($"{origin}: {name} is a package's — the solution's {name} takes {string.Join(" or ", declared.Select(method => method.Receiver).Distinct(StringComparer.Ordinal))} and other arguments (rule 11: idempotent)");
+        report.Steps.Add($"{origin}: {name} is a package's — the solution's {name} takes {string.Join(" or ", declared.Select(method => method.Receiver).Distinct(StringComparer.Ordinal))} and other arguments (rule 11: idempotent)");
         return false;
     }
 

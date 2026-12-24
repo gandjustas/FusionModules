@@ -174,7 +174,7 @@ dotnet tool install --global FusionModules.Tool
 | 3. What modules could it have? | [`modularize`](docs/modularize.md) (preview) | Proposes ways to divide the code, with steps |
 | 4. Make each service a module | [`convert`](docs/convert.md) | Moves its registrations and endpoints into `Module.cs` |
 | 5. Put the modules into one host | [`join`](docs/join.md) (preview) | Makes the host, and checks it against the services |
-| 6. Keep it from getting worse | [`check`](docs/check.md) (preview) | Fails a pull request that adds a cycle between modules, and shows new users of a module's libraries |
+| 6. Keep it from getting worse | [`check`](docs/check.md) | Fails a pull request that adds a cycle between modules, and shows new users of a module's libraries |
 
 Steps 1, 2, 3 and 6 change nothing in your code. `convert` and `join` check the result before they
 write it, and leave a `MODULE-JOIN` comment wherever a decision is yours.

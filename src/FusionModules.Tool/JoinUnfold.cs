@@ -94,7 +94,7 @@ internal sealed partial class Joiner
 
         var origin = $"{Relative(program)}:{(first.Line + 1).ToString(CultureInfo.InvariantCulture)}";
         unfolded.Add(origin);
-        report.Notes.Add($"{origin}: {name} is given the {takes} itself, which a module's methods are not: its {(statements.Count == 1 ? "statement" : $"{statements.Count.ToString(CultureInfo.InvariantCulture)} statements")} in place of its call — {WithoutTheMethod(program, only, file)}");
+        report.Steps.Add($"{origin}: {name} is given the {takes} itself, which a module's methods are not: its {(statements.Count == 1 ? "statement" : $"{statements.Count.ToString(CultureInfo.InvariantCulture)} statements")} in place of its call — {WithoutTheMethod(program, only, file)}");
         return string.Join('\n', lines);
     }
 

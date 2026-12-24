@@ -80,7 +80,7 @@ internal sealed partial class Joiner
             project.AddItem("ProjectReference", Path.GetRelativePath(testDirectory, hostPath).Replace('\\', '/'), ("Aliases", TestFixtureEdit.Alias));
             TestingReference(project, testDirectory, modules);
             project.Save();
-            report.Notes.Add($"{Relative(testPath)}: its tests start {hostName} with {assemblies.Replace("\"", string.Empty, StringComparison.Ordinal)} (ModularWebApplicationFactory<host::Program>)");
+            report.Steps.Add($"{Relative(testPath)}: its tests start {hostName} with {assemblies.Replace("\"", string.Empty, StringComparison.Ordinal)} (ModularWebApplicationFactory<host::Program>)");
         }
 
         return held;
@@ -210,7 +210,7 @@ internal sealed partial class Joiner
         var file = ProjectFile.Load(props);
         file.AddItem("PackageVersion", "FusionModules.Testing", ("Version", version));
         file.Save();
-        report.Notes.Add($"{Relative(props)}: FusionModules.Testing {version}, as FusionModules, for the tests");
+        report.Steps.Add($"{Relative(props)}: FusionModules.Testing {version}, as FusionModules, for the tests");
     }
 
     /// <summary>The AppHost runs the host: the joined services' resources one resource of the host's, with what they had.</summary>
@@ -308,7 +308,7 @@ internal sealed partial class Joiner
                                                       project.RemoveProjectReference(Path.Combine(root, module.Project.Path)))
                     .Select(module => module.Project.Name).ToList();
                 project.Save();
-                report.Notes.Add($"{Relative(file)}: the AppHost runs {hostName} with the modules; {string.Join("; ", edit.Steps)}" +
+                (edit.Steps.Any(step => step.StartsWith("not ", StringComparison.Ordinal)) ? report.Notes : report.Steps).Add($"{Relative(file)}: the AppHost runs {hostName} with the modules; {string.Join("; ", edit.Steps)}" +
                     (dropped.Count > 0 ? $"; its references to {string.Join(", ", dropped)} removed — libraries now, which it no longer runs" : string.Empty));
             }
         }

@@ -27,13 +27,13 @@ public class JoinContextsEndToEndTests
 
         var inventoryBefore = await RunToolAsync(fixture.Root, "inventory", "Fx.slnx", "--no-docker", "-q", "--work-dir", work, "-o", before);
         await Assert.That(inventoryBefore.ExitCode).IsEqualTo(0).Because(inventoryBefore.Error);
-        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
+        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--no-docker", "-q", "--work-dir", work);
         await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output + converted.Error);
         await Assert.That(converted.Output).Contains("What was verified:").And.Contains("✓ builds").And.Contains("? data and migrations — not verified");
         await CommitAsync(fixture.Root, "converted");
 
         // A command that fails: join's result is not written, and the report says why.
-        var failing = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", "exit 3");
+        var failing = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", "exit 3");
 
         await Assert.That(failing.ExitCode).IsEqualTo(2).Because(failing.Output + failing.Error);
         await Assert.That(failing.Output).Contains("your command failed (exit 3): exit 3").And.Contains("✗ your command: exit 3: exit 3").And.Contains("✓ endpoints");
@@ -42,7 +42,7 @@ public class JoinContextsEndToEndTests
         // One that passes, and that sees the host join made: it ran in a copy with the result. Then written.
         var command = OperatingSystem.IsWindows() ? @"if exist Host\Program.cs (exit 0) else (exit 5)" : "test -f Host/Program.cs";
         var reportFile = Path.Combine(work, "join.json");
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", command, "--report", reportFile);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--no-docker", "-q", "--work-dir", work, "--verify-command", command, "--report", reportFile);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("Structural verification passed; your command passed.");
@@ -80,7 +80,7 @@ public class JoinContextsEndToEndTests
         await CommitAsync(fixture.Root, "joined");
 
         // Again, as a dry run: nothing is merged again, and there is nothing to write.
-        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--dry-run", "--no-docker", "-q", "--work-dir", work);
+        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--dry-run", "--no-docker", "-q", "--work-dir", work);
         await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output + again.Error[..Math.Min(again.Error.Length, 3000)]);
         await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
     }
@@ -91,7 +91,7 @@ public class JoinContextsEndToEndTests
         using var fixture = ThreeServices();
         var work = WorkDirectory("join-contexts-keep");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", work);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", work);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(File.Exists(fixture["Host/ApplicationDbContext.cs"])).IsFalse();

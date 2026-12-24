@@ -74,9 +74,12 @@ all.
 | 2 | Not converted: a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
 | 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
 
-The console lists every marker with its places, `file:line`, under **Before join**. With code 2
-it says why instead: the build or compile errors by file, or each host's differences. The report
-ends with what was verified (✓) and what was not (?), and the guarantee given, as join's does:
+The console gets a short report: every marker with its place, `file:line`, under **Left to you before
+join**, what will differ in one host, what to know. With code 2 it says why instead: the build or
+compile errors by file, or each host's differences. The whole report — per service, what moved, what
+was edited, every statement the program keeps and why; each marker's text — is in
+`convert-report.txt` in the tool's work folder, whose path is the last line, or in the console with
+`--details`. Either ends with what was verified (✓) and what was not (?), and the guarantee given, as join's does:
 [What was verified](join.md#what-was-verified). A difference is ✗ here — convert writes nothing then
 — where join marks it.
 
@@ -86,6 +89,7 @@ ends with what was verified (✓) and what was not (?), and the guarantee given,
 |---|---|
 | `--dry-run` | Everything but the writing. The exit code is the one a real run would give. |
 | `--keep-contexts` | No MOD0016: the `DbContext`s stay as they are. |
+| `--details` | The whole report in the console, and no file of it. |
 | `--report <file>` | The report as JSON: services, edits, markers, failures, phases. |
 | `--before <inventory.json>` | An inventory taken before, used instead of a new one when no C# source changed since. |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with convert's result before it is written; not exit 0, nothing is written (exit 2). |
@@ -116,7 +120,7 @@ again the ones whose reason is still there. `dotnet modules markers` lists the m
 
 ## What convert edits itself
 
-Each edit is listed in the report as `made <kind>`, and proved by the compilation and the
+Each edit is listed in the report under **convert settled for one host**, and proved by the compilation and the
 comparison like the rest:
 
 | Edit | What |
@@ -128,14 +132,14 @@ comparison like the rest:
 | `user-secrets` | One store for the modules' user secrets. |
 | `one-per-process` | Shared code that starts a hosted service for each caller (a message bus): it returns at its start when the service is registered already, so one process gets one. |
 
-What neither stops one host's start nor needs code changed before join is a line of the report,
-`differs in one host`, and nothing in the code. Examples: a program that keeps a registration of
+What neither stops one host's start nor needs code changed before join is a line of the report
+under **Will differ in one host**, and nothing in the code. Examples: a program that keeps a registration of
 its own, or a scheme renamed only where code names it.
 
 **Configuration is [join's](join.md).** A key the modules value otherwise, and a module's own
 `appsettings*.json` that one host does not read, are not markers. Taking the modules' settings
 into the host is join's work, and a conflict there is join's error. convert reports a key the
-modules value otherwise as a `differs in one host` line, one per key with every settings file in
+modules value otherwise as one such line, one per key with every settings file in
 it. Its own edits of keys and secrets, in the table above, stay: they change code that reads a key,
 not the values.
 

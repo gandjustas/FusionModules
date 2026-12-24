@@ -87,7 +87,7 @@ public class JoinEnvironmentTests
         var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
         await Assert.That(text).Contains(".WithEnvironment(\"services__basket-api__http__0\", webApp.GetEndpoint(\"grpc\"))").Because(text)
             .And.Contains(".WithEnvironment(\"services__catalog-api__http__0\", webApp.GetEndpoint(\"http\"))");
-        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("services__basket-api__http__0 is the host's endpoint \"grpc\" — HTTP/2 for basket-api's gRPC", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("services__basket-api__http__0 is the host's endpoint \"grpc\" — HTTP/2 for basket-api's gRPC", StringComparison.Ordinal));
 
         // The redo (0.12): with an http entry alone https://basket-api fell back to DNS, and https+http://ordering-api took
         // the http entry, which the host redirected to https without the Bearer token. Each name answers at the host's https
@@ -141,9 +141,9 @@ public class JoinEnvironmentTests
         await Assert.That(text).Contains(".WithFastTimeouts()").And.DoesNotContain("WithMinigmzEndpoints").And.DoesNotContain("WithHttpHealthCheck");
         await Assert.That(text).Contains(".WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"grpc\")).WithEnvironment(\"services__mgms-auth__grpc__0\", monolith.GetEndpoint(\"grpc\"))");
         await Assert.That(text).Contains("monolith.WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"grpc\"))");
-        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("mgms-auth's resource removed; not given the host's resource: .WithMinigmzEndpoints() (endpoints and health checks are the host's own); .WithHttpHealthCheck(\"/health\") (endpoints and health checks are the host's own)", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("mgms-game-dice's resource removed; not given the host's resource: .WithReference(auth) (a module's of the host now: one process)", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("the host's resource monolith calls mgms-auth by name", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("mgms-auth's resource removed; not given the host's resource: .WithMinigmzEndpoints() (endpoints and health checks are the host's own); .WithHttpHealthCheck(\"/health\") (endpoints and health checks are the host's own)", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("mgms-game-dice's resource removed; not given the host's resource: .WithReference(auth) (a module's of the host now: one process)", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("the host's resource monolith calls mgms-auth by name", StringComparison.Ordinal));
     }
 
     [Test]
@@ -197,8 +197,8 @@ public class JoinEnvironmentTests
         await Assert.That(joiner.Report.Problems).IsEmpty().Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(text).Contains(".WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"http\")).WithEnvironment(\"services__mgms-auth__grpc__0\", monolith.GetEndpoint(\"grpc\"))").Because(text);
         await Assert.That(text).DoesNotContain("monolith.WithReference(monolith)");
-        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("services__mgms-auth__http__0 is the host's endpoint \"http\", services__mgms-auth__grpc__0 its \"grpc\"", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("WithReference(monolith) on the host's resource taken out: a reference or wait of its own", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("services__mgms-auth__http__0 is the host's endpoint \"http\", services__mgms-auth__grpc__0 its \"grpc\"", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("WithReference(monolith) on the host's resource taken out: a reference or wait of its own", StringComparison.Ordinal));
         await Assert.That(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text).GetDiagnostics().Any()).IsFalse().Because(text);
     }
 
@@ -242,8 +242,8 @@ public class JoinEnvironmentTests
             Files.Overlay = null;
         }
 
-        var lines = joiner.Report.Notes.Where(note => note.Contains("GetEndpoint(", StringComparison.Ordinal) && note.Contains("of the host's resource", StringComparison.Ordinal)).ToList();
-        await Assert.That(lines).Count().IsEqualTo(3).Because(string.Join("\n", joiner.Report.Notes));
+        var lines = joiner.Report.Said().Where(note => note.Contains("GetEndpoint(", StringComparison.Ordinal) && note.Contains("of the host's resource", StringComparison.Ordinal)).ToList();
+        await Assert.That(lines).Count().IsEqualTo(3).Because(string.Join("\n", joiner.Report.Said()));
         await Assert.That(lines).DoesNotContain(note => note.Contains("Names.RestEndpoint", StringComparison.Ordinal));
         await Assert.That(lines).Contains(note => note.Contains("GetEndpoint(Names.AdminEndpoint)", StringComparison.Ordinal) && note.Contains("it has no \"admin\"", StringComparison.Ordinal));
         await Assert.That(lines).Contains(note => note.Contains("GetEndpoint(launchProfileName) of the host's resource — with Kestrel:Endpoints in WebApp/appsettings.json its endpoints are those entries, Http, Grpc", StringComparison.Ordinal));
@@ -320,7 +320,7 @@ public class JoinEnvironmentTests
         }
 
         var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
-        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, "ASPNETCORE_HOSTINGSTARTUPASSEMBLIES")).IsEqualTo(1).Because(text + "\n" + string.Join("\n", joiner.Report.Notes.Concat(joiner.Report.Problems.Select(problem => problem.OneLine))));
+        await Assert.That(System.Text.RegularExpressions.Regex.Count(text, "ASPNETCORE_HOSTINGSTARTUPASSEMBLIES")).IsEqualTo(1).Because(text + "\n" + string.Join("\n", joiner.Report.Said().Concat(joiner.Report.Problems.Select(problem => problem.OneLine))));
         await Assert.That(text).Contains("\"Basket.API;WebhookClient\"");
     }
 
@@ -368,7 +368,7 @@ public class JoinEnvironmentTests
             Files.Overlay = null;
         }
 
-        var notes = string.Join("\n", joiner.Report.Notes.Concat(joiner.Report.Problems.Select(problem => problem.OneLine)));
+        var notes = string.Join("\n", joiner.Report.Said().Concat(joiner.Report.Problems.Select(problem => problem.OneLine)));
         var byPath = overlay.Text(fixture["ByPath/ByPath.csproj"]) ?? await File.ReadAllTextAsync(fixture["ByPath/ByPath.csproj"]);
         var byType = overlay.Text(fixture["ByType/ByType.csproj"]) ?? await File.ReadAllTextAsync(fixture["ByType/ByType.csproj"]);
         await Assert.That(overlay.Text(fixture["ByPath/Program.cs"])).IsNotNull().Because(notes);
@@ -466,7 +466,7 @@ public class JoinEnvironmentTests
             Files.Overlay = null;
         }
 
-        var notes = string.Join("\n", joiner.Report.Notes.Concat(joiner.Report.Problems.Select(problem => problem.OneLine)));
+        var notes = string.Join("\n", joiner.Report.Said().Concat(joiner.Report.Problems.Select(problem => problem.OneLine)));
         var written = overlay.Text(fixture["AppHost/Program.cs"]);
         await Assert.That(written).IsNotNull().Because(notes);
         await Assert.That(written).DoesNotContain("WaitForCompletion(seed)").Because(written!);
@@ -536,9 +536,9 @@ public class JoinEnvironmentTests
             Files.Overlay = null;
         }
 
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("docker-compose.yml:2 — points at basket-api, which is a module of ModulesHost now", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("docker-compose.yml:6 — points at basket-api", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Gateway/ocelot.json:1 — points at basket-api", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("docker-compose.yml:2 — points at basket-api, which is a module of ModulesHost now", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("docker-compose.yml:6 — points at basket-api", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Gateway/ocelot.json:1 — points at basket-api", StringComparison.Ordinal));
         await Assert.That(overlay.All()).IsEmpty();
     }
 
@@ -563,14 +563,14 @@ public class JoinEnvironmentTests
             Files.Overlay = null;
         }
 
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Gateway/ocelot.json:7 — points at catalog", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("WebUI/appsettings.json:2 — points at catalog", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).DoesNotContain(note => note.StartsWith("Catalog/Properties/launchSettings.json", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Gateway/ocelot.json:7 — points at catalog", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("WebUI/appsettings.json:2 — points at catalog", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).DoesNotContain(note => note.StartsWith("Catalog/Properties/launchSettings.json", StringComparison.Ordinal));
 
         // progcoder 12 (round 5, 3.4): the host's own Kestrel endpoint — join's, at the module's address — points at no
         // service; progcoder 6 (round 6, 2.11): nor does another key of the host's files at that address — the host serves it.
-        await Assert.That(joiner.Report.Notes).DoesNotContain(note => note.StartsWith("ModulesHost/appsettings.json:4", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).DoesNotContain(note => note.StartsWith("ModulesHost/appsettings.json:7", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).DoesNotContain(note => note.StartsWith("ModulesHost/appsettings.json:4", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).DoesNotContain(note => note.StartsWith("ModulesHost/appsettings.json:7", StringComparison.Ordinal));
     }
 
     [Test]
@@ -598,13 +598,13 @@ public class JoinEnvironmentTests
             Files.Overlay = null;
         }
 
-        var points = joiner.Report.Notes.Where(note => (note.Contains("— points at", StringComparison.Ordinal) || note.Contains("— MapForwarder to", StringComparison.Ordinal))).Select(note => note.Split(" — ")[0]).ToList();
+        var points = joiner.Report.Said().Where(note => (note.Contains("— points at", StringComparison.Ordinal) || note.Contains("— MapForwarder to", StringComparison.Ordinal))).Select(note => note.Split(" — ")[0]).ToList();
         await Assert.That(points).IsEquivalentTo(["WebUI/Services/CatalogService.cs:4", "ModulesHost/Program.cs:1"]);
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("WebUI/Services/CatalogService.cs:4", StringComparison.Ordinal) && note.Contains("1 more line(s) of the file too", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("WebUI/Services/CatalogService.cs:4", StringComparison.Ordinal) && note.Contains("1 more line(s) of the file too", StringComparison.Ordinal));
 
         // The forwarder is the host's to itself (0.12's trial): what the module's own path answers.
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("ModulesHost/Program.cs:1 — MapForwarder to catalog, which is a module of ModulesHost now: /product-images/{id} leaves the process and comes back in to /api/items/{id}/pic, which the module answers in the process; where the links point at /api/items/{id}/pic, the forwarder goes", StringComparison.Ordinal))
-            .Because(string.Join("\n", joiner.Report.Notes));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("ModulesHost/Program.cs:1 — MapForwarder to catalog, which is a module of ModulesHost now: /product-images/{id} leaves the process and comes back in to /api/items/{id}/pic, which the module answers in the process; where the links point at /api/items/{id}/pic, the forwarder goes", StringComparison.Ordinal))
+            .Because(string.Join("\n", joiner.Report.Said()));
     }
 
     [Test]
@@ -678,7 +678,7 @@ public class JoinEnvironmentTests
                     builder.UseEnvironment("Test");
             """.ReplaceLineEndings("\n")).Because(text);
         await Assert.That(text).DoesNotContain("Identity:Url").And.DoesNotContain("ASPNETCORE_").And.DoesNotContain("\"Secret\"");
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("AppHost/AppHost.cs:14: the AppHost gives WebApp Secret as secret", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("AppHost/AppHost.cs:14: the AppHost gives WebApp Secret as secret", StringComparison.Ordinal));
     }
 
     [Test]

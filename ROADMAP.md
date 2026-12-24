@@ -257,6 +257,13 @@ false alarms.
 | **Faster `convert` and `join`.** | Nothing is built, restored or loaded twice in one run (done) |
 | **Faster CI.** | The tests run in parts; a release does not repeat them (done) |
 
+## 0.19 — said once, said clearly
+
+| Item | Done when |
+|---|---|
+| **A report one reads.** `convert` and `join` print what is left to the user; the rest is in a file. | The report on eShop fits two screens |
+| **The contracts of 1.0** named: which commands are stable, what of them is kept, one meaning for each exit code. | [The table](docs/compatibility.md#feature-maturity) |
+
 ## Later
 
 | Item | Done when |

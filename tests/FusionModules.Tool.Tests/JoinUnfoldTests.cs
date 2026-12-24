@@ -61,7 +61,7 @@ public class JoinUnfoldTests
         await Assert.That(host.IndexOf("UseExceptionHandler", StringComparison.Ordinal)).IsLessThan(host.IndexOf("UseHealthChecks", StringComparison.Ordinal));
         await Assert.That(host.IndexOf("MapCarter", StringComparison.Ordinal)).IsLessThan(host.IndexOf("/last", StringComparison.Ordinal));
         await Assert.That(extensions).DoesNotContain("UseApiServices").And.Contains("AddApiServices");
-        await Assert.That(report.Notes).Contains("Ordering/Program.cs:6: UseApiServices is given the WebApplication itself, which a module's methods are not: its 3 statements in place of its call — Ordering/DependencyInjection.cs:9 is gone, nothing else called it");
+        await Assert.That(report.Said()).Contains("Ordering/Program.cs:6: UseApiServices is given the WebApplication itself, which a module's methods are not: its 3 statements in place of its call — Ordering/DependencyInjection.cs:9 is gone, nothing else called it");
     }
 
     [Test]
@@ -97,7 +97,7 @@ public class JoinUnfoldTests
 
         await Assert.That(host).Contains("app.UseApi(\"v1\");").Because(because);
         await Assert.That(extensions).Contains("UseApi(this WebApplication app");
-        await Assert.That(report.Notes).DoesNotContain(note => note.Contains("in place of its call", StringComparison.Ordinal));
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("in place of its call", StringComparison.Ordinal));
     }
 
     [Test]
@@ -108,6 +108,6 @@ public class JoinUnfoldTests
 
         await Assert.That(host).Contains("app.UseX();");
         await Assert.That(extensions).Contains("UseApi(this WebApplication app)");
-        await Assert.That(report.Notes).Contains(note => note.EndsWith("Ordering/DependencyInjection.cs:9 stays, called elsewhere too", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.EndsWith("Ordering/DependencyInjection.cs:9 stays, called elsewhere too", StringComparison.Ordinal));
     }
 }

@@ -155,7 +155,7 @@ structure is better, the route inventory and the smoke tests say the application
 
 ## Then keep them
 
-Once the modules are there, `dotnet modules check` (preview; the repository's `docs/check.md`) keeps
+Once the modules are there, `dotnet modules check` (the repository's `docs/check.md`) keeps
 them from drifting. It takes them from the code: a project with a `ModuleBase` and the libraries only
 it uses; there is nothing to declare. `baseline create` writes them and their dependencies to
 `.fusionmodules/baseline.json`, which is committed, and the check runs on every pull request: exit 1 on

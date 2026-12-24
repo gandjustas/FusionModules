@@ -56,7 +56,7 @@ internal sealed partial class Joiner
             // host had one AddCarter() (run-aspnetcore 6, progcoder 8; round 5, 2.8).
             if (OncePerHostTypes.TryGetValue(type, out var registrar) && ProgramParts.OncePerHost.Contains(registrar))
             {
-                report.Notes.Add($"{type}: registered by {registrar}(), which join makes once in the host's program for every module — one sequence of every module's, no collision");
+                report.Steps.Add($"{type}: registered by {registrar}(), which join makes once in the host's program for every module — one sequence of every module's, no collision");
                 continue;
             }
 

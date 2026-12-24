@@ -108,11 +108,57 @@ internal sealed partial class Converter
         return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? path : relative.Replace('\\', '/');
     }
 
-    public static async Task WriteAsync(ConvertReport report, TextWriter writer, string? json)
+    private static string Headline(ConvertReport report) => report.Failures.Count > 0
+        ? $"Not converted: {FromHere(report.Solution)} (nothing written)."
+        : $"Converted {FromHere(report.Solution)}{(report.Written ? string.Empty : " (nothing written)")}.";
+
+    /// <summary>What came of the run, what is left to the user, what was verified: what the console shows without --details.</summary>
+    public static async Task WriteBriefAsync(ConvertReport report, TextWriter writer)
     {
-        await writer.WriteLineAsync(report.Failures.Count > 0
-            ? $"Not converted: {FromHere(report.Solution)} (nothing written)."
-            : $"Converted {FromHere(report.Solution)}{(report.Written ? string.Empty : " (nothing written)")}.");
+        await writer.WriteLineAsync(Headline(report));
+        var converted = report.Services.Where(service => service.Outcome == "converted").Select(service => service.Service ?? service.Project).ToList();
+        if (converted.Count > 0)
+        {
+            await writer.WriteLineAsync($"  {ReportText.Count(converted.Count, "module")}: {string.Join(", ", converted)}");
+        }
+
+        if (report.Changed.Count > 0)
+        {
+            await writer.WriteLineAsync($"  {ReportText.Count(report.Changed.Count, "file")} {(report.Written ? "written: git diff shows them" : "to write")}");
+        }
+
+        foreach (var service in report.Services.Where(service => service.Outcome != "converted"))
+        {
+            await writer.WriteLineAsync($"  {ReportText.Cut($"{service.Service ?? service.Project}: {service.Outcome}{(service.Reason is null ? string.Empty : $" — {service.Reason}")}")}");
+        }
+
+        await ReportText.ListAsync(writer, "Not written, because:", report.Failures, whole: true);
+        await ReportText.ListAsync(writer, "What the changed services compose otherwise:", report.Services.SelectMany(service => service.Differences.Select(difference => $"{service.Service ?? service.Project}: {difference}")));
+        await ReportText.ListAsync(writer, $"Left to you before join, {ReportText.Count(report.Markers.Count, "edit")}. A MODULE-JOIN comment at each place {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run convert again.",
+            report.Markers.Select(marker => marker.OneLine));
+        await ReportText.ListAsync(writer, "convert settled for one host:", report.Settled);
+        await ReportText.ListAsync(writer, "Will differ in one host:", report.Behaviour);
+        await ReportText.ListAsync(writer, "Worth knowing:", report.Notes);
+        if (report.Verification is { } verification)
+        {
+            await Verification.WriteBriefAsync(writer, verification);
+        }
+
+        await NextAsync(report, writer);
+    }
+
+    private static async Task NextAsync(ConvertReport report, TextWriter writer)
+    {
+        if (report.Written && report.Failures.Count == 0 && report.Markers.Count == 0 && report.Services.Count > 1)
+        {
+            await writer.WriteLineAsync($"Next: dotnet modules join {FromHere(report.Solution)} --host <project> composes the modules in one host; dotnet modules baseline create {FromHere(report.Solution)} --level modules records what they use of each other, for dotnet modules check in CI");
+        }
+    }
+
+    /// <summary>The report whole: every statement, every collision, each marker's text.</summary>
+    public static async Task WriteAsync(ConvertReport report, TextWriter writer)
+    {
+        await writer.WriteLineAsync(Headline(report));
         foreach (var service in report.Services)
         {
             await writer.WriteLineAsync();
@@ -182,15 +228,7 @@ internal sealed partial class Converter
             await Verification.WriteAsync(writer, verification);
         }
 
-        if (report.Written && report.Failures.Count == 0 && report.Markers.Count == 0 && report.Services.Count > 1)
-        {
-            await writer.WriteLineAsync($"Next: dotnet modules join {FromHere(report.Solution)} --host <project> composes the modules in one host; dotnet modules baseline create {FromHere(report.Solution)} --level modules records what they use of each other, for dotnet modules check in CI");
-        }
-
-        if (json is not null)
-        {
-            await File.WriteAllTextAsync(json, JsonSerializer.Serialize(report, JsonFormat.Options));
-        }
+        await NextAsync(report, writer);
     }
 
     private static void Write(TextWriter writer, IEnumerable<(string Prefix, IEnumerable<string> Lines)> lists)

@@ -22,7 +22,7 @@ The contract:
    edit is yours.
 
 ```
-dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--accept [<kind>] [--subject <glob>] --why <text>] [--keep-contexts] [--dry-run] [--report <file>] [inventory options]
+dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--setting <key>=<value>]... [--accept [<kind>] [--subject <glob>] --why <text>] [--keep-contexts] [--dry-run] [--details] [--report <file>] [inventory options]
 ```
 
 | Option | |
@@ -30,7 +30,8 @@ dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--sett
 | `--host <project>` | The host: a project file, or a directory to make one in — relative to the current directory, as every path of the command line. A host that is not there is made: a web project of the modules' highest framework, its program, and its launch profile. It is added to the solution. |
 | `--keep-contexts` | Each module keeps its own `DbContext`: convert does not take them apart (no MOD0016) and join does not merge them. Without it, convert takes them apart and join merges the contexts of one database it can prove are one ([DbContexts](#dbcontexts)). |
 | `--dry-run` | Everything but the writing; the same output and exit code. When convert would still write its result, join checks nothing: exit 2, "run convert first". |
-| `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, notes, the verification, convert's report, `phases` (where the time went). |
+| `--details` | The whole report in the console: every file and every step. Without it, the console gets what is left to you, what to know and what was verified; the whole is in `join-report.txt` in the tool's work folder, whose path is the last line. |
+| `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, `steps` (what join did), `notes` (what to know), the verification, convert's report, `phases` (where the time went). |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with join's result before it is written; not exit 0, nothing is written. See [What was verified](#what-was-verified). |
 | `--setting <key>=<value>` | Repeatable. The one value of a key in one process: the host's settings get it, in each file of the name where a module or the host had the key (or `appsettings.json`, where none had it), and the modules' values of it are no conflict. `Identity__Url` is `Identity:Url`; a key the settings hold as `true`, `false` or a number stays one. See [What join does](#what-join-does), step 4. |
 | `--accept [join-<kind>]` | On a solution joined before: what join marks — of this kind, or all of it — is so on purpose. It goes into `.fusionmodules/join-decisions.json` instead of the code. See [Decisions](#decisions). |
@@ -45,14 +46,15 @@ takes its inventories itself.
 | Code | Meaning | Written |
 |---|---|---|
 | 0 | Joined. The host builds, starts, and composes what its modules' services composed after convert, but for what is [decided](#decisions). | Everything |
-| 1 | Joined and written, with MODULE-JOIN markers. Either the host composes something otherwise (join's markers, kinds `join-…`), or convert left markers (then join did nothing; its report is printed whole). | Everything (with convert's markers: convert's result only) |
-| 2 | Nothing written. `--verify-command` failed; the solution does not build; convert did not convert; a key has two values; a program cannot move; the joined solution does not build; the host does not start. | Nothing: convert's result is held in memory with join's and written only with it; `git status` is as before the run. The last line says how many files of convert's were not written: the next run converts again |
+| 1 | Joined and written, with MODULE-JOIN markers. Either the host composes something otherwise (join's markers, kinds `join-…`), or convert left markers (then join did nothing; convert's report is printed). | Everything (with convert's markers: convert's result only) |
+| 2 | Nothing written. `--verify-command` failed; the solution does not build; convert did not convert; a key has two values; a program cannot move; the joined solution does not build; the host does not start. | Nothing: convert's result is held in memory with join's and written only with it; `git status` is as before the run. The report says how many files of convert's were not written: the next run converts again |
 | 4 | The command line or its input is wrong. | Nothing |
 
 ## What was verified
 
 The report ends with what the run checked and what it did not, every time, and the guarantee it
-gives — in the console, and as `verification` in the `--report` JSON:
+gives — in the console, in two lines there and whole with `--details`, and as `verification` in the
+`--report` JSON:
 
 ```
 What was verified:
@@ -172,7 +174,7 @@ a problem as for any join; nothing is written until it holds.
      `build/built-again` at that project; reaching the bound is `build/build-limit` at the
      solution, naming what still fails. Exit 2 either way.
 2. **Runs convert, in its own process,** with the host left out of the services. If convert
-   exits other than 0, its whole report is printed and its exit code is join's. Code 0: convert
+   exits other than 0, its report is printed and its exit code is join's. Code 0: convert
    has written its result, or had nothing to write.
 3. **Joins the host.** It is made, or the given one is used. A directory that holds only the host's
    settings written ahead of it (`appsettings*.json`, `Properties/launchSettings.json`) is one to
@@ -401,7 +403,7 @@ has the same fields: `stage`, `file`, `line`, `column`, `code`, `message`, `do`.
 | Stage | Codes |
 |---|---|
 | `build` | the compiler's or MSBuild's (`CS0246`, `AV0015`, …) at their places; `build` at a project; `built-again`, a project join left out that failed again; `build-limit`, at the solution, when it built as many times as the solution has projects |
-| `convert` | `convert` (convert's exit code is join's; its report is printed whole); `convert-first` (`--dry-run` while convert would still write) |
+| `convert` | `convert` (convert's exit code is join's; its report is printed); `convert-first` (`--dry-run` while convert would still write) |
 | `program` | `program` (a statement or a program join cannot move: a builder method that is not one straight block, a `Main`, a local the moved statement needs, …); `own-call`; `pipeline-side`; `pipeline-chain` (a call the host makes once — `UseRouting`, `UseSwagger` — with calls chained after it that are not `Use…` on the application; a chain of `Use…` calls only is split, one statement a call, and under an `if` or an `else` without braces into a block, so every call stays under its condition; a `Use…` of the solution's own whose declaration returns something other than its receiver or an application builder keeps its chain whole); `module-order`; `global-filter` (an `AuthorizeFilter` in MVC's options); `content-root`; `package-store` (two modules' `AddMarten`); `service-collision` (what two modules' programs register) |
 | `settings` | `key-conflict`; `grpc-endpoint`; `grpc-client` |
 | `tests` | `test-fixture` |

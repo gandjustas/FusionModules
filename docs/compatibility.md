@@ -53,19 +53,33 @@ The solution under analysis keeps its own SDK through its `global.json`.
 
 ## Feature maturity
 
-| Feature | Status |
-|---|---|
-| `ModuleBase`, `ValidateModules()`, `KnownModules`, the startup checks | stable within 0.x: public API locked by `PublicAPI.Shipped.txt` |
-| Rules MOD0001–MOD0017 | stable IDs and default severities, recorded in `AnalyzerReleases.Shipped.md` |
-| FusionModules.EntityFrameworkCore, FusionModules.Testing | stable within 0.x, API locked the same way |
-| `dotnet modules inventory`, `topology`, `compare` | preview |
-| `dotnet modules evaluate`, `modularize` | preview: the commands and their Markdown and HTML may change |
-| The JSON of `evaluate` and `modularize` | versioned: `schemaVersion` 2, schemas in [schemas/](../schemas); a field may be added within a version, one removed or renamed takes the next |
-| `dotnet modules baseline create`, `check` | preview, but the exit codes (0 passed, 1 failed, 4 input error), the rule IDs (`new-cycle`, `forbidden`, `threshold`, `library-user`), the level names `modules` and `projects`, and the configuration's keys are kept within 0.x |
-| `.fusionmodules/boundaries.json` | preview, but its keys (`modules`, `include`, `separate`, `between`, `why`, `shared`) and the level name `declared` are kept within 0.x |
-| `.fusionmodules/join-decisions.json` | preview, but its keys (`decisions`, `kind`, `subject`, `title`, `why`, `code`) are kept within 0.x; a `subject` is as stable as the report line it is, and a release that words one otherwise says so |
-| The baseline, the check report and `check.json` | versioned: `schemaVersion` 1, schemas in [schemas/](../schemas) |
-| The verification at the end of `convert`'s and `join`'s reports | preview: the checks may grow; `guarantee` keeps its three values |
-| `dotnet modules convert`, `join` | preview: read [what they verify](join.md) before relying on a result |
+**Stable** follows semantic versioning from 1.0 on: what the table names changes only in the next major
+version. Until 1.0 it is kept from one release to the next, and the changelog says so if it cannot be.
+**Preview** may change in any release.
 
-Preview means the command, its options, its exit codes and its output can change in any release.
+| Feature | Status | What is kept |
+|---|---|---|
+| `ModuleBase`, `ValidateModules()`, `KnownModules`, the startup checks | stable | the public API, locked by `PublicAPI.Shipped.txt` |
+| FusionModules.EntityFrameworkCore, FusionModules.Testing | stable | the public API, locked the same way |
+| Rules MOD0001–MOD0017 | stable | IDs and default severities, recorded in `AnalyzerReleases.Shipped.md` |
+| `inventory`, `topology`, `compare`, `markers` | stable | the command, its options, its exit codes, its JSON |
+| `baseline create`, `check` | stable | the same; also the rule IDs (`new-cycle`, `forbidden`, `threshold`, `library-user`), the level names `modules` and `projects`, the keys of `check.json`, and the [schemas](../schemas) of the baseline, the report and the configuration |
+| `convert`, `join` | the command stable, the result preview | the options, the exit codes, the kinds of `MODULE-JOIN` markers, the three values of `guarantee`. Not kept: the code they write, the edits they make themselves, how many markers they leave, the JSON of `--report`. Read [what they verify](join.md) before relying on a result |
+| `.fusionmodules/join-decisions.json` | stable | its keys (`decisions`, `kind`, `subject`, `title`, `why`, `code`); a `subject` is as stable as the report line it is, and a release that words one otherwise says so |
+| `evaluate`, `modularize` | preview | only their JSON is versioned: `schemaVersion` 2, [schemas](../schemas) |
+| `.fusionmodules/boundaries.json` and the level `declared` | preview | — |
+
+Text for people is not a contract: the console output of any command, and its Markdown and HTML, may be
+worded otherwise in any release. A script reads the exit code and the JSON. In JSON a field may be
+added; one is renamed or removed only with the next `schemaVersion`, or in a major version.
+
+### Exit codes
+
+One meaning for every command:
+
+| Code | Meaning |
+|---|---|
+| 0 | Done, and nothing is left to look at |
+| 1 | Done, and something is left to you: `check` failed; `convert` or `join` left markers |
+| 2 | The answer is no: `compare` found a difference, `topology` something missing or a start that would fail; `convert` or `join` wrote nothing |
+| 4 | The command line or its input is wrong: nothing was done |

@@ -33,6 +33,9 @@ A typical comment: two modules serve the same route, register the same service d
 the same table. It says what clashes, where, and what to do. Clashes with one safe fix `convert`
 makes itself, and lists.
 
+The console shows what is left to you, what will differ in one host, and what was verified. The whole
+report, with every statement and the reason it stays, is in a file the last line names.
+
 ## Main options
 
 | Option | |
@@ -40,6 +43,7 @@ makes itself, and lists.
 | `--dry-run` | Show the result, write nothing |
 | `--verify-command <cmd>` | Run your tests on the result; if they fail, nothing is written |
 | `--keep-contexts` | Leave every `DbContext` as it is; otherwise its entity configuration is split into classes |
+| `--details` | Print the whole report; without it, the console gets a short one and names the file with the rest |
 | `--report <file>` | Write the report as JSON |
 
 ## Known limits

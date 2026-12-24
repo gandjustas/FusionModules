@@ -698,10 +698,10 @@ internal sealed partial class Joiner
         merged = new MergedContexts { HostType = $"{hostName}.{simple}", HostSimple = simple, Members = [.. members.Select(member => (member.Host, member.Context))] };
 
         // The lines: what was merged, what is the owner's to do.
-        report.Notes.Add($"{Relative(contextPath)}: one context of the host for {string.Join(", ", members.Select(member => member.Place))} — one database ({members[0].Context.Provider}); registered in {Relative(programPath)} with UseModules({assemblies}), and DbContext resolves to it");
+        report.Steps.Add($"{Relative(contextPath)}: one context of the host for {string.Join(", ", members.Select(member => member.Place))} — one database ({members[0].Context.Provider}); registered in {Relative(programPath)} with UseModules({assemblies}), and DbContext resolves to it");
         foreach (var site in members)
         {
-            report.Notes.Add($"{site.Place} is the host's {simple} now: its AddDbContext<{site.Simple}> in {Relative(site.RegistrationFile)} is gone, its consumers ask for DbContext{(site.MigrationFiles.Count > 0 ? string.Empty : $", the class {site.Simple} is deleted")}");
+            report.Steps.Add($"{site.Place} is the host's {simple} now: its AddDbContext<{site.Simple}> in {Relative(site.RegistrationFile)} is gone, its consumers ask for DbContext{(site.MigrationFiles.Count > 0 ? string.Empty : $", the class {site.Simple} is deleted")}");
         }
 
         foreach (var site in keptClasses)

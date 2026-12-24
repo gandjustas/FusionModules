@@ -29,7 +29,7 @@ Complete: HOSTINGSTARTUPASSEMBLIES=Billing;Customers;Orders;Pricing
 Pricing is one choice; Pricing.Http would do too.
 ```
 
-Exit code 0: nothing is missing. 2: something is. 1: the command line or the solution is wrong.
+Exit code 0: nothing is missing. 2: something is. 4: the command line or the solution is wrong.
 
 ### What does each module need?
 

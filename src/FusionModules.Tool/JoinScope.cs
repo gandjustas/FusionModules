@@ -101,7 +101,7 @@ internal sealed partial class Joiner
         scope = new HashSet<string>(projects.Where(taken.Contains).Select(Key), StringComparer.OrdinalIgnoreCase) { Key(Path.GetFullPath(hostPath)) };
         foreach (var project in projects.Where(project => !taken.Contains(project)))
         {
-            report.Notes.Add($"{Relative(project)}: not built — it references none of the services, and join does not touch it");
+            report.Steps.Add($"{Relative(project)}: not built — it references none of the services, and join does not touch it");
         }
     }
 
