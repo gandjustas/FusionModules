@@ -120,10 +120,17 @@ public class EntityConfigurationTests
                 public ReferenceCollectionBuilder<TEntity, TRelated> WithOne(Func<TRelated, TEntity> navigation = null) => null;
             }
 
+            public class TableBuilder<TEntity> where TEntity : class
+            {
+                public void HasCheckConstraint(string name, string sql) { }
+            }
+
             public class EntityTypeBuilder<TEntity> where TEntity : class
             {
                 public EntityTypeBuilder<TEntity> ToTable(string name) => this;
                 public EntityTypeBuilder<TEntity> ToTable(string name, string schema) => this;
+                public EntityTypeBuilder<TEntity> ToTable(Action<TableBuilder<TEntity>> build) => this;
+                public EntityTypeBuilder<TEntity> ToTable(string name, Action<TableBuilder<TEntity>> build) => this;
                 public EntityTypeBuilder<TEntity> HasKey(Func<TEntity, object> key) => this;
                 public EntityTypeBuilder<TEntity> HasIndex(Func<TEntity, object> index) => this;
                 public EntityTypeBuilder<TEntity> HasData(params object[] data) => this;
@@ -1643,6 +1650,66 @@ public class EntityConfigurationTests
                     public DbSet<Order> Orders => context.Set<Order>();
                     public DbSet<Customer> Customers => context.Set<Customer>();
                     public DbSet<Tag> Tag => context.Set<Tag>();
+                }
+            }
+
+            """));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task AToTableThatOnlyConfiguresTheTable_DoesNotNameIt_SoTheDbSetsNameIsWritten()
+    {
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add("""
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Shop.Data;
+
+            internal sealed class ShopContext : DbContext
+            {
+                public DbSet<Order> Orders => Set<Order>();
+
+                public DbSet<Customer> Customers => Set<Customer>();
+
+                protected override void {|MOD0016:OnModelCreating|}(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.Entity<Order>(e => e.ToTable(t => t.HasCheckConstraint("CK_Orders", "1 = 1")));
+                    modelBuilder.Entity<Customer>(e => e.ToTable("people", t => t.HasCheckConstraint("CK_People", "1 = 1")));
+                }
+            }
+            """);
+        test.TestState.Sources.Add(Entities);
+
+        test.FixedState.Sources.Add("""
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Shop.Data;
+
+            internal sealed class ShopContext : DbContext
+            {
+                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.ApplyConfiguration(new OrderConfiguration());
+                    modelBuilder.ApplyConfiguration(new CustomerConfiguration());
+                }
+            }
+            """);
+        test.FixedState.Sources.Add(Entities);
+        test.FixedState.Sources.Add(("/0/OrderConfiguration.cs", Class("Order", "e", "e.ToTable(\"Orders\");\n        e.ToTable(t => t.HasCheckConstraint(\"CK_Orders\", \"1 = 1\"));")));
+        test.FixedState.Sources.Add(("/0/CustomerConfiguration.cs", Class("Customer", "e", "e.ToTable(\"people\", t => t.HasCheckConstraint(\"CK_People\", \"1 = 1\"));")));
+        test.FixedState.Sources.Add(("/0/ShopContextExtensions.cs", """
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Shop.Data;
+
+            internal static class ShopContextExtensions
+            {
+                extension(DbContext context)
+                {
+                    public DbSet<Order> Orders => context.Set<Order>();
+                    public DbSet<Customer> Customers => context.Set<Customer>();
                 }
             }
 
