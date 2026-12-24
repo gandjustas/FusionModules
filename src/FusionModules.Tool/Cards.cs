@@ -808,10 +808,10 @@ internal static partial class Cards
                     Kind = "convert-statement",
                     OwnersEdit = true,
                     Key = $"convert-statement|{service.Project}|{Whitespace.Replace(remaining.Statement, "")}",
-                    Title = $"{service.Service ?? service.Project}'s program keeps a registration of its own",
-                    Why = $"The inventory says '{remaining.Statement}' adds {service.Service ?? service.Project}'s own services, but convert left it in Program.cs: {remaining.Reason}. A host runs the module, not the service's program: in one host it is not made. Which of the two statements it is tied to comes first, convert cannot tell, so it does not move it.",
+                    Title = $"{service.Name}'s program keeps a registration of its own",
+                    Why = $"The inventory says '{remaining.Statement}' adds {service.Name}'s own services, but convert left it in Program.cs: {remaining.Reason}. A host runs the module, not the service's program: in one host it is not made. Which of the two statements it is tied to comes first, convert cannot tell, so it does not move it.",
                     Choice = "Move it into the module: remove it from Program.cs and add it at the end of the module's ConfigureServices, just before the line quoted there (its closing brace). If what it is tied to has to run before it, move that too, in the program's order.",
-                    Services = [with(global::System.StringComparer.Ordinal), service.Service ?? service.Project],
+                    Services = [with(global::System.StringComparer.Ordinal), service.Name],
                     Places =
                     [
                         new CardPlace { File = relativeProgram, Line = line, Quote = quote, Was = remaining.Statement },

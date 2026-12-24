@@ -58,6 +58,10 @@ internal sealed class ServiceConversion
 
     public string? Service { get; set; }
 
+    /// <summary>What a report calls it: the service, or of a project the deployment does not run, the project — by its name, not its path.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Name => Service ?? Path.GetFileNameWithoutExtension(Project);
+
     /// <summary>converted | unchanged | not taken</summary>
     public string Outcome { get; set; } = "";
 

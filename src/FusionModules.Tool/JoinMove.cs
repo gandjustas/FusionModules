@@ -1210,11 +1210,36 @@ internal sealed partial class Joiner
             var (a, b) = (Value(hereCall, index, parameter?.Identifier.ValueText, parameter?.Default?.Value), Value(thereCall, index, parameter?.Identifier.ValueText, parameter?.Default?.Value));
             if (a.Raw != b.Raw)
             {
-                differences.Add($"{label}: {a.Shown} at {hereOrigin}, {b.Shown} at {thereOrigin}");
+                var (one, other) = FromTheDifference(a.Shown, b.Shown);
+                differences.Add($"{label}: {one} at {hereOrigin}, {other} at {thereOrigin}");
             }
         }
 
         return differences.Count == 0 ? string.Empty : $" ({string.Join("; ", differences)})";
+    }
+
+    /// <summary>
+    /// Two values as a message shows them: whole when short; of a long one — a lambda that configures a library — what
+    /// begins a little before the first character that differs, so that the two are never cut to one text.
+    /// </summary>
+    internal static (string One, string Other) FromTheDifference(string one, string other)
+    {
+        const int Whole = 80;
+        const int Before = 20;
+        var same = one.Zip(other).TakeWhile(pair => pair.First == pair.Second).Count();
+        string Cut(string value)
+        {
+            if (value.Length <= Whole)
+            {
+                return value;
+            }
+
+            var start = Math.Clamp(same - Before, 0, value.Length - 1);
+            var part = value[start..Math.Min(value.Length, start + Whole)];
+            return $"{(start > 0 ? "…" : string.Empty)}{part}{(start + Whole < value.Length ? "…" : string.Empty)}";
+        }
+
+        return (Cut(one), Cut(other));
     }
 
     /// <summary>

@@ -116,7 +116,7 @@ internal sealed partial class Converter
     public static async Task WriteBriefAsync(ConvertReport report, TextWriter writer)
     {
         await writer.WriteLineAsync(Headline(report));
-        var converted = report.Services.Where(service => service.Outcome == "converted").Select(service => service.Service ?? service.Project).ToList();
+        var converted = report.Services.Where(service => service.Outcome == "converted").Select(service => service.Name).ToList();
         if (converted.Count > 0)
         {
             await writer.WriteLineAsync($"  {ReportText.Count(converted.Count, "module")}: {string.Join(", ", converted)}");
@@ -129,11 +129,11 @@ internal sealed partial class Converter
 
         foreach (var service in report.Services.Where(service => service.Outcome != "converted"))
         {
-            await writer.WriteLineAsync($"  {ReportText.Cut($"{service.Service ?? service.Project}: {service.Outcome}{(service.Reason is null ? string.Empty : $" — {service.Reason}")}")}");
+            await writer.WriteLineAsync($"  {ReportText.Cut($"{service.Name}: {service.Outcome}{(service.Reason is null ? string.Empty : $" — {service.Reason}")}")}");
         }
 
         await ReportText.ListAsync(writer, "Not written, because:", report.Failures, whole: true);
-        await ReportText.ListAsync(writer, "What the changed services compose otherwise:", report.Services.SelectMany(service => service.Differences.Select(difference => $"{service.Service ?? service.Project}: {difference}")));
+        await ReportText.ListAsync(writer, "What the changed services compose otherwise:", report.Services.SelectMany(service => service.Differences.Select(difference => $"{service.Name}: {difference}")));
         await ReportText.ListAsync(writer, $"Left to you before join, {ReportText.Count(report.Markers.Count, "edit")}. A MODULE-JOIN comment at each place {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run convert again.",
             report.Markers.Select(marker => marker.OneLine));
         await ReportText.ListAsync(writer, "convert settled for one host:", report.Settled);
@@ -162,7 +162,7 @@ internal sealed partial class Converter
         foreach (var service in report.Services)
         {
             await writer.WriteLineAsync();
-            await writer.WriteLineAsync($"{service.Service ?? service.Project}: {service.Outcome}{(service.Reason is null ? string.Empty : $" — {service.Reason}")}; convert moved {service.Moved}{(service.StartupWork > 0 ? $"; startup work {service.StartupWork}" : string.Empty)}");
+            await writer.WriteLineAsync($"{service.Name}: {service.Outcome}{(service.Reason is null ? string.Empty : $" — {service.Reason}")}; convert moved {service.Moved}{(service.StartupWork > 0 ? $"; startup work {service.StartupWork}" : string.Empty)}");
 
             // Each of the service's lists under its own prefix, in this order.
             (string Prefix, IEnumerable<string> Lines)[] lists =

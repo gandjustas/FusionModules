@@ -2993,6 +2993,23 @@ public class JoinProgramsTests
         await Assert.That(problems.Select(problem => $"{problem.File}:{problem.Line}").Distinct(StringComparer.Ordinal)).IsEquivalentTo(["Discount/Discount.Infrastructure/DependencyInjection.cs:7", "Report/Report.Infrastructure/DependencyInjection.cs:7"]);
         await Assert.That(problems.Single(problem => problem.File!.StartsWith("Report", StringComparison.Ordinal)).Do).StartsWith("Make each module resolve its own");
         await Assert.That(problems[0].Do).StartsWith("Make Discount.Infrastructure's code resolve its own").And.Contains("discount-api and discount-grpc");
+        // One line of a library two services call is one problem, which names both, and the third service it differs from.
+        await Assert.That(problems.Count).IsEqualTo(2);
+        await Assert.That(problems[0].Message).Contains("is registered here for 2 services, for each its own").And.Contains("discount-api: ").And.Contains("; discount-grpc: ").And.Contains(", and otherwise by report-api: ");
+    }
+
+    [Test]
+    public async Task ALongValue_IsShownFromWhereTheTwoDiffer()
+    {
+        var start = "x => { x.AddInbox(storage => storage.UseEntityFrameworkCore<";
+        var end = ">(), transport => transport.UseKafka(settings => settings.BootstrapServers = servers)); }";
+
+        var (one, other) = Joiner.FromTheDifference(start + "Orders" + end, start + "Loans" + end);
+
+        await Assert.That(one).StartsWith("…").And.Contains("<Orders>").And.EndsWith("…");
+        await Assert.That(other).Contains("<Loans>");
+        await Assert.That(one.Length).IsLessThan(90);
+        await Assert.That(Joiner.FromTheDifference("80", "8080")).IsEqualTo(("80", "8080"));
     }
 
     [Test]

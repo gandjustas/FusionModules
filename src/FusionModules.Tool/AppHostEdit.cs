@@ -308,7 +308,8 @@ internal static class AppHostEdit
             var variable = ((IdentifierNameSyntax)call.ArgumentList.Arguments[0].Expression).Identifier.ValueText;
             var service = serviceNames[variable];
             var endpoint = endpoints?.GetValueOrDefault(service) ?? "http";
-            edited = edited.Insert(call.Span.End, ServiceVariables(service, variable, endpoint, declaredEndpoints));
+            var line = $"{newLine}{ChainIndent(edited, call)}";
+            edited = edited.Insert(call.Span.End, string.Concat(ServiceVariables(service, variable, endpoint, declaredEndpoints).Select(added => line + added)));
             steps.Add($"{Receiver(((MemberAccessExpressionSyntax)call.Expression).Expression)} calls {service} by its name: services__{service}__http__0 is the host's endpoint" +
                       (endpoint == "http" ? string.Empty
                           : declaredEndpoints?.Contains(endpoint) == true ? $" \"http\", services__{service}__{endpoint}__0 its \"{endpoint}\" — HTTP/2 for {service}'s gRPC, made by Aspire of the host's Kestrel:Endpoints, as the AppHost gave {service} an endpoint \"{endpoint}\" of its own"
@@ -389,7 +390,8 @@ internal static class AppHostEdit
             {
                 var indent = SpanEdits.IndentAt(edited, chain.SpanStart);
                 var end = edited.IndexOf('\n', chain.Span.End) is var at and >= 0 ? at + 1 : edited.Length;
-                var calls = string.Concat(selfServices.Select(service => ServiceVariables(service, hostVariable, endpoints?.GetValueOrDefault(service) ?? "http", declaredEndpoints)));
+                var calls = string.Concat(selfServices.SelectMany(service => ServiceVariables(service, hostVariable, endpoints?.GetValueOrDefault(service) ?? "http", declaredEndpoints))
+                    .Select(added => $"{newLine}{indent}    {added}"));
                 edited = edited.Insert(end, $"{indent}{hostVariable}{calls};{newLine}");
                 steps.Add($"the host's resource {hostVariable} calls {string.Join(", ", selfServices)} by name — a module's that called another: {string.Join("; ", selfServices.Select(service => $"services__{service}__… at its own endpoint{(endpoints?.GetValueOrDefault(service) is { } named && named != "http" ? $" \"{named}\"" : string.Empty)}"))}");
             }
@@ -409,16 +411,25 @@ internal static class AppHostEdit
     /// module also services__&lt;service&gt;__&lt;endpoint&gt;__0 — what Aspire's reference to it had given, its gRPC clients
     /// reading the named one (mgms' services:mgms-auth:grpc, round 6, question 1).
     /// </summary>
-    private static string ServiceVariables(string service, string variable, string endpoint, IReadOnlySet<string>? declaredEndpoints = null) =>
+    private static List<string> ServiceVariables(string service, string variable, string endpoint, IReadOnlySet<string>? declaredEndpoints = null) =>
+    [
         // Where the AppHost made the gRPC endpoint a named one of its own (mgms' WithHttpEndpoint(name: "grpc")), its http was
         // another, HTTP/1.1 — services__mgms-auth__http__0, JWT's authority, went to the Http2 endpoint (round 7, 1.5).
-        $".WithEnvironment(\"services__{service}__http__0\", {variable}.GetEndpoint(\"{(declaredEndpoints?.Contains(endpoint) == true ? "http" : endpoint)}\"))" +
-        (endpoint == "http" ? string.Empty : $".WithEnvironment(\"services__{service}__{endpoint}__0\", {variable}.GetEndpoint(\"{endpoint}\"))") +
+        $".WithEnvironment(\"services__{service}__http__0\", {variable}.GetEndpoint(\"{(declaredEndpoints?.Contains(endpoint) == true ? "http" : endpoint)}\"))",
+        .. endpoint == "http" ? (string[])[] : [$".WithEnvironment(\"services__{service}__{endpoint}__0\", {variable}.GetEndpoint(\"{endpoint}\"))"],
         // And its https, where the host has one: eShop's storefront called https://basket-api, which with an http entry alone
         // fell back to DNS (basket-api:443 not found), and https+http://ordering-api took the http entry, which the host
         // redirected to https, dropping the Bearer token (the redo, 0.12). A callback, as the endpoint exists only under the
         // https launch profile.
-        $".WithEnvironment(context => {{ if ({variable}.GetEndpoint(\"https\") is {{ Exists: true }} https) context.EnvironmentVariables[\"services__{service}__https__0\"] = https; }})";
+        $".WithEnvironment(context => {{ if ({variable}.GetEndpoint(\"https\") is {{ Exists: true }} https) context.EnvironmentVariables[\"services__{service}__https__0\"] = https; }})",
+    ];
+
+    /// <summary>Where a call added to a chain goes on a line of its own: under the chain's other calls, or one step in from its statement.</summary>
+    private static string ChainIndent(string text, InvocationExpressionSyntax call)
+    {
+        var statement = call.Ancestors().OfType<StatementSyntax>().First();
+        return Regex.Match(statement.ToString(), @"\n([ \t]+)\.") is { Success: true } indented ? indented.Groups[1].Value : SpanEdits.IndentAt(text, statement.SpanStart) + "    ";
+    }
 
     /// <summary>
     /// The host's resource waiting for a resource that waits for it — mgms' admin and veg waited for the seed's completion,

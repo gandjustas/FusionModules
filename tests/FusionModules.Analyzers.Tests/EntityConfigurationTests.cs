@@ -1659,6 +1659,154 @@ public class EntityConfigurationTests
     }
 
     [Test]
+    [Arguments("", "Loan", "using Shop.Entities;\n")]
+    [Arguments("    internal static class LoanQueries\n    {\n        public static int Twice(this int value) => value * 2;\n    }\n", "Entities.Loan", "")]
+    public async Task ASetReadInAnExpressionTree_NamesItsEntityByAnImport_WhereTheImportChangesNothingElse(string beside, string named, string import)
+    {
+        const string Context = """
+            using Microsoft.EntityFrameworkCore;
+            using Shop.Entities;
+
+            namespace Shop.Data;
+
+            internal sealed class ShopContext : DbContext
+            {
+            """;
+        var entity = $"namespace Shop.Entities\n{{\n    internal sealed class Loan\n    {{\n        public int Id {{ get; set; }}\n    }}\n{beside}}}\n";
+        static string Reports(string import, string set) =>
+            "using System.Linq;\nusing Microsoft.EntityFrameworkCore;\nusing Shop.Data;\n" + import +
+            "\nnamespace Shop.Pages;\n\ninternal sealed class Reports\n{\n" +
+            $"    public static readonly System.Func<ShopContext, int> Compiled = EF.CompileQuery((ShopContext c) => c.{set}.Count());\n}}\n";
+
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add(Context + """
+
+                public DbSet<Loan> Loans { get; set; }
+
+                protected override void {|MOD0016:OnModelCreating|}(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.Entity<Loan>(e => e.HasKey(l => l.Id));
+                }
+            }
+            """);
+        test.TestState.Sources.Add(entity);
+        test.TestState.Sources.Add(Reports("", "Loans"));
+
+        test.FixedState.Sources.Add(Context.Replace("using Shop.Entities;\n", "", System.StringComparison.Ordinal) + """
+
+                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.ApplyConfiguration(new LoanConfiguration());
+                }
+            }
+            """);
+        test.FixedState.Sources.Add(entity);
+        test.FixedState.Sources.Add(Reports(import, $"Set<{named}>()"));
+        test.FixedState.Sources.Add(("/0/LoanConfiguration.cs", Class("Loan", "e", "e.ToTable(\"Loans\");\n        e.HasKey(l => l.Id);")
+            .Replace("Builders;\n", "Builders;\nusing Shop.Entities;\n", System.StringComparison.Ordinal)));
+        test.FixedState.Sources.Add(("/0/ShopContextExtensions.cs", """
+            using Microsoft.EntityFrameworkCore;
+            using Shop.Entities;
+
+            namespace Shop.Data;
+
+            internal static class ShopContextExtensions
+            {
+                extension(DbContext context)
+                {
+                    public DbSet<Loan> Loans => context.Set<Loan>();
+                }
+            }
+
+            """));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    [Arguments(false, true)]
+    public async Task ASetReadInAnExpressionTree_OfAnotherProject_NamesItsEntityShortly(bool imported, bool ownPackages)
+    {
+        // With another EF Core assembly than the context's project has, the other project's compilation has a symbol
+        // of its own for the entity, and does not know the context's: its full name stood beside the short one.
+        const string Import = "using Shop.Entities;\n";
+        const string Entity = "namespace Shop.Entities\n{\n    public class Loan\n    {\n        public int Id { get; set; }\n    }\n}\n";
+        static string Reports(string import, string set) =>
+            "using System.Linq;\nusing Microsoft.EntityFrameworkCore;\nusing Shop.Data;\n" + import +
+            "\nnamespace Admin;\n\npublic static class Reports\n{\n" +
+            $"    public static readonly System.Func<ShopContext, int> Compiled = EF.CompileQuery((ShopContext c) => c.{set}.Count());\n}}\n";
+
+        async Task<Microsoft.CodeAnalysis.Testing.ProjectState> AdminAsync(string reports)
+        {
+            var admin = new Microsoft.CodeAnalysis.Testing.ProjectState("Admin", LanguageNames.CSharp, "/Admin/", "cs");
+            admin.Sources.Add(("/Admin/Reports.cs", reports));
+            admin.AdditionalReferences.Add(await AnalyzerTest.Framework.GetValueAsync());
+            admin.AdditionalReferences.Add(ownPackages
+                ? AnalyzerTest.Compile("Microsoft.EntityFrameworkCore.Stubs", [EntityFrameworkStubs], [.. await AnalyzerTest.BaseReferences.GetValueAsync(), await AnalyzerTest.Framework.GetValueAsync()])
+                : await EntityFramework.GetValueAsync());
+            admin.AdditionalProjectReferences.Add("TestProject");
+            return admin;
+        }
+
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add("""
+            using Microsoft.EntityFrameworkCore;
+            using Shop.Entities;
+
+            namespace Shop.Data;
+
+            public class ShopContext : DbContext
+            {
+                public DbSet<Loan> Loans { get; set; }
+
+                protected override void {|MOD0016:OnModelCreating|}(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.Entity<Loan>(e => e.HasKey(l => l.Id));
+                }
+            }
+            """);
+        test.TestState.Sources.Add(Entity);
+        test.TestState.AdditionalProjects.Add("Admin", await AdminAsync(Reports(imported ? Import : "", "Loans")));
+
+        test.FixedState.Sources.Add("""
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Shop.Data;
+
+            public class ShopContext : DbContext
+            {
+                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.ApplyConfiguration(new LoanConfiguration());
+                }
+            }
+            """);
+        test.FixedState.Sources.Add(Entity);
+        test.FixedState.Sources.Add(("/0/LoanConfiguration.cs", Class("Loan", "e", "e.ToTable(\"Loans\");\n        e.HasKey(l => l.Id);")
+            .Replace("Builders;\n", "Builders;\nusing Shop.Entities;\n", System.StringComparison.Ordinal)));
+        test.FixedState.Sources.Add(("/0/ShopContextExtensions.cs", """
+            using Microsoft.EntityFrameworkCore;
+            using Shop.Entities;
+
+            namespace Shop.Data;
+
+            public static class ShopContextExtensions
+            {
+                extension(DbContext context)
+                {
+                    public DbSet<Loan> Loans => context.Set<Loan>();
+                }
+            }
+
+            """));
+        test.FixedState.AdditionalProjects.Add("Admin", await AdminAsync(Reports(Import, "Set<Loan>()")));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [Test]
     public async Task AToTableThatOnlyConfiguresTheTable_DoesNotNameIt_SoTheDbSetsNameIsWritten()
     {
         var test = await FixTestAsync();

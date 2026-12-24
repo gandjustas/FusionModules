@@ -28,6 +28,18 @@ public class ReportTextTests
     }
 
     [Test]
+    public async Task AProjectTheDeploymentDoesNotRun_IsCalledByItsName_NotByItsPath()
+    {
+        var report = Converted("Shop.slnx");
+        report.Services.Add(new ServiceConversion { Project = "src/ApiGateway/YarpApiGateway/YarpApiGateway.csproj", Outcome = "converted" });
+        using var writer = new StringWriter();
+
+        await Converter.WriteBriefAsync(report, writer);
+
+        await Assert.That(writer.ToString()).Contains("3 modules: basket, orders, YarpApiGateway");
+    }
+
+    [Test]
     public async Task TheWholeReport_IsInTheFileTheShortOneNames_OrInTheConsoleWithDetails()
     {
         using var fixture = new Fixture(("Shop.slnx", "<Solution />"));

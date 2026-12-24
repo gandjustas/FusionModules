@@ -47,7 +47,7 @@ internal static class EntityConfigurationProperties
     }
 
     /// <summary>One place a property is read.</summary>
-    private sealed class Use(Document document, TextSpan span, string? text, bool inTree, bool import)
+    private sealed class Use(Document document, TextSpan span, string? text, bool inTree, string? import)
     {
         public Document Document { get; } = document;
 
@@ -58,8 +58,8 @@ internal static class EntityConfigurationProperties
 
         public bool InTree { get; } = inTree;
 
-        /// <summary>Whether the document has to import the context's namespace to find the member.</summary>
-        public bool Import { get; } = import;
+        /// <summary>The namespace the document has to import: the context's, to find the member; the entity's, to name it. Null when it needs none.</summary>
+        public string? Import { get; } = import;
     }
 
     /// <summary>An extension member of <c>DbContext</c> that the solution declares.</summary>
@@ -164,7 +164,7 @@ internal static class EntityConfigurationProperties
 
         var changes = new Dictionary<DocumentId, List<TextChange>>();
         var declarations = new Dictionary<DocumentId, List<TextSpan>>();
-        var imports = new HashSet<DocumentId>();
+        var imports = new Dictionary<DocumentId, SortedSet<string>>();
         var members = new List<(string Name, string[] Lines)>();
         var removed = false;
         foreach (var name in sets.Properties.Select(property => property.Symbol.Name))
@@ -188,9 +188,14 @@ internal static class EntityConfigurationProperties
                     Add(changes, use.Document.Id, new TextChange(use.Span, use.Text));
                 }
 
-                if (use.Import)
+                if (use.Import is not null)
                 {
-                    imports.Add(use.Document.Id);
+                    if (!imports.TryGetValue(use.Document.Id, out var namespaces))
+                    {
+                        imports[use.Document.Id] = namespaces = new SortedSet<string>(System.StringComparer.Ordinal);
+                    }
+
+                    namespaces.Add(use.Import);
                 }
             }
 
@@ -230,12 +235,9 @@ internal static class EntityConfigurationProperties
             solution = solution.WithDocumentText(pair.Key, text.WithChanges(pair.Value.GroupBy(change => change.Span).Select(group => group.First()).OrderBy(change => change.Span.Start)));
         }
 
-        if (ns.Length > 0)
+        foreach (var import in imports)
         {
-            foreach (var id in imports)
-            {
-                solution = await EntityConfigurationSplit.AddUsingsAsync(solution, id, [$"using {ns};"], cancellationToken, prune: false).ConfigureAwait(false);
-            }
+            solution = await EntityConfigurationSplit.AddUsingsAsync(solution, import.Key, [.. import.Value.Select(name => $"using {name};")], cancellationToken, prune: false).ConfigureAwait(false);
         }
 
         return members.Count == 0
@@ -474,10 +476,14 @@ internal static class EntityConfigurationProperties
         {
             // An expression tree may not read an extension property, and EF Core translates no call of
             // an extension method on a query's own parameter: Set<T>() is what both of them read.
-            return new Use(document, whole.Span, $"{receiver}.Set<{entity.ToMinimalDisplayString(model, whole.SpanStart)}>()", inTree: true, import: false);
+            // The entity as this file's compilation has it: with another version of a package than the context's project, it is
+            // another symbol, and the context's would be written by its full name beside the using.
+            var here = ((model.GetTypeInfo(whole, cancellationToken).Type as INamedTypeSymbol)?.TypeArguments.FirstOrDefault() as INamedTypeSymbol) ?? entity;
+            var imported = ImportedFor(here, model, whole, cancellationToken);
+            return new Use(document, whole.Span, $"{receiver}.Set<{(imported is null ? here.ToMinimalDisplayString(model, whole.SpanStart) : here.Name)}>()", inTree: true, imported);
         }
 
-        var import = ns.Length > 0 && !Sees(model, whole.SpanStart, ns, cancellationToken);
+        var import = ns.Length > 0 && !Sees(model, whole.SpanStart, ns, cancellationToken) ? ns : null;
         if (methods)
         {
             return access is null && conditional is null
@@ -488,6 +494,29 @@ internal static class EntityConfigurationProperties
         return access is null && conditional is null
             ? new Use(document, name.Span, $"this.{name.Identifier.ValueText}", inTree: false, import)
             : new Use(document, name.Span, null, inTree: false, import);
+    }
+
+    /// <summary>
+    /// The entity's namespace, where importing it lets the place say <c>Order</c> instead of <c>Shop.Entities.Order</c>; null where
+    /// the name is short already, and where the import could give another meaning to a name the file has: a type of the
+    /// namespace whose name the file uses for another, or an extension method, which a call could then find twice.
+    /// </summary>
+    private static string? ImportedFor(INamedTypeSymbol entity, SemanticModel model, ExpressionSyntax at, CancellationToken cancellationToken)
+    {
+        if (entity is not { ContainingType: null, IsGenericType: false, ContainingNamespace: { IsGlobalNamespace: false } home } ||
+            Sees(model, at.SpanStart, home.ToDisplayString(), cancellationToken))
+        {
+            return null;
+        }
+
+        var types = home.GetTypeMembers();
+        if (types.Any(type => type.MightContainExtensionMethods) || model.LookupNamespacesAndTypes(at.SpanStart, name: entity.Name).Length > 0)
+        {
+            return null;
+        }
+
+        var written = new HashSet<string>(at.SyntaxTree.GetRoot(cancellationToken).DescendantNodes().OfType<SimpleNameSyntax>().Select(name => name.Identifier.ValueText), System.StringComparer.Ordinal);
+        return types.Any(type => written.Contains(type.Name) && model.LookupNamespacesAndTypes(at.SpanStart, name: type.Name).Length > 0) ? null : home.ToDisplayString();
     }
 
     /// <summary>
