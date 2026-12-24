@@ -246,7 +246,7 @@ false alarms.
 | Item | Done when |
 |---|---|
 | **The faults of [the second application](docs/experiments/run-aspnetcore-microservices.md)** fixed. | 0.16 (done) |
-| **Less by hand**: the package reference and its version, a published host, methods that take the `WebApplication`. | The second application repeated with fewer lines by hand |
+| **Less by hand**: the package reference and its version, a published host, methods that take the `WebApplication`. | 0.17 (done): 40 lines by hand of 99 |
 
 ## Later
 
