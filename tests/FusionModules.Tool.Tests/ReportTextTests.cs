@@ -74,12 +74,12 @@ public class ReportTextTests
     {
         var verification = new VerificationReport();
         verification.Items.AddRange([new VerificationItem { Check = "builds", Status = "verified" }, new VerificationItem { Check = "host starts", Status = "verified" },
-            new VerificationItem { Check = "endpoints", Status = "differs", Detail = "GET /a" }, new VerificationItem { Check = "message brokers", Status = "not-verified", Detail = "no message is sent" }]);
+            new VerificationItem { Check = "endpoints", Status = "differs", Detail = "GET /a" }, new VerificationItem { Check = "publishing", Status = "not-reached" }, new VerificationItem { Check = "DbContexts", Status = "not-reached" }, new VerificationItem { Check = "message brokers", Status = "not-verified", Detail = "no message is sent" }]);
         using var writer = new StringWriter();
 
         await Verification.WriteBriefAsync(writer, verification);
 
-        await Assert.That(writer.ToString()).Contains("✓ Verified: builds, host starts").And.Contains("≠ endpoints: GET /a").And.Contains("? Not verified: message brokers").And.DoesNotContain("no message is sent");
+        await Assert.That(writer.ToString()).Contains("✓ Verified: builds, host starts").And.Contains("≠ endpoints: GET /a").And.Contains("· Not reached: publishing, DbContexts").And.Contains("? Not verified: message brokers").And.DoesNotContain("no message is sent");
     }
 
     [Test]

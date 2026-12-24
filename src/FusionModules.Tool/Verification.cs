@@ -208,7 +208,7 @@ internal static class Verification
         };
     }
 
-    /// <summary>What was verified in a line, what was not in another; a check that failed, differs or was not reached on its own.</summary>
+    /// <summary>What was verified, what was not reached and what no run verifies, a line of each; a check that failed or differs on its own.</summary>
     public static async Task WriteBriefAsync(TextWriter writer, VerificationReport verification)
     {
         string Of(string status) => string.Join(", ", verification.Items.Where(item => item.Status == status).Select(item => item.Check));
@@ -219,9 +219,14 @@ internal static class Verification
             await writer.WriteLineAsync($"✓ Verified: {verified}");
         }
 
-        foreach (var item in verification.Items.Where(item => item.Status is not ("verified" or "not-verified")))
+        foreach (var item in verification.Items.Where(item => item.Status is not ("verified" or "not-verified" or "not-reached")))
         {
             await writer.WriteLineAsync(ReportText.Cut(Line(item)));
+        }
+
+        if (Of("not-reached") is { Length: > 0 } missed)
+        {
+            await writer.WriteLineAsync($"· Not reached: {missed}");
         }
 
         if (Of("not-verified") is { Length: > 0 } open)
@@ -230,7 +235,12 @@ internal static class Verification
         }
 
         await CommandAsync(writer, verification);
-        await writer.WriteLineAsync(verification.Verdict);
+
+        // Without a guarantee the verdict names the same checks once more.
+        if (verification.Guarantee != "none")
+        {
+            await writer.WriteLineAsync(verification.Verdict);
+        }
     }
 
     private static string Line(VerificationItem item)
