@@ -34,7 +34,7 @@ internal sealed partial class FusionPackages
     /// A higher one stays, a line. With no service that references FusionModules, each web program and worker gets the
     /// reference; where one does, the rest are left out on purpose. <paramref name="leave"/>: the host, which join gives its own.
     /// </summary>
-    public static async Task<FusionPackages> BringAsync(string root, IReadOnlyList<string> projects, string? leave, string version, Func<string, CancellationToken, Task<string>> restore, Action<string> log, CancellationToken cancellationToken)
+    public static async Task<FusionPackages> BringAsync(string root, IReadOnlyList<string> projects, string? leave, string version, Func<string, bool, CancellationToken, Task<string>> restore, Action<string> log, CancellationToken cancellationToken)
     {
         var packages = new FusionPackages(Path.GetFullPath(root), version);
         if (!NuGetVersion.TryParse(version, out var parsed) || parsed.Version == new Version(0, 0, 0, 0))
@@ -54,7 +54,19 @@ internal sealed partial class FusionPackages
             // One project says whether the version can be had: restored alone, in seconds, before the solution is built.
             if (packages.originals.Count > 0 && there.FirstOrDefault(Names) is { } first)
             {
-                var output = await restore(first, cancellationToken);
+                var output = await restore(first, false, cancellationToken);
+                if (NotFound().IsMatch(output))
+                {
+                    // NuGet keeps a source's list of versions for half an hour: right after a release, one without it (0.20.0's own).
+                    // What is asked for once goes into the packages folder, and every later restore finds it there.
+                    output = await restore(first, true, cancellationToken);
+                    foreach (var other in Ids.Select(id => there.FirstOrDefault(project => Names(project, id))).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+                                 .Where(project => project != first && !NotFound().IsMatch(output)).ToList())
+                    {
+                        output += await restore(other, true, cancellationToken);
+                    }
+                }
+
                 if (NotFound().Match(output) is { Success: true } error)
                 {
                     throw new InventoryInputException(
@@ -82,9 +94,9 @@ internal sealed partial class FusionPackages
         }
     }
 
-    /// <summary>`dotnet restore` of a project, what it printed.</summary>
-    public static async Task<string> RestoreAsync(string project, CancellationToken cancellationToken) =>
-        (await ProcessRunner.RunAsync("dotnet", ["restore", project, "-nologo"], Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(10), cancellationToken: cancellationToken)).Output;
+    /// <summary>`dotnet restore` of a project, what it printed; <paramref name="fresh"/>: the sources asked, not NuGet's HTTP cache — by both its properties, the older SDKs' and the newer ones'.</summary>
+    public static async Task<string> RestoreAsync(string project, bool fresh, CancellationToken cancellationToken) =>
+        (await ProcessRunner.RunAsync("dotnet", ["restore", project, "-nologo", .. fresh ? (string[])["-p:RestoreNoCache=true", "-p:RestoreNoHttpCache=true"] : []], Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(10), cancellationToken: cancellationToken)).Output;
 
     /// <summary>Every file as it was before the run.</summary>
     public void Undo()
@@ -255,7 +267,9 @@ internal sealed partial class FusionPackages
     }
 
     /// <summary>Whether a project's own file names one of the packages.</summary>
-    private static bool Names(string project) => Item().Matches(File.ReadAllText(project)).Any(item => Ids.Contains(item.Groups["id"].Value, StringComparer.OrdinalIgnoreCase));
+    private static bool Names(string project) => Ids.Any(id => Names(project, id));
+
+    private static bool Names(string project, string id) => Item().Matches(File.ReadAllText(project)).Any(item => string.Equals(item.Groups["id"].Value, id, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The files MSBuild reads for a project from its folder up, no further than the repository's root.</summary>
     private static IEnumerable<string> Above(string project)

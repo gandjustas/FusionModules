@@ -14,7 +14,7 @@ public class FusionPackagesTests
     {
         var overlay = new Overlay();
         Files.Overlay = overlay;
-        var packages = await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, (_, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
+        var packages = await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, (_, _, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
         await Assert.That(overlay.Changed()).IsEmpty();
         await Assert.That(Files.Overlay).IsSameReferenceAs(overlay);
         return packages;
@@ -77,6 +77,27 @@ public class FusionPackagesTests
 
         await Assert.That(error!.Message).Contains("have no FusionModules 0.17.0").And.Contains("nuget.config");
         await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(item);
+    }
+
+    [Test]
+    public async Task AVersionNuGetsCachedListDoesNotHaveYet_IsAskedOfTheSources_ForEachPackageOnce()
+    {
+        // 0.20.0, minutes after its release: nuget.org had it, the list NuGet had cached had not, and convert said to add nuget.org.
+        const string Missing = "error NU1102: Unable to find package FusionModules with version (>= 0.17.0)";
+        using var fixture = new Fixture(
+            ("Shop/Shop.csproj", WithPackage("<PackageReference Include=\"FusionModules\" Version=\"0.15.0\" />")),
+            ("Basket/Basket.csproj", WithPackage("<PackageReference Include=\"FusionModules\" Version=\"0.15.0\" />")),
+            ("Data/Data.csproj", WithPackage("<PackageReference Include=\"FusionModules.EntityFrameworkCore\" Version=\"0.15.0\" />")));
+        var restored = new List<string>();
+
+        var packages = await FusionPackages.BringAsync(fixture.Root, [fixture["Shop/Shop.csproj"], fixture["Basket/Basket.csproj"], fixture["Data/Data.csproj"]], null, "0.17.0", (project, fresh, _) =>
+        {
+            restored.Add($"{Path.GetFileNameWithoutExtension(project)} {fresh}");
+            return Task.FromResult(fresh ? string.Empty : Missing);
+        }, _ => { }, CancellationToken.None);
+
+        await Assert.That(restored).IsEquivalentTo(["Shop False", "Shop True", "Data True"]);
+        await Assert.That(packages.Notes.Single()).Contains("0.15.0 → 0.17.0");
     }
 
     [Test]
