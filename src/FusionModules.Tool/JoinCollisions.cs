@@ -60,6 +60,8 @@ internal sealed partial class Joiner
                 continue;
             }
 
+            // One place for several services — a library each of them calls — is one problem, not one for each.
+            var places = new List<(string Service, List<string> Implementations, CardPlace Place, string Do)>();
             foreach (var site in collision.Sites)
             {
                 if (probed.FirstOrDefault(mover => mover.Host.Service == site.Service) is not { Project: { } project })
@@ -67,7 +69,6 @@ internal sealed partial class Joiner
                     continue;
                 }
 
-                var others = string.Join("; ", collision.Sites.Where(other => other.Service != site.Service).Select(other => $"{other.Service}: {string.Join(", ", other.Implementations)}"));
                 // run-aspnetcore D8, progcoder 9: ICarterModule is registered by AddCarter(), IValidator by
                 // AddValidatorsFromAssembly — no line names the type, and the problem stood at Program.cs(1,1).
                 var reach = ProjectReferences.Reach(Path.Combine(root, project.Path));
@@ -78,13 +79,25 @@ internal sealed partial class Joiner
                 // it "by the module" — the library's code does not know which module it serves; round 6 said "by the library".
                 var library = Cards.SharedLibrary(site, collision.Sites);
                 // mgms (round 7, 1.6): "a statement of its program that goes into its module" — it went into the host's program.
-                Problem("program", place.File,
-                    $"{type} is registered here for {site.Service} ({string.Join(", ", site.Implementations)}) by what its program calls — join puts the program's statements into the host's program and its module —, and otherwise by {others}; in one host the last registration wins for every module, and FusionModules' startup check stops the host",
-                    "service-collision", place.Line,
-                    doing: library is not null
+                places.Add((site.Service, site.Implementations, place,
+                    library is not null
                         ? $"Make {library}'s code resolve its own {ShortType(type)} in the host, for {string.Join(" and ", collision.Sites.Where(other => Cards.SharedLibrary(other, collision.Sites) == library).Select(other => other.Service))}; then run join again."
-                        : $"Make each module resolve its own {ShortType(type)} in the host; then run join again.");
+                        : $"Make each module resolve its own {ShortType(type)} in the host; then run join again."));
                 held = false;
+            }
+
+            static string Each(IEnumerable<(string Service, List<string> Implementations)> services) =>
+                string.Join("; ", services.Select(service => $"{service.Service}: {string.Join(", ", service.Implementations)}"));
+            foreach (var group in places.GroupBy(item => (item.Place.File, item.Place.Line, item.Do)))
+            {
+                var here = group.Select(item => (item.Service, item.Implementations)).ToList();
+                var others = collision.Sites.Where(other => here.TrueForAll(item => item.Service != other.Service)).Select(other => (other.Service, other.Implementations)).ToList();
+                var what = here.Count == 1
+                    ? $"for {here[0].Service} ({string.Join(", ", here[0].Implementations)}) by what its program calls — join puts the program's statements into the host's program and its module —"
+                    : $"for {here.Count.ToString(CultureInfo.InvariantCulture)} services, for each its own, by what their programs call — join puts a program's statements into the host's program and its module — ({Each(here)})";
+                Problem("program", group.Key.File,
+                    $"{type} is registered here {what}{(others.Count > 0 ? $", and otherwise by {Each(others)}" : string.Empty)}; in one host the last registration wins for every module, and FusionModules' startup check stops the host",
+                    "service-collision", group.Key.Line, doing: group.Key.Do);
             }
         }
 
