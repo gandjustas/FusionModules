@@ -257,6 +257,8 @@ public class TopologyTests
         await Assert.That(twice.Services).IsEmpty();
         await Assert.That(twice.Routes).IsEmpty();
 
+        await Assert.That(Collisions.OneOf(["replicated_items", "shop.catalog.items"], name => name, "src/Items/Shop.Catalog.Items.csproj")).IsEqualTo("shop.catalog.items");
+
         var other = Host("orders", [], Service("Shop.IStore", "Orders.Store", assembly: "Orders", serviceAssembly: "Shop.Contracts"));
         var collision = Collisions.Find([Deployed("replicated_catalog", "Catalog.Cached"), Deployed("catalog", "Catalog.Store"), other]).Services.Single();
         await Assert.That(collision.Sites.Select(site => site.Service)).IsEquivalentTo(["catalog", "orders"]);

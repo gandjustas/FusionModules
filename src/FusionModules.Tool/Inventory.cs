@@ -736,7 +736,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         {
             foreach (var again in units.GroupBy(unit => unit.Project!.FullPath, StringComparer.OrdinalIgnoreCase).Where(group => group.Skip(1).Any()).ToList())
             {
-                var one = Collisions.OneOf(again, unit => unit.Service.Name);
+                var one = Collisions.OneOf(again, unit => unit.Service.Name, again.Key);
                 var others = again.Where(unit => unit.Service != one.Service).ToList();
                 units = [.. units.Except(others)];
                 document.Deployment.Notes.Add($"{one.Project!.Path} is deployed as {one.Service.Name} and as {string.Join(", ", others.Select(unit => unit.Service.Name))}: {OneModule}, taken as {one.Service.Name}; what runs it a second time is the deployment's, and yours to take out once it is joined");
