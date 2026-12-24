@@ -67,7 +67,7 @@ all.
    - a host that now starts because its startup work moved.
 
    A host that stopped early — its program opens a database after `Build()` — is compared as far as it
-   was read: the endpoints it did not reach before are named in a note, and the verdict says
+   was read: the endpoints it did not reach before are named in a note, and the verdict names the checks
    "compared in part".
 7. **Writes,** only when all of the above held: the converted code, convert's own edits, and the
    MODULE-JOIN markers.

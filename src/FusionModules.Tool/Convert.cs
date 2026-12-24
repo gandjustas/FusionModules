@@ -164,9 +164,9 @@ internal sealed class ConvertReport
     [System.Text.Json.Serialization.JsonIgnore]
     public HashSet<string> KeyedTypes { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>The services that stopped before they mapped all their endpoints, before convert: those are compared in part.</summary>
+    /// <summary>Each check of the verdict, and the services compared in part for it: they stopped, or did not start in time, before convert.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public List<string> EndpointsInPart { get; } = [];
+    public Dictionary<string, List<string>> InPart { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Convert renamed the schemes several modules registered under one name, and the rename built.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -356,7 +356,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                     report.Services.SelectMany(service => service.Differences),
                     command,
                     differencesFail: true,
-                    inPart: report.EndpointsInPart);
+                    inPart: report.InPart);
             }
 
             if (report.Failures.Count == 0 && !options.DryRun && options.Into is null)

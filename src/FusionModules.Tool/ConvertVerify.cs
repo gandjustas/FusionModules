@@ -78,9 +78,14 @@ internal sealed partial class Converter
             {
                 report.Notes.AddRange(host.Notes.Where(note => note.Contains(" not compared (", StringComparison.Ordinal) || note.Contains("did not start in time before", StringComparison.Ordinal))
                     .Select(note => note.StartsWith(host.Service, StringComparison.Ordinal) ? note : $"{host.Service}: {note}"));
-                if (host.Unseen.Count > 0)
+                foreach (var check in host.InPart)
                 {
-                    report.EndpointsInPart.Add(host.Service);
+                    if (!report.InPart.TryGetValue(check, out var services))
+                    {
+                        report.InPart[check] = services = [];
+                    }
+
+                    services.Add(host.Service);
                 }
             }
 

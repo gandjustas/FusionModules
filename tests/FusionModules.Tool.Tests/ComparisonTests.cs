@@ -60,6 +60,7 @@ public class ComparisonTests
 
         await Assert.That(host.Differences).IsEmpty();
         await Assert.That(host.Unseen).Count().IsEqualTo(1);
+        await Assert.That(host.InPart).IsEquivalentTo(["endpoints", "middleware order"]);
         await Assert.That(host.Notes).Contains(note => note.StartsWith("1 endpoint(s) not compared (GET /items): catalog stopped before mapping them, before (no database)", StringComparison.Ordinal));
 
         // One it had mapped, with another authorization now, is a difference both ways: convert pairs the two by the scheme it renamed.
@@ -85,6 +86,8 @@ public class ComparisonTests
         var host = Comparison.Compare(before, after).Hosts.Single();
         await Assert.That(host.Differences).IsEmpty();
         await Assert.That(host.Notes).Contains(note => note.Contains("did not start in time before, and started after", StringComparison.Ordinal) && note.Contains("--timeout", StringComparison.Ordinal));
+
+        await Assert.That(host.InPart).IsEquivalentTo(["middleware order"]);
 
         // The other way round is a change: it started, and does not in the time given.
         await Assert.That(Comparison.Compare(after, before).Hosts.Single().Differences).Contains("+ status timeout");

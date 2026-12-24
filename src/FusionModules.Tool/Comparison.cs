@@ -268,6 +268,7 @@ internal static class Comparison
 
         if (host.Unseen.Count > 0)
         {
+            host.InPart.Add("endpoints");
             var some = string.Join(", ", host.Unseen.Take(3).Select(line => line.Split(" (")[0])) + (host.Unseen.Count > 3 ? ", …" : string.Empty);
             var one = stopped[0].Runtime!.Errors.FirstOrDefault(error => error.Stage == "startup")?.Message.Split('\n')[0].Trim();
             host.Notes.Add($"{host.Unseen.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} endpoint(s) not compared ({some}): {string.Join(", ", stopped.Select(source => source.Service))} stopped before mapping them, before{(one is null ? string.Empty : $" ({one})")}");
@@ -286,9 +287,16 @@ internal static class Comparison
                 host.Differences.Add($"start order of the application's hosted services: {string.Join(", ", was)} -> {string.Join(", ", now)}");
             }
 
+            // Of a host that did not start in time there is no pipeline to compare; one that stopped before
+            // its endpoints stopped before the middleware beside them too.
             if (!late)
             {
                 Pipeline(host, before[0].Runtime!, after.Runtime);
+            }
+
+            if (late || host.Unseen.Count > 0)
+            {
+                host.InPart.Add("middleware order");
             }
 
             RegistrationOrder(host, before[0].Runtime!, after.Runtime);
@@ -528,4 +536,7 @@ internal sealed class HostComparison(string service)
 
     /// <summary>The endpoints after of a host that before stopped short of mapping all it maps: read on one side, compared on none.</summary>
     public List<string> Unseen { get; } = [];
+
+    /// <summary>The checks of the verdict this host was not read whole for: its endpoints, its pipeline.</summary>
+    public List<string> InPart { get; } = [];
 }

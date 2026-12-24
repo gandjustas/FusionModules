@@ -45,12 +45,15 @@ public class VerificationTests
     }
 
     [Test]
-    public async Task EndpointsOfAHostThatStoppedBeforeMappingThem_AreNotVerified_AndTheVerdictSaysSo()
+    public async Task WhatAHostStoppedShortOf_IsNotVerified_AndTheVerdictSaysSo()
     {
-        var verification = Verification.Of(new VerifiedStages(true, true, true), [], null, differencesFail: true, inPart: ["shop"]);
+        var verification = Verification.Of(new VerifiedStages(true, true, true), [], null, differencesFail: true,
+            inPart: new Dictionary<string, List<string>>(StringComparer.Ordinal) { ["middleware order"] = ["shop"], ["endpoints"] = ["shop", "basket"] });
 
         await Assert.That(verification.Items.Single(i => i.Check == "endpoints").Status).IsEqualTo("not-verified");
-        await Assert.That(verification.Verdict).IsEqualTo("Structural verification passed; the endpoints of shop were compared in part.");
+        await Assert.That(verification.Items.Single(i => i.Check == "middleware order").Status).IsEqualTo("not-verified");
+        await Assert.That(verification.Items.Single(i => i.Check == "DI registrations").Status).IsEqualTo("verified");
+        await Assert.That(verification.Verdict).IsEqualTo("Structural verification passed; compared in part: endpoints of shop, basket; middleware order of shop.");
     }
 
     [Test]
