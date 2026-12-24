@@ -1,3 +1,4 @@
+using FusionModules.Tool.Probe;
 using Meziantou.Framework;
 
 namespace FusionModules.Tool.Tests;
@@ -196,6 +197,40 @@ public class CompatibilityTests
 
         var scheme = cards.Single(card => card.Kind == "auth-scheme");
         await Assert.That(scheme.Places.Select(place => place.Became)).Contains("options.SignInScheme = \"AlphaCookies\";").And.Contains("options.SignInScheme = \"BetaCookies\";");
+    }
+
+    [Test]
+    [Arguments("OpenIdConnect", true)]
+    [Arguments("Cookies", false)]
+    public async Task AScheme_OfAModuleSentToSignInByAnother_IsAMarker_AtNoPageNamed(string challenge, bool marker)
+    {
+        // eShop's storefront: its pages read the cookie and send to Identity by OpenID Connect. [Authorize] with the
+        // cookie's name sent to /Account/Login instead, which the application does not have.
+        using var solution = new Solution();
+        foreach (var module in new[] { "Alpha", "Beta" })
+        {
+            solution.Write($"{module}/Setup.cs", $"static class Setup\n{{\n    static void Add(IServiceCollection services) => services.AddAuthentication().AddCookie(options => options.LoginPath = \"/{module}\");\n}}\n");
+        }
+
+        solution.Write("Alpha/Pages/Cart.razor", "@page \"/cart\"\n@attribute [Authorize]\n");
+        var inventory = solution.Inventory(new CollisionsInfo { AuthenticationSchemes = [Scheme("Cookies", "Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationHandler")] });
+        foreach (var host in inventory.Hosts)
+        {
+            host.Runtime = new ProbeOutput { DefaultAuthenticateScheme = "Cookies", DefaultChallengeScheme = challenge };
+        }
+
+        var scheme = solution.Find(inventory).Single(card => card.Kind == "auth-scheme");
+
+        await Assert.That(Settle.Of(scheme)).IsEqualTo(marker ? Settlement.Mark : Settlement.Apply);
+        if (marker)
+        {
+            await Assert.That(scheme.Why).Contains("Alpha: Cookies, then OpenIdConnect").And.Contains("Alpha/Pages/Cart.razor:2");
+            await Assert.That(scheme.Places.Select(place => place.File)).IsEquivalentTo(["Alpha/Setup.cs", "Beta/Setup.cs"]);
+        }
+        else
+        {
+            await Assert.That(scheme.Places.Select(place => place.Became)).Contains("@attribute [Authorize(AuthenticationSchemes = \"AlphaCookies\")]");
+        }
     }
 
     private static NameCollision EndpointName(string name) => new()

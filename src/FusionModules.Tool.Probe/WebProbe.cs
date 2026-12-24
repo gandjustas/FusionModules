@@ -502,6 +502,7 @@ internal static class WebProbe
             {
                 result.AuthenticationSchemes = [.. schemes.GetAllSchemesAsync().GetAwaiter().GetResult().Select(scheme => $"{scheme.Name} ({TypeNames.Of(scheme.HandlerType)})")];
                 result.DefaultAuthenticateScheme = schemes.GetDefaultAuthenticateSchemeAsync().GetAwaiter().GetResult()?.Name;
+                result.DefaultChallengeScheme = schemes.GetDefaultChallengeSchemeAsync().GetAwaiter().GetResult()?.Name;
             }
         }
         catch (Exception exception)

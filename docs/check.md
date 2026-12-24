@@ -187,7 +187,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - uses: gandjustas/FusionModules/.github/actions/check@v0.10.0 # a release tag
+      - uses: gandjustas/FusionModules/.github/actions/check@v0.17.0 # a release tag
         with:
           solution: MySolution.slnx
           args: --no-inventory

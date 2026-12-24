@@ -106,7 +106,7 @@ again the ones whose reason is still there. `dotnet modules markers` lists the m
 | Marker | When | What to do |
 |---|---|---|
 | `service-collision` | Modules register one contract with implementations of their own, and convert cannot key them: a factory, or a set read as a sequence. | Key each module's registration and its consumers, or let the host have one. |
-| `auth-scheme` | One scheme name registered by every module alike, or by shared code each module calls. A second registration stops one host's start. | Register it once, in the host; or let the shared code take a scheme name from each module. |
+| `auth-scheme` | One scheme name registered by every module alike, or by shared code each module calls. A second registration stops one host's start. Also a scheme that would be renamed (below), in a module that reads the user by one scheme and sends to sign in by another, such as cookies and OpenID Connect. | Register it once, in the host; or let the shared code take a scheme name from each module. For the two schemes: if one of the services is to be the host, reference `FusionModules` in the others only; or name both and set `ForwardChallenge`. |
 | `content-root` | A module finds files by `ContentRootPath` or `WebRootPath`, its program's statements included (join moves them into the host or the module); not the program's `SetBasePath`. In one host that is the host's folder. | Find them by the module assembly's folder, or ship them with the host. |
 | `route-collision` | Two modules serve one route and method with handlers of their own. | A path of each module's own (a prefix), or keep one. |
 | `endpoint-name` | Two modules name endpoints alike, and convert cannot rename it: the name is an expression it cannot evaluate, or shared code names or links by it. Link generation throws in one host. | A name of each module's own, wherever code links by it. |
@@ -122,7 +122,7 @@ comparison like the rest:
 | Edit | What |
 |---|---|
 | `service-collision` | A contract each module registers plainly: keyed by the service's name, and its own consumers take it with `[FromKeyedServices]`. |
-| `auth-scheme` | A scheme each module registers otherwise in its own code: renamed after the module's project, in the registration and wherever the module authorizes. |
+| `auth-scheme` | A scheme each module registers otherwise in its own code: renamed after the module's project, in the registration and wherever the module authorizes. Not where the module signs in by another scheme than it reads the user by: that is a marker. |
 | `settings-key` | A key each module's own code reads by name: a key per module, in the reads and in the settings. A connection string most modules share: their value, set for the others. |
 | `endpoint-name` | An endpoint name each module gives and links by in its own code (a literal, `nameof` or a string constant): each of those arguments becomes the name after the module's project. |
 | `user-secrets` | One store for the modules' user secrets. |
