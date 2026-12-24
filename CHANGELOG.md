@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.21.0 — 2026-12-25
+
 ### Changed
 
 - MOD0016: `context.Set<Order>()`, written inside an expression tree, names the entity shortly and the file
