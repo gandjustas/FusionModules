@@ -26,7 +26,7 @@ public class ConvertContextsEndToEndTests
         var inventoryBefore = await RunToolAsync(fixture.Root, "inventory", "Fx.slnx", "--no-docker", "-q", "--work-dir", work, "-o", before);
         await Assert.That(inventoryBefore.ExitCode).IsEqualTo(0).Because(inventoryBefore.Error);
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--no-docker", "-q", "--work-dir", work);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error);
         foreach (var service in new[] { "Alpha", "Beta" })
@@ -56,7 +56,7 @@ public class ConvertContextsEndToEndTests
 
         // Run again: what is taken apart is not found again.
         var written = Tree(fixture.Root);
-        var again = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
+        var again = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--no-docker", "-q", "--work-dir", work);
         await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output.Length > 0 ? again.Output : again.Error);
         await Assert.That(again.Output).DoesNotContain("MOD0016 edited");
         await Assert.That(Tree(fixture.Root)).IsEquivalentTo(written);
@@ -69,7 +69,7 @@ public class ConvertContextsEndToEndTests
         var work = WorkDirectory("convert-contexts-dry");
         var tree = Tree(fixture.Root);
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--dry-run", "--no-docker", "-q", "--work-dir", work);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--dry-run", "--no-docker", "-q", "--work-dir", work);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error);
         await Assert.That(output).Contains("MOD0016 edited Alpha/ItemConfiguration.cs").And.Contains("(nothing written)");
@@ -84,7 +84,7 @@ public class ConvertContextsEndToEndTests
         var orphan = await File.ReadAllTextAsync(fixture["Orphan.Data/OrphanContext.cs"]);
         var legacy = await File.ReadAllTextAsync(fixture["Legacy/LegacyContext.cs"]);
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", work);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--no-docker", "-q", "--work-dir", work);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error);
         await Assert.That(output).Contains("Every host composes what it did before");

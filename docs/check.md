@@ -1,4 +1,4 @@
-# `dotnet modules check` (preview)
+# `dotnet modules check`
 
 `check` stops the architecture from getting worse. It compares the dependencies between modules with
 a saved baseline, and fails a pull request that adds a cycle or a dependency you forbid.

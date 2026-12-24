@@ -151,7 +151,7 @@ internal static class Program
         if (args.Length == 0)
         {
             await root.Parse(["--help"], CommandLine.Configuration).InvokeAsync();
-            return 1;
+            return InputError;
         }
 
         try
@@ -162,17 +162,17 @@ internal static class Program
         {
             await Console.Error.WriteLineAsync(exception.Message);
             await Console.Error.WriteLineAsync($"Run 'dotnet modules {(root.Subcommands.Any(command => command.Name == args[0]) ? args[0] + " " : "")}--help' for {(root.Subcommands.Any(command => command.Name == args[0]) ? "its options" : "the commands")}.");
-            return InputError(args);
+            return InputError;
         }
         catch (Exception exception) when (exception is InventoryInputException or AnalysisException or Check.CheckInputException)
         {
             await Console.Error.WriteLineAsync(exception.Message);
-            return InputError(args);
+            return InputError;
         }
     }
 
-    /// <summary>An input error's exit code: convert's 1 says markers are left, so its input errors are 4, and those of join, evaluate and modularize with them; the other commands' are 1.</summary>
-    private static int InputError(string[] args) => args.Length > 0 && args[0] is "convert" or "join" or "evaluate" or "modularize" or "baseline" or "check" ? 4 : 1;
+    /// <summary>A wrong command line or input, of every command: 1 and 2 are answers (markers left, a check failed, a difference), this is none.</summary>
+    private const int InputError = 4;
 
     internal static string Version =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
@@ -234,13 +234,23 @@ internal static class Program
             exitCode = 2;
         }
 
-        await Converter.WriteAsync(report, new ShownPaths.Writer(Console.Out, report.Root), options.Report);
+        await ReportText.PrintAsync(Console.Out, report.Root, ReportText.FileOf("convert", options.Inventory, report.Solution), options.Details,
+            writer => Converter.WriteAsync(report, writer), writer => Converter.WriteBriefAsync(report, writer));
+        await WriteJsonAsync(options.Report, report);
 
         // Where the time went, -q or not: on standard error, beside the report's own copy — after the report, not in it
         // (run-aspnetcore, mgms: "convert phases" between two services' sections, round 6, 3.3).
         await Console.Out.FlushAsync();
         await Console.Error.WriteLineAsync(PhasesLine("convert", report.Phases));
         return exitCode;
+    }
+
+    private static async Task WriteJsonAsync<T>(string? file, T report)
+    {
+        if (file is not null)
+        {
+            await File.WriteAllTextAsync(file, System.Text.Json.JsonSerializer.Serialize(report, JsonFormat.Options));
+        }
     }
 
     private static string PhasesLine(string command, IEnumerable<ConvertPhase> phases) =>
@@ -256,7 +266,9 @@ internal static class Program
         Action<string> log = options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message);
         var report = await new Joiner(options, log).RunAsync();
         var root = report.Solution.Length > 0 && File.Exists(report.Solution) ? Path.GetDirectoryName(Path.GetFullPath(report.Solution))! : report.Convert?.Root ?? string.Empty;
-        await Joiner.WriteAsync(report, new ShownPaths.Writer(Console.Out, root), options.Report);
+        await ReportText.PrintAsync(Console.Out, root, ReportText.FileOf("join", options.Inventory, report.Solution), options.Details,
+            writer => Joiner.WriteAsync(report, writer), writer => Joiner.WriteBriefAsync(report, writer));
+        await WriteJsonAsync(options.Report, report);
         await Console.Out.FlushAsync();
         if (report.Phases.Count > 0)
         {

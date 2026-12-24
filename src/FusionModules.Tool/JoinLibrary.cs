@@ -163,7 +163,7 @@ internal sealed partial class Joiner
         }
 
         edit.Save();
-        report.Notes.Add($"{Relative(projectPath)}: {string.Join("; ", steps)}");
+        report.Steps.Add($"{Relative(projectPath)}: {string.Join("; ", steps)}");
     }
 
     /// <summary>A view's "~/path" in quotes: the path, and its first segment.</summary>
@@ -299,7 +299,7 @@ internal sealed partial class Joiner
 
         if (notes.Count > 0)
         {
-            report.Notes.Add($"{Relative(projectPath)}: {string.Join("; ", notes)}");
+            report.Steps.Add($"{Relative(projectPath)}: {string.Join("; ", notes)}");
         }
 
         return keep.Keys.ToHashSet(StringComparer.Ordinal);
@@ -450,7 +450,7 @@ internal sealed partial class Joiner
 
         if (changed.Count > 0)
         {
-            report.Notes.Add($"{Relative(projectPath)}: the program's class named by the module's ({module.Identifier.ValueText}) where its code named it: {string.Join(", ", changed)}");
+            report.Steps.Add($"{Relative(projectPath)}: the program's class named by the module's ({module.Identifier.ValueText}) where its code named it: {string.Join(", ", changed)}");
         }
     }
 
@@ -681,7 +681,7 @@ internal sealed partial class Joiner
 
         if (applied.Count > 0)
         {
-            report.Notes.Add($"FusionModules' fixes, {applied.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {string.Join("; ", applied.Take(12))}{(applied.Count > 12 ? $"; and {(applied.Count - 12).ToString(System.Globalization.CultureInfo.InvariantCulture)} more" : string.Empty)}");
+            report.Steps.Add($"FusionModules' fixes, {applied.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {string.Join("; ", applied.Take(12))}{(applied.Count > 12 ? $"; and {(applied.Count - 12).ToString(System.Globalization.CultureInfo.InvariantCulture)} more" : string.Empty)}");
         }
 
         return true;

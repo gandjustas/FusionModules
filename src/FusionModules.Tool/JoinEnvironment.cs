@@ -80,7 +80,7 @@ internal sealed partial class Joiner
             project.AddItem("ProjectReference", Path.GetRelativePath(testDirectory, hostPath).Replace('\\', '/'), ("Aliases", TestFixtureEdit.Alias));
             TestingReference(project, testDirectory, modules);
             project.Save();
-            report.Notes.Add($"{Relative(testPath)}: its tests start {hostName} with {assemblies.Replace("\"", string.Empty, StringComparison.Ordinal)} (ModularWebApplicationFactory<host::Program>)");
+            report.Steps.Add($"{Relative(testPath)}: its tests start {hostName} with {assemblies.Replace("\"", string.Empty, StringComparison.Ordinal)} (ModularWebApplicationFactory<host::Program>)");
         }
 
         return held;
@@ -210,7 +210,7 @@ internal sealed partial class Joiner
         var file = ProjectFile.Load(props);
         file.AddItem("PackageVersion", "FusionModules.Testing", ("Version", version));
         file.Save();
-        report.Notes.Add($"{Relative(props)}: FusionModules.Testing {version}, as FusionModules, for the tests");
+        report.Steps.Add($"{Relative(props)}: FusionModules.Testing {version}, as FusionModules, for the tests");
     }
 
     /// <summary>The AppHost runs the host: the joined services' resources one resource of the host's, with what they had.</summary>
@@ -308,7 +308,7 @@ internal sealed partial class Joiner
                                                       project.RemoveProjectReference(Path.Combine(root, module.Project.Path)))
                     .Select(module => module.Project.Name).ToList();
                 project.Save();
-                report.Notes.Add($"{Relative(file)}: the AppHost runs {hostName} with the modules; {string.Join("; ", edit.Steps)}" +
+                (edit.Steps.Any(step => step.StartsWith("not ", StringComparison.Ordinal)) ? report.Notes : report.Steps).Add($"{Relative(file)}: the AppHost runs {hostName} with the modules; {string.Join("; ", edit.Steps)}" +
                     (dropped.Count > 0 ? $"; its references to {string.Join(", ", dropped)} removed — libraries now, which it no longer runs" : string.Empty));
             }
         }
@@ -411,10 +411,35 @@ internal sealed partial class Joiner
     /// a service that is a module now: lines of the output. join does not edit them.
     /// </summary>
     /// <summary>
-    /// Notes at a line of the host's program, by their index, with the line they quote: written before the fix loop takes out the
-    /// usings the host does not use — eShop's forwarder was "Program.cs:143" of a program of 51 lines —, placed once it is written.
+    /// Notes at a line of the host's program, by what follows their place, with the line they quote: written before the fix loop
+    /// takes out the usings the host does not use — eShop's forwarder was "Program.cs:143" of a program of 51 lines —, placed once
+    /// it is written. Not by their index: a note taken out in between moved it, and the place stayed as it was.
     /// </summary>
-    private readonly List<(int Note, string Quote)> hostProgramNotes = [];
+    private readonly List<(string Tail, string Quote)> hostProgramNotes = [];
+
+    /// <summary>
+    /// The notes at a line of the host's program, at the line their quote is on in it as it is read now: join's result, or,
+    /// where nothing is written, the program on the disk.
+    /// </summary>
+    internal void PlaceHostProgramNotes(string hostProgramPath)
+    {
+        if (hostProgramNotes.Count == 0 || !Files.Exists(hostProgramPath))
+        {
+            return;
+        }
+
+        var lines = Files.ReadAllLines(hostProgramPath);
+        var prefix = Relative(hostProgramPath) + ":";
+        foreach (var (tail, quote) in hostProgramNotes)
+        {
+            var index = report.Notes.FindIndex(note => note.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && note.EndsWith(tail, StringComparison.Ordinal));
+            var line = Array.FindIndex(lines, candidate => candidate.Trim() == quote) + 1;
+            if (index >= 0 && line > 0)
+            {
+                report.Notes[index] = prefix + line.ToString(System.Globalization.CultureInfo.InvariantCulture) + tail;
+            }
+        }
+    }
 
     /// <summary>MapForwarder(pattern, address, path): the pattern the host forwards, and the path it forwards to.</summary>
     [GeneratedRegex(@"\.MapForwarder\(\s*""(?<from>[^""]+)""\s*,\s*""[^""]+""\s*,\s*""(?<to>[^""]+)""")]
@@ -491,10 +516,11 @@ internal sealed partial class Joiner
                     var said = forwarder.Success
                         ? $"MapForwarder to {service}, which is a module of {hostName} now: {forwarder.Groups["from"].Value} leaves the process and comes back in to {forwarder.Groups["to"].Value}, which the module answers in the process; where the links point at {forwarder.Groups["to"].Value}, the forwarder goes"
                         : $"points at {service}, which is a module of {hostName} now";
-                    report.Notes.Add($"{Relative(file)}:{(at[0] + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} — {said} (not edited: {lines[at[0]].Trim()}{more})");
+                    var tail = $" — {said} (not edited: {lines[at[0]].Trim()}{more})";
+                    report.Notes.Add($"{Relative(file)}:{(at[0] + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}{tail}");
                     if (string.Equals(Path.GetFullPath(file), Path.GetFullPath(Path.Combine(hostDirectory, "Program.cs")), StringComparison.OrdinalIgnoreCase))
                     {
-                        hostProgramNotes.Add((report.Notes.Count - 1, lines[at[0]].Trim()));
+                        hostProgramNotes.Add((tail, lines[at[0]].Trim()));
                     }
                 }
             }

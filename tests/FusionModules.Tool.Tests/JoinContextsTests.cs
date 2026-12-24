@@ -116,9 +116,9 @@ public class JoinContextsTests
         var joiner = Joiner.Over(fixture.Root);
         joiner.MergeContexts([Module("Alpha", "shop"), Module("Beta", "shop"), Module("Delta", "gadgets", "Microsoft.EntityFrameworkCore.DbContext")], fixture["Host/Host.csproj"]);
 
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Alpha's AlphaContext stays as it is", StringComparison.Ordinal) && note.EndsWith("Delta registers DbContext itself: the host's context would be a second one", StringComparison.Ordinal))
-            .Because(string.Join("\n", joiner.Report.Notes));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Beta's BetaContext stays as it is", StringComparison.Ordinal) && note.Contains("Delta registers DbContext itself", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Delta's DeltaContext stays as it is", StringComparison.Ordinal) && note.EndsWith("no other context of a service join takes reaches its database", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Alpha's AlphaContext stays as it is", StringComparison.Ordinal) && note.EndsWith("Delta registers DbContext itself: the host's context would be a second one", StringComparison.Ordinal))
+            .Because(string.Join("\n", joiner.Report.Said()));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Beta's BetaContext stays as it is", StringComparison.Ordinal) && note.Contains("Delta registers DbContext itself", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Delta's DeltaContext stays as it is", StringComparison.Ordinal) && note.EndsWith("no other context of a service join takes reaches its database", StringComparison.Ordinal));
     }
 }

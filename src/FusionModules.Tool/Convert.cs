@@ -29,6 +29,9 @@ internal sealed class ConvertOptions
     /// <summary>--report: the report as JSON, here.</summary>
     public string? Report { get; set; }
 
+    /// <summary>The whole report in the console, not the short one.</summary>
+    public bool Details { get; set; }
+
     /// <summary>--verify-command: run in a copy with the result before it is written (dotnet test …); not exit 0, nothing is written.</summary>
     public string? VerifyCommand { get; set; }
 
@@ -545,7 +548,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         log($"Opening {Converter.FromHere(before.Input.Path)}");
         loaded ??= Load(before.Input.Path);
         var original = await loaded.OpenAsync(cancellationToken);
-        foreach (var diagnostic in loaded.Loaded.Diagnostics.Where(diagnostic => diagnostic.Kind == WorkspaceDiagnosticKind.Failure).Take(5))
+        foreach (var diagnostic in loaded.Loaded.Diagnostics.Where(diagnostic => diagnostic.Kind == WorkspaceDiagnosticKind.Failure && !LoadedSolution.IsAudit(diagnostic.Message)).Take(5))
         {
             report.Notes.Add("Workspace: " + diagnostic.Message);
         }

@@ -197,7 +197,7 @@ internal sealed partial class Joiner
 
         if (controllers > 0)
         {
-            report.Notes.Add($"{controllers.ToString(System.Globalization.CultureInfo.InvariantCulture)} controller(s) registered as services in the host — MVC's activation of internal controllers, FusionModules' fix (MOD0011): not a difference");
+            report.Steps.Add($"{controllers.ToString(System.Globalization.CultureInfo.InvariantCulture)} controller(s) registered as services in the host — MVC's activation of internal controllers, FusionModules' fix (MOD0011): not a difference");
         }
 
         return kept;
@@ -238,7 +238,7 @@ internal sealed partial class Joiner
 
         if (difference[0] == '-')
         {
-            report.Notes.Add($"endpoint {endpoint.Groups["route"].Value}: authenticated by the service's default scheme, now by the module's own ({now}) — one authentication");
+            report.Steps.Add($"endpoint {endpoint.Groups["route"].Value}: authenticated by the service's default scheme, now by the module's own ({now}) — one authentication");
         }
 
         return true;

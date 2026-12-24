@@ -33,6 +33,9 @@ internal static class TestSupport
 
     public static Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, params string[] arguments) => RunToolAsync(directory, null, arguments);
 
+    /// <summary>All join says of a run: what it did, and what the owner is to know.</summary>
+    public static List<string> Said(this JoinReport report) => [.. report.Steps, .. report.Notes];
+
     /// <summary>The tool as the tests were built with it, in <paramref name="directory"/>; every problem join prints has its place and one thing to do.</summary>
     public static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string directory, (string Name, string Value)? variable, params string[] arguments)
     {

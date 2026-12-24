@@ -149,7 +149,7 @@ internal sealed partial class Joiner
             if (added.Count > 0)
             {
                 Json.Write(hostFile, into);
-                report.Notes.Add($"{Relative(hostFile)}: {added.Count.ToString(CultureInfo.InvariantCulture)} key(s) of the modules' {name}");
+                report.Steps.Add($"{Relative(hostFile)}: {added.Count.ToString(CultureInfo.InvariantCulture)} key(s) of the modules' {name}");
             }
         }
 
@@ -432,7 +432,7 @@ internal sealed partial class Joiner
                 var line = SettingsPlace(file, leaf.Key);
                 if (target.Name is not null && PointAt(file, line, leaf.Value!, target.Url))
                 {
-                    report.Notes.Add($"{Relative(file)}:{line.ToString(CultureInfo.InvariantCulture)}: {leaf.Key} pointed by join at the host's Http2 endpoint {target.Name} ({target.Url}) — it was {leaf.Value}, an address the host serves none of: in one host the module it calls answers there");
+                    report.Steps.Add($"{Relative(file)}:{line.ToString(CultureInfo.InvariantCulture)}: {leaf.Key} pointed by join at the host's Http2 endpoint {target.Name} ({target.Url}) — it was {leaf.Value}, an address the host serves none of: in one host the module it calls answers there");
                     continue;
                 }
 
@@ -525,7 +525,7 @@ internal sealed partial class Joiner
 
         section["AllowedServiceCollisions"] = string.Join(";", listed.Concat(added));
         Json.Write(file, json);
-        report.Notes.Add($"{Relative(file)}: FusionModules:AllowedServiceCollisions allows {string.Join(", ", added)} — a package's registrations each module makes, read by it as a sequence (rule 11)");
+        report.Steps.Add($"{Relative(file)}: FusionModules:AllowedServiceCollisions allows {string.Join(", ", added)} — a package's registrations each module makes, read by it as a sequence (rule 11)");
     }
 
     /// <summary>
@@ -865,7 +865,7 @@ internal sealed partial class Joiner
         if (added.Count > 0)
         {
             Json.Write(hostSettings, target.Root);
-            report.Notes.Add($"{Relative(hostSettings)}: the modules' launch variables {string.Join(", ", added)}");
+            report.Steps.Add($"{Relative(hostSettings)}: the modules' launch variables {string.Join(", ", added)}");
         }
 
         return true;

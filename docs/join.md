@@ -40,6 +40,9 @@ nothing but list them (exit 1).
 
 `dotnet modules markers` lists all the comments that are left.
 
+The console shows what is left to you and what the host does otherwise. What `join` moved and changed,
+step by step, is in a file the last line names.
+
 ## When a difference is intended
 
 A comment comes back for as long as its reason is there. If the difference is what you want, record
@@ -65,6 +68,7 @@ Commit `Properties/modules-before-join.json` in the host too: later runs compare
 | `--setting <key>=<value>` | Choose the value of a setting on which the services disagree |
 | `--keep-contexts` | Leave every `DbContext` as it is |
 | `--accept [join-<kind>]`, `--subject <glob>`, `--why <text>` | Record a difference as intended |
+| `--details` | Print the whole report; without it, the console gets a short one and names the file with the rest |
 | `--report <file>` | Write the report as JSON |
 
 ## Known limits

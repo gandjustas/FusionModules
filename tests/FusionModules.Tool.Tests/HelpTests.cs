@@ -62,13 +62,13 @@ public class HelpTests
     }
 
     [Test]
-    [Arguments(1, "Unknown command 'nope'.", "nope")]
-    [Arguments(1, "markers does not take --jsno.", "markers", "--jsno")]
+    [Arguments(4, "Unknown command 'nope'.", "nope")]
+    [Arguments(4, "markers does not take --jsno.", "markers", "--jsno")]
     [Arguments(4, "convert does not take -o:", "convert", "App.slnx", "-o", "x.json")]
     [Arguments(4, "Option '--host' is required.", "join", "App.slnx")]
     [Arguments(4, "--label is not check's.", "check", "--label", "x")]
     [Arguments(4, "--detail expects folders, files or types, not 'lines'.", "evaluate", "App.slnx", "--detail", "lines")]
-    [Arguments(1, "topology does not take --modles.", "topology", "App.slnx", "--modules", "--modles")]
+    [Arguments(4, "topology does not take --modles.", "topology", "App.slnx", "--modules", "--modles")]
     public async Task AWrongCommandLine_IsALine_AndTheCommandsExitCode(int exit, string message, params string[] arguments)
     {
         var (exitCode, output, error) = await RunAsync(arguments);

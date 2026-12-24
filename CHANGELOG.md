@@ -11,6 +11,21 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Changed
+
+- convert, join: the console gets a short report: what is left to you, what will differ in one host, what
+  was verified. The whole report goes to a file the last line names; `--details` prints it as before.
+- `inventory`, `topology`, `compare`, `markers`: a wrong command line or input is exit code 4, as of every
+  other command; it was 1.
+- join: in the JSON of `--report`, what join did is in `steps`; `notes` keeps what you are to know.
+- [Feature maturity](docs/compatibility.md#feature-maturity): which commands are stable from 1.0, and what
+  exactly is kept.
+
+### Fixed
+
+- convert: a package with a known vulnerability is no longer reported as a project that failed to load.
+- join: the line of the host's `Program.cs` a note names is the one it has there; it could be past the file's end.
+
 ## 0.18.0 — 2026-12-24
 
 ### Added

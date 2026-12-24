@@ -221,7 +221,7 @@ public class ConvertEndToEndTests
         using var fixture = TwoServicesSharingCode();
         var workDirectory = WorkDirectory("convert-shared");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).Contains("Before join,").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(1);
@@ -288,7 +288,7 @@ public class ConvertEndToEndTests
         using var fixture = TwoServicesNamingEndpoints();
         var workDirectory = WorkDirectory("convert-names");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).Contains("collides endpoint name GetItem").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
 
@@ -321,7 +321,7 @@ public class ConvertEndToEndTests
         var workDirectory = WorkDirectory("convert-fault");
         var report = Path.Combine(fixture.Root, "convert.json");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, (Joiner.FaultVariable, "convert"), "convert", "Fx.slnx", "--no-docker", "-q", "--work-dir", workDirectory, "--report", report);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, (Joiner.FaultVariable, "convert"), "convert", "Fx.slnx", "--details", "--no-docker", "-q", "--work-dir", workDirectory, "--report", report);
 
         await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("Not converted").And.Contains("internal: InvalidOperationException: a fault at 'convert'");
@@ -337,7 +337,7 @@ public class ConvertEndToEndTests
         using var fixture = OneService("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
         var workDirectory = WorkDirectory("convert-empty");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).Contains("Alpha: converted — nothing of the program's is the service's own to move, with the solution in view: an empty module made, for join to take").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(0);
@@ -346,7 +346,7 @@ public class ConvertEndToEndTests
         await Assert.That(output).Contains("Every host composes what it did before");
 
         // Again: a module now, nothing to make.
-        var again = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var again = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output);
         await Assert.That(again.Output).Contains("(nothing written)");
         await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).IsEqualTo(module);
@@ -375,7 +375,7 @@ public class ConvertEndToEndTests
             """, StringComparison.Ordinal));
         var workDirectory = WorkDirectory("convert-hidden");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).DoesNotContain("does not compile once converted").Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(0).Because(output);
@@ -394,7 +394,7 @@ public class ConvertEndToEndTests
         await File.WriteAllTextAsync(fixture["Fx.slnx"], Fixture.Solution("Alpha/Alpha.csproj", "Gate/Gate.csproj"));
         var workDirectory = WorkDirectory("convert-gate");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output.Length > 0 ? output : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("Alpha: converted").And.Contains("Every host composes what it did before").And.DoesNotContain("Before join");
@@ -410,7 +410,7 @@ public class ConvertEndToEndTests
         var workDirectory = WorkDirectory("convert-broken");
         var files = Sources(fixture.Root);
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(output).Contains("Not converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
         await Assert.That(exitCode).IsEqualTo(2);
@@ -426,7 +426,7 @@ public class ConvertEndToEndTests
         var workDirectory = WorkDirectory("convert");
         var reportPath = fixture["report.json"];
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportPath);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportPath);
 
         // Each program a module of its own project; the registration and the mapping moved.
         await Assert.That(output).Contains("Alpha: converted").And.Contains("Beta: converted").Because(output.Length > 0 ? "" : error[..Math.Min(error.Length, 3000)]);
@@ -506,7 +506,7 @@ public class ConvertEndToEndTests
         // Run again over its own result: nothing to write, the same exit code, the same markers, the
         // same lines — what the first run said of modules and programs is what the code it wrote says.
         var files = Sources(fixture.Root);
-        var (againCode, againOutput, _) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", fixture["report-again.json"]);
+        var (againCode, againOutput, _) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--verify", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", fixture["report-again.json"]);
         await Assert.That(againOutput).Contains("(nothing written)");
         await Assert.That(againCode).IsEqualTo(exitCode);
         await Assert.That(Sources(fixture.Root)).IsEqualTo(files);
@@ -525,7 +525,7 @@ public class ConvertEndToEndTests
         // A marker whose reason is gone, taken out: that run wrote something, and says so.
         var beta = fixture["Beta/Program.cs"];
         await File.WriteAllTextAsync(beta, "// MODULE-JOIN(service-collision): Shared.IGone: a reason that is gone.\n// Then delete this comment.\n" + await File.ReadAllTextAsync(beta));
-        var (_, staleOutput, _) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (_, staleOutput, _) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(staleOutput).DoesNotContain("(nothing written)");
         await Assert.That(Sources(fixture.Root)).IsEqualTo(files);
     }

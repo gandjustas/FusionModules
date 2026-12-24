@@ -91,7 +91,7 @@ internal static class CommandLine
         {
             Details = """
                 Compares each host's endpoints, registrations, hosted services, DbContexts with their models, and errors.
-                Exit code 0 the same, 2 different.
+                Exit code 0 the same, 2 different; 4 the command line or an inventory is wrong.
                 """,
         }.With(before, after).With(merged).Reads(result =>
             result.GetValue(merged) is { Length: > 0 } names
@@ -124,7 +124,7 @@ internal static class CommandLine
                 : null,
             Details = """
                 Without --modules: what one host composing these hosts' services would report — what fails startup, what
-                fails requests, what to reconcile — before anyone builds it. Exit code 2 when it would fail startup.
+                fails requests, what to reconcile — before anyone builds it. Exit code 2 when it would fail startup, 4 when the command line or the solution is wrong.
                 With --modules: reads the source as evaluate does; the options of the inventory and the analysis are for
                 it. Exit code 2 when the set lacks something.
                 """,
@@ -172,7 +172,7 @@ internal static class CommandLine
         var path = PathArgument();
         var before = Text("--before", "The inventory of the solution as it is, taken earlier; else taken now.", "file");
         var verify = Flag("--verify", "Accepted: convert always compiles, probes and compares.");
-        var (dryRun, keepContexts, report, verifyCommand) = Writing("Leave the services' DbContexts as they are (no MOD0016).");
+        var (dryRun, keepContexts, report, details, verifyCommand) = Writing("Leave the services' DbContexts as they are (no MOD0016).");
         var shared = new InventoryArguments();
         return shared.AddTo(new Command<ConvertOptions>("convert", "Makes every service of the solution a module of its own project.")
         {
@@ -181,8 +181,8 @@ internal static class CommandLine
                 MOD0015's fix on each program and MOD0016's on each project, with the whole solution in view, and convert's
                 own edits, held in memory: the hosts built in place and probed, the changed projects compiled in this
                 process, each changed host probed again and compared with what it composed before. The files are written
-                only when every step held. Prints, per service, what moved, what was edited, and every statement the
-                program keeps with the reason it stays; then what was verified (✓), what was not (?), and the guarantee.
+                only when every step held. Prints what is left to do, what was verified (✓) and what was not (?); with --details,
+                per service, also what moved, what was edited, and every statement the program keeps with the reason.
 
                 A collision of the services that stops one host's start, and that convert cannot settle itself, is a
                 MODULE-JOIN comment above the statement it concerns. What would behave otherwise without stopping the start
@@ -192,7 +192,7 @@ internal static class CommandLine
                 2 not converted, nothing written: a service did not build, the conversion does not compile, or a host
                 composes something else; 4 the command line or its input is wrong. See docs/convert.md.
                 """,
-        }.With(path).With(before, verify, dryRun, keepContexts, report, verifyCommand).Reads(result => new ConvertOptions
+        }.With(path).With(before, verify, dryRun, keepContexts, report, details, verifyCommand).Reads(result => new ConvertOptions
         {
             Inventory = shared.Read(result, path),
             Before = result.GetValue(before),
@@ -200,6 +200,7 @@ internal static class CommandLine
             DryRun = result.GetValue(dryRun),
             KeepContexts = result.GetValue(keepContexts),
             Report = result.GetValue(report),
+            Details = result.GetValue(details),
             VerifyCommand = result.GetValue(verifyCommand),
         }));
     }
@@ -223,7 +224,7 @@ internal static class CommandLine
         };
         var subject = Text("--subject", "With --accept: only the markers about what matches, as the report names it: --subject \"*IBasketService*\".", "glob");
         var why = Text("--why", "With --accept, required: why, kept with each decision.", "text");
-        var (dryRun, keepContexts, report, verifyCommand) = Writing(
+        var (dryRun, keepContexts, report, details, verifyCommand) = Writing(
             "Leave the services' DbContexts as they are, each with its module (no MOD0016, no merge). Without it, convert takes them apart and join merges those of one database it can prove are one.");
         var shared = new InventoryArguments();
         return shared.AddTo(new Command<JoinOptions>("join", "Joins the services of a solution, each a module, in one host.")
@@ -246,7 +247,7 @@ internal static class CommandLine
                 two values, a program cannot move, the joined solution does not build or its host does not start; 4 the
                 command line or its input is wrong. See docs/join.md.
                 """,
-        }.With(path).With(host, settings, accept, subject, why, dryRun, keepContexts, report, verifyCommand).Reads(result =>
+        }.With(path).With(host, settings, accept, subject, why, dryRun, keepContexts, report, details, verifyCommand).Reads(result =>
         {
             // --accept's kind is optional: what follows it and is no kind of join's is the path.
             var kind = result.GetValue(accept);
@@ -264,6 +265,7 @@ internal static class CommandLine
                 DryRun = result.GetValue(dryRun),
                 KeepContexts = result.GetValue(keepContexts),
                 Report = result.GetValue(report),
+                Details = result.GetValue(details),
                 VerifyCommand = result.GetValue(verifyCommand),
                 Accept = result.GetResult(accept) is not null,
                 AcceptKind = kind,
@@ -647,10 +649,11 @@ internal static class CommandLine
     }
 
     /// <summary>What convert and join have alike: whether and how they write.</summary>
-    private static (Option<bool> DryRun, Option<bool> KeepContexts, Option<string?> Report, Option<string?> VerifyCommand) Writing(string keepContexts) =>
+    private static (Option<bool> DryRun, Option<bool> KeepContexts, Option<string?> Report, Option<bool> Details, Option<string?> VerifyCommand) Writing(string keepContexts) =>
         (Flag("--dry-run", "Everything but the writing."),
          Flag("--keep-contexts", keepContexts),
          Text("--report", "The report as JSON too.", "file"),
+         Flag("--details", "Print the whole report: every file, every statement and why it stays. Without it, that goes to a file the report names."),
          Text("--verify-command", "Run this command (dotnet test …) in a copy of the solution with the result, before writing it; not exit 0, nothing is written (exit 2).", "cmd"));
 
     /// <summary>The inventory's options convert and join would only ignore: their inventory is their own.</summary>

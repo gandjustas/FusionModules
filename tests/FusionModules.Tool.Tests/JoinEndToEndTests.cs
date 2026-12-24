@@ -63,7 +63,7 @@ public class JoinEndToEndTests
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("Joined 2 modules in Host/Host.csproj");
@@ -78,7 +78,7 @@ public class JoinEndToEndTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Host/Host.csproj"])).DoesNotContain("StaticWebAssetsEnabled");
         await CommitAsync(fixture.Root, "joined");
 
-        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output + again.Error[..Math.Min(again.Error.Length, 3000)]);
         await Assert.That(again.Output).Contains("(nothing written)");
@@ -94,7 +94,7 @@ public class JoinEndToEndTests
             ".RequireAuthorization(policy => policy.AddAuthenticationSchemes(\"Cookies\").RequireAuthenticatedUser())", StringComparison.Ordinal));
         await CommitAsync(fixture.Root, "the endpoint's policy object");
 
-        var policy = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
+        var policy = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
 
         await Assert.That(policy.ExitCode).IsEqualTo(0).Because(policy.Output + policy.Error[..Math.Min(policy.Error.Length, 3000)]);
         await Assert.That(policy.Output).DoesNotContain("join-endpoint");
@@ -122,7 +122,7 @@ public class JoinEndToEndTests
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Beta", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Beta", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).DoesNotContain("which no service composed");
@@ -131,7 +131,7 @@ public class JoinEndToEndTests
         await CommitAsync(fixture.Root, "joined");
 
         // Again: the host is compared with what it composed before join, not with itself joined.
-        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Beta", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Beta", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output);
         await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEqualTo(string.Empty);
     }
@@ -146,7 +146,7 @@ public class JoinEndToEndTests
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, ("FUSION_MODULES_JOIN_TEST_FAULT", "verify"), "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, ("FUSION_MODULES_JOIN_TEST_FAULT", "verify"), "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("join internal: InvalidOperationException: a fault at 'verify'");
@@ -171,7 +171,7 @@ public class JoinEndToEndTests
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("join-publish"));
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("join-publish"));
 
         await Assert.That(exitCode).IsEqualTo(2).Because(output + error);
         await Assert.That(output + error).Contains("join publish: dotnet publish of the joined host: NETSDK1152").And.Contains("CopyToPublishDirectory");
@@ -185,7 +185,7 @@ public class JoinEndToEndTests
         using var fixture = TwoServices();
         fixture.Write("Directory.Build.targets", "<Project>\n  <Target Name=\"NotHere\" BeforeTargets=\"PrepareForPublish\">\n    <Error Code=\"SHOP001\" Text=\"published by the build server only\" />\n  </Target>\n</Project>\n");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("join-publish-before"));
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("join-publish-before"));
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error);
         await Assert.That(output + error).Contains("Host/Host.csproj: not published here, and nor was Alpha/Alpha.csproj before join").And.Contains("SHOP001").And.Contains("? publishing");
@@ -249,7 +249,7 @@ public class JoinEndToEndTests
         var workDirectory = WorkDirectory("join-static");
         var reportFile = Path.Combine(workDirectory, "join.json");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportFile);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory, "--report", reportFile);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output + error).Contains("✓ publishing");
@@ -328,7 +328,7 @@ public class JoinEndToEndTests
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(1).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("join-registration");
@@ -341,13 +341,13 @@ public class JoinEndToEndTests
         await CommitAsync(fixture.Root, "joined, a marker");
 
         // convert over the joined solution leaves join's marker alone.
-        await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Contains("MODULE-JOIN(join-registration)");
         await GitAsync(fixture.Root, "checkout", "--", ".");
 
         // The cause fixed — the registration unconditional —, the marker goes, and join is 0.
         await File.WriteAllTextAsync(fixture["Alpha/Module.cs"], (await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Replace("if (builder.Environment.ApplicationName == \"Alpha\")", "if (builder.Environment.ApplicationName.Length > 0)", StringComparison.Ordinal));
-        var fixedRun = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var fixedRun = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(fixedRun.ExitCode).IsEqualTo(0).Because(fixedRun.Output);
         await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).DoesNotContain("MODULE-JOIN");
     }
@@ -390,7 +390,7 @@ public class JoinEndToEndTests
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(1).Because(output + error[..Math.Min(error.Length, 3000)]);
         var first = (await RunToolAsync(fixture.Root, "markers", "--json")).Output;
@@ -422,7 +422,7 @@ public class JoinEndToEndTests
 
         await CommitAsync(fixture.Root, "joined, a marker");
 
-        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(again.ExitCode).IsEqualTo(1).Because(again.Output + again.Error[..Math.Min(again.Error.Length, 3000)]);
         await Assert.That(again.Output).Contains("(nothing written)").Because(await GitAsync(fixture.Root, "diff"));
@@ -458,12 +458,12 @@ public class JoinEndToEndTests
         var workDirectory = WorkDirectory("join-module-order");
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
-        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output);
         await CommitAsync(fixture.Root, "converted");
 
         // The host does not compile AlphaOptions: its Do names AddIdentity, which join moves into the module, ahead of it.
-        var first = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var first = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(first.ExitCode).IsEqualTo(2).Because(first.Output);
         await Assert.That(first.Output).Contains("Do: Move the statements at Alpha/Program.cs:4 — join moves it there too — and at Alpha/Program.cs:5 and the statements that read 'alpha' (at Alpha/Program.cs:6)");
         await Assert.That(first.Output).Contains(", in the program's order, out of the service's program; then run join again.");
@@ -481,7 +481,7 @@ public class JoinEndToEndTests
         await File.WriteAllTextAsync(fixture["Alpha/Module.cs"], module.Insert(close, "\n        " + moved.Replace("\n", "\n        ", StringComparison.Ordinal) + "\n"));
         await CommitAsync(fixture.Root, "the scheme in the module");
 
-        var second = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var second = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(second.ExitCode).IsEqualTo(2).Because(second.Output);
         await Assert.That(second.Output).Contains("Alpha/Program.cs(4,1): join program: join writes the statement at Alpha/Program.cs:4 into Module.ConfigureServices").Because(second.Output);
@@ -496,7 +496,7 @@ public class JoinEndToEndTests
         await File.WriteAllTextAsync(fixture["Alpha/Module.cs"], module.Replace("        var alpha", "        " + Identity + "\n        var alpha", StringComparison.Ordinal));
         await CommitAsync(fixture.Root, "AddIdentity ahead");
 
-        var third = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var third = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(third.ExitCode).IsEqualTo(0).Because(third.Output + third.Error[..Math.Min(third.Error.Length, 3000)]);
         var written = await File.ReadAllTextAsync(fixture["Alpha/Module.cs"]);
@@ -543,7 +543,7 @@ public class JoinEndToEndTests
         var workDirectory = WorkDirectory("join-collision");
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
-        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var converted = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
         await Assert.That(converted.ExitCode).IsEqualTo(0).Because(converted.Output);
         await CommitAsync(fixture.Root, "converted");
 
@@ -566,7 +566,7 @@ public class JoinEndToEndTests
         await File.WriteAllTextAsync(fixture["Beta/appsettings.json"], "{\n  \"Site\": { \"Title\": \"Beta\" }\n}\n");
         await CommitAsync(fixture.Root, "the registrations in the modules");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("join settings: Site:Title is 'Alpha' here").And.Contains("'Beta' in Beta/appsettings.json:2 (Beta)").And.Contains("Make each module read the value of Site:Title it needs").And.Contains("the copy is built and probed all the same");
@@ -622,7 +622,7 @@ public class JoinEndToEndTests
         File.Copy(LibraryAssembly("FusionModules.Testing"), fixture["lib/FusionModules.Testing.dll"]);
         var workDirectory = WorkDirectory("join-tests");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
         var tests = await File.ReadAllTextAsync(fixture["Tests/AlphaTests.cs"]);
@@ -643,7 +643,7 @@ public class JoinEndToEndTests
             ("src/Rolled/bin/Debug/net10.0/Rolled.dll", ""),
             ("src/Rolled/obj/project.assets.json", "{}"));
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "src/Fx.slnx", "--host", "src/ModulesHost", "--keep-contexts");
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "src/Fx.slnx", "--details", "--host", "src/ModulesHost", "--keep-contexts");
 
         await Assert.That(exitCode).IsEqualTo(4).Because(output + error);
         await Assert.That(output + error).Contains("ModulesHost holds files and no project");
@@ -652,7 +652,7 @@ public class JoinEndToEndTests
         await Assert.That(output).Contains("src/ModulesHost(1,1): join input:");
 
         // A folder of a build's bin and obj only — a join rolled back — is an empty one.
-        var (_, rolled, rolledError) = await RunToolAsync(fixture.Root, "join", "src/Fx.slnx", "--host", "src/Rolled", "--keep-contexts");
+        var (_, rolled, rolledError) = await RunToolAsync(fixture.Root, "join", "src/Fx.slnx", "--details", "--host", "src/Rolled", "--keep-contexts");
         await Assert.That(rolled + rolledError).DoesNotContain("holds files and no project");
 
         // Nor one of the host's settings written ahead of it — appsettings.json, Properties/launchSettings.json —:
@@ -660,7 +660,7 @@ public class JoinEndToEndTests
         Directory.CreateDirectory(fixture["src/Ahead/Properties"]);
         await File.WriteAllTextAsync(fixture["src/Ahead/appsettings.json"], "{}\n");
         await File.WriteAllTextAsync(fixture["src/Ahead/Properties/launchSettings.json"], "{}\n");
-        var (_, ahead, aheadError) = await RunToolAsync(fixture.Root, "join", "src/Fx.slnx", "--host", "src/Ahead", "--keep-contexts");
+        var (_, ahead, aheadError) = await RunToolAsync(fixture.Root, "join", "src/Fx.slnx", "--details", "--host", "src/Ahead", "--keep-contexts");
         await Assert.That(ahead + aheadError).DoesNotContain("holds files and no project");
     }
 
@@ -682,7 +682,7 @@ public class JoinEndToEndTests
         fixture.Write("Gate/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
         var workDirectory = WorkDirectory("join-scope");
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Gate/Gate.csproj", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Gate/Gate.csproj", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("Fx.slnx: Gate/Gate.csproj added — the host was not in the solution");
@@ -709,7 +709,7 @@ public class JoinEndToEndTests
         ClearScopes(workDirectory);
         var before = Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories).Length;
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("eShop.ServiceDefaults/OpenApi.Extensions.cs(5,13): join build:");
@@ -735,7 +735,7 @@ public class JoinEndToEndTests
         var workDirectory = WorkDirectory("join-again");
         ClearScopes(workDirectory);
 
-        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
 
         await Assert.That(exitCode).IsEqualTo(2).Because(output + error[..Math.Min(error.Length, 3000)]);
         await Assert.That(output).Contains("Alpha.ContractTests/Alpha.ContractTests.csproj(1,1): join build: Alpha.ContractTests.csproj: join left it out of the build after it failed, and the build built it again and failed as before (CS0246");
@@ -743,7 +743,7 @@ public class JoinEndToEndTests
         await Assert.That(Scopes(workDirectory)).IsLessThanOrEqualTo(2);
 
         // The bound itself: the builds again are no more than the solution's projects; here, one, by the test's variable.
-        var (limited, limitedOutput, limitedError) = await RunToolAsync(fixture.Root, (Joiner.BuildPassesVariable, "1"), "join", "Fx.slnx", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
+        var (limited, limitedOutput, limitedError) = await RunToolAsync(fixture.Root, (Joiner.BuildPassesVariable, "1"), "join", "Fx.slnx", "--details", "--host", "Host", "--keep-contexts", "--no-docker", "--work-dir", workDirectory);
         await Assert.That(limited).IsEqualTo(2).Because(limitedOutput + limitedError[..Math.Min(limitedError.Length, 3000)]);
         await Assert.That(limitedOutput).Contains("Fx.slnx(1,1): join build: the build failed 1 times").And.Contains("the last failed in Alpha.ContractTests/Alpha.ContractTests.csproj");
         await Assert.That(Directory.Exists(fixture["Host"])).IsFalse();

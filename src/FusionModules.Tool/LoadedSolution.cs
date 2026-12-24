@@ -38,6 +38,13 @@ internal sealed class LoadedSolution(string path, Workspace workspace) : IDispos
     }
 
     /// <summary>A workspace of the build's properties: its intermediate files, generated ones included, are what a project is compiled from.</summary>
+    /// <summary>
+    /// NuGet's audit of a package (NU1901–NU1904), a warning of the restore: MSBuildWorkspace reports it as a project that
+    /// failed to load ("Msbuild failed when processing the file …"), and nothing failed.
+    /// </summary>
+    internal static bool IsAudit(string message) =>
+        message.Contains(" has a known ", StringComparison.Ordinal) && message.Contains(" severity vulnerability", StringComparison.Ordinal);
+
     internal static MSBuildWorkspace Create(Workspace workspace) => MSBuildWorkspace.Create(workspace.GlobalProperties
         .Select(property => property.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1], StringComparer.OrdinalIgnoreCase));
 }

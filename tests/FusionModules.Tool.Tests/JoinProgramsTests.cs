@@ -86,7 +86,7 @@ public class JoinProgramsTests
         await Assert.That(held).IsTrue();
         await Assert.That(text).DoesNotContain("AddBasicServiceDefaults");
         await Assert.That(text).Contains("builder.Services.AddProblemDetails();");
-        await Assert.That(report.Notes).Contains(note => note.EndsWith("AddBasicServiceDefaults — the host's AddServiceDefaults calls it already", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.EndsWith("AddBasicServiceDefaults — the host's AddServiceDefaults calls it already", StringComparison.Ordinal));
     }
 
     [Test]
@@ -309,8 +309,8 @@ public class JoinProgramsTests
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"var withApiVersioning\w* = ")).IsEqualTo(1).Because(text);
         await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"AddDefaultOpenApi\(withApiVersioning\)")).IsEqualTo(1).Because(text);
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Ordering.API/Program.cs:4: 'withApiVersioning' is declared as at Catalog.API/Program.cs:4, the same value — one local in the host", StringComparison.Ordinal))
-            .Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering.API/Program.cs:4: 'withApiVersioning' is declared as at Catalog.API/Program.cs:4, the same value — one local in the host", StringComparison.Ordinal))
+            .Because(string.Join("\n", report.Said()));
     }
 
     [Test]
@@ -362,7 +362,7 @@ public class JoinProgramsTests
         await Assert.That(At("app.UseModuleRouting(authentication: false, authorization: false, antiforgery: false);")).IsGreaterThan(0)
             .And.IsLessThan(At("app.UseSerilogRequestLogging();")).Because(text);
         await Assert.That(At("app.UseSerilogRequestLogging();")).IsLessThan(At("app.UseAuthentication();")).Because(text);
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Identity/Program.cs:7: into a new override of ConfigureRouting in Module, Identity/Module.cs", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Identity/Program.cs:7: into a new override of ConfigureRouting in Module, Identity/Module.cs", StringComparison.Ordinal));
     }
 
     [Test]
@@ -435,7 +435,7 @@ public class JoinProgramsTests
             else
             {
                 await Assert.That(text).Contains("app.UseModuleRouting();").And.DoesNotContain("app.UseAuthentication();").Because(text);
-                await Assert.That(report.Notes).Contains(note => note.Contains("stood between routing and authentication in its program; the host's own UseModuleRouting() authenticates before it", StringComparison.Ordinal));
+                await Assert.That(report.Said()).Contains(note => note.Contains("stood between routing and authentication in its program; the host's own UseModuleRouting() authenticates before it", StringComparison.Ordinal));
             }
         }
 
@@ -504,8 +504,8 @@ public class JoinProgramsTests
         {
             using var first = new Fixture(("Host/Program.cs", Host), ("Admin/Program.cs", Admin), ("Auth/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseRequestLocalization();\napp.UseRouting();\napp.MapGet(\"/auth\", () => 4);\napp.Run();\n"), ("Plain/Program.cs", Plain));
             var (_, _, report) = Run(first, joiner => joiner.Programs(first["Host/Host.csproj"], [.. modules.Select(Module)]));
-            await Assert.That(report.Notes).Contains(note => note.StartsWith("Auth/Program.cs:4: UseRequestLocalization stood before UseRouting in Auth's program, after the authentication WebApplication adds first there", StringComparison.Ordinal))
-                .Because(string.Join("\n", report.Notes));
+            await Assert.That(report.Said()).Contains(note => note.StartsWith("Auth/Program.cs:4: UseRequestLocalization stood before UseRouting in Auth's program, after the authentication WebApplication adds first there", StringComparison.Ordinal))
+                .Because(string.Join("\n", report.Said()));
         }
     }
 
@@ -1034,7 +1034,7 @@ public class JoinProgramsTests
             await Assert.That(problems).All(problem => problem.Message.Contains($"whose body {why}", StringComparison.Ordinal));
             await Assert.That(problems.Select(problem => problem.Do).Distinct(StringComparer.Ordinal)).IsEquivalentTo(["Make this program write its builder as CreateBuilder makes it, in place of the call; then run join again."]);
             await Assert.That(report.Problems.Where(problem => problem.Code == "own-call")).IsEmpty();
-            await Assert.That(report.Notes).All(note => !note.Contains("is the process's", StringComparison.Ordinal));
+            await Assert.That(report.Said()).All(note => !note.Contains("is the process's", StringComparison.Ordinal));
             await Assert.That(overlay.Text(fixture["Host/Program.cs"]) ?? HostProgram).IsEqualTo(HostProgram).Because("nothing of the builder's body is written");
         }
     }
@@ -1094,8 +1094,8 @@ public class JoinProgramsTests
         ]).Because("Shared.IClock is two modules' already: convert's marker, not join's");
         await Assert.That(problems[0].Message).Contains("by what its program calls — join puts the program's statements into the host's program and its module —").And.Contains("order-api: Order.Infrastructure.DispatchDomainEventsInterceptor");
         await Assert.That(problems[0].Do).Contains("resolve its own").And.DoesNotContain("run convert");
-        await Assert.That(joiner.Report.Notes).Contains("Carter.ICarterModule: registered by AddCarter(), which join makes once in the host's program for every module — one sequence of every module's, no collision");
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("FluentValidation.IValidator: registered by AddCarter()", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains("Carter.ICarterModule: registered by AddCarter(), which join makes once in the host's program for every module — one sequence of every module's, no collision");
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("FluentValidation.IValidator: registered by AddCarter()", StringComparison.Ordinal));
 
         // Allowed in the services' settings: the startup check would let it pass, and so does join.
         inventory.Item1.Configuration = new(StringComparer.Ordinal) { ["Inventory/Inventory.Api/appsettings.json"] = new(StringComparer.Ordinal) { ["FusionModules:AllowedServiceCollisions"] = "ISaveChangesInterceptor" } };
@@ -1107,7 +1107,7 @@ public class JoinProgramsTests
         var basket = (new HostInfo { Service = "basket-api", Project = "Basket/Basket.Api/Basket.Api.csproj", Runtime = new ProbeOutput { Status = "failed" } }, new ProjectInfo { Path = "Basket/Basket.Api/Basket.Api.csproj", Name = "Basket.Api" });
         var unread = Joiner.Over(fixture.Root);
         unread.ProgramCollisions([inventory, basket], after, fixture["Host/Host.csproj"]);
-        await Assert.That(unread.Report.Notes).Contains(note => note.StartsWith("basket-api: not probed after convert (failed)", StringComparison.Ordinal));
+        await Assert.That(unread.Report.Said()).Contains(note => note.StartsWith("basket-api: not probed after convert (failed)", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1196,7 +1196,7 @@ public class JoinProgramsTests
         // With the program's usings (simple-store's AddMassTransit came without `using MassTransit;`).
         await Assert.That(identity).StartsWith("using FusionModules;\nusing Microsoft.AspNetCore.Identity;\n\nnamespace Identity;");
         await Assert.That(host).Contains("new Ordering.Signing(jwtKey)").Because("a local of the program's: the host's, as before");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Ordering/Program.cs:3: into Module.ConfigureServices in Ordering/Module.cs:7", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering/Program.cs:3: into Module.ConfigureServices in Ordering/Module.cs:7", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1221,7 +1221,7 @@ public class JoinProgramsTests
         await Assert.That(joiner.LeftOut.Any(card => card.Kind.EndsWith("twice", StringComparison.Ordinal))).IsFalse();
         var method = overlay.Text(fixture["Ordering/DependencyInjection.cs"])!;
         await Assert.That(method).DoesNotContain("AddCarter").And.Contains("        services.AddExceptionHandler<CustomExceptionHandler>();\n").And.Contains("return services;");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:7: AddCarter() taken out of AddApiServices, which Ordering's module calls — the host's program calls it once for every module (builder.Services.AddCarter();)", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:7: AddCarter() taken out of AddApiServices, which Ordering's module calls — the host's program calls it once for every module (builder.Services.AddCarter();)", StringComparison.Ordinal));
         // AddHealthChecks() heads Ordering's chain of its own SQL Server check: taking it out takes the check
         // out too, and the host's AddHealthChecks() is TryAdd — no marker (run-aspnetcore D9).
         await Assert.That(joiner.LeftOut.Any(card => card.Title.StartsWith("AddHealthChecks()", StringComparison.Ordinal))).IsFalse();
@@ -1261,7 +1261,7 @@ public class JoinProgramsTests
         var method = overlay.Text(fixture["Ordering/DependencyInjection.cs"])!;
         await Assert.That(method).DoesNotContain("AddCarter").And.Contains("        services.AddExceptionHandler<CustomExceptionHandler>();\n");
         await Assert.That(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(method).GetDiagnostics().Any()).IsFalse().Because(method);
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:7: AddCarter() taken out of AddApiServices, which Ordering's module calls", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:7: AddCarter() taken out of AddApiServices, which Ordering's module calls", StringComparison.Ordinal));
         var twice = joiner.LeftOut.Single(card => card.Kind.EndsWith("twice", StringComparison.Ordinal));
         await Assert.That(twice.Title).StartsWith("AddExceptionHandler<CustomExceptionHandler>() is called here and in the host's program");
         await Assert.That(twice.Places.Single().Line).IsEqualTo(8).Because("the line in the user's tree");
@@ -1292,7 +1292,7 @@ public class JoinProgramsTests
         await Assert.That(card.Title).Contains("AddSwaggerServices(configuration)").And.Contains("builder.Services.AddSwaggerServices(builder.Configuration);");
 
         // run-aspnetcore 3 (round 6, 2.5): on a run that stops, the marker is not written — its line says what to do, in that run.
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:7: AddSwaggerServices(configuration) in ", StringComparison.Ordinal) &&
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:7: AddSwaggerServices(configuration) in ", StringComparison.Ordinal) &&
                                                           note.Contains("the host's program calls it too: take AddSwaggerServices(configuration) out of", StringComparison.Ordinal));
     }
 
@@ -1325,7 +1325,7 @@ public class JoinProgramsTests
         foreach (var module in new[] { "Basket", "Catalog" })
         {
             await Assert.That(overlay.Text(fixture[$"{module}/DependencyInjection.cs"])!).DoesNotContain("AddCarter");
-            await Assert.That(report.Notes).Contains(note => note.StartsWith($"{module}/DependencyInjection.cs:9: AddCarter() taken out of AddApiServices", StringComparison.Ordinal));
+            await Assert.That(report.Said()).Contains(note => note.StartsWith($"{module}/DependencyInjection.cs:9: AddCarter() taken out of AddApiServices", StringComparison.Ordinal));
         }
 
         var twice = joiner.LeftOut.Where(card => card.Kind.EndsWith("twice", StringComparison.Ordinal)).Select(card => $"{card.Places.Single().File}:{card.Places.Single().Line}").ToList();
@@ -1378,21 +1378,21 @@ public class JoinProgramsTests
         await Assert.That(Registrations(overlay.Text(mgms["Host/Program.cs"])!)).IsEquivalentTo([
             "builder.Services.AddMinigmzServiceDefaults();", "builder.Services.AddGameHealthChecker(\"dice\");",
             "builder.Services.ConfigureMinigmzServices(builder.Configuration);", "builder.Services.AddLevelGeneratorClient();"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("the host's program keeps each service's order", StringComparison.Ordinal) && note.EndsWith(": builder.Services.AddGameHealthChecker(\"dice\"); (dice/Program.cs:3) before builder.Services.ConfigureMinigmzServices(builder.Configuration); (admin/Program.cs:3) and 1 more", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("the host's program keeps each service's order", StringComparison.Ordinal) && note.EndsWith(": builder.Services.AddGameHealthChecker(\"dice\"); (dice/Program.cs:3) before builder.Services.ConfigureMinigmzServices(builder.Configuration); (admin/Program.cs:3) and 1 more", StringComparison.Ordinal));
 
         // Programs that agree: the order they gave before, no line.
         using var agree = Of("builder.Services.AddA();\nbuilder.Services.AddB();\n", "builder.Services.AddB();\nbuilder.Services.AddC();\n");
         var (_, agreeOverlay, agreeReport) = Run(agree, joiner => joiner.Programs(agree["Host/Host.csproj"], [Module("admin"), Module("dice")]));
         await Assert.That(Registrations(agreeOverlay.Text(agree["Host/Program.cs"])!)).IsEquivalentTo(["builder.Services.AddA();", "builder.Services.AddB();", "builder.Services.AddC();"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(agreeReport.Notes).DoesNotContain(note => note.StartsWith("the host's program keeps each service's order", StringComparison.Ordinal) || note.Contains("opposite orders", StringComparison.Ordinal));
+        await Assert.That(agreeReport.Said()).DoesNotContain(note => note.StartsWith("the host's program keeps each service's order", StringComparison.Ordinal) || note.Contains("opposite orders", StringComparison.Ordinal));
 
         // Opposite orders: the first program's stands, and a line names them.
         using var opposite = Of("builder.Services.AddA();\nbuilder.Services.AddB();\n", "builder.Services.AddB();\nbuilder.Services.AddA();\n");
         var (_, oppositeOverlay, oppositeReport) = Run(opposite, joiner => joiner.Programs(opposite["Host/Host.csproj"], [Module("admin"), Module("dice")]));
         await Assert.That(Registrations(oppositeOverlay.Text(opposite["Host/Program.cs"])!)).IsEquivalentTo(["builder.Services.AddA();", "builder.Services.AddB();"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // MultiShop Д2 (round 6, 2.4): both places were one program's, the other program unnamed — now the statements and whose order is whose.
-        await Assert.That(oppositeReport.Notes).Contains(note => note.StartsWith("builder.Services.AddA(); (admin/Program.cs:2) and builder.Services.AddB(); (admin/Program.cs:3): admin's program has the first ahead, dice's the second — opposite orders; the host's program has builder.Services.AddA(); (admin/Program.cs:2) first", StringComparison.Ordinal))
-            .Because(string.Join("\n", oppositeReport.Notes));
+        await Assert.That(oppositeReport.Said()).Contains(note => note.StartsWith("builder.Services.AddA(); (admin/Program.cs:2) and builder.Services.AddB(); (admin/Program.cs:3): admin's program has the first ahead, dice's the second — opposite orders; the host's program has builder.Services.AddA(); (admin/Program.cs:2) first", StringComparison.Ordinal))
+            .Because(string.Join("\n", oppositeReport.Said()));
 
         // run-aspnetcore (round 7, 2.3): basket's MapCarter() before UseExceptionHandler(…), ordering's the other way. The
         // first program's order stands, but what handles every module's errors goes to the front: the line said MapCarter()
@@ -1402,8 +1402,8 @@ public class JoinProgramsTests
         var (_, pipelineOverlay, pipelineReport) = Run(pipeline, joiner => joiner.Programs(pipeline["Host/Host.csproj"], [Module("admin"), Module("dice")]));
         var written = pipelineOverlay.Text(pipeline["Host/Program.cs"])!;
         await Assert.That(written.IndexOf("UseExceptionHandler", StringComparison.Ordinal)).IsLessThan(written.IndexOf("MapCarter", StringComparison.Ordinal)).Because(written);
-        await Assert.That(pipelineReport.Notes).Contains(note => note.Contains("opposite orders; the host's program has app.UseExceptionHandler(options => { }); (admin/Program.cs:4) first", StringComparison.Ordinal))
-            .Because(string.Join("\n", pipelineReport.Notes));
+        await Assert.That(pipelineReport.Said()).Contains(note => note.Contains("opposite orders; the host's program has app.UseExceptionHandler(options => { }); (admin/Program.cs:4) first", StringComparison.Ordinal))
+            .Because(string.Join("\n", pipelineReport.Said()));
     }
 
     [Test]
@@ -1453,7 +1453,7 @@ public class JoinProgramsTests
         var joiner = Joiner.Over(fixture.Root);
         var (_, _, report) = Run(fixture, step => { joiner = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Job")]); });
 
-        await Assert.That(report.Notes).DoesNotContain(note => note.Contains("RegisterJobsAsync is a package's", StringComparison.Ordinal));
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("RegisterJobsAsync is a package's", StringComparison.Ordinal));
 
         // progcoder 4 (round 6, 2.7): verify's Do said "into Configure" — not how to await there, nor when it runs.
         var into = joiner.HostOrigins.Values.Single(origin => origin.Origin == "Job/Program.cs:3").Into;
@@ -1482,7 +1482,7 @@ public class JoinProgramsTests
         await Assert.That(twice).IsEmpty().Because(string.Join("\n", twice));
 
         // AddCarter(), once per host, is taken out (round 4, 2.1); the check of its own conn stays.
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:10: AddCarter() taken out of AddApiServices", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:10: AddCarter() taken out of AddApiServices", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1509,7 +1509,7 @@ public class JoinProgramsTests
         await Assert.That(overlay.Text(fixture["Host/Program.cs"])).DoesNotContain("AddApplicationServices");
         await Assert.That(overlay.Text(fixture["Basket/Module.cs"])).Contains("builder.Services.AddApplicationServices();");
         await Assert.That(overlay.Text(fixture["Catalog/Module.cs"])).Contains("builder.Services.AddApplicationServices();");
-        await Assert.That(report.Notes).Contains(note => note.Contains("AddApplicationServices is declared by more than one module's code", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.Contains("AddApplicationServices is declared by more than one module's code", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1534,7 +1534,7 @@ public class JoinProgramsTests
         await Assert.That(into).Contains("override of Configure in Module").And.DoesNotContain("The service's program");
 
         // run-aspnetcore D12: one service's middleware in the host's pipeline is every module's — a line says so.
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Basket/Program.cs:3: UseExceptionHandler is the host's pipeline now — every module's requests go through it, not Basket's only", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Basket/Program.cs:3: UseExceptionHandler is the host's pipeline now — every module's requests go through it, not Basket's only", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1552,10 +1552,10 @@ public class JoinProgramsTests
         var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Dice"), Module("Admin")]));
 
         await Assert.That(held).IsTrue();
-        await Assert.That(report.Notes).Contains("Admin/Program.cs:3: UseRouting — the host's UseModuleRouting() makes it");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Dice/Program.cs:3: UseGameDefaults runs UseRouting, UseAuthentication, UseAuthorization (in the method at Shared/GameDefaults.cs:5, Shared/GameDefaults.cs:11, Shared/GameDefaults.cs:12), which the host's UseModuleRouting() makes: in one host they run twice", StringComparison.Ordinal))
-            .Because(string.Join("\n", report.Notes));
-        await Assert.That(report.Notes.Count(note => note.Contains("which the host's UseModuleRouting() makes", StringComparison.Ordinal))).IsEqualTo(1).Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).Contains("Admin/Program.cs:3: UseRouting — the host's UseModuleRouting() makes it");
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Dice/Program.cs:3: UseGameDefaults runs UseRouting, UseAuthentication, UseAuthorization (in the method at Shared/GameDefaults.cs:5, Shared/GameDefaults.cs:11, Shared/GameDefaults.cs:12), which the host's UseModuleRouting() makes: in one host they run twice", StringComparison.Ordinal))
+            .Because(string.Join("\n", report.Said()));
+        await Assert.That(report.Said().Count(note => note.Contains("which the host's UseModuleRouting() makes", StringComparison.Ordinal))).IsEqualTo(1).Because(string.Join("\n", report.Said()));
     }
 
     [Test]
@@ -1571,10 +1571,10 @@ public class JoinProgramsTests
         var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket"), Module("Ordering")]));
 
         await Assert.That(held).IsTrue();
-        await Assert.That(report.Notes).Contains("Basket/Program.cs:3: its block maps MapOpenApi(), MapScalarApiReference() — endpoints, which the host maps now, once for every module; no module's requests go through it")
-            .Because(string.Join("\n", report.Notes));
-        await Assert.That(report.Notes).DoesNotContain(note => note.StartsWith("Basket/Program.cs:3: its block is the host's pipeline", StringComparison.Ordinal));
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Basket/Program.cs:8: its block is the host's pipeline now — every module's requests go through it", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains("Basket/Program.cs:3: its block maps MapOpenApi(), MapScalarApiReference() — endpoints, which the host maps now, once for every module; no module's requests go through it")
+            .Because(string.Join("\n", report.Said()));
+        await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("Basket/Program.cs:3: its block is the host's pipeline", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Basket/Program.cs:8: its block is the host's pipeline now — every module's requests go through it", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1760,7 +1760,7 @@ public class JoinProgramsTests
 
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(host).Contains("Webhooks__Retries").And.DoesNotContain("Identity__Url");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Webhooks/Properties/launchSettings.json:6 — points at Identity, which is a module of Host now: Identity__Url not taken", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Webhooks/Properties/launchSettings.json:6 — points at Identity, which is a module of Host now: Identity__Url not taken", StringComparison.Ordinal));
     }
 
     [Test]
@@ -1782,8 +1782,8 @@ public class JoinProgramsTests
 
         var (_, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket"), Module("Identity")]));
 
-        var line = report.Notes.SingleOrDefault(note => note.Contains("registrations make a default authentication scheme", StringComparison.Ordinal));
-        await Assert.That(line).IsNotNull().Because(string.Join("\n", report.Notes));
+        var line = report.Said().SingleOrDefault(note => note.Contains("registrations make a default authentication scheme", StringComparison.Ordinal));
+        await Assert.That(line).IsNotNull().Because(string.Join("\n", report.Said()));
         await Assert.That(line!).StartsWith("3 registrations make a default authentication scheme")
             .And.Contains("\"WebAppCookies\" at Host/Extensions.cs:5")
             .And.Contains("its service's one scheme by AddAuthentication() at Shared/Authentication.cs:5")
@@ -1820,7 +1820,7 @@ public class JoinProgramsTests
         var text = overlay.Text(fixture["Host/Program.cs"])!;
 
         await Assert.That(text).DoesNotContain("UseAntiforgery").And.Contains("app.UseModuleRouting();").And.Contains("\n\napp.UseStaticFiles();");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Host/Program.cs:5: app.UseAntiforgery() taken out", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Host/Program.cs:5: app.UseAntiforgery() taken out", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
     }
 
     [Test]
@@ -1840,7 +1840,7 @@ public class JoinProgramsTests
         Run(fixture, step => { joiner = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Ordering")]); });
 
         var card = joiner.LeftOut.SingleOrDefault(card => card.Kind == "join-default-scheme");
-        await Assert.That(card).IsNotNull().Because(string.Join("\n", joiner.Report.Notes));
+        await Assert.That(card).IsNotNull().Because(string.Join("\n", joiner.Report.Said()));
         await Assert.That(card!.Title).StartsWith("The host's default authentication scheme is WebAppCookies (Host/Extensions.cs:5), Ordering's was Bearer (Ordering/Module.cs:9)");
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Host/Extensions.cs:5", "Ordering/OrdersApi.cs:5"]);
         await Assert.That(card.Choice).StartsWith("Make Ordering's places listed below authenticate with Bearer, as in its service; then run join again.")
@@ -1882,10 +1882,10 @@ public class JoinProgramsTests
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
 
         // The host's registration counts, last: challenged with its OIDC, not with Identity's.
-        await Assert.That(report.Notes).Contains(note => note.Contains("authenticates with IdentityConstants.ApplicationScheme (DefaultAuthenticateScheme at Identity/Module.cs:9) and is challenged with OpenIdConnectDefaults.AuthenticationScheme (DefaultChallengeScheme at Host/Extensions.cs:13)", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes.Where(note => note.Contains("scheme", StringComparison.Ordinal))));
+        await Assert.That(report.Said()).Contains(note => note.Contains("authenticates with IdentityConstants.ApplicationScheme (DefaultAuthenticateScheme at Identity/Module.cs:9) and is challenged with OpenIdConnectDefaults.AuthenticationScheme (DefaultChallengeScheme at Host/Extensions.cs:13)", StringComparison.Ordinal)).Because(string.Join("\n", report.Said().Where(note => note.Contains("scheme", StringComparison.Ordinal))));
 
         var cards = joiner.LeftOut.Where(card => card.Kind == "join-default-scheme").ToList();
-        await Assert.That(cards.Select(card => card.Services.Single())).IsEquivalentTo(["Ordering", "Basket", "Host (the host's own code)"]).Because(string.Join("\n", report.Notes));
+        await Assert.That(cards.Select(card => card.Services.Single())).IsEquivalentTo(["Ordering", "Basket", "Host (the host's own code)"]).Because(string.Join("\n", report.Said()));
         foreach (var card in cards)
         {
             await Assert.That(card.Title).StartsWith("The host's default authentication scheme is Identity.Application (Identity/Module.cs:9)");
@@ -2002,7 +2002,7 @@ public class JoinProgramsTests
         joiner.HostsOwnSchemes(fixture["Host/Host.csproj"]);
 
         await Assert.That(joiner.Report.Differences).IsEquivalentTo(["- authentication scheme Bearer (Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler)"]);
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme Smart — the host's decision", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme Smart — the host's decision", StringComparison.Ordinal));
     }
 
     [Test]
@@ -2019,7 +2019,7 @@ public class JoinProgramsTests
         joiner.HostsOwnSchemes(fixture["Host/Host.csproj"]);
 
         await Assert.That(joiner.Report.Differences).IsEmpty();
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme eShop.Authenticate", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme eShop.Authenticate", StringComparison.Ordinal));
     }
 
     [Test]
@@ -2064,7 +2064,7 @@ public class JoinProgramsTests
             .. files]);
         var joiner = Joiner.Over(fixture.Root);
         joiner.ExceptionHandlers(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Shopping")]);
-        notes = joiner.Report.Notes;
+        notes = joiner.Report.Said();
         return joiner.LeftOut;
     }
 
@@ -2133,7 +2133,7 @@ public class JoinProgramsTests
         Run(fixture, step => { joiner = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Ordering"), Module("Basket")]); });
 
         await Assert.That(joiner.LeftOut).DoesNotContain(card => card.Key.Contains("GetConnectionString", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).DoesNotContain(note => note.Contains("GetConnectionString(\"Database\") in AddInfrastructure", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).DoesNotContain(note => note.Contains("GetConnectionString(\"Database\") in AddInfrastructure", StringComparison.Ordinal));
     }
 
     [Test]
@@ -2149,9 +2149,9 @@ public class JoinProgramsTests
 
         var (_, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Dice"), Module("Other")]));
 
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("the default authentication scheme is \"OtherBearer\", the last of 2 AddAuthentication calls", StringComparison.Ordinal) &&
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("the default authentication scheme is \"OtherBearer\", the last of 2 AddAuthentication calls", StringComparison.Ordinal) &&
                                                           note.Contains("JwtBearerDefaults.AuthenticationScheme at Shared/Startup.cs:11", StringComparison.Ordinal) &&
-                                                          note.Contains("with JwtBearerDefaults.AuthenticationScheme at Shared/Startup.cs:7, the other branch of one if/else", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+                                                          note.Contains("with JwtBearerDefaults.AuthenticationScheme at Shared/Startup.cs:7, the other branch of one if/else", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
     }
 
     [Test]
@@ -2261,7 +2261,7 @@ public class JoinProgramsTests
         var consumer = joiner.LeftOut.Single(card => card.Kind == "join-consumer-endpoint");
         await Assert.That(Shown(consumer)).IsEqualTo("join-consumer-endpoint|OrderCreatedConsumer Ordering/OrderCreatedConsumer.cs:1, Basket/Consumers/OrderCreatedConsumer.cs:3");
         await Assert.That(consumer.Choice).IsEqualTo("Give each module's OrderCreatedConsumer an endpoint name of its own; then run join again.");
-        await Assert.That(report.Notes).DoesNotContain(note => note.StartsWith("the consumer OrderCreatedConsumer", StringComparison.Ordinal));
+        await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("the consumer OrderCreatedConsumer", StringComparison.Ordinal));
 
         // The same tree again: the same marker.
         var again = Joiner.Over(fixture.Root);
@@ -2274,11 +2274,11 @@ public class JoinProgramsTests
         Run(fixture, step => { done = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Ordering"), Module("Basket")]); });
         await Assert.That(done.LeftOut).DoesNotContain(card => card.Kind == "join-consumer-endpoint");
 
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("the typed gRPC client DiscountClient is added by Ordering at Ordering/Clients.cs:4 and Basket at Basket/Clients.cs:4 — AddGrpcClient<T> adds T with TryAddTransient", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("the typed gRPC client DiscountClient is added by Ordering at Ordering/Clients.cs:4 and Basket at Basket/Clients.cs:4 — AddGrpcClient<T> adds T with TryAddTransient", StringComparison.Ordinal));
         // At the line of the program as written (ms-sample: :70 for the call at :64, the fixes having changed it after).
         var written = overlay.Text(fixture["Host/Program.cs"])!.Split('\n');
         var at = Array.FindIndex(written, line => line.Contains("UseHttpsRedirection(", StringComparison.Ordinal)) + 1;
-        await Assert.That(report.Notes).Contains(note => note.StartsWith($"Host/Program.cs:{at}: UseHttpsRedirection, and the host serves no https address", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith($"Host/Program.cs:{at}: UseHttpsRedirection, and the host serves no https address", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
     }
 
     [Test]
@@ -2301,8 +2301,8 @@ public class JoinProgramsTests
             return joiner.Programs(fixture["Host/Host.csproj"], []);
         });
 
-        var line = report.Notes.SingleOrDefault(note => note.StartsWith("UseHealthChecks runs twice in the host — ", StringComparison.Ordinal));
-        await Assert.That(line).IsNotNull().Because(string.Join("\n", report.Notes));
+        var line = report.Said().SingleOrDefault(note => note.StartsWith("UseHealthChecks runs twice in the host — ", StringComparison.Ordinal));
+        await Assert.That(line).IsNotNull().Because(string.Join("\n", report.Said()));
         await Assert.That(line!).Contains("at Host/Program.cs:7")
             .And.Contains("in the method at Ordering/DependencyInjection.cs:5, called at Ordering/Module.cs:9, in the module's Configure")
             .And.Contains("at Catalog/Module.cs:7, in the module's Configure");
@@ -2329,10 +2329,10 @@ public class JoinProgramsTests
             return joiner.Programs(fixture["Host/Host.csproj"], []);
         });
 
-        await Assert.That(report.Notes).DoesNotContain(note => note.Contains("UseEndpoints runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("UseEndpoints runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
         // A middleware of two modules' Configure is still twice.
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("UseHealthChecks runs twice in the host — at Catalog/Module.cs:9, in the module's Configure, at Order/Module.cs:9", StringComparison.Ordinal))
-            .Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("UseHealthChecks runs twice in the host — at Catalog/Module.cs:9, in the module's Configure, at Order/Module.cs:9", StringComparison.Ordinal))
+            .Because(string.Join("\n", report.Said()));
     }
 
     [Test]
@@ -2358,7 +2358,7 @@ public class JoinProgramsTests
             return joiner.Programs(fixture["Host/Host.csproj"], []);
         });
 
-        await Assert.That(report.Notes).DoesNotContain(note => note.Contains("runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
     }
 
     [Test]
@@ -2376,12 +2376,12 @@ public class JoinProgramsTests
 
         var (_, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Admin"), Module("Dice")]));
 
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("UseCors runs twice in the host — ", StringComparison.Ordinal) &&
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("UseCors runs twice in the host — ", StringComparison.Ordinal) &&
                                                           note.Contains("at Admin/Program.cs:4", StringComparison.Ordinal) &&
-                                                          note.Contains("in the method at Shared/Defaults.cs:5, called at Dice/Program.cs:4", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
-        await Assert.That(report.Notes).DoesNotContain(note => note.StartsWith("MapControllerRoute runs twice", StringComparison.Ordinal));
-        await Assert.That(report.Notes).DoesNotContain(note => note.StartsWith("UseRateLimiter runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("ConfigureResource runs twice in the host — at Admin/Program.cs:2, at Dice/Program.cs:2", StringComparison.Ordinal));
+                                                          note.Contains("in the method at Shared/Defaults.cs:5, called at Dice/Program.cs:4", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
+        await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("MapControllerRoute runs twice", StringComparison.Ordinal));
+        await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("UseRateLimiter runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("ConfigureResource runs twice in the host — at Admin/Program.cs:2, at Dice/Program.cs:2", StringComparison.Ordinal));
 
         // run-aspnetcore (round 7, 2.2): on a later run the two are the host's own statements, of other arguments — the line
         // came on 03 and was gone on 04–06 with the same two UseExceptionHandler in the host's program. Two of one text are one.
@@ -2408,10 +2408,10 @@ public class JoinProgramsTests
 
         var (_, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Admin"), Module("Dice")]));
 
-        await Assert.That(report.Notes).DoesNotContain(note => note.StartsWith("UseSwagger runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
-        await Assert.That(report.Notes).DoesNotContain(note => note.StartsWith("UseSwaggerUI runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("UseSwagger runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
+        await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("UseSwaggerUI runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
         // What the call does not turn off is still twice.
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("UseCors runs twice in the host — ", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("UseCors runs twice in the host — ", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
     }
 
     [Test]
@@ -2438,14 +2438,14 @@ public class JoinProgramsTests
 
         var (_, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket"), Module("Search")]));
 
-        var notes = string.Join("\n", report.Notes);
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("UseCors runs twice in the host — ", StringComparison.Ordinal) &&
+        var notes = string.Join("\n", report.Said());
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("UseCors runs twice in the host — ", StringComparison.Ordinal) &&
                                                           note.Contains("in the method at Basket/Api.cs:5, called at Basket/Program.cs:3", StringComparison.Ordinal) &&
                                                           note.Contains("in the method at Search/Api.cs:6, called at Search/Program.cs:3", StringComparison.Ordinal) &&
                                                           !note.Contains("Search/Api.cs:6, called at Basket", StringComparison.Ordinal)).Because(notes);
-        await Assert.That(report.Notes).DoesNotContain(note => note.StartsWith("UseOutputCache runs twice", StringComparison.Ordinal)).Because(notes);
-        await Assert.That(report.Notes).DoesNotContain(note => note.Contains("AddInfrastructureServices is called by", StringComparison.Ordinal)).Because(notes);
-        await Assert.That(report.Notes).DoesNotContain(note => note.StartsWith("the typed gRPC client CatalogGrpcClient", StringComparison.Ordinal)).Because(notes);
+        await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("UseOutputCache runs twice", StringComparison.Ordinal)).Because(notes);
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("AddInfrastructureServices is called by", StringComparison.Ordinal)).Because(notes);
+        await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("the typed gRPC client CatalogGrpcClient", StringComparison.Ordinal)).Because(notes);
     }
 
     [Test]
@@ -2464,9 +2464,9 @@ public class JoinProgramsTests
 
         var (_, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Api"), Module("Worker")]));
 
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Lib/DependencyInjection.cs:3: AddInfrastructure is called by Api and Worker — in one host twice", StringComparison.Ordinal) &&
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Lib/DependencyInjection.cs:3: AddInfrastructure is called by Api and Worker — in one host twice", StringComparison.Ordinal) &&
                                                           note.Contains("Decorate<IRepository, CachedRepository>() at Lib/DependencyInjection.cs:6", StringComparison.Ordinal) &&
-                                                          !note.Contains("AddScoped", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+                                                          !note.Contains("AddScoped", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
 
         // mgms 5 (round 6, 2.12): a CA bundle read from Assembly.GetEntryAssembly() — the host's assembly in one host.
         await File.WriteAllTextAsync(fixture["Lib/Certificates.cs"], "public static class Certificates\n{\n    public static System.IO.Stream? Bundle() => System.Reflection.Assembly.GetEntryAssembly()!.GetManifestResourceStream(\"ca.pem\");\n}\n");
@@ -2488,9 +2488,9 @@ public class JoinProgramsTests
         var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Basket"), Module("Order")]));
 
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Basket/Program.cs:2: JwtSecurityTokenHandler.DefaultInboundClaimTypeMap is the process's", StringComparison.Ordinal));
-        await Assert.That(report.Notes).DoesNotContain(note => note.Contains("settings.Value is the process's", StringComparison.Ordinal)).Because("a local's, not a type's");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("the default authentication scheme is \"OrderBearer\", the last of 2 AddAuthentication calls (\"BasketBearer\" at Basket/Program.cs:3, \"OrderBearer\" at Order/Program.cs:4)", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Basket/Program.cs:2: JwtSecurityTokenHandler.DefaultInboundClaimTypeMap is the process's", StringComparison.Ordinal));
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("settings.Value is the process's", StringComparison.Ordinal)).Because("a local's, not a type's");
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("the default authentication scheme is \"OrderBearer\", the last of 2 AddAuthentication calls (\"BasketBearer\" at Basket/Program.cs:3, \"OrderBearer\" at Order/Program.cs:4)", StringComparison.Ordinal));
 
         // simple-store D2 (round 4, 1.8): Identity's DefaultAuthenticateScheme and DefaultChallengeScheme come before
         // the others' DefaultScheme — the line named Payment's, and took Identity's options lambda for a scheme.
@@ -2718,13 +2718,13 @@ public class JoinProgramsTests
         var lines = report.Problems.Select(problem => problem.OneLine).ToList();
 
         // progcoder 13 (round 5, 3.4): a key of Logging that is no level was "the host's level applies".
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Logging:Serilog:ServiceName: one process has one value, and Ordering's, the first module's, which join writes in the host's settings, applies to every module", StringComparison.Ordinal)).Because(string.Join("\n", report.Notes));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Logging:Serilog:ServiceName: one process has one value, and Ordering's, the first module's, which join writes in the host's settings, applies to every module", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
 
         await Assert.That(held).IsFalse();
         await Assert.That(lines).Contains(line => line.StartsWith("Basket/appsettings.json(4,1): join settings: ConnectionStrings:Db is 'Host=basket' here", StringComparison.Ordinal) && line.Contains("Ordering/appsettings.json:3", StringComparison.Ordinal));
         await Assert.That(lines).HasSingleItem().Because("one problem a key, every place in it");
         await Assert.That(report.Problems.Single().Do).StartsWith("Make each module read the value of ");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Logging:LogLevel:Default: the host's level applies", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Logging:LogLevel:Default: the host's level applies", StringComparison.Ordinal));
         await Assert.That(overlay.Text(fixture["Host/appsettings.json"])).IsNull().Because("a file whose keys conflict is not merged");
 
         // Without the conflict: Basket's keys in the host's file, the host's Logging as it was.
@@ -2747,8 +2747,8 @@ public class JoinProgramsTests
 
         await joiner.IgnoredAsync([fixture["Host/Properties/launchSettings.json"], fixture["Host/Program.cs"]], CancellationToken.None);
 
-        await Assert.That(joiner.Report.Notes).HasSingleItem();
-        await Assert.That(joiner.Report.Notes[0]).StartsWith("Host/Properties/launchSettings.json: git ignores it (").And.Contains("**/Properties/launchSettings.json").And.Contains("git add -f");
+        await Assert.That(joiner.Report.Said()).HasSingleItem();
+        await Assert.That(joiner.Report.Said()[0]).StartsWith("Host/Properties/launchSettings.json: git ignores it (").And.Contains("**/Properties/launchSettings.json").And.Contains("git add -f");
     }
 
     [Test]
@@ -2776,7 +2776,7 @@ public class JoinProgramsTests
         var https = Joiner.Over(fixture.Root);
         var (served, _, report) = Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]); });
         await Assert.That(served).IsTrue().Because(string.Join("\n", report.Problems.Select(item => item.OneLine)));
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("basket-api served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("basket-api served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint", StringComparison.Ordinal));
     }
 
     [Test]
@@ -2796,7 +2796,7 @@ public class JoinProgramsTests
 
         await Assert.That(held).IsFalse();
         await Assert.That(host).Contains("discountdb").And.DoesNotContain("Kestrel").And.DoesNotContain("Http2");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Discount/appsettings.json: Kestrel:EndpointDefaults:Protocols 'Http2' — Discount's, not taken", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Discount/appsettings.json: Kestrel:EndpointDefaults:Protocols 'Http2' — Discount's, not taken", StringComparison.Ordinal));
         await Assert.That(joiner.LeftOut).IsEmpty();
         var problem = joiner.Report.Problems.Single();
         await Assert.That($"{problem.Stage} {problem.File}:{problem.Line}").IsEqualTo("settings Discount/appsettings.json:3");
@@ -2839,7 +2839,7 @@ public class JoinProgramsTests
         await Assert.That((string?)host["Kestrel"]!["Endpoints"]!["http"]!["Url"]).IsEqualTo("http://localhost:5080");
         await Assert.That((string?)host["Kestrel"]!["Endpoints"]!["grpc"]!["Url"]).IsEqualTo("http://localhost:6062");
         await Assert.That((string?)host["Kestrel"]!["Endpoints"]!["grpc"]!["Protocols"]).IsEqualTo("Http2");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Host/appsettings.json: Kestrel:Endpoints made by join", StringComparison.Ordinal) &&
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Host/appsettings.json: Kestrel:Endpoints made by join", StringComparison.Ordinal) &&
                                                           note.Contains("Discount at http://localhost:6062 (its launch profile's", StringComparison.Ordinal) &&
                                                           note.Contains("The clients' addresses: Host/appsettings.json:", StringComparison.Ordinal) &&
                                                           note.Contains(" GrpcSettings:DiscountUrl http://localhost:6062", StringComparison.Ordinal));
@@ -2859,8 +2859,8 @@ public class JoinProgramsTests
 
         var (_, _, report) = Run(fixture, step => step.Settings(fixture["Host/Host.csproj"], [Module("Discount"), Module("Ordering")]));
 
-        var lines = report.Notes.Where(note => note.Contains("is SQLite at a relative path", StringComparison.Ordinal)).ToList();
-        await Assert.That(lines).Count().IsEqualTo(1).Because(string.Join("\n", report.Notes));
+        var lines = report.Said().Where(note => note.Contains("is SQLite at a relative path", StringComparison.Ordinal)).ToList();
+        await Assert.That(lines).Count().IsEqualTo(1).Because(string.Join("\n", report.Said()));
         await Assert.That(lines[0]).StartsWith("Discount/appsettings.json:3: ConnectionStrings:Database of Discount is SQLite at a relative path, 'discountdb' — opened from the process's current directory, in the host Host's")
             .And.Contains("the service's own database, Discount/discountdb, is not the one the host opens");
     }
@@ -2892,7 +2892,7 @@ public class JoinProgramsTests
         var https = Joiner.Over(fixture.Root);
         Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [Module("Auth"), Module("Admin")]); });
         await Assert.That(https.Report.Problems).IsEmpty();
-        await Assert.That(https.Report.Notes).Contains(note => note.Contains("the host serves it at its https endpoint", StringComparison.Ordinal));
+        await Assert.That(https.Report.Said()).Contains(note => note.Contains("the host serves it at its https endpoint", StringComparison.Ordinal));
         File.Delete(fixture["Host/Properties/launchSettings.json"]);
         await File.WriteAllTextAsync(fixture["Auth/appsettings.json"], authSettings);
 
@@ -3042,7 +3042,7 @@ public class JoinProgramsTests
         var (held, overlay, report) = Run(stale, step => step.Settings(stale["Host/Host.csproj"], [Module("Discount"), Module("Basket")]));
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(overlay.Text(stale["Host/appsettings.json"])!).Contains("  // the basket's client\n  \"GrpcSettings\": {\n    \"DiscountUrl\": \"http://localhost:5081\"\n");
-        await Assert.That(report.Notes).Contains(note => note.StartsWith("Host/appsettings.json:5: GrpcSettings:DiscountUrl pointed by join at the host's Http2 endpoint grpc (http://localhost:5081) — it was https://localhost:5052", StringComparison.Ordinal));
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Host/appsettings.json:5: GrpcSettings:DiscountUrl pointed by join at the host's Http2 endpoint grpc (http://localhost:5081) — it was https://localhost:5052", StringComparison.Ordinal));
 
         // Two Http2 endpoints, one named for the module the key names: that one.
         const string Two = "\"grpc-discount\": { \"Url\": \"http://localhost:5081\", \"Protocols\": \"Http2\" }, \"grpc-ordering\": { \"Url\": \"http://localhost:5082\", \"Protocols\": \"Http2\" }";
@@ -3214,7 +3214,7 @@ public class JoinProgramsTests
 
         await Assert.That(held).IsTrue();
         await Assert.That(overlay.Text(fixture["Host/appsettings.json"])!).Contains("\"AllowedServiceCollisions\": \"Shop.IClock;MassTransit.IAgentRegistration;MassTransit.Configuration.IEntityFrameworkOutboxDeliveryRegistration\"");
-        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("rule 11", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("rule 11", StringComparison.Ordinal));
     }
 
     [Test]
@@ -3278,9 +3278,9 @@ public class JoinProgramsTests
             "- endpoint GET /api/Discounts (controller, MultiShop.Discount; no authorization)",
             "+ endpoint GET /api/Discounts (controller, MultiShop.Discount; schemes=MultiShopBasketBearer)",
         ]);
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("1 controller(s) registered as services in the host", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("endpoint POST /BasketApi.Basket/GetBasket: no authorization in the service, anonymous in the host", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("DbContext Ordering.Infrastructure.Data.ApplicationDbContext: the host composes it with other options", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("1 controller(s) registered as services in the host", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("endpoint POST /BasketApi.Basket/GetBasket: no authorization in the service, anonymous in the host", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("DbContext Ordering.Infrastructure.Data.ApplicationDbContext: the host composes it with other options", StringComparison.Ordinal));
     }
 
     [Test]
@@ -3381,15 +3381,15 @@ public class JoinProgramsTests
         joiner.EmptyHostModule(fixture["WebApp/WebApp.csproj"]);
 
         await Assert.That(cards.Select(card => card.Services.Single())).IsEquivalentTo(["basket"]);
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("webapp, the host's own service: - registration Transient Shared.HttpClientAuthorizationDelegatingHandler", StringComparison.Ordinal) &&
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("webapp, the host's own service: - registration Transient Shared.HttpClientAuthorizationDelegatingHandler", StringComparison.Ordinal) &&
                                                                 note.Contains("its owner's decision", StringComparison.Ordinal));
-        await Assert.That(joiner.Report.Notes).Contains(note => note.StartsWith("WebApp/Module.cs: an empty module of the host's own project", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("WebApp/Module.cs: an empty module of the host's own project", StringComparison.Ordinal));
 
         // A module of its own, with what it adds: not said.
         await File.WriteAllTextAsync(fixture["WebApp/Module.cs"], "internal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder) => builder.Services.AddAuthToken();\n}\n");
         var full = Joiner.Over(fixture.Root);
         full.EmptyHostModule(fixture["WebApp/WebApp.csproj"]);
-        await Assert.That(full.Report.Notes).IsEmpty();
+        await Assert.That(full.Report.Said()).IsEmpty();
     }
 
     [Test]
@@ -3416,7 +3416,7 @@ public class JoinProgramsTests
 
         await Assert.That(cards.Select(card => card.Kind)).IsEquivalentTo([Markers.JoinKind + "registration"]);
         await Assert.That(twice.Why).Contains("composes 2 endpoint(s) twice so (GET /orders (minimal, Ordering; no authorization); POST /orders");
-        await Assert.That(joiner.Report.Notes).Contains(note => note.Contains("AddCarter() of Ordering/DependencyInjection.cs:12", StringComparison.Ordinal));
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("AddCarter() of Ordering/DependencyInjection.cs:12", StringComparison.Ordinal));
     }
 
     [Test]
@@ -3484,7 +3484,7 @@ public class JoinProgramsTests
         report.Notes.Add("a note");
         using var writer = new StringWriter();
 
-        await Joiner.WriteAsync(report, writer, null);
+        await Joiner.WriteAsync(report, writer);
 
         // run-aspnetcore 7, ms-sample D5: the last line, after the problems — not the first.
         var lines = writer.ToString().TrimEnd().Split(Environment.NewLine);
@@ -3494,7 +3494,7 @@ public class JoinProgramsTests
         // run-aspnetcore 7, ms-sample 6 (round 5, 3.3): the solution's path was absolute — from the current folder, as the others.
         var absolute = new JoinReport { Solution = Path.Combine(Environment.CurrentDirectory, "src", "Shop.slnx"), ExitCode = 2 };
         using var absoluteWriter = new StringWriter();
-        await Joiner.WriteAsync(absolute, absoluteWriter, null);
+        await Joiner.WriteAsync(absolute, absoluteWriter);
         await Assert.That(absoluteWriter.ToString().TrimEnd().Split(Environment.NewLine)[^1]).IsEqualTo("Not joined: src/Shop.slnx (nothing written).");
         await Assert.That(Converter.FromHere(Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "..", "Other.slnx")))).IsEqualTo(Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "..", "Other.slnx")));
     }
@@ -3507,7 +3507,7 @@ public class JoinProgramsTests
         async Task<string> SaidAsync(JoinReport report)
         {
             using var writer = new StringWriter();
-            await Joiner.WriteAsync(report, writer, null);
+            await Joiner.WriteAsync(report, writer);
             return writer.ToString();
         }
 
@@ -3530,7 +3530,7 @@ public class JoinProgramsTests
         async Task<string> SaidAsync(ConvertReport report)
         {
             using var writer = new StringWriter();
-            await Converter.WriteAsync(report, writer, null);
+            await Converter.WriteAsync(report, writer);
             return writer.ToString();
         }
 
@@ -3621,7 +3621,7 @@ public class JoinProgramsTests
         var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Catalog")]));
 
         await Assert.That(held).IsTrue();
-        await Assert.That(report.Notes).DoesNotContain(note => note.Contains("AddServiceDefaults is a package's", StringComparison.Ordinal));
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("AddServiceDefaults is a package's", StringComparison.Ordinal));
     }
 
     [Test]
@@ -3637,6 +3637,6 @@ public class JoinProgramsTests
         var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Catalog")]));
 
         await Assert.That(held).IsTrue();
-        await Assert.That(report.Notes).DoesNotContain(note => note.Contains("AddMessageBroker is a package's", StringComparison.Ordinal));
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("AddMessageBroker is a package's", StringComparison.Ordinal));
     }
 }
