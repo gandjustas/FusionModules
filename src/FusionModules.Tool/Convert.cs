@@ -487,6 +487,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         }
 
         var services = taken.ToList();
+        solution = SolutionReader.FilteredSolution(path) is { } filtered ? ProcessFacts.Relative(before.Root, filtered) : solution;
         return [.. SolutionFile.NotBuiltInDebug(path).SelectMany(entry => services
             .Where(host => string.Equals(Path.GetFullPath(Path.Combine(before.Root, host.Project)), entry.Project, StringComparison.OrdinalIgnoreCase))
             .Select(host => $"{host.Service}: not built in the solution's configuration {entry.Configuration} ({solution}:{entry.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — convert converts it, and join stops on it: let the solution build it, or leave the service out of the join"))];

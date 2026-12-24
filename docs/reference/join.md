@@ -27,7 +27,7 @@ dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--sett
 
 | Option | |
 |---|---|
-| `--host <project>` | The host: a project file, or a directory to make one in — relative to the current directory, as every path of the command line. A host that is not there is made: a web project of the modules' highest framework, its program, and its launch profile. It is added to the solution. |
+| `--host <project>` | The host: a project file, or a directory to make one in — relative to the current directory, as every path of the command line. A host that is not there is made: a web project of the modules' highest framework, its program, and its launch profile. It is added to the solution, and of a solution filter (`.slnf`) to both. |
 | `--keep-contexts` | Each module keeps its own `DbContext`: convert does not take them apart (no MOD0016) and join does not merge them. Without it, convert takes them apart and join merges the contexts of one database it can prove are one ([DbContexts](#dbcontexts)). |
 | `--dry-run` | Everything but the writing; the same output and exit code. When convert would still write its result, join checks nothing: exit 2, "run convert first". |
 | `--details` | The whole report in the console: every file and every step. Without it, the console gets what is left to you, what to know and what was verified; the whole is in `join-report.txt` in the tool's work folder, whose path is the last line. |

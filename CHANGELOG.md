@@ -21,6 +21,8 @@ names answer "Unknown command" in the installed tool until the next release.
   connection string the service ran without. Another setting of the host's it reads that way is a note.
 - convert, join: with a `.slnf`, the services left outside and the projects outside that use what was
   changed are named.
+- join: a `.slnf` beside its solution is taken; the host is added to both. A new host used to be refused
+  after the whole build.
 
 ### Changed
 

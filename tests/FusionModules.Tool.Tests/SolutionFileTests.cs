@@ -57,6 +57,30 @@ public class SolutionFileTests
     }
 
     [Test]
+    [Arguments("{\"solution\":{\"path\":\"Shop.sln\",\"projects\":[ \"src\\\\A\\\\A.csproj\" ]}}", "{\"solution\":{\"path\":\"Shop.sln\",\"projects\":[ \"src\\\\A\\\\A.csproj\", \"src\\\\Host\\\\Host.csproj\" ]}}")]
+    [Arguments("{ // ours\n  \"solution\": {\n    \"projects\": [\n      \"src/A/A.csproj\",\n      \"src/B/B.csproj\"\n    ],\n    \"path\": \"Shop.sln\"\n  }\n}\n", "{ // ours\n  \"solution\": {\n    \"projects\": [\n      \"src/A/A.csproj\",\n      \"src/B/B.csproj\",\n      \"src/Host/Host.csproj\"\n    ],\n    \"path\": \"Shop.sln\"\n  }\n}\n")]
+    [Arguments("{\"solution\":{\"path\":\"Shop.sln\",\"projects\":[]}}", "{\"solution\":{\"path\":\"Shop.sln\",\"projects\":[\"src\\\\Host\\\\Host.csproj\"]}}")]
+    public async Task TheHost_IsAddedToAFilter_AsItsOtherProjectsAreWritten(string filter, string expected)
+    {
+        var directory = Path.GetTempPath();
+        var added = SolutionFile.WithProjectInFilter(filter, Path.Combine(directory, "Shop.slnf"), Path.Combine(directory, "Shop.sln"), Path.Combine(directory, "src", "Host", "Host.csproj"));
+
+        await Assert.That(added).IsEqualTo(expected);
+        await Assert.That(SolutionFile.WithProjectInFilter(added, Path.Combine(directory, "Shop.slnf"), Path.Combine(directory, "Shop.sln"), Path.Combine(directory, "src", "Host", "Host.csproj"))).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task OfAFilter_TheProjectsItsSolutionDoesNotBuild_AreItsOwnOnly()
+    {
+        const string NotBuilt = "\">\n    <Build Solution=\"Debug|*\" Project=\"false\" />\n  </Project>\n";
+        using var fixture = new Fixture(
+            ("Shop.slnx", $"<Solution>\n  <Project Path=\"src/A/A.csproj{NotBuilt}  <Project Path=\"src/B/B.csproj{NotBuilt}</Solution>\n"),
+            ("Part.slnf", "{ \"solution\": { \"path\": \"Shop.slnx\", \"projects\": [ \"src\\\\A\\\\A.csproj\" ] } }"));
+
+        await Assert.That(SolutionFile.NotBuiltInDebug(fixture["Part.slnf"]).Select(entry => (Path.GetFileName(entry.Project), entry.Line))).IsEquivalentTo([("A.csproj", 3)]);
+    }
+
+    [Test]
     public async Task AProjectAConfigurationDoesNotBuild_IsFound_InASlnxAndASln()
     {
         // simple-store: Checkout excluded from Debug in SimpleStore.slnx; the host started without it.

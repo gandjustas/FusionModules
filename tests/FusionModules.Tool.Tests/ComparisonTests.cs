@@ -62,6 +62,11 @@ public class ComparisonTests
         await Assert.That(host.Unseen).Count().IsEqualTo(1);
         await Assert.That(host.Notes).Contains(note => note.StartsWith("1 endpoint(s) not compared (GET /items): catalog stopped before mapping them, before (no database)", StringComparison.Ordinal));
 
+        // One it had mapped, with another authorization now, is a difference both ways: convert pairs the two by the scheme it renamed.
+        after.Hosts[0].Runtime!.Endpoints = [new() { Route = "/health", Methods = ["GET"], Kind = "minimal", Assembly = "Catalog", Authorization = ["Bearer"] }, Get("/items")];
+        await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).IsEquivalentTo(
+            ["- endpoint GET /health (minimal, Catalog; no authorization)", "+ endpoint GET /health (minimal, Catalog; Bearer)"]);
+
         // An endpoint it had mapped and has no more is a difference; so is a new one of a host whose endpoints were all read.
         after.Hosts[0].Runtime!.Endpoints = [Get("/items")];
         await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).IsEquivalentTo(["- endpoint GET /health (minimal, Catalog; no authorization)"]);

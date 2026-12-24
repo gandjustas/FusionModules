@@ -236,6 +236,9 @@ internal static class Comparison
                 }
             }
 
+            // An endpoint a stopped host had mapped is compared, whatever changed of it: only a route it had not is one it did not reach.
+            static string RouteOf(string line) => line.Split(" (")[0];
+            var mapped = section.Name == "endpoint" ? expected.Keys.Select(RouteOf).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in expected.Keys.Union(actual.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 var was = expected.GetValueOrDefault(line);
@@ -247,7 +250,7 @@ internal static class Comparison
                     (section.GoneIsNote ? host.Notes : host.Differences).Add($"- {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, before.Select(source => source.Runtime!)) : "")}");
                 }
 
-                if (section.Name == "endpoint" && was == 0 && added > 0 && stopped.Count > 0)
+                if (section.Name == "endpoint" && stopped.Count > 0 && added > 0 && !mapped.Contains(RouteOf(line)))
                 {
                     host.Unseen.AddRange(Enumerable.Repeat(line, added));
                     continue;
