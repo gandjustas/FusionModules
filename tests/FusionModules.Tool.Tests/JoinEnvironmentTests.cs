@@ -9,6 +9,9 @@ public class JoinEnvironmentTests
     private static (HostInfo, ProjectInfo) Module(string service, string name) =>
         (new HostInfo { Service = service, Project = $"{name}/{name}.csproj" }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name });
 
+    /// <summary>The AppHost with each chain on one line, as its calls are written on lines of their own.</summary>
+    private static string OneLine(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\r?\n[ \t]+\.", ".");
+
     [Test]
     public async Task TheAppHost_RunsTheHost_WithWhatTheServicesResourcesHad_AndTheirResourcesGo()
     {
@@ -178,10 +181,12 @@ public class JoinEnvironmentTests
         await Assert.That(joiner.Report.Problems).IsEmpty().Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"\.WithRelaxedLimits\(\)")).IsEqualTo(1).Because(text);
         await Assert.That(text).Contains(".WithFastTimeouts()").And.DoesNotContain("WithMinigmzEndpoints").And.DoesNotContain("WithHttpHealthCheck");
-        await Assert.That(text).Contains(".WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"grpc\")).WithEnvironment(\"services__mgms-auth__grpc__0\", monolith.GetEndpoint(\"grpc\"))");
-        await Assert.That(text).Contains("monolith.WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"grpc\"))");
+        await Assert.That(OneLine(text)).Contains(".WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"grpc\")).WithEnvironment(\"services__mgms-auth__grpc__0\", monolith.GetEndpoint(\"grpc\"))");
+        await Assert.That(OneLine(text)).Contains("monolith.WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"grpc\"))");
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("mgms-auth's resource removed; not given the host's resource: .WithMinigmzEndpoints() (endpoints and health checks are the host's own); .WithHttpHealthCheck(\"/health\") (endpoints and health checks are the host's own)", StringComparison.Ordinal));
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("mgms-game-dice's resource removed; not given the host's resource: .WithReference(auth) (a module's of the host now: one process)", StringComparison.Ordinal));
+        // Each call on a line of its own: they were one line of 600 characters (0.19's trial).
+        await Assert.That(text.Split('\n')).DoesNotContain(line => System.Text.RegularExpressions.Regex.Count(line, "services__") > 1);
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("the host's resource monolith calls mgms-auth by name", StringComparison.Ordinal));
     }
 
@@ -234,7 +239,7 @@ public class JoinEnvironmentTests
 
         var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
         await Assert.That(joiner.Report.Problems).IsEmpty().Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
-        await Assert.That(text).Contains(".WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"http\")).WithEnvironment(\"services__mgms-auth__grpc__0\", monolith.GetEndpoint(\"grpc\"))").Because(text);
+        await Assert.That(OneLine(text)).Contains(".WithEnvironment(\"services__mgms-auth__http__0\", monolith.GetEndpoint(\"http\")).WithEnvironment(\"services__mgms-auth__grpc__0\", monolith.GetEndpoint(\"grpc\"))").Because(text);
         await Assert.That(text).DoesNotContain("monolith.WithReference(monolith)");
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("services__mgms-auth__http__0 is the host's endpoint \"http\", services__mgms-auth__grpc__0 its \"grpc\"", StringComparison.Ordinal));
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("WithReference(monolith) on the host's resource taken out: a reference or wait of its own", StringComparison.Ordinal));
