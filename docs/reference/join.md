@@ -432,6 +432,10 @@ join writes MODULE-JOIN comments of its own kinds:
   `join-endpoint`, `join-registration`, `join-framework-registrations`, `join-hosted-service`,
   `join-health-check`, `join-authentication-scheme`, `join-dbcontext`, `join-error`,
   `join-status`, `join-environment`, `join-model`, and `join-difference` for the rest;
+- `join-dbcontext` also stands where a module opens the host's database: the host's settings have a
+  connection string its service never had, and one process has one value of a key. Give the module a
+  key of its own, or take the host's out. Any other setting of the host's a module reads that way is
+  a note;
 - `join-default-scheme` — the module's endpoints and code that name no scheme authenticate with
   the host's default scheme (step 5). Where the host's default is a policy scheme of its own code
   whose selector names the module's scheme (a literal or a scheme constant, in the

@@ -154,7 +154,7 @@ internal static class Comparison
 
         // What a host mapped after the statement it stopped at — a migration without its database — was not
         // there to read before; in a module it is. Neither that nor what a host that did not start in time
-        // showed is a change (0.19's trial: two solutions of seven refused, and mgms' veg by its time alone).
+        // showed is a change (0.19's trial: two solutions of seven refused, one of them by its time alone).
         var stopped = before.Where(source => source.Runtime!.EndpointsReadFrom is { } from && !from.StartsWith("pipeline", StringComparison.Ordinal)).ToList();
         var late = !merged && before[0].Runtime!.Status == "timeout" && after.Runtime.Status != "timeout";
         if (late)

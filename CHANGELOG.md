@@ -11,6 +11,33 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Added
+
+- convert, join: a program that keeps its statements in local functions called once
+  (`ConfigureServices(builder);`) is converted as any other. Its module used to be left empty.
+- MOD0015: `using (var scope = app.Services.CreateScope()) { … }`, a `try` and a block that use only the
+  application's services move into the module as startup work.
+- join: a module that opens the host's database gets a `join-dbcontext` marker: the host's settings had a
+  connection string the service ran without. Another setting of the host's it reads that way is a note.
+- convert, join: with a `.slnf`, the services left outside and the projects outside that use what was
+  changed are named.
+
+### Changed
+
+- convert, join: a host that stopped before it mapped all its endpoints, or did not start in time, is
+  compared as far as it was read, and the verdict says so. The run used to be refused.
+- convert, join: a project the deployment runs twice is one module, named as the project is.
+
+### Fixed
+
+- join: the verdict no longer says "passed" when the hosts differ in something it has no line for.
+- join: "Move the statement into the module" names a place where the code compiles.
+- join: a resource of the AppHost that has no variable is given one.
+- convert: the marker on a controller's route stands in the controller it is about.
+- MOD0016: `ToTable(t => …)`, which only configures the table, is no longer taken for its name, and the
+  table keeps the `DbSet`'s.
+- MOD0015: the namespace of a handler's attribute (`[FromBody]`) goes to the module with it.
+
 ## 0.19.0 — 2026-12-24
 
 ### Changed
