@@ -317,7 +317,7 @@ internal static class OwnBuilder
     }
 
     /// <summary>A literal, a name, or a member access of names (DbTlsMode.VerifyServerCertificate).</summary>
-    private static bool Simple(ExpressionSyntax value) => value switch
+    internal static bool Simple(ExpressionSyntax value) => value switch
     {
         LiteralExpressionSyntax or IdentifierNameSyntax or DefaultExpressionSyntax => true,
         MemberAccessExpressionSyntax access => Simple(access.Expression),
@@ -325,17 +325,18 @@ internal static class OwnBuilder
         _ => false,
     };
 
-    /// <summary>A statement on one line, its comments gone.</summary>
-    private static string Flat(SyntaxNode statement)
+    /// <summary>A statement on one line, its comments gone but for <c>/* … */</c> of one line inside it.</summary>
+    internal static string Flat(SyntaxNode statement)
     {
         var bare = statement.ReplaceTrivia(statement.DescendantTrivia(descendIntoTrivia: true).Where(trivia =>
-            trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia) ||
+            trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) ||
+            (trivia.IsKind(SyntaxKind.MultiLineCommentTrivia) && (trivia.ToString().Contains('\n', StringComparison.Ordinal) || !statement.Span.Contains(trivia.Span))) ||
             trivia.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineDocumentationCommentTrivia)), (_, _) => default);
         return string.Join(" ", bare.NormalizeWhitespace().ToFullString().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(part => part.Trim()));
     }
 
     /// <summary>Replaces names by the program's: the builder's local, and each parameter by its argument — not a member's name after a dot.</summary>
-    private sealed class Renamer(Dictionary<string, ExpressionSyntax> renames) : CSharpSyntaxRewriter
+    internal sealed class Renamer(Dictionary<string, ExpressionSyntax> renames) : CSharpSyntaxRewriter
     {
         public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node) =>
             renames.TryGetValue(node.Identifier.ValueText, out var value) &&

@@ -1,0 +1,129 @@
+using System.Text;
+
+namespace FusionModules.Tool.Tests;
+
+/// <summary>FusionModules' packages of a solution brought to the tool's version before convert and join, and put back when nothing is written.</summary>
+public class FusionPackagesTests
+{
+    private const string Web = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n";
+
+    private static string WithPackage(string item) => $"<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    {item}\n  </ItemGroup>\n</Project>\n";
+
+    /// <summary>As convert and join do it: their edits are in an overlay until the end; this one is on the disk, where MSBuild reads it.</summary>
+    private static async Task<FusionPackages> BringAsync(Fixture fixture, string? leave = null, string restored = "", string version = "0.17.0", params string[] projects)
+    {
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        var packages = await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, (_, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
+        await Assert.That(overlay.Changed()).IsEmpty();
+        await Assert.That(Files.Overlay).IsSameReferenceAs(overlay);
+        return packages;
+    }
+
+    [Test]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.5.0-join.c8\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
+    [Arguments("<PackageReference Version=\"0.15.0\" Include=\"FusionModules.Testing\" />", "<PackageReference Version=\"0.17.0\" Include=\"FusionModules.Testing\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules.EntityFrameworkCore\">\n      <Version>0.15.0</Version>\n    </PackageReference>", "<PackageReference Include=\"FusionModules.EntityFrameworkCore\">\n      <Version>0.17.0</Version>\n    </PackageReference>")]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.*\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.17.0-preview.0.3\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.0\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModulesOfAnother\" Version=\"0.1.0\" />", null)]
+    [Arguments("<!-- <PackageReference Include=\"FusionModules\" Version=\"0.1.0\" /> --><PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\" />\n    <PackageReference Include=\"Marten\" Version=\"6.4.1\" />", null)]
+    public async Task AVersionBelowTheTools_IsTheTools_AndNoOtherChanges(string item, string? raised)
+    {
+        using var fixture = new Fixture(("Shop/Shop.csproj", WithPackage(item)));
+        var packages = await BringAsync(fixture, projects: "Shop/Shop.csproj");
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(WithPackage(raised ?? item));
+        await Assert.That(packages.Changed.Count).IsEqualTo(raised is null ? 0 : 1);
+        await Assert.That(packages.Notes.Any(note => note.Contains("newer than this tool", StringComparison.Ordinal))).IsEqualTo(item.Contains("0.18.0", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task TheVersion_IsRaisedWhereTheSolutionKeepsIt_AndPutBack()
+    {
+        // Central versions, one read from a property that Directory.Build.props sets; CRLF and the byte order mark stay.
+        const string Central = "<Project>\r\n  <ItemGroup>\r\n    <PackageVersion Include=\"FusionModules\" Version=\"$(FusionVersion)\" />\r\n    <PackageVersion Include=\"FusionModules.Testing\" Version=\"0.14.0\" />\r\n    <PackageVersion Include=\"Marten\" Version=\"0.14.0\" />\r\n  </ItemGroup>\r\n</Project>\r\n";
+        using var fixture = new Fixture(
+            (".git/HEAD", "ref\n"),
+            ("Directory.Build.props", "<Project>\n  <PropertyGroup>\n    <FusionVersion>0.14.0</FusionVersion>\n  </PropertyGroup>\n</Project>\n"),
+            ("src/Shop/Shop.csproj", WithPackage("<PackageReference Include=\"FusionModules\" />")));
+        await File.WriteAllTextAsync(fixture["Directory.Packages.props"], Central, new UTF8Encoding(true));
+        var before = await File.ReadAllBytesAsync(fixture["Directory.Packages.props"]);
+
+        var packages = await BringAsync(fixture, projects: "src/Shop/Shop.csproj");
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Directory.Build.props"])).Contains("<FusionVersion>0.17.0</FusionVersion>");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Directory.Packages.props"])).IsEqualTo(Central.Replace("FusionModules.Testing\" Version=\"0.14.0", "FusionModules.Testing\" Version=\"0.17.0", StringComparison.Ordinal));
+        await Assert.That((await File.ReadAllBytesAsync(fixture["Directory.Packages.props"]))[0]).IsEqualTo((byte)0xEF);
+        await Assert.That(packages.Notes.Single()).Contains("0.14.0 → 0.17.0").And.Contains("Directory.Build.props, Directory.Packages.props");
+
+        packages.Undo();
+        await Assert.That((await File.ReadAllBytesAsync(fixture["Directory.Packages.props"])).AsSpan().SequenceEqual(before)).IsTrue();
+        await Assert.That(await File.ReadAllTextAsync(fixture["Directory.Build.props"])).Contains("<FusionVersion>0.14.0</FusionVersion>");
+    }
+
+    [Test]
+    public async Task AVersionNoSourceHas_IsAnInputError_AndNothingIsChanged()
+    {
+        var item = WithPackage("<PackageReference Include=\"FusionModules\" Version=\"0.15.0\" />");
+        using var fixture = new Fixture(("Shop/Shop.csproj", item));
+
+        var error = await Assert.That(async () => _ = await BringAsync(fixture, restored: "Shop.csproj : error NU1102: Unable to find package FusionModules with version (>= 0.17.0)", projects: "Shop/Shop.csproj")).Throws<InventoryInputException>();
+
+        await Assert.That(error!.Message).Contains("have no FusionModules 0.17.0").And.Contains("nuget.config");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(item);
+    }
+
+    [Test]
+    public async Task WithNoReferenceInTheSolution_EachServiceGetsOne_AndNothingElse()
+    {
+        using var fixture = new Fixture(
+            ("Orders/Orders.csproj", Web), ("Orders/Program.cs", "\n"),
+            ("Jobs/Jobs.csproj", Web.Replace("Sdk.Web", "Sdk.Worker", StringComparison.Ordinal)), ("Jobs/Program.cs", "\n"),
+            ("Old/Old.csproj", Web.Replace("net8.0", "net6.0", StringComparison.Ordinal)), ("Old/Program.cs", "\n"),
+            ("Tests/Tests.csproj", Web.Replace("</Project>", "  <ItemGroup>\n    <PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.0.0\" />\n  </ItemGroup>\n</Project>", StringComparison.Ordinal)), ("Tests/Program.cs", "\n"),
+            ("Common/Common.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
+            ("Host/Host.csproj", Web), ("Host/Program.cs", "\n"));
+
+        var packages = await BringAsync(fixture, leave: "Host/Host.csproj", projects: ["Orders/Orders.csproj", "Jobs/Jobs.csproj", "Old/Old.csproj", "Tests/Tests.csproj", "Common/Common.csproj", "Host/Host.csproj"]);
+
+        await Assert.That(packages.Changed.Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal)).IsEquivalentTo(["Jobs.csproj", "Orders.csproj"]);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Orders/Orders.csproj"])).Contains("<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />");
+    }
+
+    [Test]
+    public async Task WhereOneServiceHasTheReference_TheOthersAreLeftOut()
+    {
+        using var fixture = new Fixture(
+            ("Orders/Orders.csproj", WithPackage("<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")), ("Orders/Program.cs", "\n"),
+            ("Client/Client.csproj", Web), ("Client/Program.cs", "\n"));
+
+        await Assert.That((await BringAsync(fixture, projects: ["Orders/Orders.csproj", "Client/Client.csproj"])).Changed).IsEmpty();
+    }
+
+    [Test]
+    public async Task UnderCentralVersions_TheAddedReferenceHasNone_AndTheVersionIsCentral()
+    {
+        using var fixture = new Fixture(
+            (".git/HEAD", "ref\n"),
+            ("Directory.Packages.props", "<Project>\n  <PropertyGroup>\n    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageVersion Include=\"Marten\" Version=\"6.4.1\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Orders/Orders.csproj", Web), ("Orders/Program.cs", "\n"), ("Basket/Basket.csproj", Web), ("Basket/Program.cs", "\n"));
+
+        await BringAsync(fixture, projects: ["Orders/Orders.csproj", "Basket/Basket.csproj"]);
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Orders/Orders.csproj"])).Contains("<PackageReference Include=\"FusionModules\" />");
+        await Assert.That((await File.ReadAllTextAsync(fixture["Directory.Packages.props"])).Split("<PackageVersion Include=\"FusionModules\" Version=\"0.17.0\" />").Length).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments("0.9.0", "0.10.0", -1)]
+    [Arguments("0.17.0", "0.17", 0)]
+    [Arguments("0.17.0-preview.0.9", "0.17.0-preview.0.10", -1)]
+    [Arguments("0.17.0", "0.17.0-preview.0.10", 1)]
+    [Arguments("0.17.0-alpha", "0.17.0-alpha.1", -1)]
+    public async Task Versions_AreOrderedAsNuGetOrdersThem(string left, string right, int order) =>
+        await Assert.That(Math.Sign(FusionPackages.Compare(FusionPackages.Parse(left)!, FusionPackages.Parse(right)!))).IsEqualTo(order);
+}

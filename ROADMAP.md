@@ -241,6 +241,19 @@ false alarms.
 | **What a list of modules lacks**, with the place in the code and the list that lacks nothing. | `topology --modules A B`, exit code 2 when it lacks something (done) |
 | **The smallest list each module works in.** | `topology --modules` (done) |
 
+## 0.16, 0.17 — what a second application found
+
+| Item | Done when |
+|---|---|
+| **The faults of [the second application](docs/experiments/run-aspnetcore-microservices.md)** fixed. | 0.16 (done) |
+| **Less by hand**: the package reference and its version, a published host, methods that take the `WebApplication`. | The second application repeated with fewer lines by hand |
+
+## Later
+
+| Item | Done when |
+|---|---|
+| **Calls inside the process.** After join the services still call each other over HTTP, through the gateway, in one process. The tool shows each such call with the contract that would replace it; which are replaced is the owner's choice. | The second application has no HTTP call to itself |
+
 ## The redo — eShop migrated again with the tools
 
 Starts when 0.11's tools pass the bench; it needs no new FusionModules release of its own, but what

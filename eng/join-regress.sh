@@ -6,13 +6,14 @@
 # The trials are local repositories; eShop's public bench, which CI runs from eShop before any
 # migration, is eng/eshop-bench.sh.
 #
-#   eng/join-regress.sh --tool <dotnet-modules.dll> [--out <dir>] [--caches <dir>] [--only <name,...>] [--commit <rev>] [--record]
+#   eng/join-regress.sh --tool <dotnet-modules.dll> [--out <dir>] [--caches <dir>] [--feed <dir>] [--only <name,...>] [--commit <rev>] [--record]
 #
 # For each solution: <out>/<name>/work is a copy of the state (git archive of the trial repository's commit,
 # which is only read), a git repository of its own; join runs there with --keep-contexts --no-docker and
 # --report run1.json, what it wrote is committed in the copy, and the rerun writes run2.json. Every dotnet
 # call restores into NUGET_PACKAGES=<caches>/<name> (round 8's caches): nothing is installed or downloaded
-# that the round did not have. <out>/<name>/result.tsv is compared with <out>/<name>/expected.tsv; with
+# that the round did not have, but for the FusionModules packages: join raises them to its own version, which
+# --feed has when it is not published (the packages of the same commit as the tool). <out>/<name>/result.tsv is compared with <out>/<name>/expected.tsv; with
 # --record, or without a reference, the result becomes the reference. <out>/summary.tsv: one line per solution.
 # Before any comparison, the rule a rerun keeps, whatever a reference says: run 2, with nothing edited, has run 1's
 # exit code, run 1's markers (kind and file) and writes nothing. A solution that breaks it is RULE-BROKEN, its
@@ -22,12 +23,13 @@
 # Needs: git, tar, python, dotnet.
 set -u
 
-tool= out=D:/Projects/fusion-feeds/join-regress caches=D:/Projects/fusion-feeds/nuget-join only= commit= record=0
+tool= out=D:/Projects/fusion-feeds/join-regress caches=D:/Projects/fusion-feeds/nuget-join feed= only= commit= record=0
 while [ $# -gt 0 ]; do
     case $1 in
         --tool) tool=$2; shift 2;;
         --out) out=$2; shift 2;;
         --caches) caches=$2; shift 2;;
+        --feed) feed=$2; shift 2;;
         --only) only=$2; shift 2;;
         --commit) commit=$2; shift 2;;
         --record) record=1; shift;;
@@ -36,6 +38,11 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$tool" ] && [ -f "$tool" ] || { echo "--tool <dotnet-modules.dll> is required (and must exist)" >&2; exit 2; }
 tool=$(cd "$(dirname "$tool")" && pwd)/$(basename "$tool")
+
+# MSBuild reads a property from the environment: every restore of the run asks the feed too, no file of the solution changed.
+if [ -n "$feed" ]; then
+    export RestoreAdditionalProjectSources=$feed
+fi
 
 # name | trial repository | state (before join first wrote) | solution | host
 solutions='multishop|D:/Projects/MultiShop|f7e9bb7|MultiShop.sln|ModulesHost

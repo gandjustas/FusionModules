@@ -125,6 +125,9 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
     private readonly JoinReport report = new();
 
+    /// <summary>FusionModules' packages, brought to this tool's version for the run; put back when it writes nothing.</summary>
+    private FusionPackages? fusionPackages;
+
     private string root = "";
 
     /// <summary>Whether FusionModules' analyzers — the generator of ValidateModules — reach the modules, and so the host.</summary>
@@ -171,12 +174,22 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         finally
         {
             Files.Overlay = null;
+
+            // Nothing written is nothing changed: the packages' versions neither.
+            if (options.DryRun || report.ExitCode is not (0 or 1) || cancellationToken.IsCancellationRequested)
+            {
+                fusionPackages?.Undo();
+            }
         }
 
-        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost), report.Differences, commandRun, differencesFail: false, decidedDifferences, decidedMarkers, openMarkers);
+        // The projects whose package version was raised are join's changes too.
+        report.Changed = [.. report.Changed.Union((fusionPackages?.Changed ?? []).Select(Relative), StringComparer.OrdinalIgnoreCase)];
+        report.Written |= fusionPackages?.Changed.Count > 0;
+
+        report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost, publishedHost), report.Differences, commandRun, differencesFail: false, decidedDifferences, decidedMarkers, openMarkers);
 
         // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was.
-        foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()), cancellationToken))
+        foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()).Concat(fusionPackages?.Changed ?? []), cancellationToken))
         {
             report.Notes.Add($"{(root.Length > 0 ? Relative(file) : file)}: rewritten by a build with other line endings only — restored from git");
         }
@@ -200,6 +213,10 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         var (hostPath, hostExists) = HostPath();
         report.Host = Relative(hostPath);
         hostMade = !hostExists;
+
+        // 0. FusionModules at this tool's version: what convert and join write needs it.
+        fusionPackages = await FusionPackages.BringAsync(root, await SolutionReader.ProjectsAsync(solution, cancellationToken), hostPath, Program.Version, FusionPackages.RestoreAsync, log, cancellationToken);
+        report.Notes.AddRange(fusionPackages.Notes);
 
         // 1. What join builds builds as it is: the services, the host, and what references them (tests,
         // an AppHost). A project of none of them is not built (eShop's MAUI ClientApp); one that
@@ -479,6 +496,13 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             report.Differences.Clear();
             return 2;
         }
+
+        if (!await PublishAsync(hostPath, hostExists, copy, movers, workspace, cancellationToken))
+        {
+            return 2;
+        }
+
+        Fault("publish");
 
         HostsOwnSchemes(hostPath);
         EntryAssemblyUses(hostPath, all);

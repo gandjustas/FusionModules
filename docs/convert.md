@@ -8,8 +8,6 @@ host. It is useful without `join` as well.
 
 ## Quick start
 
-Reference the `FusionModules` package from each service to convert, then:
-
 ```
 dotnet modules convert MySolution.slnx --dry-run
 dotnet modules convert MySolution.slnx --verify-command "dotnet test"
@@ -17,6 +15,10 @@ dotnet modules convert MySolution.slnx --verify-command "dotnet test"
 
 `convert` builds the services, changes the code in memory, and checks that each service still sets
 up the same things. If it cannot prove that, it writes nothing.
+
+The services need the `FusionModules` package. If none of them references it, `convert` adds it to
+every web service and worker. If some do, only those are converted. An older version is raised to
+the tool's own.
 
 ## What to do next
 

@@ -141,7 +141,7 @@ internal sealed partial class Joiner
             }
 
             // app.UseRouting().UseStaticFiles(): one statement a call, so that what the host makes once drops that call, not the chain.
-            var programText = ProgramParts.SplitPipelineChains(program, OwnBuilderText(program, out var refused), ReturnsItsBuilder);
+            var programText = ProgramParts.SplitPipelineChains(program, Unfolded(program, ProgramParts.SplitPipelineChains(program, OwnBuilderText(program, out var refused), ReturnsItsBuilder)), ReturnsItsBuilder);
             programTexts[Path.GetFullPath(program)] = programText;
             if (refused)
             {
@@ -263,6 +263,10 @@ internal sealed partial class Joiner
 
                     var text = Renamed(statement, renames);
                     var normalized = Normalize(text);
+                    if (unfolded.Contains(origin))
+                    {
+                        text = Laid(text);
+                    }
 
                     // One text is one statement only where its names are the same declarations: eShop's
                     // MapRazorComponents<App>() of WebApp and of WebhookClient were two Apps, made one.
@@ -788,7 +792,7 @@ internal sealed partial class Joiner
         var texts = ModuleRegistrations([.. modules.Concat(joining).DistinctBy(module => module.Project.Path, StringComparer.OrdinalIgnoreCase)])
             .Concat(host.Select(statement => (Text: statement.ToString(), Origin: $"{Relative(hostProgram)}:{ProgramParts.Line(statement).ToString(CultureInfo.InvariantCulture)}")))
             .Concat(moved.Select(statement => (statement.Text, statement.Origin))).ToList();
-        texts = [.. texts.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(item => item.Origin, StringComparer.Ordinal)];
+        texts = [.. texts.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(PlaceOf, StringComparer.Ordinal)];
         var schemes = texts.Select(item => (item.Origin, Scheme: DefaultScheme().Match(item.Text)))
             .Where(item => item.Scheme.Success).ToList();
 
@@ -895,7 +899,7 @@ internal sealed partial class Joiner
             var hostTree = CSharpSyntaxTree.ParseText(Files.ReadAllText(hostProgram)).GetCompilationUnitRoot();
             hostOwn = [.. hostTree.Members.OfType<GlobalStatementSyntax>().Where(global => !moved.Any(item => item.Text.Trim() == global.Statement.ToString().Trim()))
                 .Select(global => (Text: global.Statement.ToString(), Origin: $"{Relative(hostProgram)}:{ProgramParts.Line(global.Statement).ToString(CultureInfo.InvariantCulture)}"))];
-            hostOwn = [.. hostOwn.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(item => item.Origin, StringComparer.Ordinal)];
+            hostOwn = [.. hostOwn.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(PlaceOf, StringComparer.Ordinal)];
         }
 
         var hostDirectoryPrefix = Relative(hostDirectory).TrimEnd('/') + "/";
@@ -920,7 +924,7 @@ internal sealed partial class Joiner
             var own = given ?? [.. ModuleRegistrations([.. modules.Concat(joining).Where(module => Path.GetDirectoryName(Path.Combine(root, module.Project.Path)) == directory).DistinctBy(module => module.Project.Path, StringComparer.OrdinalIgnoreCase)]).Concat(programOwn)];
             if (given is null)
             {
-                own = [.. own.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(item => item.Origin, StringComparer.Ordinal)];
+                own = [.. own.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(PlaceOf, StringComparer.Ordinal)];
             }
 
             var service = EffectiveScheme(own);
@@ -1166,7 +1170,7 @@ internal sealed partial class Joiner
         // mgms 10 (round 7, 3.5): UseMinigmzGameDefaults runs UseRouting, UseAuthentication, UseAuthorization, and stood before the
         // host's app.UseModuleRouting(), which makes them — a program's own UseRouting is a line ("the host's UseModuleRouting()
         // makes it"), the same calls in a method of the solution's were none.
-        foreach (var item in hostTexts.Concat(pipeline.Select(item => (item.Text, item.Origin))).DistinctBy(item => item.Origin, StringComparer.Ordinal))
+        foreach (var item in hostTexts.Concat(pipeline.Select(item => (item.Text, item.Origin))).DistinctBy(PlaceOf, StringComparer.Ordinal))
         {
             var made = OwnBodies([item], deep: true).Where(body => !OffForTheCall(body.Origin, item.Text))
                 .SelectMany(body => Names(body.Text, name => ProgramParts.ModuleRouting.Contains(name) && name != "UseModuleRouting").Select(name => (Name: name, Via: body.Origin)))
