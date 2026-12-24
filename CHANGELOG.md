@@ -11,6 +11,20 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Changed
+
+- MOD0016: `context.Set<Order>()`, written inside an expression tree, names the entity shortly and the file
+  imports its namespace. The full name stays where the import could change what the file's other names mean.
+- convert: the report calls a project that the deployment does not run by its name, not its path.
+- join: what it adds to an AppHost's chain of calls stands one call a line.
+- join: a registration in a library several services call is one problem that names them all, not one for
+  each service. Two long arguments are shown from where they differ.
+
+### Fixed
+
+- convert, join: right after a release NuGet may not see it for half an hour, and the run was refused with
+  advice to add nuget.org. The sources are now asked again without NuGet's HTTP cache.
+
 ## 0.20.0 — 2026-12-24
 
 ### Added
