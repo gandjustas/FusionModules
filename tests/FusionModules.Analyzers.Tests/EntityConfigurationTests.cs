@@ -1659,6 +1659,71 @@ public class EntityConfigurationTests
     }
 
     [Test]
+    [Arguments("", "Loan", "using Shop.Entities;\n")]
+    [Arguments("    internal static class LoanQueries\n    {\n        public static int Twice(this int value) => value * 2;\n    }\n", "Entities.Loan", "")]
+    public async Task ASetReadInAnExpressionTree_NamesItsEntityByAnImport_WhereTheImportChangesNothingElse(string beside, string named, string import)
+    {
+        const string Context = """
+            using Microsoft.EntityFrameworkCore;
+            using Shop.Entities;
+
+            namespace Shop.Data;
+
+            internal sealed class ShopContext : DbContext
+            {
+            """;
+        var entity = $"namespace Shop.Entities\n{{\n    internal sealed class Loan\n    {{\n        public int Id {{ get; set; }}\n    }}\n{beside}}}\n";
+        static string Reports(string import, string set) =>
+            "using System.Linq;\nusing Microsoft.EntityFrameworkCore;\nusing Shop.Data;\n" + import +
+            "\nnamespace Shop.Pages;\n\ninternal sealed class Reports\n{\n" +
+            $"    public static readonly System.Func<ShopContext, int> Compiled = EF.CompileQuery((ShopContext c) => c.{set}.Count());\n}}\n";
+
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add(Context + """
+
+                public DbSet<Loan> Loans { get; set; }
+
+                protected override void {|MOD0016:OnModelCreating|}(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.Entity<Loan>(e => e.HasKey(l => l.Id));
+                }
+            }
+            """);
+        test.TestState.Sources.Add(entity);
+        test.TestState.Sources.Add(Reports("", "Loans"));
+
+        test.FixedState.Sources.Add(Context.Replace("using Shop.Entities;\n", "", System.StringComparison.Ordinal) + """
+
+                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.ApplyConfiguration(new LoanConfiguration());
+                }
+            }
+            """);
+        test.FixedState.Sources.Add(entity);
+        test.FixedState.Sources.Add(Reports(import, $"Set<{named}>()"));
+        test.FixedState.Sources.Add(("/0/LoanConfiguration.cs", Class("Loan", "e", "e.ToTable(\"Loans\");\n        e.HasKey(l => l.Id);")
+            .Replace("Builders;\n", "Builders;\nusing Shop.Entities;\n", System.StringComparison.Ordinal)));
+        test.FixedState.Sources.Add(("/0/ShopContextExtensions.cs", """
+            using Microsoft.EntityFrameworkCore;
+            using Shop.Entities;
+
+            namespace Shop.Data;
+
+            internal static class ShopContextExtensions
+            {
+                extension(DbContext context)
+                {
+                    public DbSet<Loan> Loans => context.Set<Loan>();
+                }
+            }
+
+            """));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [Test]
     public async Task AToTableThatOnlyConfiguresTheTable_DoesNotNameIt_SoTheDbSetsNameIsWritten()
     {
         var test = await FixTestAsync();
