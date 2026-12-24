@@ -128,6 +128,13 @@ internal sealed partial class Joiner
     /// <summary>The projects of the scope, less the unbuilt, that a solution file lists: the host is in it once join added it.</summary>
     private List<string> Listed(string solution)
     {
+        if (SolutionReader.FilteredSolution(solution) is not null)
+        {
+            var directory = Path.GetDirectoryName(solution)!;
+            var filtered = SolutionReader.FilterProjects(solution).Select(project => Path.GetRelativePath(directory, project).Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return [.. (scope ?? (IEnumerable<string>)solutionProjects).Where(project => !unbuilt.Contains(project) && filtered.Contains(project)).Order(StringComparer.Ordinal)];
+        }
+
         var listed = File.ReadAllText(solution);
         return [.. (scope ?? (IEnumerable<string>)solutionProjects)
             .Where(project => !unbuilt.Contains(project) &&
@@ -147,10 +154,12 @@ internal sealed partial class Joiner
         }
 
         // Only what the solution file lists: a filter naming another project fails the build.
-        var projects = Listed(solution);
+        // Of a filter, its solution: MSBuild takes no filter of a filter, and reads the projects from the solution's folder.
+        var whole = SolutionReader.FilteredSolution(solution) ?? solution;
+        var projects = Listed(solution).Select(project => Path.GetRelativePath(Path.GetDirectoryName(whole)!, Path.Combine(Path.GetDirectoryName(solution)!, project)).Replace('\\', '/')).ToList();
         var filter = Path.Combine(workspace.Directory, "join", $"scope-{Guid.NewGuid():N}.slnf");
         Directory.CreateDirectory(Path.GetDirectoryName(filter)!);
-        File.WriteAllText(filter, JsonSerializer.Serialize(new { solution = new { path = solution, projects } }, Indented));
+        File.WriteAllText(filter, JsonSerializer.Serialize(new { solution = new { path = whole, projects } }, Indented));
         return filter;
     }
 
@@ -173,7 +182,7 @@ internal sealed partial class Joiner
 
             held = false;
             var name = isHost ? "the host" : $"{module.Host.Service}'s project";
-            Problem("input", Relative(solution), $"{name} {Relative(full)} is not built in the solution's configuration {configuration}: a build of the solution leaves it out, and the host runs without {(isHost ? "its modules" : "the module")}", "not-built", line,
+            Problem("input", Relative(SolutionReader.FilteredSolution(solution) ?? solution), $"{name} {Relative(full)} is not built in the solution's configuration {configuration}: a build of the solution leaves it out, and the host runs without {(isHost ? "its modules" : "the module")}", "not-built", line,
                 doing: $"Make the solution build {Path.GetFileName(full)} in {configuration}; then run join again.");
         }
 

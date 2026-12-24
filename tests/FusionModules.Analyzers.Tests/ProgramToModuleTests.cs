@@ -1408,6 +1408,64 @@ public class ProgramToModuleTests
     }
 
     [Test]
+    public async Task AnAttributeOnAHandlersParameter_BringsItsUsingToTheModule()
+    {
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add("""
+            using Microsoft.AspNetCore.Builder;
+            using Shop.Binding;
+
+            var builder = WebApplication.CreateBuilder(args);
+            var app = builder.Build();
+            {|MOD0015:app.MapGet("/orders", ([FromCart] string order) => order);|}
+            app.Run();
+            """);
+
+        const string Attribute = """
+            namespace Shop.Binding;
+
+            [System.AttributeUsage(System.AttributeTargets.Parameter)]
+            internal sealed class FromCartAttribute : System.Attribute;
+            """;
+        test.TestState.Sources.Add(Attribute);
+
+        test.FixedState.Sources.Add("""
+            using FusionModules;
+            using Microsoft.AspNetCore.Builder;
+
+            var builder = WebApplication.CreateBuilder(args);
+            var app = builder.Build();
+            app.UseModuleRouting();
+            app.Run();
+            """);
+        test.FixedState.Sources.Add(Attribute);
+        test.FixedState.Sources.Add(("Module.cs", """
+            using FusionModules;
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Hosting;
+            using Shop.Binding;
+
+            [assembly: HostingStartup(typeof(TestProject.Module))]
+
+            namespace TestProject;
+
+            internal sealed class Module : ModuleBase
+            {
+                protected override void Configure(IApplicationBuilder app)
+                {
+                    app.UseEndpoints(endpoints =>
+                    {
+                        endpoints.MapGet("/orders", ([FromCart] string order) => order);
+                    });
+                }
+            }
+
+            """));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [Test]
     public async Task ALayeredService_RegisteringOnlyItsProjectReferencesTypes_IsReportedAndConverted()
     {
         var test = await FixTestAsync();

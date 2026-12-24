@@ -41,6 +41,59 @@ public class ComparisonTests
     }
 
     [Test]
+    public async Task WhatAHostMapsAfterTheStatementItStoppedAt_IsNotCompared_AndNotADifference()
+    {
+        // Program.cs migrates the database between Build() and MapGet: under the probe it stops there; the module maps in both.
+        static ProbeEndpoint Get(string route) => new() { Route = route, Methods = ["GET"], Kind = "minimal", Assembly = "Catalog" };
+        var before = Document(Host("catalog", []));
+        before.Hosts[0].Runtime!.Status = "built";
+        before.Hosts[0].Runtime!.EndpointsReadFrom = "application";
+        before.Hosts[0].Runtime!.Endpoints = [Get("/health")];
+        before.Hosts[0].Runtime!.Errors = [ProbeError.Of("startup", "no database")];
+        var after = Document(Host("catalog", []));
+        after.Hosts[0].Runtime!.Status = "built";
+        after.Hosts[0].Runtime!.EndpointsReadFrom = "application+startup-filters";
+        after.Hosts[0].Runtime!.Endpoints = [Get("/health"), Get("/items")];
+        after.Hosts[0].Runtime!.Errors = [ProbeError.Of("startup", "no database"), ProbeError.Of("endpoints", "Read before the request pipeline was built")];
+
+        var host = Comparison.Compare(before, after).Hosts.Single();
+
+        await Assert.That(host.Differences).IsEmpty();
+        await Assert.That(host.Unseen).Count().IsEqualTo(1);
+        await Assert.That(host.InPart).IsEquivalentTo(["endpoints", "middleware order"]);
+        await Assert.That(host.Notes).Contains(note => note.StartsWith("1 endpoint(s) not compared (GET /items): catalog stopped before mapping them, before (no database)", StringComparison.Ordinal));
+
+        // One it had mapped, with another authorization now, is a difference both ways: convert pairs the two by the scheme it renamed.
+        after.Hosts[0].Runtime!.Endpoints = [new() { Route = "/health", Methods = ["GET"], Kind = "minimal", Assembly = "Catalog", Authorization = ["Bearer"] }, Get("/items")];
+        await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).IsEquivalentTo(
+            ["- endpoint GET /health (minimal, Catalog; no authorization)", "+ endpoint GET /health (minimal, Catalog; Bearer)"]);
+
+        // An endpoint it had mapped and has no more is a difference; so is a new one of a host whose endpoints were all read.
+        after.Hosts[0].Runtime!.Endpoints = [Get("/items")];
+        await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).IsEquivalentTo(["- endpoint GET /health (minimal, Catalog; no authorization)"]);
+        before.Hosts[0].Runtime!.EndpointsReadFrom = "pipeline";
+        await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).Contains("+ endpoint GET /items (minimal, Catalog; no authorization)");
+    }
+
+    [Test]
+    public async Task AHostThatDidNotStartInTimeBefore_AndDoesAfter_IsNoDifference_ButSaid()
+    {
+        var before = Document(Host("catalog", []));
+        before.Hosts[0].Runtime!.Status = "timeout";
+        before.Hosts[0].Runtime!.Errors = [ProbeError.Of("startup", "The host did not start within 60s")];
+        var after = Document(Host("catalog", []));
+
+        var host = Comparison.Compare(before, after).Hosts.Single();
+        await Assert.That(host.Differences).IsEmpty();
+        await Assert.That(host.Notes).Contains(note => note.Contains("did not start in time before, and started after", StringComparison.Ordinal) && note.Contains("--timeout", StringComparison.Ordinal));
+
+        await Assert.That(host.InPart).IsEquivalentTo(["middleware order"]);
+
+        // The other way round is a change: it started, and does not in the time given.
+        await Assert.That(Comparison.Compare(after, before).Hosts.Single().Differences).Contains("+ status timeout");
+    }
+
+    [Test]
     public async Task TheSameHostedServicesInAnotherOrder_AreADifference()
     {
         static ProbeHostedService Hosted(string type) => new() { Type = type, Assembly = "Catalog", Application = true };

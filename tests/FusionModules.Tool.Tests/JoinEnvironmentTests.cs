@@ -52,6 +52,45 @@ public class JoinEnvironmentTests
     }
 
     [Test]
+    public async Task AHostsResourceWithNoVariable_IsGivenOne_AndTheModulesReferences()
+    {
+        // The trial of 0.19: the storefront taken as the host, builder.AddProject<Projects.Store>("store")… — a statement, as nothing
+        // named it —, and join said the AppHost had no resource for the host.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var cache = builder.AddRedis("cache");
+                var stock = builder.AddProject<Projects.Stock>("stock")
+                    .WithReference(cache);
+                builder.AddProject<Projects.Store>("store")
+                    .WithExternalHttpEndpoints()
+                    .WithReference(stock);
+                builder.Build().Run();
+
+                """),
+            ("Store/Store.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        bool held;
+        try
+        {
+            held = joiner.Surroundings(fixture["Store/Store.csproj"], [Module("stock", "Stock")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var text = overlay.Text(fixture["AppHost/Program.cs"]) ?? "";
+        await Assert.That(held).IsTrue().Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(text).Contains("var store = builder.AddProject<Projects.Store>(\"store\")").And.Contains(".WithReference(cache)").And.Contains("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES").Because(text);
+        await Assert.That(text).DoesNotContain("AddProject<Projects.Stock>").Because(text);
+    }
+
+    [Test]
     public async Task AGrpcModulesName_AnswersAtTheHostsHttp2Endpoint_TheOthersAtHttp()
     {
         // eShop (round 4, 1.3): join pointed services__basket-api__http__0 at the host's "http" endpoint,

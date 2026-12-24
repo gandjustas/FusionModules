@@ -57,6 +57,31 @@ public class ProgramConversionStage2bTests
     ];
 
     /// <summary>
+    /// <c>using (var scope = app.Services.CreateScope()) { … }</c>, the way a program creates its database: startup work as a call is.
+    /// It stayed in the program, and join then moved it into a host that names none of the module's types (the trial of 0.19).
+    /// </summary>
+    [Test]
+    [Arguments("using (var scope = app.Services.CreateScope())\n{\n    var thing = scope.ServiceProvider.GetRequiredService<IThing>();\n    try\n    {\n        await thing.CreateAsync();\n    }\n    catch (Exception)\n    {\n        throw;\n    }\n}", true)]
+    [Arguments("try\n{\n    await app.Services.GetRequiredService<IThing>().CreateAsync();\n}\ncatch (InvalidOperationException) { }", true)]
+    [Arguments("using (var scope = app.Services.CreateScope())\n{\n    if (scope.ServiceProvider.GetService<IThing>() is null)\n    {\n        return;\n    }\n}", false)]
+    public async Task AScopeOfTheApplicationsServices_IsStartupWork_UnlessItEndsTheProgram(string statement, bool moves)
+    {
+        FixtureProject[] projects =
+        [
+            new("Svc", true, [],
+                ("Program.cs", "using Svc;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddScoped<IThing, Thing>();\nvar app = builder.Build();\n" + statement + "\napp.Run();\n"),
+                ("Types.cs", "namespace Svc;\n\npublic interface IThing { Task CreateAsync(); }\n\npublic class Thing : IThing { public Task CreateAsync() => Task.CompletedTask; }\n")),
+        ];
+
+        var after = await (await FixtureSolution.CreateAsync(projects)).FixAsync("Svc");
+        var program = Flat(await after.TextAsync("Svc", "Program.cs"));
+        var module = Flat(await after.TextAsync("Svc", "Module.cs"));
+
+        await Assert.That(program.Contains("app.Services", StringComparison.Ordinal)).IsEqualTo(!moves).Because(program);
+        await Assert.That(module.Contains("StartingAsync(CancellationToken cancellationToken){" + Flat(statement)[..12], StringComparison.Ordinal)).IsEqualTo(moves).Because(module);
+    }
+
+    /// <summary>
     /// 2b, item 3: mgms's SchemaGate. A method of a project every service shares, awaited with the
     /// application, is retyped to IHost when convert sees that each caller passes a host — its
     /// logger read as WebApplication's is, by the application's name — and the startup work moves.

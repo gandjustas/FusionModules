@@ -33,7 +33,7 @@ internal static partial class Compatibility
                 // The line that maps the route — MapGet("/"), @page "/", [HttpGet("/")] — before the
                 // handler's class: mgms's and progcoder's markers stood at class Module, the route below.
                 var handled = HandlerPlace(view, site, files);
-                if ((MappingPlace(view, site.Service, collision.Route, files) ?? handled ?? ModuleClass(view, site.Service)) is { } place &&
+                if ((MappingPlace(view, site.Service, collision.Route, files, ofAnAction: handled is not null && IsAction(site.Handler)) ?? handled ?? ModuleClass(view, site.Service)) is { } place &&
                     !places.Any(known => known.File == place.File && known.Line == place.Line))
                 {
                     places.Add(place);
@@ -142,6 +142,8 @@ internal static partial class Compatibility
         return null;
     }
 
+    private static bool IsAction(string? handler) => handler?.Split('.') is { Length: >= 2 } parts && parts[^2].EndsWith("Controller", StringComparison.Ordinal);
+
     [GeneratedRegex(@"^(.+)\.<(\w+)>b__")]
     private static partial Regex LambdaHandler { get; }
 
@@ -149,7 +151,7 @@ internal static partial class Compatibility
     /// The line of a service's own code that maps a route by its literal: a Map…("/route") call, a
     /// Razor @page "/route", a [Route]/[Http…] attribute. Null where none names it so.
     /// </summary>
-    private static CardPlace? MappingPlace(ISolutionView view, string service, string route, SourceFiles files)
+    private static CardPlace? MappingPlace(ISolutionView view, string service, string route, SourceFiles files, bool ofAnAction = false)
     {
         var path = route.Trim().TrimStart('~').TrimStart('/').TrimEnd('/');
         var directories = view.OwnDirectories(service);
@@ -167,7 +169,8 @@ internal static partial class Compatibility
 
         // A group's last segments in the service's own code only, and never a parameter alone ("{id}").
         var whole = patterns.Count;
-        patterns.AddRange(Enumerable.Range(1, Math.Max(0, segments.Length - 1)).Select(skip => string.Join('/', segments.Skip(skip)))
+        // Not for an action: [HttpGet("check")] is under its own controller's [Route], and another controller's was named for it.
+        patterns.AddRange(Enumerable.Range(1, ofAnAction ? 0 : Math.Max(0, segments.Length - 1)).Select(skip => string.Join('/', segments.Skip(skip)))
             .Where(rest => !rest.StartsWith('{')).Select(Mapping));
         // A route by a constant: progcoder's Search ApiRoutes.Base = "search/products" — the marker stood at a handler.
         var extra = patterns.Count;

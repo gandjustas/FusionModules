@@ -152,8 +152,23 @@ internal static class Comparison
             return host;
         }
 
+        // What a host mapped after the statement it stopped at — a migration without its database — was not
+        // there to read before; in a module it is. Neither that nor what a host that did not start in time
+        // showed is a change (0.19's trial: two solutions of seven refused, one of them by its time alone).
+        var stopped = before.Where(source => source.Runtime!.EndpointsReadFrom is { } from && !from.StartsWith("pipeline", StringComparison.Ordinal)).ToList();
+        var late = !merged && before[0].Runtime!.Status == "timeout" && after.Runtime.Status != "timeout";
+        if (late)
+        {
+            host.Notes.Add($"{after.Service}: did not start in time before, and {(after.Runtime.Status == "started" ? "started" : "got further")} after — compared as far as it was read; --timeout <seconds> gives it longer");
+        }
+
         foreach (var section in Sections.Where(section => !merged || section.Merged))
         {
+            if (late && section.Name == "status")
+            {
+                continue;
+            }
+
             // A section a side could not read — simple-store's health checks, where MassTransit 9 wanted
             // its license — is not compared: only what both sides read is (else "- health check self").
             if (Unread(section, before.Select(source => (source.Service, source.Runtime!)).Append((after.Service, after.Runtime))) is { } unread)
@@ -221,6 +236,9 @@ internal static class Comparison
                 }
             }
 
+            // An endpoint a stopped host had mapped is compared, whatever changed of it: only a route it had not is one it did not reach.
+            static string RouteOf(string line) => line.Split(" (")[0];
+            var mapped = section.Name == "endpoint" ? expected.Keys.Select(RouteOf).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in expected.Keys.Union(actual.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 var was = expected.GetValueOrDefault(line);
@@ -232,13 +250,28 @@ internal static class Comparison
                     (section.GoneIsNote ? host.Notes : host.Differences).Add($"- {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, before.Select(source => source.Runtime!)) : "")}");
                 }
 
+                if (section.Name == "endpoint" && stopped.Count > 0 && added > 0 && !mapped.Contains(RouteOf(line)))
+                {
+                    host.Unseen.AddRange(Enumerable.Repeat(line, added));
+                    continue;
+                }
+
+                var ofTheStop = section.Name == "error" && (late || (stopped.Count > 0 && line.Split(':')[0] is "endpoints" or "output"));
                 for (var i = 0; i < added; i++)
                 {
                     // One the services composed, the host more often (round 5, 2.5: /alive, /health, Carter's endpoints —
                     // "which no service composed after convert" was untrue of each).
-                    (section.AddedIsNote ? host.Notes : host.Differences).Add($"+ {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, [after.Runtime]) : "")}{(merged && was > 0 ? MoreOften : "")}");
+                    (section.AddedIsNote || ofTheStop ? host.Notes : host.Differences).Add($"+ {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, [after.Runtime]) : "")}{(merged && was > 0 ? MoreOften : "")}");
                 }
             }
+        }
+
+        if (host.Unseen.Count > 0)
+        {
+            host.InPart.Add("endpoints");
+            var some = string.Join(", ", host.Unseen.Take(3).Select(line => line.Split(" (")[0])) + (host.Unseen.Count > 3 ? ", …" : string.Empty);
+            var one = stopped[0].Runtime!.Errors.FirstOrDefault(error => error.Stage == "startup")?.Message.Split('\n')[0].Trim();
+            host.Notes.Add($"{host.Unseen.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} endpoint(s) not compared ({some}): {string.Join(", ", stopped.Select(source => source.Service))} stopped before mapping them, before{(one is null ? string.Empty : $" ({one})")}");
         }
 
         Models(host, before, after, merged);
@@ -254,7 +287,18 @@ internal static class Comparison
                 host.Differences.Add($"start order of the application's hosted services: {string.Join(", ", was)} -> {string.Join(", ", now)}");
             }
 
-            Pipeline(host, before[0].Runtime!, after.Runtime);
+            // Of a host that did not start in time there is no pipeline to compare; one that stopped before
+            // its endpoints stopped before the middleware beside them too.
+            if (!late)
+            {
+                Pipeline(host, before[0].Runtime!, after.Runtime);
+            }
+
+            if (late || host.Unseen.Count > 0)
+            {
+                host.InPart.Add("middleware order");
+            }
+
             RegistrationOrder(host, before[0].Runtime!, after.Runtime);
         }
 
@@ -489,4 +533,10 @@ internal sealed class HostComparison(string service)
     public List<string> Differences { get; } = [];
 
     public List<string> Notes { get; } = [];
+
+    /// <summary>The endpoints after of a host that before stopped short of mapping all it maps: read on one side, compared on none.</summary>
+    public List<string> Unseen { get; } = [];
+
+    /// <summary>The checks of the verdict this host was not read whole for: its endpoints, its pipeline.</summary>
+    public List<string> InPart { get; } = [];
 }

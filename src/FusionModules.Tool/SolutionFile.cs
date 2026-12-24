@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace FusionModules.Tool;
@@ -11,10 +13,12 @@ internal static partial class SolutionFile
 {
     /// <summary>
     /// The projects the configuration join and `dotnet build` build does not: Debug, any platform (a
-    /// library's Debug|x86 without Build.0 is an old .sln's usual).
+    /// library's Debug|x86 without Build.0 is an old .sln's usual). Of a filter, those of its projects that its solution says so of.
     /// </summary>
     internal static IEnumerable<(string Project, int Line, string Configuration)> NotBuiltInDebug(string solutionPath) =>
-        NotBuilt(Files.ReadAllText(solutionPath), solutionPath)
+        SolutionReader.FilteredSolution(solutionPath) is { } filtered
+            ? NotBuiltInDebug(filtered).Where(entry => SolutionReader.FilterProjects(solutionPath).Contains(entry.Project, StringComparer.OrdinalIgnoreCase))
+            : NotBuilt(Files.ReadAllText(solutionPath), solutionPath)
             .Where(entry => entry.Configuration is "every configuration" || (entry.Configuration.StartsWith("Debug", StringComparison.OrdinalIgnoreCase) &&
                                                                               (entry.Configuration.Contains('*', StringComparison.Ordinal) || entry.Configuration.Contains("Any CPU", StringComparison.OrdinalIgnoreCase) || !entry.Configuration.Contains('|', StringComparison.Ordinal))));
 
@@ -88,6 +92,61 @@ internal static partial class SolutionFile
 
     /// <summary>The C# project type of a .sln, for SDK-style projects.</summary>
     private const string CSharpProjectType = "9A19103F-16F7-4668-BE54-9A1E7A4F7556";
+
+    /// <summary>
+    /// A solution filter's text with the project in it, named from its solution's folder as the others are; the same text when it
+    /// is there already. The rest of the text stays as it was written.
+    /// </summary>
+    public static string WithProjectInFilter(string text, string filterPath, string solutionPath, string projectPath)
+    {
+        var name = Path.GetFileName(filterPath);
+        var relative = Path.GetRelativePath(Path.GetDirectoryName(solutionPath)!, projectPath).Replace('\\', '/');
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        var (inProjects, forward, open, start, end) = (false, false, -1, -1, -1);
+        while (reader.Read())
+        {
+            if (!inProjects)
+            {
+                inProjects = reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 2 && reader.ValueTextEquals("projects");
+            }
+            else if (reader.TokenType == JsonTokenType.StartArray)
+            {
+                open = (int)reader.BytesConsumed;
+            }
+            else if (reader.TokenType == JsonTokenType.String && open >= 0)
+            {
+                var project = reader.GetString()!;
+                if (string.Equals(project.Replace('\\', '/'), relative, StringComparison.OrdinalIgnoreCase))
+                {
+                    return text;
+                }
+
+                forward |= project.Contains('/', StringComparison.Ordinal);
+                (start, end) = ((int)reader.TokenStartIndex, (int)reader.BytesConsumed);
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (open < 0)
+        {
+            throw new InventoryInputException($"{name} has no list of projects: the host cannot be added to it.");
+        }
+
+        var added = $"\"{(forward ? relative : relative.Replace("/", @"\\", StringComparison.Ordinal))}\"";
+        if (start < 0)
+        {
+            return string.Concat(Encoding.UTF8.GetString(bytes, 0, open), added, Encoding.UTF8.GetString(bytes, open, bytes.Length - open));
+        }
+
+        // On a line of its own where the last one is, beside it where it is not.
+        var before = Encoding.UTF8.GetString(bytes, 0, start);
+        var space = before[(before.TrimEnd().Length)..];
+        return string.Concat(Encoding.UTF8.GetString(bytes, 0, end), ",", space, added, Encoding.UTF8.GetString(bytes, end, bytes.Length - end));
+    }
 
     /// <summary>The solution's text with the project in it; the same text when it is there already.</summary>
     public static string WithProject(string text, string solutionPath, string projectPath)

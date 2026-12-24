@@ -33,6 +33,9 @@ all.
    proved. A project convert does not take (a framework before net8.0, no FusionModules reference)
    that does not start is a line, not a failure.
 3. **Converts in memory**, on the solution held open in Roslyn for the whole run:
+   - a program's local functions given the builder or the application and called once
+     (`ConfigureServices(builder);`) are put in place of their calls first, and a note names them:
+     what they hold is the program's, and is converted as the rest of it;
    - MOD0015 on each program; a service whose program has nothing of its own to move, and no
      module class, gets an empty one — a new `Module.cs` with
      `[assembly: HostingStartup(typeof(<namespace>.Module))]`, its usings and
@@ -62,6 +65,10 @@ all.
    - those convert's own edits declare: a key, a renamed scheme or health check, startup work
      moved into the module;
    - a host that now starts because its startup work moved.
+
+   A host that stopped early — its program opens a database after `Build()` — is compared as far as it
+   was read: the endpoints it did not reach before are named in a note, and the verdict names the checks
+   "compared in part".
 7. **Writes,** only when all of the above held: the converted code, convert's own edits, and the
    MODULE-JOIN markers.
 
@@ -94,7 +101,14 @@ was edited, every statement the program keeps and why; each marker's text — is
 | `--before <inventory.json>` | An inventory taken before, used instead of a new one when no C# source changed since. |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with convert's result before it is written; not exit 0, nothing is written (exit 2). |
 | `--verify` | Accepted, changes nothing: convert always compiles, probes and compares. |
-| inventory's options | `--no-docker`, `--work-dir`, `--parallel`, `--configuration` and the others ([inventory.md](inventory.md#usage)). |
+| inventory's options | `--no-docker`, `--work-dir`, `--parallel`, `--configuration` and the others ([inventory.md](inventory.md#usage)). `--timeout 240` where a service needs longer than a minute to start. |
+
+## A solution filter, a project deployed twice
+
+- With a `.slnf`, only its projects are edited and compiled. Notes name the services left outside, and
+  the projects outside that reference what convert changed: build the whole solution afterwards.
+- A project the deployment runs twice, as replicas or under two names, is one module. Take the second
+  deployment out yourself after join.
 
 ## MODULE-JOIN markers
 

@@ -139,6 +139,11 @@ internal sealed partial class Joiner
                 card.Services.Add(service);
             }
 
+            if (section == "DbContext")
+            {
+                SayHostsConnection(card, what.Split(' ')[0]);
+            }
+
             cards.Add(card);
         }
 
@@ -157,10 +162,11 @@ internal sealed partial class Joiner
     /// The comparison's differences less what is not the host composing otherwise, each a line:
     /// MVC's controllers registered as services by join's own MOD0011 fix (41 markers at MultiShop);
     /// a DbContext both compose, whose connection only differs — the service was probed with its
-    /// compose environment, the host with its settings (run-aspnetcore's Ordering); an endpoint the
+    /// compose environment, the host with its settings (run-aspnetcore's Ordering), but not one that is
+    /// the host's own key's (<see cref="HostsConnection"/>): one difference, the service's line; an endpoint the
     /// service authenticated by its default scheme and the module by its own scheme by name.
     /// </summary>
-    internal List<string> WhatDiffers(List<string> differences, IEnumerable<string>? composed = null)
+    internal List<string> WhatDiffers(List<string> differences, IEnumerable<string>? composed = null, string? hostPath = null, IReadOnlyList<(HostInfo Host, ProjectInfo Project)>? modules = null)
     {
         // What the joined host composes, each endpoint as an added line: on a rerun the host's own composition — convert
         // probes the host — has the module's endpoint as it is now, so "+ endpoint" is no difference, and "- endpoint …
@@ -179,6 +185,21 @@ internal sealed partial class Joiner
             if (DbContextOf().Match(difference) is { Success: true } context &&
                 differences.Any(other => other[0] != difference[0] && DbContextOf().Match(other) is { Success: true } same && same.Groups["type"].Value == context.Groups["type"].Value))
             {
+                var type = context.Groups["type"].Value;
+                if (hostPath is not null && modules is not null &&
+                    differences.Select(other => DbContextConnection().Match(other)).FirstOrDefault(other => other.Success && other.Groups["type"].Value == type) is { } composedWith &&
+                    HostsConnection(type, composedWith.Groups["connection"].Value, hostPath, modules) is { } key)
+                {
+                    hostConnections[type] = key;
+                    report.Notes.Remove(key.Note ?? string.Empty);
+                    if (difference[0] == '-')
+                    {
+                        kept.Add(difference);
+                    }
+
+                    continue;
+                }
+
                 if (difference[0] == '-')
                 {
                     report.Notes.Add($"DbContext {context.Groups["type"].Value}: the host composes it with other options than its service under the probe after convert (its connection, from the environment it was probed in) — not a difference of the code");

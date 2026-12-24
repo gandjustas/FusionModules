@@ -1148,6 +1148,8 @@ internal static class ProgramToModule
                 {
                     IMethodSymbol { ReducedFrom: not null } extension => extension.ContainingType.ContainingNamespace,
                     IMethodSymbol member when ExtensionBlocks.IsExtension(member.ContainingType) => member.ContainingType.ContainingNamespace,
+                    // An attribute's name is its constructor to the compiler: [FromBody] on a lambda's parameter.
+                    IMethodSymbol { MethodKind: MethodKind.Constructor } constructor when !IsQualified(name) => constructor.ContainingType.ContainingNamespace,
                     INamedTypeSymbol type when !IsQualified(name) => type.ContainingNamespace,
                     _ => null,
                 };

@@ -246,6 +246,13 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         root = input.Root;
+        // The host goes into the filter's solution too, and join proves its result in a copy of the folder.
+        var whole = SolutionReader.FilteredSolution(solution) ?? solution;
+        if (Path.GetRelativePath(root, whole).StartsWith("..", StringComparison.Ordinal))
+        {
+            throw new InventoryInputException($"{Path.GetFileName(solution)} filters {Path.GetRelativePath(root, whole).Replace('\\', '/')}, outside its own folder: put the filter beside its solution, or give join the solution.");
+        }
+
         report.Solution = solution;
         ReadDecisions();
         var workDirectory = options.Inventory.WorkDirectory ?? Workspace.DefaultFor(solution);
@@ -401,14 +408,17 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         LaunchProfile(hostPath, all);
         // A host join made goes into the solution; so does a given one that is not in it — found at verify
         // otherwise, after a whole build and probe (run-aspnetcore, progcoder: "has no host", 215 s, 282 s).
-        var solutionText = Files.ReadAllText(solution);
-        var withHost = SolutionFile.WithProject(solutionText, solution, hostPath);
-        if (!string.Equals(withHost, solutionText, StringComparison.Ordinal))
+        foreach (var file in new[] { whole, solution }.Distinct(StringComparer.Ordinal))
         {
-            Files.Write(solution, withHost);
-            if (hostExists)
+            var solutionText = Files.ReadAllText(file);
+            var withHost = file == whole ? SolutionFile.WithProject(solutionText, file, hostPath) : SolutionFile.WithProjectInFilter(solutionText, file, whole, hostPath);
+            if (!string.Equals(withHost, solutionText, StringComparison.Ordinal))
             {
-                report.Steps.Add($"{Relative(solution)}: {Relative(hostPath)} added — the host was not in the solution");
+                Files.Write(file, withHost);
+                if (hostExists)
+                {
+                    report.Steps.Add($"{Relative(file)}: {Relative(hostPath)} added — the host was not in the solution");
+                }
             }
         }
 
@@ -1220,7 +1230,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         // Each difference a marker at its cause, written with the rest: the host builds and starts. Not
         // what join itself composes, nor what only the probe's environment made differ (a line each).
         report.Differences.AddRange(WhatDiffers([.. comparison.Hosts.SelectMany(item => item.Differences).Concat(comparison.OnlyBefore).Concat(comparison.OnlyAfter)],
-                Comparison.EndpointLines(host.Runtime))
+                Comparison.EndpointLines(host.Runtime), hostPath, modules)
             // With a service not compared, what the host composes besides is no one's to say: only what it lacks —
             // but what a compared module's own code composes besides is that module's (run-aspnetcore's Catalog
             // endpoints twice, unmarked while Basket and Ordering were not compared).

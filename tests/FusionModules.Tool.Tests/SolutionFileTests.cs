@@ -32,6 +32,55 @@ public class SolutionFileTests
     }
 
     [Test]
+    public async Task ConvertOnAFilter_SaysWhichProjectsOutsideItUseWhatItChanged_AndOfTheAppHost()
+    {
+        // The trial of 0.19: a filter of a few services — exit 1, and three test projects outside it no longer built.
+        const string Library = "<Project Sdk=\"Microsoft.NET.Sdk\" />";
+        static string Referencing(string to, string sdk = "Microsoft.NET.Sdk") => $"<Project Sdk=\"{sdk}\">\n  <ItemGroup>\n    <ProjectReference Include=\"{to}\" />\n  </ItemGroup>\n</Project>";
+        using var fixture = new Fixture(
+            ("Shop.slnx", "<Solution>\n  <Project Path=\"src/Catalog/Catalog.csproj\" />\n  <Project Path=\"src/Data/Data.csproj\" />\n  <Project Path=\"src/Other/Other.csproj\" />\n  <Project Path=\"src/AppHost/AppHost.csproj\" />\n  <Project Path=\"tests/Data.Tests/Data.Tests.csproj\" />\n</Solution>"),
+            ("filters/Part.slnf", "{ \"solution\": { \"path\": \"..\\\\Shop.slnx\", \"projects\": [ \"src\\\\Catalog\\\\Catalog.csproj\", \"src\\\\Data\\\\Data.csproj\" ] } }"),
+            ("src/Catalog/Catalog.csproj", Referencing("../Data/Data.csproj", "Microsoft.NET.Sdk.Web")),
+            ("src/Data/Data.csproj", Library),
+            ("src/Other/Other.csproj", Library),
+            ("src/AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />"),
+            ("tests/Data.Tests/Data.Tests.csproj", Referencing("../../src/Data/Data.csproj")));
+
+        var leftOut = await SolutionReader.LeftOutAsync(fixture["filters/Part.slnf"], CancellationToken.None);
+
+        await Assert.That(leftOut).IsNotNull();
+        await Assert.That(leftOut!.Value.Projects.Select(project => Path.GetFileNameWithoutExtension(project))).IsEquivalentTo(["Other", "AppHost", "Data.Tests"]);
+        await Assert.That(Converter.UsersOutside(fixture.Root, leftOut.Value, ["src/Data/ShopContext.cs"])).StartsWith("1 project(s) outside the filter reference what convert changed: tests/Data.Tests/Data.Tests.csproj");
+        await Assert.That(Converter.UsersOutside(fixture.Root, leftOut.Value, ["src/Catalog/Module.cs"])).IsNull();
+        await Assert.That(Converter.OutsideFilter(new InventoryDocument { Root = fixture.Root }, leftOut.Value, ["other"])).Count().IsEqualTo(2);
+        await Assert.That(await SolutionReader.LeftOutAsync(fixture["Shop.slnx"], CancellationToken.None)).IsNull();
+    }
+
+    [Test]
+    [Arguments("{\"solution\":{\"path\":\"Shop.sln\",\"projects\":[ \"src\\\\A\\\\A.csproj\" ]}}", "{\"solution\":{\"path\":\"Shop.sln\",\"projects\":[ \"src\\\\A\\\\A.csproj\", \"src\\\\Host\\\\Host.csproj\" ]}}")]
+    [Arguments("{ // ours\n  \"solution\": {\n    \"projects\": [\n      \"src/A/A.csproj\",\n      \"src/B/B.csproj\"\n    ],\n    \"path\": \"Shop.sln\"\n  }\n}\n", "{ // ours\n  \"solution\": {\n    \"projects\": [\n      \"src/A/A.csproj\",\n      \"src/B/B.csproj\",\n      \"src/Host/Host.csproj\"\n    ],\n    \"path\": \"Shop.sln\"\n  }\n}\n")]
+    [Arguments("{\"solution\":{\"path\":\"Shop.sln\",\"projects\":[]}}", "{\"solution\":{\"path\":\"Shop.sln\",\"projects\":[\"src\\\\Host\\\\Host.csproj\"]}}")]
+    public async Task TheHost_IsAddedToAFilter_AsItsOtherProjectsAreWritten(string filter, string expected)
+    {
+        var directory = Path.GetTempPath();
+        var added = SolutionFile.WithProjectInFilter(filter, Path.Combine(directory, "Shop.slnf"), Path.Combine(directory, "Shop.sln"), Path.Combine(directory, "src", "Host", "Host.csproj"));
+
+        await Assert.That(added).IsEqualTo(expected);
+        await Assert.That(SolutionFile.WithProjectInFilter(added, Path.Combine(directory, "Shop.slnf"), Path.Combine(directory, "Shop.sln"), Path.Combine(directory, "src", "Host", "Host.csproj"))).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task OfAFilter_TheProjectsItsSolutionDoesNotBuild_AreItsOwnOnly()
+    {
+        const string NotBuilt = "\">\n    <Build Solution=\"Debug|*\" Project=\"false\" />\n  </Project>\n";
+        using var fixture = new Fixture(
+            ("Shop.slnx", $"<Solution>\n  <Project Path=\"src/A/A.csproj{NotBuilt}  <Project Path=\"src/B/B.csproj{NotBuilt}</Solution>\n"),
+            ("Part.slnf", "{ \"solution\": { \"path\": \"Shop.slnx\", \"projects\": [ \"src\\\\A\\\\A.csproj\" ] } }"));
+
+        await Assert.That(SolutionFile.NotBuiltInDebug(fixture["Part.slnf"]).Select(entry => (Path.GetFileName(entry.Project), entry.Line))).IsEquivalentTo([("A.csproj", 3)]);
+    }
+
+    [Test]
     public async Task AProjectAConfigurationDoesNotBuild_IsFound_InASlnxAndASln()
     {
         // simple-store: Checkout excluded from Debug in SimpleStore.slnx; the host started without it.

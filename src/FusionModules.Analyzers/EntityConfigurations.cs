@@ -804,11 +804,11 @@ internal static class EntityConfigurations
                 return true;
             }
 
-            var named = new HashSet<string>(
-                pieces.SelectMany(item => (item.Piece!.Helper ?? item.Node).DescendantTokens().Concat(item.Node.DescendantTokens()))
-                    .Where(token => token.IsKind(SyntaxKind.IdentifierToken))
-                    .Select(token => token.ValueText),
-                StringComparer.Ordinal);
+            if (pieces.SelectMany(item => (item.Piece!.Helper ?? item.Node).DescendantTokens().Concat(item.Node.DescendantTokens())).Any(NamesTable))
+            {
+                return true;
+            }
+
             foreach (var type in classes)
             {
                 if (type.DeclaringSyntaxReferences.Length == 0)
@@ -816,11 +816,10 @@ internal static class EntityConfigurations
                     // Not source: what it says of the table is not known, and nothing can be added to it.
                     return false;
                 }
-
-                named.UnionWith(Names(type));
             }
 
-            if (TableCalls.Any(named.Contains) || NamedByGenericHelper(entity))
+            if (classes.SelectMany(type => type.DeclaringSyntaxReferences).SelectMany(reference => reference.GetSyntax(cancellationToken).DescendantTokens()).Any(NamesTable) ||
+                NamedByGenericHelper(entity))
             {
                 return true;
             }
@@ -841,6 +840,22 @@ internal static class EntityConfigurations
         }
 
         private static readonly string[] TableCalls = ["ToTable", "ToView", "ToSqlQuery", "ToFunction", "ToContainer", "ToCollection"];
+
+        /// <summary>
+        /// Whether a name in the code is a call that names what the entity is mapped to. A
+        /// <c>ToTable</c> given only a lambda — <c>ToTable(table => table.HasCheckConstraint(…))</c> —
+        /// configures the table under the name it has already, the DbSet property's.
+        /// </summary>
+        private static bool NamesTable(SyntaxToken token)
+        {
+            if (!token.IsKind(SyntaxKind.IdentifierToken) || !TableCalls.Contains(token.ValueText, StringComparer.Ordinal))
+            {
+                return false;
+            }
+
+            var called = token.Parent is SimpleNameSyntax { Parent: MemberAccessExpressionSyntax or MemberBindingExpressionSyntax } name ? name.Parent : token.Parent;
+            return called?.Parent is not InvocationExpressionSyntax { ArgumentList.Arguments: { Count: 1 } arguments } || arguments[0].Expression is not AnonymousFunctionExpressionSyntax;
+        }
 
         /// <summary>
         /// Whether a statement of the model's building hands the entity to a generic helper of the
@@ -866,7 +881,7 @@ internal static class EntityConfigurations
 
                     foreach (var reference in method.OriginalDefinition.DeclaringSyntaxReferences)
                     {
-                        if (reference.GetSyntax(cancellationToken).DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && TableCalls.Contains(token.ValueText, StringComparer.Ordinal)))
+                        if (reference.GetSyntax(cancellationToken).DescendantTokens().Any(NamesTable))
                         {
                             return true;
                         }

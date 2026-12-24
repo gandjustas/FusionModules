@@ -33,6 +33,30 @@ public class VerificationTests
     }
 
     [Test]
+    [Arguments("- model Shop.ShopContext: Order: ToTable(orders)", "DbContexts")]
+    [Arguments("- status timeout", "host starts")]
+    [Arguments("+ something new: X", "what the hosts compose otherwise")]
+    public async Task NoDifference_IsBesideAVerdictOfPassed(string difference, string check)
+    {
+        var verification = Verification.Of(new VerifiedStages(true, true, true), [difference], null, differencesFail: true);
+
+        await Assert.That(verification.Guarantee).IsEqualTo("none");
+        await Assert.That(verification.Verdict).IsEqualTo($"Not verified: {check} failed.");
+    }
+
+    [Test]
+    public async Task WhatAHostStoppedShortOf_IsNotVerified_AndTheVerdictSaysSo()
+    {
+        var verification = Verification.Of(new VerifiedStages(true, true, true), [], null, differencesFail: true,
+            inPart: new Dictionary<string, List<string>>(StringComparer.Ordinal) { ["middleware order"] = ["shop"], ["endpoints"] = ["shop", "basket"] });
+
+        await Assert.That(verification.Items.Single(i => i.Check == "endpoints").Status).IsEqualTo("not-verified");
+        await Assert.That(verification.Items.Single(i => i.Check == "middleware order").Status).IsEqualTo("not-verified");
+        await Assert.That(verification.Items.Single(i => i.Check == "DI registrations").Status).IsEqualTo("verified");
+        await Assert.That(verification.Verdict).IsEqualTo("Structural verification passed; compared in part: endpoints of shop, basket; middleware order of shop.");
+    }
+
+    [Test]
     public async Task AFailedBuild_LeavesTheRestNotReached()
     {
         var verification = Verification.Of(new VerifiedStages(false, null, null), [], null, differencesFail: false);

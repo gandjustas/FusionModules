@@ -34,6 +34,7 @@ internal sealed partial class Converter
         ComposeFiles = given.ComposeFiles,
         UseDockerCli = given.UseDockerCli,
         AllServices = given.AllServices,
+        OneHostPerProject = given.OneHostPerProject,
         Environment = given.Environment,
         ScopedEnvironment = given.ScopedEnvironment,
         ProbeTimeout = given.ProbeTimeout,
@@ -73,6 +74,21 @@ internal sealed partial class Converter
             // the probe's — an exception's text that changes from run to run, a page that waited
             // longer — not the conversion's (eShop's webhooksclient, ms-sample's net5.0 PaymentService).
             var serviceConversion = report.Services.FirstOrDefault(service => service.Service == host.Service);
+            if (serviceConversion?.Outcome is not (null or "unchanged" or "not taken"))
+            {
+                report.Notes.AddRange(host.Notes.Where(note => note.Contains(" not compared (", StringComparison.Ordinal) || note.Contains("did not start in time before", StringComparison.Ordinal))
+                    .Select(note => note.StartsWith(host.Service, StringComparison.Ordinal) ? note : $"{host.Service}: {note}"));
+                foreach (var check in host.InPart)
+                {
+                    if (!report.InPart.TryGetValue(check, out var services))
+                    {
+                        report.InPart[check] = services = [];
+                    }
+
+                    services.Add(host.Service);
+                }
+            }
+
             if (differences.Count > 0 && serviceConversion?.Outcome is null or "unchanged" or "not taken")
             {
                 report.Notes.Add($"{host.Service}: convert wrote nothing to it; its two probes differ ({string.Join("; ", differences.Take(3))}{(differences.Count > 3 ? "; …" : "")}) — the probe's runs, not a change: not counted");

@@ -196,7 +196,9 @@ internal static partial class ProgramConversion
             }
 
             if (blocked ||
-                statement is not (ExpressionStatementSyntax or IfStatementSyntax { Else: null }) ||
+                statement is not (ExpressionStatementSyntax or IfStatementSyntax { Else: null } or UsingStatementSyntax or TryStatementSyntax or BlockSyntax) ||
+                // `return` ends the program where it stands, and only the module's work in the module.
+                statement.DescendantNodes(node => node is not AnonymousFunctionExpressionSyntax).Any(node => node is ReturnStatementSyntax) ||
                 !Movable(statement, scope, result.Rewrites))
             {
                 result.Kind = StartupKind.Blocked;

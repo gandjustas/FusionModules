@@ -51,19 +51,27 @@ internal static class AppHostEdit
             return null;
         }
 
-        var variable = Regex.Replace(hostService, @"[^A-Za-z0-9]+(\w)", match => match.Groups[1].Value.ToUpperInvariant());
-        variable = char.ToLowerInvariant(variable[0]) + variable[1..];
-        while (Regex.IsMatch(text, $@"\b{Regex.Escape(variable)}\b"))
-        {
-            variable += "Host";
-        }
-
+        var variable = VariableFor(text, hostService);
         var start = first.SpanStart;
         var lineStart = text.LastIndexOf('\n', Math.Max(0, start - 1)) + 1;
         var indent = text[lineStart..start];
         var newLine = Markers.NewLineOf(text);
         var line = $"var {variable} = {builder.Groups[1].Value}.AddProject<{hostType}>(\"{hostService}\");{newLine}{newLine}{indent}";
         return (text[..start] + line + text[start..], variable);
+    }
+
+    /// <summary>A variable for the host's resource, by its name; one the AppHost does not have.</summary>
+    private static string VariableFor(string text, string resource)
+    {
+        var variable = Regex.Replace(resource, @"[^A-Za-z0-9]+(\w)", match => match.Groups[1].Value.ToUpperInvariant());
+        variable = char.ToLowerInvariant(variable[0]) + variable[1..];
+        var names = CSharpSyntaxTree.ParseText(text).GetRoot().DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken)).Select(token => token.ValueText).ToHashSet(StringComparer.Ordinal);
+        while (names.Contains(variable) || SyntaxFacts.GetKeywordKind(variable) != SyntaxKind.None)
+        {
+            variable += "Host";
+        }
+
+        return variable;
     }
 
     /// <param name="endpoints">The host's endpoint each joined service's name answers at where it is not "http": a gRPC module's Http2 one.</param>
@@ -79,6 +87,15 @@ internal static class AppHostEdit
         if (found.Count == 0 && hostStatement is null)
         {
             return new TextEdit(text, null, steps);
+        }
+
+        // builder.AddProject<Projects.Store>("store")…; — nothing named it so far, and the modules' references do now.
+        if (hostStatement is null && statements.OfType<ExpressionStatementSyntax>().FirstOrDefault(statement => hostDeclaration.IsMatch(statement.ToString()) && Chain(statement.Expression).Creation is not null) is { } unnamed)
+        {
+            var name = VariableFor(text, hostService);
+            var named = Edit(text.Insert(unnamed.SpanStart, $"var {name} = "), joined, hostType, hostService, modules, endpoints, declaredEndpoints);
+            named.Steps.Insert(0, $"the host's resource has a variable now, {name}");
+            return named;
         }
 
         if (hostStatement is null)

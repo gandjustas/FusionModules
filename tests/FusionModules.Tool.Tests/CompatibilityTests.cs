@@ -397,6 +397,25 @@ public class CompatibilityTests
     }
 
     [Test]
+    public async Task AnActionsMarker_IsInItsOwnController_NotAtAnotherActionOfTheSameEnding()
+    {
+        // The trial of 0.19: [HttpPost("check")] under one controller's [Route], and the marker stood at another's "check".
+        using var solution = new Solution();
+        foreach (var service in new[] { "Alpha", "Beta" })
+        {
+            solution.Write($"{service}/AdminController.cs", $"namespace {service};\n\n[Route(\"admin\")]\npublic class AdminController : ControllerBase\n{{\n    [HttpGet(\"check\")]\n    public IActionResult Check() => Ok();\n}}\n");
+            solution.Write($"{service}/StockController.cs", $"namespace {service};\n\n[Route(\"stock\")]\npublic class StockController : ControllerBase\n{{\n    [HttpGet(\"check\")]\n    public IActionResult Check() => Ok();\n}}\n");
+        }
+
+        RouteSite Site(string service) => new() { Service = service, Route = "/stock/check", Methods = ["GET"], Handler = $"{service}.StockController.Check", Assembly = service };
+        var collisions = new CollisionsInfo { Routes = [new RouteCollision { Route = "/stock/check", Sites = [Site("Alpha"), Site("Beta")] }] };
+
+        var card = solution.Find(solution.Inventory(collisions)).Single(card => card.Kind == "route-collision");
+
+        await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Alpha/StockController.cs:7", "Beta/StockController.cs:7"]);
+    }
+
+    [Test]
     public async Task ARoutesMarker_OfServicesThatShareAHandler_SaysTheHandlersCollide_NotTheServices()
     {
         // mgms (round 6, 3.1): /metrics of auth, admin, veg, l18n — one OTel handler, one statement in one host — and of the

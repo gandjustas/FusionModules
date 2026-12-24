@@ -223,7 +223,7 @@ internal sealed partial class Joiner
                             var innerName = ProgramParts.Called(inner);
                             if (innerName is not null && (ProgramParts.ModuleRouting.Contains(innerName) || ProgramParts.OncePerPipeline.Contains(innerName)) && ProgramParts.Chained(inner))
                             {
-                                Problem("program", Relative(program), $"{Normalize(inner.ToString())} chains calls after {innerName}, which the host's pipeline makes once: dropping {innerName} would drop them too", "pipeline-chain", inner.Line(),
+                                Problem("program", Relative(program), $"{Shown(inner)} chains calls after {innerName}, which the host's pipeline makes once: dropping {innerName} would drop them too", "pipeline-chain", inner.Line(),
                                     doing: $"Write each call of the chain at {Relative(program)}:{inner.Line().ToString(CultureInfo.InvariantCulture)} as a statement of its own on {parts.App}; then run join again.");
                                 held = false;
                                 continue;
@@ -362,7 +362,7 @@ internal sealed partial class Joiner
                         // seven join-endpoint markers no one could do (round 5, 2.2). One host is one Blazor app.
                         if (shadowed.Name is not null && name is "MapRazorComponents" or "MapBlazorHub")
                         {
-                            Problem("program", Relative(program), $"{Normalize(statement.ToString())} maps {service.Service}'s Blazor app ({shadowed.Name}), and the host maps its own ({string.Join(", ", shadowed.Host.Select(Relative))}): one host is one Blazor app — in Configure, the module's would map a second /_blazor hub and its pages over the host's", "program", statement.Line(),
+                            Problem("program", Relative(program), $"{Shown(statement)} maps {service.Service}'s Blazor app ({shadowed.Name}), and the host maps its own ({string.Join(", ", shadowed.Host.Select(Relative))}): one host is one Blazor app — in Configure, the module's would map a second /_blazor hub and its pages over the host's", "program", statement.Line(),
                                 // eShop D3 (round 6, 1.6): "remove its FusionModules reference" alone did not build — convert had written
                                 // WebhookClient its Module.cs, moved its statements and renamed its schemes.
                                 doing: "Make the host map one Blazor app; then run join again.");
@@ -372,8 +372,8 @@ internal sealed partial class Joiner
 
                         if (shadowed.Name is not null)
                         {
-                            Problem("program", Relative(program), $"{Normalize(statement.ToString())} names {shadowed.Name}, {service.Service}'s own; in the host's program {shadowed.Name} is the host's ({string.Join(", ", shadowed.Host.Select(Relative))}), so moved there the statement would be the host's {shadowed.Name}, not the module's", "program", statement.Line(),
-                                doing: $"Make the statement name {service.Service}'s {shadowed.Name}, not the host's; then run join again.");
+                            Problem("program", Relative(program), $"{Shown(statement)} names {shadowed.Name}, {service.Service}'s own; in the host's program {shadowed.Name} is the host's ({string.Join(", ", shadowed.Host.Select(Relative))}), so moved there the statement would be the host's {shadowed.Name}, not the module's", "program", statement.Line(),
+                                doing: $"Move the statement into {service.Service}'s module, its class Module: the host's program cannot name a module's type, not by its full name either; then run join again.");
                             held = false;
                             continue;
                         }
@@ -383,7 +383,7 @@ internal sealed partial class Joiner
                     // would go with it, and join cannot tell what they return: the owner splits the chain.
                     if (name is not null && (ProgramParts.ModuleRouting.Contains(name) || ProgramParts.OncePerPipeline.Contains(name)) && ProgramParts.Chained(statement))
                     {
-                        Problem("program", Relative(program), $"{Normalize(statement.ToString())} chains calls after {name}, which the host's pipeline makes once: dropping {name} would drop them too", "pipeline-chain", statement.Line(),
+                        Problem("program", Relative(program), $"{Shown(statement)} chains calls after {name}, which the host's pipeline makes once: dropping {name} would drop them too", "pipeline-chain", statement.Line(),
                             doing: $"Write each call of the chain at {origin} as a statement of its own on {parts.App}; then run join again.");
                         held = false;
                         continue;
@@ -2376,6 +2376,13 @@ internal sealed partial class Joiner
 
     /// <summary>A statement's text without its whitespace: two programs' one call, however laid out, are one.</summary>
     private static string Normalize(string text) => Regex.Replace(text, @"\s+", string.Empty);
+
+    /// <summary>A statement in a message: on one line, a long one — a local function whole — by its start.</summary>
+    private static string Shown(StatementSyntax statement)
+    {
+        var line = Regex.Replace(statement.ToString(), @"\s+", " ");
+        return line.Length > 120 ? line[..100].TrimEnd() + " …" : line;
+    }
 
     /// <summary>
     /// The Do of one call text with a local each program declares: eShop's AddDefaultOpenApi(withApiVersioning) in three programs,
