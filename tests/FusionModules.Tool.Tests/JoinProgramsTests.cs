@@ -652,7 +652,7 @@ public class JoinProgramsTests
             ("Hooks/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.MapHub<Hub>(\"/hub\");\napp.Run();\n"),
             ("Hooks/Hub.cs", "public sealed class Hub;\n"));
         var (_, _, otherReport) = Run(other, joiner => joiner.Programs(other["Host/Host.csproj"], [Module("Hooks")]));
-        await Assert.That(otherReport.Problems.Single().Do).StartsWith("Make the statement name ").And.EndsWith(", not the host's; then run join again.");
+        await Assert.That(otherReport.Problems.Single().Do).StartsWith("Move the statement into Hooks's module, its class Module");
     }
 
     [Test]

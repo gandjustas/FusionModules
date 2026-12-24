@@ -64,6 +64,10 @@ internal sealed class StatementFacts(Workspace workspace, InventoryOptions optio
             var solution = options.Loaded is { } loaded ? await loaded.OpenAsync(cancellationToken) : (msbuild ??= LoadedSolution.Create(workspace)).CurrentSolution;
             var opened = solution.Projects.FirstOrDefault(candidate => string.Equals(candidate.FilePath, project.FullPath, StringComparison.OrdinalIgnoreCase))
                          ?? await (msbuild ??= LoadedSolution.Create(workspace)).OpenProjectAsync(project.FullPath, cancellationToken: cancellationToken);
+            if (options.Loaded is null)
+            {
+                opened = await LocalFunctions.UnfoldAsync(opened, cancellationToken);
+            }
 
             // The program's own sources, the generators set aside — they run on the instrumented
             // sources below — and the projects it references as they were built: a Razor class

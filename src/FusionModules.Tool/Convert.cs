@@ -290,7 +290,15 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             // One convert does not take is no service of its, and its start proves nothing of a conversion:
             // a line (ms-sample's net6.0 gateway stopped convert with exit 2, round 4, 1.5).
             var services = Services(before);
-            foreach (var line in NotStarted(services.Where(host => !Takes(before, host))))
+            // Those a filter leaves out are probed as they were last built, whatever the sources say since: one line for all.
+            var leftOut = options.Inventory.Path is var given && InputResolver.Resolve(given).Solution is { } filter ? await SolutionReader.LeftOutAsync(filter, cancellationToken) : null;
+            bool Outside(HostInfo host) => leftOut?.Projects.Contains(Path.GetFullPath(Path.Combine(before.Root, host.Project)), StringComparer.OrdinalIgnoreCase) == true;
+            if (leftOut is not null)
+            {
+                report.Notes.AddRange(OutsideFilter(before, leftOut.Value, [.. services.Where(host => Outside(host) && host.Runtime is { Status: "failed" }).Select(host => host.Service)]));
+            }
+
+            foreach (var line in NotStarted(services.Where(host => !Takes(before, host) && !Outside(host))))
             {
                 report.Notes.Add(line.Split(". Make it start", 2)[0].Replace("does not start as it is, before convert", "does not start under the probe", StringComparison.Ordinal) +
                                  " — not taken by convert (" + WhyNotTaken(before, services.First(host => line.StartsWith(host.Service + " ", StringComparison.Ordinal))) + "), so not a failure");
@@ -362,6 +370,11 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             }
 
             report.Changed = [.. report.Changed.Union((packages?.Changed ?? []).Select(file => ProcessFacts.Relative(before.Root, file)), StringComparer.OrdinalIgnoreCase)];
+            if (leftOut is not null && report.Failures.Count == 0 && UsersOutside(before.Root, leftOut.Value, report.Changed) is { } users)
+            {
+                report.Notes.Insert(0, users);
+            }
+
             if (report.Written)
             {
                 kept = packages;
@@ -478,6 +491,44 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             .Select(host => $"{host.Service}: not built in the solution's configuration {entry.Configuration} ({solution}:{entry.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — convert converts it, and join stops on it: let the solution build it, or leave the service out of the join"))];
     }
 
+    /// <summary>What a run on a solution filter does not see: an AppHost the filter leaves out, whose environment the services run without; services it leaves out that did not start.</summary>
+    internal static List<string> OutsideFilter(InventoryDocument before, (string Solution, List<string> Projects) leftOut, List<string> notStarted)
+    {
+        var notes = new List<string>();
+        if (before.Projects.All(project => !project.InSolution || project.Kind != "aspire-host") &&
+            leftOut.Projects.Where(IsAppHost).Select(project => ProcessFacts.Relative(before.Root, project)).ToList() is { Count: > 0 } appHosts)
+        {
+            notes.Add($"{string.Join(", ", appHosts)}: an Aspire AppHost of {Path.GetFileName(leftOut.Solution)} the filter leaves out — the services are probed without the environment it gives them; add it to the filter where they do not start or start otherwise");
+        }
+
+        if (notStarted.Count > 0)
+        {
+            notes.Add($"{string.Join(", ", notStarted.Order(StringComparer.Ordinal))}: outside the filter, probed as last built, and not started — not taken by convert, so not a failure");
+        }
+
+        return notes;
+    }
+
+    /// <summary>
+    /// The projects of the solution a filter leaves out that reference one convert changed: neither edited nor compiled
+    /// here. The trial of 0.19: a filter of four services, exit 1, and three test projects outside it no longer built.
+    /// </summary>
+    internal static string? UsersOutside(string root, (string Solution, List<string> Projects) leftOut, IEnumerable<string> changed)
+    {
+        var files = changed.Select(file => Path.GetFullPath(Path.Combine(root, file))).ToList();
+        var users = leftOut.Projects
+            .Where(project => ProjectReferences.Reach(project).Skip(1).Any(directory => files.Any(file => file.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))))
+            .Select(project => ProcessFacts.Relative(root, project))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        return users.Count == 0
+            ? null
+            : $"{users.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} project(s) outside the filter reference what convert changed: {string.Join(", ", users)} — neither edited nor compiled by this run; build {ProcessFacts.Relative(root, leftOut.Solution)}, and where one does not build, add it to the filter and run convert again from the sources as they were";
+    }
+
+    private static bool IsAppHost(string project) =>
+        Files.ReadAllText(project) is var text && (text.Contains("Aspire.AppHost.Sdk", StringComparison.OrdinalIgnoreCase) || text.Contains("<IsAspireHost>true", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>The executable projects whose program calls UseModuleRouting: a host of modules, join's.</summary>
     internal static List<string> HostsOfModules(InventoryDocument before) =>
         [.. before.Projects.Where(IsService)
@@ -569,6 +620,16 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             };
             report.Services.Add(conversion);
             solution = await ConvertProjectAsync(solution, info, before, conversion, cancellationToken);
+
+            // Converted, its program is written as it was read: the functions' statements where their calls were.
+            if (conversion.Outcome == "converted" && ProjectOf(original, before.Root, info) is { } own && loaded.Unfolded.Where(pair => pair.Key.ProjectId == own.Id).ToList() is { Count: > 0 } unfolded)
+            {
+                original = await loaded.AsOnDiskAsync(original, own.Id, cancellationToken);
+                foreach (var (id, functions) in unfolded)
+                {
+                    report.Notes.Add($"{ProcessFacts.Relative(before.Root, original.GetDocument(id)!.FilePath!)}: {string.Join(", ", functions)}, called once each, put in place of the calls — their statements are the program's, and go where each belongs");
+                }
+            }
         }
 
         Phase(report, "services");
@@ -607,6 +668,11 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         report.EntityConfigurationFiles = [.. (await ChangesAsync(withModules, solution, cancellationToken)).Select(change => ProcessFacts.Relative(before.Root, change.Path))];
         return new ConvertPlan(original, solution, processWide);
     }
+
+    private static Project? ProjectOf(Solution solution, string root, ProjectInfo info) =>
+        System.IO.Path.GetFullPath(System.IO.Path.Combine(root, info.Path)) is var full
+            ? solution.Projects.FirstOrDefault(candidate => string.Equals(candidate.FilePath, full, StringComparison.OrdinalIgnoreCase))
+            : null;
 
     /// <summary>The solution with the MODULE-JOIN markers of an earlier run taken out of its documents: they are written anew from what is found now.</summary>
     private static async Task<Solution> WithoutMarkersAsync(Solution solution, CancellationToken cancellationToken)

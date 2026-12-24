@@ -218,6 +218,34 @@ internal static class SolutionReader
             })
             .Distinct(StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>
+    /// The solution a filter is of, and its projects the filter leaves out; null for no filter, and for one whose solution
+    /// is not there or cannot be listed: a filter is read without it.
+    /// </summary>
+    internal static async Task<(string Solution, List<string> Projects)?> LeftOutAsync(string solution, CancellationToken cancellationToken)
+    {
+        if (!Path.GetExtension(solution).Equals(".slnf", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(await File.ReadAllTextAsync(solution, cancellationToken), Json.Reading);
+            if (document.RootElement.GetProperty("solution").TryGetProperty("path", out var path) && path.GetString() is { Length: > 0 } relative &&
+                Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(solution))!, relative.Replace('\\', '/'))) is var parent && File.Exists(parent))
+            {
+                return (parent, [.. (await ProjectsAsync(parent, cancellationToken)).Except(FilterProjects(solution), StringComparer.OrdinalIgnoreCase).Where(File.Exists)]);
+            }
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or InventoryInputException)
+        {
+            // The filter's own reading says what is wrong with it.
+        }
+
+        return null;
+    }
 }
 
 internal static class ProjectEvaluator
