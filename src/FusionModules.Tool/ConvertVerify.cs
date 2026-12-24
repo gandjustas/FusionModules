@@ -34,6 +34,7 @@ internal sealed partial class Converter
         ComposeFiles = given.ComposeFiles,
         UseDockerCli = given.UseDockerCli,
         AllServices = given.AllServices,
+        OneHostPerProject = given.OneHostPerProject,
         Environment = given.Environment,
         ScopedEnvironment = given.ScopedEnvironment,
         ProbeTimeout = given.ProbeTimeout,

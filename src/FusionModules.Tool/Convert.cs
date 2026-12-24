@@ -264,6 +264,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             Joiner.Fault("convert");
             report.Root = before.Root;
             report.Notes.AddRange(packages?.Notes ?? []);
+            report.Notes.AddRange(before.Deployment.Notes.Where(note => note.Contains(Inventory.OneModule, StringComparison.Ordinal)));
 
             // The host join made or took — its program routes the modules — is no service: convert after
             // join converted progcoder's src/Monolith and could not compile it (UseModuleRouting, CS1061).
@@ -561,6 +562,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
         // Of the hosts that can be modules: a net6.0 service is not one convert takes.
         options.Inventory.StatementsForModulesOnly = true;
+        options.Inventory.OneHostPerProject = true;
 
         if (options.Before is null && InputResolver.Resolve(options.Inventory.Path) is var input)
         {

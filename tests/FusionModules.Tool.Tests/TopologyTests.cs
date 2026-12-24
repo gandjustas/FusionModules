@@ -241,6 +241,27 @@ public class TopologyTests
         return (process.ExitCode, await output, await error);
     }
 
+    [Test]
+    public async Task AProjectDeployedTwice_DoesNotCollideWithItself_AndIsNamedByTheShorterName()
+    {
+        // The trial of 0.19: a compose file's replicated_catalog, an AppHost's "auth-other" — one module, two hosts of it, and each of its services a collision.
+        static HostInfo Deployed(string service, string implementation)
+        {
+            var host = Host(service, [], Service("Shop.IStore", implementation, assembly: "Catalog", serviceAssembly: "Shop.Contracts"));
+            host.Project = "src/Catalog/Catalog.csproj";
+            host.Runtime!.Endpoints = [new() { Route = "/items", Methods = ["GET"], Kind = "minimal", Assembly = "Catalog", Handler = service }];
+            return host;
+        }
+
+        var twice = Collisions.Find([Deployed("replicated_catalog", "Catalog.Cached"), Deployed("catalog", "Catalog.Store")]);
+        await Assert.That(twice.Services).IsEmpty();
+        await Assert.That(twice.Routes).IsEmpty();
+
+        var other = Host("orders", [], Service("Shop.IStore", "Orders.Store", assembly: "Orders", serviceAssembly: "Shop.Contracts"));
+        var collision = Collisions.Find([Deployed("replicated_catalog", "Catalog.Cached"), Deployed("catalog", "Catalog.Store"), other]).Services.Single();
+        await Assert.That(collision.Sites.Select(site => site.Service)).IsEquivalentTo(["catalog", "orders"]);
+    }
+
     internal static InventoryDocument Document(params HostInfo[] hosts) => new() { Tool = "test", Hosts = [.. hosts] };
 
     internal static HostInfo Host(string service, string[] modules, params ProbeService[] services) => new()

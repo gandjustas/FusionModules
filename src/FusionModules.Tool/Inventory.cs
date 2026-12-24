@@ -721,6 +721,9 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         return errors;
     }
 
+    /// <summary>In the deployment's note of a project it runs more than once; convert says it too.</summary>
+    internal const string OneModule = "one project is one module";
+
     private async Task InventoryHostsAsync(CancellationToken cancellationToken)
     {
         var units = document.Deployment.Services
@@ -728,6 +731,17 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
             .Select(s => (Service: s, Project: projects.GetValueOrDefault(Path.GetFullPath(Path.Combine(input.Root, s.Project!)))))
             .Where(u => u.Project is not null && HostKinds.Contains(u.Project.Kind))
             .ToList();
+
+        if (options.OneHostPerProject)
+        {
+            foreach (var again in units.GroupBy(unit => unit.Project!.FullPath, StringComparer.OrdinalIgnoreCase).Where(group => group.Skip(1).Any()).ToList())
+            {
+                var one = Collisions.OneOf(again, unit => unit.Service.Name);
+                var others = again.Where(unit => unit.Service != one.Service).ToList();
+                units = [.. units.Except(others)];
+                document.Deployment.Notes.Add($"{one.Project!.Path} is deployed as {one.Service.Name} and as {string.Join(", ", others.Select(unit => unit.Service.Name))}: {OneModule}, taken as {one.Service.Name}; what runs it a second time is the deployment's, and yours to take out once it is joined");
+            }
+        }
 
         foreach (var unit in document.Deployment.Services.Where(s => s.Kind == "project" && s.Project is not null && !units.Any(u => u.Service == s)))
         {

@@ -84,6 +84,12 @@ internal sealed class InventoryOptions
     /// <summary>With <see cref="Built"/>: what was not built has no part in what is asked — the copy join compares the host in.</summary>
     public bool OnlyTheBuilt { get; set; }
 
+    /// <summary>
+    /// Of a project the deployment runs more than once — a replica under another name, a second resource — one host: a project
+    /// is one module, whatever runs it. convert's and join's; an inventory of its own lists each.
+    /// </summary>
+    public bool OneHostPerProject { get; set; }
+
     /// <summary>The solution loaded, or to load, for the whole run the inventory is a part of: convert's.</summary>
     public LoadedSolution? Loaded { get; set; }
 }

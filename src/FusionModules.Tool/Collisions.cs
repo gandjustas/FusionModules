@@ -15,10 +15,16 @@ internal static partial class Collisions
 
     public static CollisionsInfo Find(IReadOnlyList<HostInfo> hosts, IReadOnlySet<string>? solution = null, Func<ServiceCollision, bool>? written = null)
     {
-        var info = FindAll(hosts);
+        var info = FindAll([.. hosts.GroupBy(host => host.Project.Length == 0 ? host.Service : host.Project, StringComparer.OrdinalIgnoreCase).Select(group => OneOf(group, host => host.Service))]);
         Split(info, solution, written);
         return info;
     }
+
+    /// <summary>
+    /// Of a project's several deployments, the one its module is named by: the shortest name — catalog-api, not
+    /// replicated_catalog-api. The trial of 0.19: such a module collided with itself, in services, tables and routes.
+    /// </summary>
+    public static T OneOf<T>(IEnumerable<T> deployments, Func<T, string> name) => deployments.OrderBy(item => name(item).Length).ThenBy(name, StringComparer.Ordinal).First();
 
     /// <summary>The solution's assemblies, by the inventory's projects: their assembly names and project names.</summary>
     public static HashSet<string> SolutionAssemblies(InventoryDocument inventory) =>
