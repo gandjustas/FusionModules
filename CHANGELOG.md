@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.20.0 — 2026-12-24
+
 ### Added
 
 - convert, join: a program that keeps its statements in local functions called once
