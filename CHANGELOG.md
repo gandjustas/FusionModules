@@ -11,19 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
-## 0.17.0 — 2026-12-24
-
 ### Added
 
-- join, convert: the FusionModules packages of the solution are raised to the tool's version before
-  anything else. What the tool writes needs it: an older package gave join's own code a compile
-  error (CS0115).
-- convert: adds the `FusionModules` reference to every web service and worker when no project has it.
-- join: publishes the host in the copy. A solution that builds but does not publish — two modules'
-  files at one path, NETSDK1152 — is exit 2, with the file to change.
-- join: a service's own method that takes the `WebApplication` or its builder, such as
-  `UseApiServices(this WebApplication app)`, is replaced by its statements. It was a compile error
-  and an edit by hand.
 - `dotnet modules <command> --help`: each command has a help of its own, with its exit codes.
 - join: `--report` has `phases`, the time of each stage; they are printed too, but with `-q`.
 
@@ -45,6 +34,20 @@ names answer "Unknown command" in the installed tool until the next release.
 - join: a launch profile's settings are read whatever the case of their names.
 - A project whose name only ends in the letters "tests", such as `Contests`, is not taken for a test
   project.
+
+## 0.17.0 — 2026-12-24
+
+### Added
+
+- join, convert: the FusionModules packages of the solution are raised to the tool's version before
+  anything else. What the tool writes needs it: an older package gave join's own code a compile
+  error (CS0115).
+- convert: adds the `FusionModules` reference to every web service and worker when no project has it.
+- join: publishes the host in the copy. A solution that builds but does not publish — two modules'
+  files at one path, NETSDK1152 — is exit 2, with the file to change.
+- join: a service's own method that takes the `WebApplication` or its builder, such as
+  `UseApiServices(this WebApplication app)`, is replaced by its statements. It was a compile error
+  and an edit by hand.
 
 ## 0.16.0 — 2026-12-23
 
