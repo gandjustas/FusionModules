@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.18.0 — 2026-12-24
+
 ### Added
 
 - `dotnet modules <command> --help`: each command has a help of its own, with its exit codes.
