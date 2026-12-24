@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.17.0 — 2026-12-24
+
 ### Added
 
 - join, convert: the FusionModules packages of the solution are raised to the tool's version before
