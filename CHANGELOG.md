@@ -33,8 +33,9 @@ on Microsoft's eShopLite.
 - evaluate: a library the modules share, or one taken for its wiring, is no `wide-radius` finding, and
   neither is one fewer than five projects depend on. For a solution that has modules, the first step is
   `baseline create`, not `modularize`.
-- topology `--modules`, evaluate: a service that only a constructor takes counts as needed. The host
-  fails without it at start, and the report said that nothing was missing.
+- topology `--modules`, evaluate: a service that only a constructor takes counts as needed. Without
+  it the host fails when the class is resolved, in Development already at start, and the report said
+  that nothing was missing.
 - modularize: the solution's one contract library is used whatever its name begins with. A second one was
   proposed beside it.
 
