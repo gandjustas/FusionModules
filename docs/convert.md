@@ -33,6 +33,9 @@ the tool's own.
 | 2 | Nothing written | Read the errors: a service does not build or start, or would change |
 | 4 | Wrong command line or input | Read the message |
 
+`convert` writes at its end, everything or nothing. Commit your changes first, so that `git diff` shows
+only what it did.
+
 A typical comment: two modules serve the same route, register the same service differently, or map
 the same table. It says what clashes, where, and what to do. Clashes with one safe fix `convert`
 makes itself, and lists.

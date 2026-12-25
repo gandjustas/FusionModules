@@ -11,6 +11,35 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+What a user meets when something goes wrong, and how long the analysis takes.
+
+### Added
+
+- join: a service's address that nobody answers at after join. In a host join makes, a setting with
+  the launch address of a service that is a module now gets the host's; where the code asks service
+  discovery (`https+http://catalog-api`), the host's `appsettings.Development.json` says where the module
+  is. What join does not write is at the top of the output, under "Before the first run".
+- join, convert: a line when the solution has changes not committed, or is in no git repository.
+- Exit codes 3, an error of the tool's own, and 130, stopped by Ctrl+C.
+
+### Changed
+
+- join, convert: the result is written whole or not at all. When one file cannot be written, those
+  written already are put back and the file is named, exit 2. The same when a file was edited while
+  the tool worked: the edit is kept.
+- Ctrl+C stops the builds the tool started, takes back the package version it raised, and says that
+  nothing was written.
+- An error of the tool's own is one line and a file with the details, not a stack trace.
+- `join --dry-run` works on a solution not converted yet. It stopped with "run convert first".
+- `evaluate`, `modularize`, `baseline create` and `check` take about half the time on a solution of 18
+  projects. They read the projects in parallel, and what MSBuild said about a project is kept for the next command
+  until something it reads changes. `--no-cache` asks it again.
+
+### Fixed
+
+- A host that failed to start is probed again on the next run. The failure came from the cache, also
+  after the database it needed was started.
+
 ## 0.22.0 — 2026-12-25
 
 What a first run in an empty container showed: the package's README, then the tool's, on a small shop and

@@ -29,7 +29,7 @@ dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--sett
 |---|---|
 | `--host <project>` | The host: a project file, or a directory to make one in — relative to the current directory, as every path of the command line. A host that is not there is made: a web project of the modules' highest framework, its program, and its launch profile. It is added to the solution, and of a solution filter (`.slnf`) to both. |
 | `--keep-contexts` | Each module keeps its own `DbContext`: convert does not take them apart (no MOD0016) and join does not merge them. Without it, convert takes them apart and join merges the contexts of one database it can prove are one ([DbContexts](#dbcontexts)). |
-| `--dry-run` | Everything but the writing; the same output and exit code. When convert would still write its result, join checks nothing: exit 2, "run convert first". |
+| `--dry-run` | Everything but the writing; the same output and exit code, on a solution that is not converted yet too: convert's result is held in memory with join's. |
 | `--details` | The whole report in the console: every file and every step. Without it, the console gets what is left to you, what to know and what was verified; the whole is in `join-report.txt` in the tool's work folder, whose path is the last line. |
 | `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, `steps` (what join did), `notes` (what to know), the verification, convert's report, `phases` (where the time went). |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with join's result before it is written; not exit 0, nothing is written. See [What was verified](#what-was-verified). |
@@ -49,6 +49,11 @@ takes its inventories itself.
 | 1 | Joined and written, with MODULE-JOIN markers. Either the host composes something otherwise (join's markers, kinds `join-…`), or convert left markers (then join did nothing; convert's report is printed). | Everything (with convert's markers: convert's result only) |
 | 2 | Nothing written. `--verify-command` failed; the solution does not build; convert did not convert; a key has two values; a program cannot move; the joined solution does not build; the host does not start. | Nothing: convert's result is held in memory with join's and written only with it; `git status` is as before the run. The report says how many files of convert's were not written: the next run converts again |
 | 4 | The command line or its input is wrong. | Nothing |
+
+Codes 3 (an error of the tool's own) and 130 (Ctrl+C) are [every command's](../compatibility.md#exit-codes); nothing is written with either.
+
+The files are written at the end, all or none. When one cannot be written, or was changed while join
+worked, those written already are put back, and the problem `write/write` names the file.
 
 ## What was verified
 
@@ -368,6 +373,14 @@ a problem as for any join; nothing is written until it holds.
      the compose files do not run is the problem `deployment/not-deployed` at its program: join
      takes the services the deployment runs, and this one is neither joined nor left out on
      purpose.
+   - **Addresses in the host.** A module may still ask for another at the address it had as a service. In
+     a host join makes, `http://localhost:<port>` of a joined service's launch profile, in the
+     settings the host got, becomes the host's launch address. Where the solution calls
+     `AddServiceDiscovery` and its code or settings ask for a joined service by name
+     (`https+http://catalog-api`), the host's `appsettings.Development.json` gets
+     `services:<name>:http` with that address, in a host that was there too. Aspire's own variables
+     come before these. An address of the host's own settings that join leaves is under "Before
+     the first run" at the top of the output.
    - **Only named.** Compose services, Dockerfiles, Kubernetes manifests, and gateways' and
      settings' addresses that point at a joined service — by its name, its project, or the ports of
      its launch profiles (`localhost:7070`, `"Port": 7070`) — are lines of the output:
@@ -417,7 +430,7 @@ has the same fields: `stage`, `file`, `line`, `column`, `code`, `message`, `do`.
 | Stage | Codes |
 |---|---|
 | `build` | the compiler's or MSBuild's (`CS0246`, `AV0015`, …) at their places; `build` at a project; `built-again`, a project join left out that failed again; `build-limit`, at the solution, when it built as many times as the solution has projects |
-| `convert` | `convert` (convert's exit code is join's; its report is printed); `convert-first` (`--dry-run` while convert would still write) |
+| `convert` | `convert` (convert's exit code is join's; its report is printed) |
 | `program` | `program` (a statement or a program join cannot move: a builder method that is not one straight block, a `Main`, a local the moved statement needs, …); `own-call`; `pipeline-side`; `pipeline-chain` (a call the host makes once — `UseRouting`, `UseSwagger` — with calls chained after it that are not `Use…` on the application; a chain of `Use…` calls only is split, one statement a call, and under an `if` or an `else` without braces into a block, so every call stays under its condition; a `Use…` of the solution's own whose declaration returns something other than its receiver or an application builder keeps its chain whole); `module-order`; `global-filter` (an `AuthorizeFilter` in MVC's options); `content-root`; `package-store` (two modules' `AddMarten`); `service-collision` (what two modules' programs register) |
 | `settings` | `key-conflict`; `grpc-endpoint`; `grpc-client` |
 | `tests` | `test-fixture` |

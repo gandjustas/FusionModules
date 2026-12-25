@@ -81,7 +81,7 @@ listed in the error. Defaults to the current directory.
 | `--no-docker` | Read compose files directly rather than through `docker compose config`. |
 | `--all-services` | List every DI registration. By default only those touching the solution's own assemblies are listed, and the rest are counted per assembly. |
 | `--work-dir <dir>` | Where the tool keeps what is its own: probe results, the probed hosts' working directories, the probe cache. Default: a directory per solution under the system temp directory. The solution builds in place, in its own `bin/` and `obj/`. |
-| `--no-cache` | Probe every host anew, not from the probes a run before kept ([the work directory](#the-work-directory)). |
+| `--no-cache` | Probe every host and read every project anew, not from what a run before kept ([the work directory](#the-work-directory)). |
 | `--parallel <n>` | Hosts probed at once. Default: half the processors, at most 4. |
 | `-q`, `--quiet` | No progress. |
 | `--compare <file>` | Compare the new document with one taken before, as [`compare`](#comparing-two-inventories) does: the report goes to standard output with `-o`, to standard error without. |
@@ -719,9 +719,11 @@ A host with the same key is not probed again, in `inventory` and in `convert` al
 without the statements' facts that `convert` needs runs only the instrumented probe. `--no-cache`
 probes every host anew.
 
-Only a probe that reached its own result is kept. One whose process was cut off — killed by the
-tool's timeout, by the tool's own end or from outside, or exited without writing its result — is no
-finding about the host and is taken again by the next run. A host that failed in the probe's own
-words (it threw after `Build()`, or did not start in time) is a finding and is kept like any other
-probe: when what it failed on lies outside the key (a database that was not running), `--no-cache`
-takes it anew.
+Only a probe of a host that started is kept. One that failed, did not start in time or was cut off is
+taken again by the next run: what it failed on may lie outside the key, a database that was not
+running.
+
+`msbuild-cache/` keeps what MSBuild said about a project, its evaluation and its compiler's arguments,
+for `evaluate`, `modularize`, `baseline create` and `check`. It is asked again when anything it reads
+changed: a build file up to the disk's root, a file added or removed, the packages restored, the SDK,
+the environment variables a build reads. `--no-cache` asks it anew. What no run took for a week goes.
