@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FusionModules.Tool.Probe;
 
 namespace FusionModules.Tool;
@@ -8,7 +9,7 @@ namespace FusionModules.Tool;
 /// factory names that move from <c>Program</c> to <c>Module</c>, the compiler's lambda numbering,
 /// FusionModules' own registrations — and everything else is.
 /// </summary>
-internal static class Comparison
+internal static partial class Comparison
 {
 
     /// <summary>
@@ -443,12 +444,45 @@ internal static class Comparison
                 }
                 else
                 {
-                    host.Differences.AddRange(earlier.Except(current, StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(line => $"- {what}: {line}"));
-                    host.Differences.AddRange(current.Except(earlier, StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(line => $"+ {what}: {line}"));
+                    var gone = earlier.Except(current, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                    var come = current.Except(earlier, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                    if (MadeAnew(gone, come) is { Count: > 0 } properties)
+                    {
+                        host.Notes.Add($"{what}: seed data not compared in part: {string.Join(", ", properties)} — a GUID, a password hash or a time, another one in each run");
+                    }
+
+                    host.Differences.AddRange(gone.Select(line => $"- {what}: {line}"));
+                    host.Differences.AddRange(come.Select(line => $"+ {what}: {line}"));
                 }
             }
         }
     }
+
+    /// <summary>
+    /// Takes away the seed rows that differ only in what the application makes anew each time it runs: IdentityUser's ConcurrencyStamp, its
+    /// password's hash, a DateTime.Now (NarForum, 0.24's check). The properties it was, by name.
+    /// </summary>
+    private static List<string> MadeAnew(List<string> gone, List<string> come)
+    {
+        var properties = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var was in gone.Where(line => line.Contains("Seed: ", StringComparison.Ordinal)).ToList())
+        {
+            var masked = Generated().Replace(was, "$1=*");
+            if (come.FirstOrDefault(line => Generated().Replace(line, "$1=*") == masked) is not { } now)
+            {
+                continue;
+            }
+
+            properties.UnionWith(Generated().Matches(was).Zip(Generated().Matches(now)).Where(pair => pair.First.Value != pair.Second.Value).Select(pair => pair.First.Groups[1].Value));
+            gone.Remove(was);
+            come.Remove(now);
+        }
+
+        return [.. properties];
+    }
+
+    [GeneratedRegex("""\b(\w+)=(?:"?[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"?|"AQAAAA[\w+/=]{40,}"|\d\d/\d\d/\d{4} \d\d:\d\d:\d\d(?: [+-]\d\d:\d\d)?)(?=, |$)""")]
+    private static partial Regex Generated();
 
     /// <summary>
     /// A model's lines by entity type — the model's own under an empty name — each with the
@@ -464,7 +498,7 @@ internal static class Comparison
 
         foreach (var entity in model.Entities)
         {
-            yield return (entity.Name, Flatten(tables ? entity.Lines : WithoutTables(entity.Lines)));
+            yield return (entity.Name, Flatten(tables ? WithoutDefaultTable(entity) : WithoutTables(entity.Lines)));
         }
     }
 
@@ -474,10 +508,25 @@ internal static class Comparison
     /// </summary>
     private static bool Tables(ProbeDbContext context) => context.Provider != "Microsoft.EntityFrameworkCore.InMemory";
 
-    /// <summary>The lines without what only a relational provider reads, and without a heading left with nothing under it.</summary>
-    private static List<string> WithoutTables(List<string> lines)
+    /// <summary>The lines without what only a relational provider reads.</summary>
+    private static List<string> WithoutTables(List<string> lines) => Without(lines, line => line.StartsWith("Relational:", StringComparison.Ordinal));
+
+    /// <summary>
+    /// The lines without a table's name that EF Core gives anyway: a DbSet called as its entity type leaves it on the model, and the same table
+    /// comes without the DbSet (NarForum, 0.24's check). Of an entity type with a base or an owner the table is by default theirs, not its own.
+    /// </summary>
+    private static List<string> WithoutDefaultTable(ProbeDbEntity entity)
     {
-        var kept = lines.Where(line => !line.TrimStart().StartsWith("Relational:", StringComparison.Ordinal)).ToList();
+        var heading = entity.Lines.Count > 0 ? entity.Lines[0] : "";
+        return heading.Contains(" Base: ", StringComparison.Ordinal) || heading.Contains(" Owned", StringComparison.Ordinal)
+            ? entity.Lines
+            : Without(entity.Lines, line => line == $"Relational:TableName: {entity.Name.Split('.', '+')[^1]}");
+    }
+
+    /// <summary>Without these lines, each given without its indent, and without a heading left with nothing under it.</summary>
+    private static List<string> Without(List<string> lines, Func<string, bool> dropped)
+    {
+        var kept = lines.Where(line => !dropped(line.TrimStart())).ToList();
         static int Indent(string line) => line.Length - line.TrimStart().Length;
         return [.. kept.Where((line, i) => line.Trim() != "Annotations:" || (i + 1 < kept.Count && Indent(kept[i + 1]) > Indent(line)))];
     }
@@ -510,6 +559,17 @@ internal static class Comparison
 
     private static IEnumerable<ProbeService> Registrations(ProbeOutput runtime) =>
         (runtime.Services ?? []).Where(service => service.Assembly != Collisions.FusionModulesAssembly && service.ServiceAssembly != Collisions.FusionModulesAssembly);
+
+    /// <summary>The services two runs of a host register otherwise: another implementation or lifetime, one more or one less, or another that wins.</summary>
+    internal static HashSet<string> RegisteredOtherwise(ProbeOutput before, ProbeOutput after)
+    {
+        static Dictionary<string, List<string>> Of(ProbeOutput runtime) => Registrations(runtime).GroupBy(Names.Service, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Select(service => $"{service.Lifetime} {Names.Implementation(service)} {service.Wins == true}").Order(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+        var (was, now) = (Of(before), Of(after));
+        return was.Keys.Union(now.Keys, StringComparer.Ordinal)
+            .Where(service => !(was.GetValueOrDefault(service) ?? []).SequenceEqual(now.GetValueOrDefault(service) ?? [], StringComparer.Ordinal))
+            .ToHashSet(StringComparer.Ordinal);
+    }
 
     private static IEnumerable<ProbeHostedService> HostedServices(ProbeOutput runtime) =>
         (runtime.HostedServices ?? []).Where(service => service.Assembly != Collisions.FusionModulesAssembly);

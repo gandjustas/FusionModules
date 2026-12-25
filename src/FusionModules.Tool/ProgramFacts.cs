@@ -115,6 +115,10 @@ internal sealed partial class ProgramFacts(Dictionary<string, ProbeStatement> st
         statement.Endpoints?.Any(index => runtime.Endpoints?[index].Assembly is { } assembly && own.Contains(assembly)) == true ||
         statement.HostedServices?.Any(index => runtime.HostedServices?[index].Assembly is { } assembly && own.Contains(assembly)) == true;
 
+    /// <summary>Of these services, the first the statement registered; null when none.</summary>
+    public string? Registers(SyntaxNode node, IReadOnlySet<string> services) =>
+        Of(node)?.Services?.Select(index => runtime.Services?[index]).OfType<ProbeService>().Select(Names.Service).FirstOrDefault(services.Contains);
+
     /// <summary>What the statement added, in a line: registrations by whose code, hosted services, middleware, endpoints.</summary>
     public string? Describe(SyntaxNode node)
     {

@@ -51,14 +51,20 @@ internal sealed partial class Converter
         conversion.FactsNote = facts is null ? host?.Runtime?.StatementsNote ?? (host?.Runtime?.Statements is null ? "the inventory did not take the statements" : null) : null;
         ProgramToModule.Facts.Value = facts is null ? null : facts.Decide;
         ProgramToModule.SolutionWide.Value = true;
+        ProgramToModule.Stays.Value = conversion.KeptBack?.Services is { } staying && facts is not null ? node => facts.Registers(node, staying) is not null : null;
         try
         {
-            (solution, project) = await DivideMixedIfsAsync(solution, project, before.Root, conversion, cancellationToken);
+            if (conversion.KeptBack is not { Services: null })
+            {
+                (solution, project) = await DivideMixedIfsAsync(solution, project, before.Root, conversion, cancellationToken);
+            }
+
             solution = await ConvertServiceAsync(solution, project, conversion, facts, cancellationToken);
         }
         finally
         {
             ProgramToModule.Facts.Value = null;
+            ProgramToModule.Stays.Value = null;
             ProgramToModule.SolutionWide.Value = false;
         }
 
@@ -105,7 +111,7 @@ internal sealed partial class Converter
     {
         // convert reads every program of the project itself.
         var converted = false;
-        foreach (var documentId in project.DocumentIds)
+        foreach (var documentId in conversion.KeptBack is { Services: null } ? [] : project.DocumentIds)
         {
             var document = solution.GetDocument(documentId)!;
             if (await document.GetSyntaxRootAsync(cancellationToken) is not CompilationUnitSyntax root || !ProgramConversion.MightApply(root))
@@ -141,7 +147,9 @@ internal sealed partial class Converter
         conversion.Outcome = conversion.Moved > 0 ? "converted" : "unchanged";
         if (conversion.Moved == 0)
         {
-            conversion.Reason = "nothing of the program's is the service's own to move, with the solution in view";
+            conversion.Reason = conversion.KeptBack is null
+                ? "nothing of the program's is the service's own to move, with the solution in view"
+                : "with what convert moves it composes something else, so its program keeps it";
 
             // A module all the same, empty, with its hosting startup: join takes the services that are
             // modules — MultiShop's D1 and progcoder's 14 were not joined, and a class written by hand
@@ -643,7 +651,9 @@ internal sealed partial class Converter
                 conversion.KeptRegistrations.TryAdd(index, (document.FilePath ?? "", line));
             }
 
-            var reason = Reason(statement, model, built, facts, cancellationToken);
+            var reason = conversion.KeptBack?.Services is { } staying && facts?.Registers(statement, staying) is { } registered
+                ? new Why($"registers {registered}, and stays for its place: moved, the service composed something else", OwnKeptBack: facts.Decide(statement) == true)
+                : Reason(statement, model, built, facts, cancellationToken);
             if (BuildsTheApplication(statement, model, cancellationToken))
             {
                 built = true;

@@ -338,7 +338,9 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             }
 
             report.Notes.Add(convertCode == 1
-                ? "convert left MODULE-JOIN markers: do what each says, delete it, and run join again"
+                ? converted.Markers.Count == 0
+                    ? "dotnet build stops at what convert wrote, as its report says above: fix it, and run join again"
+                    : "convert left MODULE-JOIN markers: do what each says, delete it, and run join again"
                 : "convert did not convert: nothing of join's was done");
             return convertCode;
         }

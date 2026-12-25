@@ -49,7 +49,14 @@ internal sealed class ConvertOptions
     /// when join does not hold, nothing (progcoder 19: convert's 30 files on disk after join's 2).
     /// </summary>
     public Overlay? Into { get; set; }
+
+    /// <summary>What stays in a service's program, by service: moved, it changed what the service composes, in this command's try before.</summary>
+    public Dictionary<string, KeptBack> KeptBack { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
+
+/// <summary>What stays in a service's program for what it registers; everything, when <paramref name="Services"/> is null.</summary>
+/// <param name="Difference">What the service composed otherwise with it moved: the first of the differences.</param>
+internal sealed record KeptBack(IReadOnlySet<string>? Services, string Difference);
 
 /// <summary>What convert did with one service, and what it left, statement by statement.</summary>
 internal sealed class ServiceConversion
@@ -66,6 +73,9 @@ internal sealed class ServiceConversion
     public string Outcome { get; set; } = "";
 
     public string? Reason { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public KeptBack? KeptBack { get; set; }
 
     /// <summary>What the fix moved: registrations, mappings and startup statements.</summary>
     public int Moved { get; set; }
@@ -248,6 +258,52 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// </summary>
     public async Task<(ConvertReport Report, int ExitCode)> RunAsync(CancellationToken cancellationToken = default)
     {
+        while (true)
+        {
+            var (report, exitCode) = await TryAsync(cancellationToken);
+            if (exitCode != 2 || report.Same != false || report.Failures.Count != 1 || !KeepBack(report))
+            {
+                // What stays for it, before all else worth knowing: one service's order used to be the whole solution's "not converted".
+                report.Notes.InsertRange(0, report.Services.Where(service => service is { KeptBack: not null, Outcome: not "not taken" }).Select(service => service.KeptBack!.Services is null
+                    ? $"{service.Name}: everything stays in its program. With what convert moves, it composed something else: {service.KeptBack.Difference}"
+                    : $"{service.Name}: what registers {string.Join(", ", service.KeptBack.Services.Order(StringComparer.Ordinal).Take(3))} stays in its program. Moved, it came in another order: {service.KeptBack.Difference}"));
+                return (report, exitCode);
+            }
+
+            log($"{string.Join(", ", report.Services.Where(service => service.Differences.Count > 0).Select(service => service.Name))}: composes something else with what convert moves — once more with that left in the program");
+            options.Into?.Clear();
+        }
+    }
+
+    /// <summary>
+    /// What to leave in the programs of the services that compose something else: the statements that register what differs, or — where that is
+    /// not known, or did not help — everything. False when there is nothing more to leave.
+    /// </summary>
+    private bool KeepBack(ConvertReport report)
+    {
+        var more = false;
+        foreach (var service in report.Services.Where(service => service.Differences.Count > 0))
+        {
+            var known = options.KeptBack.GetValueOrDefault(service.Name);
+            if (service.Moved == 0 || known is { Services: null })
+            {
+                return false;
+            }
+
+            var before = inventoryBefore?.Hosts.FirstOrDefault(host => host.Service == service.Service)?.Runtime;
+            var after = InventoryAfter?.Hosts.FirstOrDefault(host => host.Service == service.Service)?.Runtime;
+            var services = known is null && before is { Statements.Count: > 0, StatementsNote: null } && after is not null ? Comparison.RegisteredOtherwise(before, after) : null;
+            options.KeptBack[service.Name] = new KeptBack(services is { Count: > 0 } ? services : null, known?.Difference ?? service.Differences[0]);
+            more = true;
+        }
+
+        return more;
+    }
+
+    private InventoryDocument? inventoryBefore;
+
+    private async Task<(ConvertReport Report, int ExitCode)> TryAsync(CancellationToken cancellationToken)
+    {
         clock.Restart();
         var overlay = options.Into ?? new Overlay();
         Files.Overlay = overlay;
@@ -272,6 +328,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             }
 
             var (before, report) = await InventoryBeforeAsync(cancellationToken);
+            inventoryBefore = before;
             done = report;
             Joiner.Fault("convert");
             report.Root = before.Root;
@@ -650,6 +707,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 Project = info.Path,
                 Service = before.Hosts.FirstOrDefault(host => host.Project == info.Path)?.Service,
             };
+            conversion.KeptBack = options.KeptBack.GetValueOrDefault(conversion.Name);
             report.Services.Add(conversion);
             solution = await ConvertProjectAsync(solution, info, before, conversion, cancellationToken);
 

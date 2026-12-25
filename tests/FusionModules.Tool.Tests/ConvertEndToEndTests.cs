@@ -364,6 +364,45 @@ public class ConvertEndToEndTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).IsEqualTo(module);
     }
 
+    /// <summary>
+    /// CleanAspire and dev-store: a service's own method registers what a framework's call before it registers with TryAdd, in a way the source
+    /// does not show. Moved before that call, it changed what the service composes, and nothing of the solution was converted.
+    /// </summary>
+    [Test]
+    public async Task Convert_AMethodThatComesBeforeWhatItFollowed_StaysInItsProgram_AndTheRestMoves()
+    {
+        using var fixture = OneService("""
+            using Microsoft.AspNetCore.Mvc.DataAnnotations;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllersWithViews();
+            builder.Services.AddWords();
+            builder.Services.AddSingleton<IClock, Clock>();
+            var app = builder.Build();
+            app.MapGet("/time", (IClock clock) => clock.Now());
+            app.Run();
+
+            internal static class Words
+            {
+                public static void AddWords(this IServiceCollection services)
+                {
+                    var descriptor = new ServiceDescriptor(typeof(IValidationAttributeAdapterProvider), typeof(OwnWords), ServiceLifetime.Singleton);
+                    services.Add(descriptor);
+                }
+            }
+
+            internal sealed class OwnWords : ValidationAttributeAdapterProvider, IValidationAttributeAdapterProvider;
+
+            """);
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("convert-kept-back"));
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Alpha: what registers Microsoft.AspNetCore.Mvc.DataAnnotations.IValidationAttributeAdapterProvider stays in its program");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Program.cs"])).Contains("builder.Services.AddWords();").And.DoesNotContain("AddSingleton<IClock, Clock>");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Contains("AddSingleton<IClock, Clock>").And.Contains("/time");
+    }
+
     [Test]
     public async Task Convert_AServiceTheToolsCompilationCannotCompile_ButItsBuildCan_IsProvedByTheBuild_Not2()
     {

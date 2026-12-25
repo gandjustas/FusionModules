@@ -41,6 +41,9 @@ internal static class ProgramToModule
     /// </summary>
     internal static readonly System.Threading.AsyncLocal<System.Func<SyntaxNode, bool?>?> Facts = new();
 
+    /// <summary>The statements the conversion under way leaves in the program whatever they are: set as <see cref="Facts"/> is.</summary>
+    internal static readonly System.Threading.AsyncLocal<System.Func<SyntaxNode, bool>?> Stays = new();
+
     /// <summary>
     /// Whether the conversion under way sees the whole solution and may edit a method of a shared
     /// project when every caller can take the edit: set by dotnet modules convert, never by the IDE,
@@ -92,7 +95,8 @@ internal static class ProgramToModule
             isEditable,
             Facts.Value,
             method => Callers(document.Project.Solution, method, cancellationToken),
-            solutionWide: true);
+            solutionWide: true,
+            stays: Stays.Value);
     }
 
     /// <summary>

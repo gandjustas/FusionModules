@@ -118,6 +118,17 @@ internal sealed class Overlay
         }
     }
 
+    /// <summary>Empty again: what a run put into it is not kept.</summary>
+    public void Clear()
+    {
+        lock (texts)
+        {
+            texts.Clear();
+            deleted.Clear();
+            Files.Changed();
+        }
+    }
+
     public string? Text(string path)
     {
         lock (texts)

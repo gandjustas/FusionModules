@@ -438,21 +438,34 @@ internal static class HostProber
             ["DOTNET_CONTENTROOT"] = projectDirectory,
         };
 
-        var result = await ProcessRunner.RunAsync(
-            "dotnet", arguments, scratch, options.ProbeTimeout + TimeSpan.FromSeconds(30), withContentRoot, application: true, cancellationToken: cancellationToken);
-
-        // The probe writes its result beside and renames it into place, so a result is whole or not
-        // there; a probe killed mid-write leaves only the temporary file.
-        File.Delete(output + ".tmp");
-        var probe = ReadResult(output, mode) ?? new ProbeOutput
+        // What an earlier run was given of the project's files, as they are now.
+        ProjectFiles.Refresh(projectDirectory, scratch);
+        ProcessResult result;
+        ProbeOutput probe;
+        for (var again = 0; ; again++)
         {
-            Mode = mode,
-            Status = result.TimedOut ? "timeout" : "failed",
-            Interrupted = true,
-            Errors = [ProbeError.Of("process", result.TimedOut
-                ? $"The probe process did not exit within {options.ProbeTimeout.TotalSeconds + 30:0}s and was killed."
-                : $"The probe process exited with {result.ExitCode} and wrote nothing.")],
-        };
+            result = await ProcessRunner.RunAsync(
+                "dotnet", arguments, scratch, options.ProbeTimeout + TimeSpan.FromSeconds(30), withContentRoot, application: true, cancellationToken: cancellationToken);
+
+            // The probe writes its result beside and renames it into place, so a result is whole or not
+            // there; a probe killed mid-write leaves only the temporary file.
+            File.Delete(output + ".tmp");
+            probe = ReadResult(output, mode) ?? new ProbeOutput
+            {
+                Mode = mode,
+                Status = result.TimedOut ? "timeout" : "failed",
+                Interrupted = true,
+                Errors = [ProbeError.Of("process", result.TimedOut
+                    ? $"The probe process did not exit within {options.ProbeTimeout.TotalSeconds + 30:0}s and was killed."
+                    : $"The probe process exited with {result.ExitCode} and wrote nothing.")],
+            };
+
+            // AddJsonFile("Configuration/Ocelot/…") read from the working directory, as dotnet run has it: a copy of what it asks for.
+            if (again == 5 || !ProjectFiles.Give(projectDirectory, scratch, probe.Errors.Select(error => error.Message)))
+            {
+                break;
+            }
+        }
 
         if (probe.Status is not "started" && result.Output.Trim().Length > 0)
         {

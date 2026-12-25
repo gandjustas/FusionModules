@@ -235,6 +235,7 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
     /// when not known. Given, a method of a shared project may be retyped for the startup work when
     /// every caller can take it — dotnet modules convert's, which sees the whole solution.
     /// </param>
+    /// <param name="stays">The statements that stay whatever they are: moved, they changed what the application composes.</param>
     public static ConversionPlan? Analyze(
         SemanticModel model,
         CompilationUnitSyntax root,
@@ -246,10 +247,11 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
         Func<IAssemblySymbol, bool>? isEditable = null,
         Func<SyntaxNode, bool?>? facts = null,
         Func<IMethodSymbol, IReadOnlyList<(SyntaxNode Node, SemanticModel Model)>?>? callers = null,
-        bool solutionWide = false)
+        bool solutionWide = false,
+        Func<SyntaxNode, bool>? stays = null)
     {
         // The fix gives the solution's sources; the analyzer only counts what would move.
-        var analysis = new Analysis(model, root, types, isOwn, cancellationToken) { Sources = sources, IsSolution = isSolution ?? isOwn, IsEditable = isEditable ?? isOwn, WritesCode = sources is not null, Facts = facts, Callers = callers, SolutionWide = solutionWide };
+        var analysis = new Analysis(model, root, types, isOwn, cancellationToken) { Sources = sources, IsSolution = isSolution ?? isOwn, IsEditable = isEditable ?? isOwn, WritesCode = sources is not null, Facts = facts, Callers = callers, SolutionWide = solutionWide, Stays = stays };
 
         var globals = root.Members.OfType<GlobalStatementSyntax>().ToList();
         if (globals.Count > 0)
@@ -485,6 +487,9 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
         /// <summary>See the <c>facts</c> of <see cref="Analyze"/>.</summary>
         public Func<SyntaxNode, bool?>? Facts { get; init; }
 
+        /// <summary>The statements that stay whatever they are: moved, they changed what the application composes (dotnet modules convert's second try).</summary>
+        public Func<SyntaxNode, bool>? Stays { get; init; }
+
         /// <summary>See the <c>callers</c> of <see cref="Analyze"/>.</summary>
         public Func<IMethodSymbol, IReadOnlyList<(SyntaxNode Node, SemanticModel Model)>?>? Callers { get; init; }
 
@@ -638,6 +643,7 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
             {
                 if (body[i] != appDeclaration &&
                     Portable(body[i].Statement) &&
+                    Stays?.Invoke(body[i].Statement) != true &&
                     CandidateFor(body[i], scope) is { } candidate &&
                     !(i > lastConfigurationChange && lastConfigurationChange >= 0 && ReadsConfigurationEagerly(candidate)))
                 {
@@ -733,7 +739,7 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
             }
 
             Track(entries, scope);
-            var candidates = entries.Where(entry => Portable(entry.Statement)).Select(entry => CandidateFor(entry, scope)).OfType<Candidate>().ToList();
+            var candidates = entries.Where(entry => Portable(entry.Statement) && Stays?.Invoke(entry.Statement) != true).Select(entry => CandidateFor(entry, scope)).OfType<Candidate>().ToList();
             Add(SettleInOrder(candidates, entries, scope, builderIndex: -1));
         }
 

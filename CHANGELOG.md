@@ -72,6 +72,13 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 - convert: the markers of a service that keeps all its registrations in `Program.cs` were gone with the second run.
 - A service that does not start: where its program catches the exception itself, that exception is shown. The advice
   names `--env <service>:NAME=VALUE`.
+- convert: one service that composed something else after what convert moved left the whole solution not converted. The
+  statements that register what differs stay in that service's `Program.cs` now, or all of them do where that is not enough;
+  convert checks again and says so in the report.
+- inventory, convert, join: an application that reads a file by a path relative to its working directory, such as a
+  gateway's `Configuration/Ocelot`, did not start under the probe. It gets a copy of that file or folder.
+- convert, join, compare: seed data with a value made anew at each start (Identity's `ConcurrencyStamp`, a password's hash,
+  `DateTime.Now`) and a table named as EF Core names it anyway were differences. The first is a note, the second is nothing.
 - MOD0002 is not reported for an `IHostingStartup` that a program keeps in its own assembly, as the Identity
   templates do.
 
