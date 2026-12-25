@@ -56,6 +56,96 @@ public class ReferenceMeasuresTests
         await Assert.That(report.References.Single(r => r.From == "Host" && r.To == "Sales.Core").Status).IsEqualTo("unused");
     }
 
+    /// <summary>
+    /// The migrations are left out of the graph, and a project of them names its contexts nowhere else: the report's first step was to remove
+    /// the reference it does not compile without (fullstackhero's starter kit: 11 references).
+    /// </summary>
+    [Test]
+    public async Task AMigrationsProject_UsesTheContextsItsMigrationsName()
+    {
+        var usage = Usage(0.1,
+            Code.Library("Orders", [], ("Orders.cs", "namespace Orders; public class OrdersContext : Microsoft.EntityFrameworkCore.DbContext { }")),
+            Code.Library("Common", [], ("Common.cs", "namespace Common; public class Clock { }")),
+            Code.Library("Migrations", ["Orders", "Common"], ("Initial.cs", """
+                using Common;
+                namespace Migrations
+                {
+                    [Of(typeof(Orders.OrdersContext))]
+                    public class Initial : Microsoft.EntityFrameworkCore.Migrations.Migration { }
+                    public class OfAttribute(System.Type context) : System.Attribute { public System.Type Context => context; }
+                }
+                namespace Microsoft.EntityFrameworkCore.Migrations { public abstract class Migration { } }
+                """)),
+            Code.Program("App", ["Migrations"], ("Program.cs", "return;")));
+
+        var orders = usage.References.Single(r => r is { From: "Migrations", To: "Orders" });
+        await Assert.That((orders.Used, orders.Status)).IsEqualTo((1, "used"));
+        await Assert.That(orders.UsedTypes!).IsEquivalentTo(["OrdersContext"]);
+        // Only a using names the other's namespace: that is no use of a type.
+        await Assert.That(usage.References.Single(r => r is { From: "Migrations", To: "Common" }).Status).IsEqualTo("unused");
+    }
+
+    /// <summary>What a reference brings in is used where it names nothing itself: a base type two projects away, and a package.</summary>
+    [Test]
+    public async Task TwoReferencesThatBringTheSameProject_AreNotBothUnused()
+    {
+        var usage = Usage(0.1,
+            Core(),
+            Code.Library("Left", ["Core"], ("L.cs", "namespace Left; public class L { public Core.Thing? Thing; }")),
+            Code.Library("Right", ["Core"], ("R.cs", "namespace Right; public class R { public Core.Other? Other; }")),
+            Code.Program("App", ["Left", "Right"], ("Program.cs", "Core.Thing.Value();")));
+
+        // Either can go, not both: Core comes with them alone.
+        await Assert.That(usage.References.Where(r => r.From == "App").Select(r => r.Status).Order(StringComparer.Ordinal)).IsEquivalentTo(["transitive", "unused"]);
+    }
+
+    [Test]
+    public async Task AReferenceThatAProjectAboveNeeds_IsNotUnused()
+    {
+        var usage = Usage(0.1,
+            Core(),
+            Code.Library("Shared", ["Core"], ("S.cs", "namespace Shared; public class S { }")),
+            Code.Program("App", ["Shared"], ("Program.cs", "_ = new Shared.S(); Core.Thing.Value();")));
+
+        // Shared names nothing of Core, and App has Core through Shared alone.
+        await Assert.That(usage.References.Single(r => r is { From: "Shared", To: "Core" }).Status).IsEqualTo("transitive");
+    }
+
+    [Test]
+    public async Task APackageThatOnlyAProjectReferenceBrings_LeavesTheCompilePathWithIt()
+    {
+        var core = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "Shop", "Core", "Core.csproj"));
+        var mail = Path.Combine(Path.GetTempPath(), "Shop", "Mail", "Mail.csproj");
+        var json = $$"""
+            {
+              "targets": { "net10.0": {
+                "Shop.Core/1.0.0": { "type": "project", "dependencies": { "Logging": "1.0.0", "Options": "1.0.0" }, "compile": { "bin/placeholder/Shop.Core.dll": {} } },
+                "Logging/1.0.0": { "type": "package", "compile": { "lib/net10.0/Logging.Abstractions.dll": {} } },
+                "Options/1.0.0": { "type": "package", "compile": { "lib/net10.0/Options.dll": {} } }
+              } },
+              "libraries": { "Shop.Core/1.0.0": { "type": "project", "msbuildProject": "../Core/Core.csproj" } },
+              "project": {
+                "restore": { "projectPath": {{System.Text.Json.JsonSerializer.Serialize(Path.GetFullPath(mail))}}, "frameworks": { "net10.0": { "projectReferences": { {{System.Text.Json.JsonSerializer.Serialize(core)}}: {} } } } },
+                "frameworks": { "net10.0": { "dependencies": { "Options": {} } } }
+              }
+            }
+            """;
+
+        await Assert.That(CompilePath.Parse(json, Path.GetTempPath()).Without([(mail, core)])).IsEquivalentTo(["Shop.Core", "Logging.Abstractions"]);
+        await Assert.That(CompilePath.Parse(json, Path.GetTempPath()).Without([])).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("Shop.Tests", true)]
+    [Arguments("OrderingTests", true)]
+    [Arguments("Shop.Orders.IntegrationTests", true)]
+    [Arguments("Shop.UnitTest", true)]
+    [Arguments("Shop.Testing", false)]
+    [Arguments("Contests", false)]
+    [Arguments("SpeedTest", false)]
+    public async Task AProjectNamedAsTests_IsATestProject(string name, bool tests) =>
+        await Assert.That(TestCode.IsTestsProjectName(name)).IsEqualTo(tests);
+
     [Test]
     public async Task ChainOfProjects_EachProjectIsReachedByThoseAbove_AtTheirDistance()
     {
@@ -332,8 +422,10 @@ public class ReferenceMeasuresTests
         var row = usage.References.Single(r => r is { From: "App", To: "Mid" });
         await Assert.That(row.Used).IsEqualTo(0);
         await Assert.That(row.Status).IsEqualTo("transitive");
-        await Assert.That(usage.Totals.TransitiveOnly).IsEqualTo(1);
-        await Assert.That(usage.Totals.Unused).IsEqualTo(1); // Mid → Core names nothing either.
+        // Mid → Core names nothing either, and App would lose Core with it.
+        await Assert.That(usage.References.Single(r => r is { From: "Mid", To: "Core" }).Status).IsEqualTo("transitive");
+        await Assert.That(usage.Totals.TransitiveOnly).IsEqualTo(2);
+        await Assert.That(usage.Totals.Unused).IsEqualTo(0);
     }
 
     [Test]

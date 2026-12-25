@@ -187,6 +187,14 @@ internal static class Analyzer
         var scope = Scope(inventory, options, notes);
         if (scope.Count == 0)
         {
+            // Two of the solutions of 0.24's check keep their shared projects and package versions in a git submodule: cloned without it,
+            // MSBuild reads no project, and "the projects are all tests" was said of 19 and 77 of them.
+            if (inventory.Projects.FirstOrDefault(p => p.InSolution && p.Error is not null && p.Kind != "test") is { Error: { } unread } first)
+            {
+                var submodules = File.Exists(Path.Combine(inventory.Root, ".gitmodules")) ? "\nThe repository has git submodules: git submodule update --init fetches those that are not here." : string.Empty;
+                throw new AnalysisException($"No C# project to read: MSBuild reads none of them, the first: {first.Path}: {unread}{submodules}");
+            }
+
             throw new AnalysisException(
                 "No C# project to read: the solution's projects are all tests" + (options.IncludeTests ? "" : " (--include-tests reads them)") + ", app hosts or left out by --exclude.");
         }

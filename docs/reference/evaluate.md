@@ -433,9 +433,10 @@ types, not members: a project that calls one method of a type of fifty methods u
 reference is then one of
 
 - *used* — A names at least one type of B;
-- *unused* — A names none, and needs the reference for nothing else: the code of A does not need B at all;
-- *transitive* — A names none, but names a project that it reaches through this reference alone
-  (the build flows B's references to A): the reference is there for what it brings in;
+- *unused* — A names none, and nothing else needs the reference: A, and every project above it, compiles
+  without it and without the other unused ones (the usings left over aside);
+- *transitive* — A names none, but A, or a project that references A, uses what it reaches through this reference
+  alone: another project or a package of B's (the build flows both on). The reference is there for what it brings in;
 - *found at run time* — A names none, and without the reference B would not be beside a program that finds it
   there: B has controllers or other entries, or the program goes through its assemblies (`GetAssemblies()`, `*.dll`).
   A modular monolith loads its modules this way: the reference stays;

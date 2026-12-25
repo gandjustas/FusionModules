@@ -179,7 +179,7 @@ internal static class EvaluateSummary
                 var subject = finding.Evidence.FirstOrDefault();
                 return kind switch
                 {
-                    "unused-reference" => new FirstStep { Text = $"remove the reference {subject}, build, and run the tests: it is the change that costs least and proves the rest of the report." },
+                    "unused-reference" => new FirstStep { Text = $"remove the reference {subject} and the usings left without it, build, and run the tests: it is the change that costs least and proves the rest of the report." },
                     "project-cycle" => new FirstStep { Text = $"take out the lightest link of the cycle between projects, {subject}: a module cannot leave a cycle." },
                     "thin-reference" => new FirstStep { Text = $"decide where the one type of {subject?.Split(':')[0]} belongs; then evaluate again with --compare." },
                     _ => new FirstStep { Text = $"take out the heaviest link of the folders' cycles, {subject}, before any split along the folders." },

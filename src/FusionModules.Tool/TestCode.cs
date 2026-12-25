@@ -28,6 +28,15 @@ internal sealed partial class TestCode(string root)
     [GeneratedRegex(@"(?:^|[.\-_])(?i:Tests?|Testing|IntegrationTests?|UnitTests?|FunctionalTests?)$|(?<=[a-z0-9])Tests?$")]
     private static partial Regex TestName();
 
+    /// <summary>
+    /// Whether a project's name alone says it holds tests: Shop.Tests, OrderingTests, Shop.UnitTest. Narrower than <see cref="IsName"/>:
+    /// Shop.Testing is a library of helpers, and SpeedTest may be the product.
+    /// </summary>
+    public static bool IsTestsProjectName(string name) => TestsProjectName().IsMatch(name);
+
+    [GeneratedRegex(@"(?:^|[.\-_]|[a-z0-9])Tests$|[.\-_](?:Unit|Integration|Functional)?Test$")]
+    private static partial Regex TestsProjectName();
+
     [GeneratedRegex(@"<IsTestProject>\s*true\s*</IsTestProject>|Include=""(?:Microsoft\.NET\.Test\.Sdk|xunit|NUnit|MSTest|TUnit|Testcontainers)\b|Sdk=""MSTest\.Sdk", RegexOptions.IgnoreCase)]
     private static partial Regex TestReference();
 }

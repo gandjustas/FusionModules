@@ -268,7 +268,7 @@ public class AnyProjectTests
 
         var (analysis, _) = await AnalyseAsync(fixture, "Same.slnx");
 
-        await Assert.That(analysis.Notes.Any(n => n.StartsWith("Not read — Core:", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(analysis.Notes.Any(n => n.StartsWith("Not read — src.Core:", StringComparison.Ordinal))).IsTrue();
         await Assert.That(analysis.TestNotes).IsEmpty();
         await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["App"]);
     }
