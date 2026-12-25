@@ -11,6 +11,30 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+What the tools met on 41 open solutions, and the last promises of 1.0 checked.
+
+### Changed
+
+- evaluate, `--no-inventory`: the handlers of FastEndpoints, Wolverine, Quartz and CAP are entries. Where the
+  entries of the source lead to less than half of the code, that is the first thing the report says.
+- evaluate: a reference that names no type, and puts a module beside a program that finds it at run time, is
+  *found at run time* (`loaded` in the JSON). It was called unused, and the first step was to remove it: a
+  modular monolith that looks for its modules among the loaded assemblies would have lost them.
+
+### Fixed
+
+- evaluate, modularize, baseline, check: projects that share a name (`Application`, `Domain` in each service)
+  were read as one, and nothing said so; modularize stopped with an error of its own. Such a project is
+  named with its directories, `Orders.Application`, and so is a host that shares its name.
+- A missing SDK: when `global.json` asks for one that is not installed, every command says so once, with the
+  SDKs there are. For a `.slnx` the answer was "the solution's projects are all tests".
+- evaluate, inventory: a project NuGet cannot read, such as Visual Studio's `docker-compose.dcproj`, no longer
+  stops the restore of the whole solution.
+- join: when the joined solution does not restore, the message names the package that is missing. It
+  used to show a side line of NuGet's error. A package of a release minutes old is asked for again without
+  NuGet's cache.
+- The failure of a build task is shown with its exception, not with lines of its stack.
+
 ## 0.23.0 — 2026-12-25
 
 What a user meets when something goes wrong, and how long the analysis takes.
