@@ -70,7 +70,8 @@ all.
    was read: the endpoints it did not reach before are named in a note, and the verdict names the checks
    "compared in part".
 7. **Writes,** only when all of the above held: the converted code, convert's own edits, and the
-   MODULE-JOIN markers.
+   MODULE-JOIN markers. All the files or none: when one cannot be written, or was changed while
+   convert worked, those written already are put back, the file is named, and the exit code is 2.
 
 ## Exit codes
 
@@ -80,6 +81,8 @@ all.
 | 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. | Everything |
 | 2 | Not converted: a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
 | 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
+
+Codes 3 (an error of the tool's own) and 130 (Ctrl+C) are [every command's](../compatibility.md#exit-codes); nothing is written with either.
 
 The console gets a short report: every marker with its place, `file:line`, under **Left to you before
 join**, what will differ in one host, what to know. With code 2 it says why instead: the build or

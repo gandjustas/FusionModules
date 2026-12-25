@@ -783,4 +783,17 @@ public class JoinEndToEndTests
         return (process.ExitCode, await output + await error);
     }
 
+    [Test]
+    public async Task Join_DryRun_OfServicesNotConverted_ChecksTheHost_And0_AndWritesNothing()
+    {
+        using var fixture = TwoServices();
+        await GitAsync(fixture.Root, "init", "-q");
+        await CommitAsync(fixture.Root, "the services");
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--host", "Host", "--dry-run", "--no-docker", "-q", "--work-dir", WorkDirectory("join-dry"));
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Joined 2 modules in Host/Host.csproj (nothing written)").And.Contains("Structural verification passed");
+        await Assert.That((await GitAsync(fixture.Root, "status", "--porcelain")).Trim()).IsEmpty();
+    }
 }

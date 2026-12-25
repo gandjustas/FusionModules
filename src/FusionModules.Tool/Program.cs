@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using FusionModules.Tool.Probe;
 
@@ -60,6 +61,9 @@ internal sealed class InventoryOptions
     /// <summary>Every host probed anew: no probe taken from the cache of the work directory.</summary>
     public bool NoCache { get; set; }
 
+    /// <summary>The command only reads the solution — evaluate, modularize, baseline, check —: what MSBuild answered a run before is taken where nothing it reads changed.</summary>
+    public bool OnlyRead { get; set; }
+
     /// <summary>
     /// The inventory taken before a step that changes C# sources only — convert's — in the same work
     /// directory: its evaluation and restore, and its deployment, are taken over where the files they
@@ -118,12 +122,17 @@ internal static class Program
         // (run-aspnetcore's and ms-sample's runs ended -1 with one line of output and no report).
         AppDomain.CurrentDomain.UnhandledException += (_, unhandled) =>
             Console.Error.WriteLine($"dotnet-modules: the process stops on an exception nothing caught: {unhandled.ExceptionObject}");
+
+        // The terminal's window closed while convert or join works: a few seconds to put the packages' versions back.
+        using var closed = PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => FusionPackages.UndoPending());
         try
         {
             return await RunAsync(args);
         }
         finally
         {
+            // Stopped, and the run did not end in the time it had for it.
+            FusionPackages.UndoPending();
             await ProcessRunner.ShutdownCompilerAsync();
         }
     }
@@ -153,7 +162,7 @@ internal static class Program
             CommandLine.Compare().Runs(CompareAsync),
             CommandLine.Convert().Runs(ConvertAsync),
             CommandLine.Join().Runs(JoinAsync),
-            CommandLine.MarkersOf().Runs(options => Task.FromResult(MarkersCommand(options.Path, options.Json))));
+            CommandLine.MarkersOf().Runs((options, _) => Task.FromResult(MarkersCommand(options.Path, options.Json))));
         if (args.Length == 0)
         {
             await root.Parse(["--help"], CommandLine.Configuration).InvokeAsync();
@@ -175,15 +184,54 @@ internal static class Program
             await Console.Error.WriteLineAsync(exception.Message);
             return InputError;
         }
+        catch (OperationCanceledException)
+        {
+            await Console.Error.WriteLineAsync(args[0] is "convert" or "join" ? "Stopped: nothing was written." : "Stopped.");
+            return Stopped;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            // A file held by another program, a folder that cannot be written, no `dotnet` on the path: the message names it.
+            await Console.Error.WriteLineAsync($"{args[0]} stopped: {exception.Message}");
+            return InputError;
+        }
+        catch (Exception exception)
+        {
+            await Console.Error.WriteLineAsync(Unexpected(args, exception));
+            return OwnError;
+        }
+    }
+
+    /// <summary>An error of the tool's own: a line of what it was, and a file with the rest, to report.</summary>
+    internal static string Unexpected(string[] args, Exception exception)
+    {
+        var what = $"{args[0]} stopped on an error of its own: {exception.GetType().Name}: {exception.Message}";
+        try
+        {
+            var file = Path.Combine(Path.GetTempPath(), "fusion-modules", $"error-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, $"dotnet modules {string.Join(' ', args)}\nFusionModules.Tool {Version}, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSDescription}\n\n{exception}\n");
+            return $"{what}\nPlease report it, with {file}: https://github.com/gandjustas/FusionModules/issues";
+        }
+        catch (Exception unwritten) when (unwritten is IOException or UnauthorizedAccessException)
+        {
+            return $"{what}\n{exception}\nPlease report it: https://github.com/gandjustas/FusionModules/issues";
+        }
     }
 
     /// <summary>A wrong command line or input, of every command: 1 and 2 are answers (markers left, a check failed, a difference), this is none.</summary>
     private const int InputError = 4;
 
+    /// <summary>The tool failed on an error of its own: no answer either.</summary>
+    private const int OwnError = 3;
+
+    /// <summary>Ctrl+C, as a shell says it: 128 and SIGINT's number.</summary>
+    private const int Stopped = 130;
+
     internal static string Version =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
 
-    private static async Task<int> InventoryAsync(InventoryOptions options)
+    private static async Task<int> InventoryAsync(InventoryOptions options, CancellationToken cancellationToken)
     {
         // Read first: a wrong path should not cost a build of the solution.
         var baseline = options.Compare is null ? null : await ReadAsync(options.Compare);
@@ -194,7 +242,7 @@ internal static class Program
         }
 
         Action<string> log = options.Quiet ? _ => { } : message => Console.Error.WriteLine(message);
-        var document = await new Inventory(options, log).RunAsync();
+        var document = await new Inventory(options, log).RunAsync(cancellationToken);
         var json = JsonSerializer.Serialize(document, JsonFormat.Options);
         if (options.Output is null)
         {
@@ -202,7 +250,7 @@ internal static class Program
         }
         else
         {
-            await File.WriteAllTextAsync(options.Output, json);
+            await File.WriteAllTextAsync(options.Output, json, cancellationToken);
             log($"Wrote {options.Output}: {document.Deployment.Services.Count} deployment services, {document.Projects.Count} projects, {document.Hosts.Count} hosts, {document.Errors.Count} errors.");
         }
 
@@ -217,7 +265,7 @@ internal static class Program
         return comparison.Same ? 0 : 2;
     }
 
-    private static async Task<int> ConvertAsync(ConvertOptions options)
+    private static async Task<int> ConvertAsync(ConvertOptions options, CancellationToken cancellationToken)
     {
         if (!Microsoft.Build.Locator.MSBuildLocator.IsRegistered)
         {
@@ -229,7 +277,7 @@ internal static class Program
         int exitCode;
         try
         {
-            (report, exitCode) = await new Converter(options, log).RunAsync();
+            (report, exitCode) = await new Converter(options, log).RunAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or InventoryInputException))
         {
@@ -246,7 +294,7 @@ internal static class Program
 
         // Where the time went, -q or not: on standard error, beside the report's own copy — after the report, not in it
         // (run-aspnetcore, mgms: "convert phases" between two services' sections, round 6, 3.3).
-        await Console.Out.FlushAsync();
+        await Console.Out.FlushAsync(CancellationToken.None);
         await Console.Error.WriteLineAsync(PhasesLine("convert", report.Phases));
         return exitCode;
     }
@@ -262,7 +310,7 @@ internal static class Program
     private static string PhasesLine(string command, IEnumerable<ConvertPhase> phases) =>
         $"{command} phases: " + string.Join("; ", phases.Select(phase => $"{phase.Name} {phase.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s"));
 
-    private static async Task<int> JoinAsync(JoinOptions options)
+    private static async Task<int> JoinAsync(JoinOptions options, CancellationToken cancellationToken)
     {
         if (!Microsoft.Build.Locator.MSBuildLocator.IsRegistered)
         {
@@ -270,12 +318,12 @@ internal static class Program
         }
 
         Action<string> log = options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message);
-        var report = await new Joiner(options, log).RunAsync();
+        var report = await new Joiner(options, log).RunAsync(cancellationToken);
         var root = report.Solution.Length > 0 && File.Exists(report.Solution) ? Path.GetDirectoryName(Path.GetFullPath(report.Solution))! : report.Convert?.Root ?? string.Empty;
         await ReportText.PrintAsync(Console.Out, root, ReportText.FileOf("join", options.Inventory, report.Solution), options.Details,
             writer => Joiner.WriteAsync(report, writer), writer => Joiner.WriteBriefAsync(report, writer));
         await WriteJsonAsync(options.Report, report);
-        await Console.Out.FlushAsync();
+        await Console.Out.FlushAsync(CancellationToken.None);
         if (report.Phases.Count > 0)
         {
             await Console.Error.WriteLineAsync(PhasesLine("join", report.Phases));
@@ -306,7 +354,7 @@ internal static class Program
         return 0;
     }
 
-    private static async Task<int> CompareAsync(CompareOptions options)
+    private static async Task<int> CompareAsync(CompareOptions options, CancellationToken cancellationToken)
     {
         var before = await ReadAsync(options.Before);
         var after = await ReadAsync(options.After);
@@ -317,12 +365,12 @@ internal static class Program
         return comparison.Same ? 0 : 2;
     }
 
-    private static async Task<int> EvaluateAsync(EvaluateOptions options)
+    private static async Task<int> EvaluateAsync(EvaluateOptions options, CancellationToken cancellationToken)
     {
         // Read first: a wrong path should not cost the analysis.
         var earlier = options.Compare is null ? null : await Evaluate.ReadAsync(options.Compare);
         var (log, verbose) = Logs(options);
-        var analysis = await Analyzer.RunAsync(options, log, verbose);
+        var analysis = await Analyzer.RunAsync(options, log, verbose, cancellationToken);
         var document = Evaluate.Report(analysis, options);
         document.Comparison = earlier is null ? null : Evaluate.Compare(earlier, document);
         await Reports.WriteAsync(options.Formats, options.Output, Evaluate.FileName, document, writer => EvaluateWriter.Write(writer, document, options.Detail), log);
@@ -335,11 +383,11 @@ internal static class Program
         return 0;
     }
 
-    private static async Task<int> ModularizeAsync(Modularize.ModularizeOptions options)
+    private static async Task<int> ModularizeAsync(Modularize.ModularizeOptions options, CancellationToken cancellationToken)
     {
         var (log, verbose) = Logs(options.Analysis);
-        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
-        var document = await Modularize.Modularizer.RunAsync(analysis, options, log, CancellationToken.None);
+        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose, cancellationToken);
+        var document = await Modularize.Modularizer.RunAsync(analysis, options, log, cancellationToken);
         await Reports.WriteAsync(options.Analysis.Formats, options.Analysis.Output, Modularize.Modularizer.FileName, document, writer => Modularize.ModularizeWriter.Write(writer, document), log);
         if (options.Analysis.Output is not null && document.Summary is { } summary)
         {
@@ -349,17 +397,17 @@ internal static class Program
         return 0;
     }
 
-    private static async Task<int> BaselineAsync(Check.CheckOptions options)
+    private static async Task<int> BaselineAsync(Check.CheckOptions options, CancellationToken cancellationToken)
     {
         var input = options.Analysis.Inventory.Path;
         var config = await Check.Checker.ReadConfigAsync(options.Config, input);
         var (log, verbose) = Logs(options.Analysis);
-        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
+        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose, cancellationToken);
         var snapshot = Check.Snapshot.Of(analysis, options.Level ?? config.Level ?? Check.Snapshot.DefaultLevel(analysis), Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
         var baseline = snapshot.Baseline(Version, analysis.Commit, InventoryMode(options.Analysis));
         var file = options.Output ?? Path.Combine(Check.Checker.Folder(input), Check.Checker.BaselineFile);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
-        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(baseline, JsonFormat.Options).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n");
+        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(baseline, JsonFormat.Options).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n", cancellationToken);
         Console.WriteLine($"Baseline written to {file}: {baseline.Level}, {baseline.Modules.Count} modules, {baseline.Dependencies.Count} dependencies, {baseline.Cycles.Count} cycle(s).");
         if (baseline.Level == Check.Snapshot.ModulesLevel && NotCompared(analysis) is { Count: > 0 } rest)
         {
@@ -376,7 +424,7 @@ internal static class Program
         return [.. analysis.Composition!.Projects.Values.Where(p => p.Role is ProjectRole.Host or ProjectRole.Outside && withCode.Contains(p.Name)).Select(p => p.Name)];
     }
 
-    private static async Task<int> CheckAsync(Check.CheckOptions options)
+    private static async Task<int> CheckAsync(Check.CheckOptions options, CancellationToken cancellationToken)
     {
         // Read first: a wrong configuration or a missing baseline should not cost the analysis.
         var input = options.Analysis.Inventory.Path;
@@ -389,7 +437,7 @@ internal static class Program
         }
 
         var (log, verbose) = Logs(options.Analysis);
-        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose);
+        var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose, cancellationToken);
         var snapshot = Check.Snapshot.Of(analysis, baseline.Level, Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
         var report = Check.Checker.Compare(snapshot, baseline, Check.Checker.WithSeparations(config, analysis.Boundaries, snapshot.Level), Version, analysis.Commit);
         await WriteCheckAsync(options, report);
@@ -450,19 +498,19 @@ internal static class Program
         (options.Inventory.Quiet ? _ => { } : message => Console.Error.WriteLine(message),
          options.Verbose ? message => Console.Error.WriteLine(message) : _ => { });
 
-    private static async Task<int> TopologyAsync(TopologyOptions options)
+    private static async Task<int> TopologyAsync(TopologyOptions options, CancellationToken cancellationToken)
     {
         if (options.Modules is { } modules)
         {
             var (log, verbose) = Logs(options.Analysis);
-            var sets = ModuleSets.Of(await Analyzer.RunAsync(options.Analysis, log, verbose), modules);
+            var sets = ModuleSets.Of(await Analyzer.RunAsync(options.Analysis, log, verbose, cancellationToken), modules);
             ModuleSets.Write(Console.Out, sets);
             if (options.Output is not null)
             {
                 sets.Inventory = options.Analysis.InventoryFile is { } file ? Path.GetFullPath(file) : null;
                 var output = Path.GetFullPath(options.Output);
                 Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-                await File.WriteAllTextAsync(output, sets.Serialize());
+                await File.WriteAllTextAsync(output, sets.Serialize(), cancellationToken);
             }
 
             return sets.Lacks ? 2 : 0;

@@ -83,6 +83,12 @@ internal sealed class Overlay
 
     private readonly HashSet<string> deleted = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>When the run read the sources: a file changed since, by someone else, is not written over.</summary>
+    private DateTime readSince = DateTime.UtcNow;
+
+    /// <summary>The run's own edits on the disk (the packages' versions) and its builds are made: what is read is read from now on.</summary>
+    public void ReadFromNow() => readSince = DateTime.UtcNow;
+
     /// <summary>A file deleted: gone for the run's readers, and from the disk when the overlay is written.</summary>
     public void Delete(string path)
     {
@@ -178,32 +184,105 @@ internal sealed class Overlay
         }
     }
 
-    /// <summary>The changed files written, the deleted ones deleted; their paths.</summary>
+    /// <summary>
+    /// The changed files written, the deleted ones deleted; their paths. All of them or none: when one cannot be —
+    /// open in another program, read-only — those done before it are put back, and a <see cref="NotWrittenException"/>
+    /// names it. A file someone changed while the run worked is not written over: nothing is written then.
+    /// </summary>
     public List<string> WriteToDisk()
     {
-        var written = new List<string>();
-        foreach (var path in Removed())
+        var removed = Removed();
+        var changed = Changed();
+        List<string> all = [.. removed, .. changed.Select(change => change.Path)];
+        if (all.FirstOrDefault(path => File.Exists(path) && File.GetLastWriteTimeUtc(path) > readSince) is { } edited)
         {
-            File.Delete(path);
-            written.Add(path);
+            throw new NotWrittenException(edited, "was changed while the tool worked, and what it would write does not have that change. Nothing was written: run it again.");
         }
 
-        foreach (var (path, text) in Changed())
+        var done = new List<(string Path, byte[]? Before)>();
+        var folders = new List<string>();
+        var current = string.Empty;
+        try
         {
-            if (File.Exists(path))
+            foreach (var path in all)
             {
-                Markers.Write(path, text);
-            }
-            else
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: MarkedBeside(path)));
-            }
+                current = path;
+                var before = File.Exists(path) ? File.ReadAllBytes(path) : null;
+                for (var folder = Path.GetDirectoryName(path)!; !Directory.Exists(folder); folder = Path.GetDirectoryName(folder)!)
+                {
+                    folders.Add(folder);
+                }
 
-            written.Add(path);
+                // Before the change, not after: a write that fails halfway leaves half a file.
+                done.Add((path, before));
+                if (done.Count <= removed.Count)
+                {
+                    File.Delete(path);
+                    continue;
+                }
+
+                var text = changed[done.Count - 1 - removed.Count].Text;
+                if (before is not null)
+                {
+                    Markers.Write(path, text);
+                }
+                else
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: MarkedBeside(path)));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            var left = PutBack(done, folders);
+            throw new NotWrittenException(current, left.Count == 0
+                ? $"could not be written: {exception.Message} Nothing was changed: what had been written before it is as it was. Close what holds the file, or make it writable, and run again."
+                : $"could not be written: {exception.Message} These files could not be put back, take them from git: {string.Join(", ", left)}.");
         }
 
-        return written;
+        return all;
+    }
+
+    /// <summary>Every file as it was, the folders made for new ones gone; the files that could not be put back.</summary>
+    private static List<string> PutBack(List<(string Path, byte[]? Before)> done, List<string> folders)
+    {
+        var left = new List<string>();
+        foreach (var (path, before) in done.AsEnumerable().Reverse())
+        {
+            try
+            {
+                if (before is null)
+                {
+                    if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                    }
+                }
+                else if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(before))
+                {
+                    File.WriteAllBytes(path, before);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                left.Add(path);
+            }
+        }
+
+        foreach (var folder in folders.OrderByDescending(folder => folder.Length).Where(Directory.Exists))
+        {
+            try
+            {
+                Directory.Delete(folder);
+            }
+            catch (IOException)
+            {
+                // Something else is in it by now.
+            }
+        }
+
+        return left;
     }
 
     /// <summary>Whether the C# beside a new file starts with a byte order mark: the program it was split from first.</summary>
@@ -221,4 +300,12 @@ internal sealed class Overlay
         using var stream = File.OpenRead(beside);
         return stream.Read(head) == 3 && head.SequenceEqual(Encoding.UTF8.Preamble);
     }
+}
+
+/// <summary>What a run made could not be written, and the tree is as it was: the file, and why.</summary>
+internal sealed class NotWrittenException(string file, string why) : Exception($"{file} {why}")
+{
+    public string File { get; } = file;
+
+    public string Why { get; } = why;
 }

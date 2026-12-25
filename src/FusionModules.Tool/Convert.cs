@@ -250,6 +250,11 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         Files.Overlay = overlay;
         var directory = BuildLeftovers.DirectoryOf(options.Inventory.Path);
         var changedBefore = await BuildLeftovers.ChangedAsync(directory, cancellationToken);
+        if (options.Into is null && !options.DryRun && await Uncommitted.NoteAsync(directory, cancellationToken) is { } uncommitted)
+        {
+            log(uncommitted);
+        }
+
         ConvertReport? done = null;
         FusionPackages? packages = null;
         FusionPackages? kept = null;
@@ -365,12 +370,20 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
             if (report.Failures.Count == 0 && !options.DryRun && options.Into is null)
             {
-                // ms-sample D10, simple-store: "Wrote 0 files." beside "(nothing written)".
-                var written = overlay.WriteToDisk().Select(Path.GetFullPath).Union(packages?.Changed ?? [], StringComparer.OrdinalIgnoreCase).Count();
-                report.Written = written > 0;
-                if (written > 0)
+                cancellationToken.ThrowIfCancellationRequested();
+                try
                 {
-                    log($"Wrote {written} files.");
+                    // ms-sample D10, simple-store: "Wrote 0 files." beside "(nothing written)".
+                    var written = overlay.WriteToDisk().Select(Path.GetFullPath).Union(packages?.Changed ?? [], StringComparer.OrdinalIgnoreCase).Count();
+                    report.Written = written > 0;
+                    if (written > 0)
+                    {
+                        log($"Wrote {written} files.");
+                    }
+                }
+                catch (NotWrittenException exception)
+                {
+                    report.Failures.Add($"{ProcessFacts.Relative(before.Root, exception.File)} {exception.Why}");
                 }
             }
 
@@ -383,6 +396,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             if (report.Written)
             {
                 kept = packages;
+                kept?.Kept();
             }
 
             Phase(report, "write");

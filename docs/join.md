@@ -13,7 +13,8 @@ dotnet modules join MySolution.slnx --host src/Host --dry-run
 dotnet modules join MySolution.slnx --host src/Host --verify-command "dotnet test"
 ```
 
-`--dry-run` shows the result and writes nothing.
+`--dry-run` shows the result and writes nothing. Commit your changes first: then `git diff` shows what `join`
+did, and git can undo it.
 
 ## Choose the host
 
@@ -42,6 +43,11 @@ writes needs it.
 | 1 | Written, but something in the host differs | Find the `MODULE-JOIN` comments and follow each |
 | 2 | Nothing written | Fix each problem printed: it has a file, a line and a `Do:` |
 | 4 | Wrong command line or input | Read the message |
+
+`join` writes at its end, everything or nothing. Ctrl+C before that leaves the solution as it is.
+
+Then run the host. If the output has "Before the first run", do that first: it lists settings with the
+old address of a service that is a module now.
 
 Once it is joined, let CI keep the modules apart: `baseline create --level modules`, then
 [`check`](check.md) on each pull request.

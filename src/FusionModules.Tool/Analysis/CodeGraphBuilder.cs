@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FusionModules.Analyzers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -44,9 +45,10 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             mapped.Add(tree);
         }
 
+        var models = Bound(compilation, sources.Select(s => s.Key), cancellationToken);
         foreach (var (tree, file) in sources)
         {
-            var model = compilation.GetSemanticModel(tree);
+            var model = models[tree];
             var root = tree.GetRoot(cancellationToken);
             foreach (var declaration in root.DescendantNodes(n => n is not (BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or BaseFieldDeclarationSyntax)).OfType<BaseTypeDeclarationSyntax>())
             {
@@ -88,13 +90,32 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
 
         foreach (var (tree, _) in sources)
         {
-            new Uses(this, compilation.GetSemanticModel(tree), entryPoint, cancellationToken).Visit(tree.GetRoot(cancellationToken));
+            new Uses(this, models[tree], entryPoint, cancellationToken).Visit(tree.GetRoot(cancellationToken));
         }
 
         if (entryPoint is not null && Find(entryPoint) is { } main)
         {
             graph.Mains[project.Name] = main;
         }
+    }
+
+    /// <summary>
+    /// A semantic model for each file, asked already — for all the files at once — what the walks below ask one after another: a model
+    /// keeps what it has bound, and binding is most of the walk's time. The walks themselves stay one after another: the order they
+    /// meet the code in is the order of the graph.
+    /// </summary>
+    private static ConcurrentDictionary<SyntaxTree, SemanticModel> Bound(Compilation compilation, IEnumerable<SyntaxTree> trees, CancellationToken cancellationToken)
+    {
+        var models = new ConcurrentDictionary<SyntaxTree, SemanticModel>();
+        Parallel.ForEach(trees, new ParallelOptions { CancellationToken = cancellationToken }, tree =>
+        {
+            var model = models[tree] = compilation.GetSemanticModel(tree);
+            foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().Where(n => n is SimpleNameSyntax or InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax))
+            {
+                model.GetSymbolInfo(node, cancellationToken);
+            }
+        });
+        return models;
     }
 
     /// <summary>Once every project is read: code that names a request reaches its handler, as a mediator's Send takes it there.</summary>

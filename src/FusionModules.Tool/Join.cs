@@ -104,6 +104,10 @@ internal sealed class JoinReport
     /// <summary>What join found and the owner has decided (.fusionmodules/join-decisions.json): no marker, no exit code 1.</summary>
     public List<JoinDecision> Decided { get; set; } = [];
 
+    /// <summary>The folders of the host and of its modules, relative, each with its slash: what of <see cref="Notes"/> is in them is the host's.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<string> HostFolders { get; set; } = [];
+
     /// <summary>convert's report, when join ran it.</summary>
     public ConvertReport? Convert { get; set; }
 
@@ -169,15 +173,28 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         var overlay = new Overlay();
         var directory = BuildLeftovers.DirectoryOf(options.Inventory.Path);
         var changedBefore = await BuildLeftovers.ChangedAsync(directory, cancellationToken);
+        if (!options.DryRun && await Uncommitted.NoteAsync(directory, cancellationToken) is { } uncommitted)
+        {
+            log(uncommitted);
+        }
+
+        var ended = false;
+        List<string> rewritten, raised;
         try
         {
             report.ExitCode = await JoinAsync(overlay, cancellationToken);
+            ended = true;
         }
         catch (InventoryInputException exception)
         {
             // At what is wrong: --host's path as the command line gave it, else the solution (run-aspnetcore's .sln(1,1) for --host).
             Problem("input", exception.Place ?? (report.Solution.Length > 0 ? Relative(report.Solution) : options.Inventory.Path), exception.Message, "input", 1, doing: "Correct the command line or the solution as the message says, then run join again.");
             report.ExitCode = 4;
+        }
+        catch (NotWrittenException exception)
+        {
+            Problem("write", Relative(exception.File), exception.Why, "write", 1, doing: "Free the file, then run join again.");
+            report.ExitCode = 2;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -197,21 +214,30 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 PlaceHostProgramNotes(Path.Combine(root, Path.GetDirectoryName(report.Host) ?? "", "Program.cs"));
             }
 
-            // Nothing written is nothing changed: the packages' versions neither.
-            if (options.DryRun || report.ExitCode is not (0 or 1) || cancellationToken.IsCancellationRequested)
+            // Nothing written is nothing changed: the packages' versions neither. A run that wrote and was stopped then has written.
+            raised = fusionPackages?.Changed.ToList() ?? [];
+            if (options.DryRun || !ended || report.ExitCode is not (0 or 1))
             {
                 fusionPackages?.Undo();
             }
+
+            fusionPackages?.Kept();
+
+            // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was, stopped or not.
+            rewritten = await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()).Concat(raised), CancellationToken.None);
         }
 
         // The projects whose package version was raised are join's changes too.
-        report.Changed = [.. report.Changed.Union((fusionPackages?.Changed ?? []).Select(Relative), StringComparer.OrdinalIgnoreCase)];
+        if (report.ExitCode is 0 or 1)
+        {
+            report.Changed = [.. report.Changed.Union(raised.Select(Relative), StringComparer.OrdinalIgnoreCase)];
+        }
+
         report.Written |= fusionPackages?.Changed.Count > 0;
 
         report.Verification = report.ExitCode == 4 ? null : Verification.Of(new VerifiedStages(builtCopy, startedHost, comparedHost, publishedHost), report.Differences, commandRun, differencesFail: false, decidedDifferences, decidedMarkers, openMarkers);
 
-        // What its builds in the tree rewrote besides (eShop's ClientApp's protoc output, LF): as it was.
-        foreach (var file in await BuildLeftovers.RestoreAsync(directory, changedBefore, overlay.Changed().Select(change => change.Path).Concat(overlay.Removed()).Concat(fusionPackages?.Changed ?? []), cancellationToken))
+        foreach (var file in rewritten)
         {
             report.Notes.Add($"{(root.Length > 0 ? Relative(file) : file)}: rewritten by a build with other line endings only — restored from git");
         }
@@ -264,6 +290,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         // 0. FusionModules at this tool's version: what convert and join write needs it.
         fusionPackages = await FusionPackages.BringAsync(root, await SolutionReader.ProjectsAsync(solution, cancellationToken), hostPath, Program.Version, FusionPackages.RestoreAsync, log, cancellationToken);
         report.Notes.AddRange(fusionPackages.Notes);
+        overlay.ReadFromNow();
 
         // 1. What join builds builds as it is: the services, the host, and what references them (tests,
         // an AppHost). A project of none of them is not built (eShop's MAUI ClientApp); one that
@@ -314,14 +341,6 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 ? "convert left MODULE-JOIN markers: do what each says, delete it, and run join again"
                 : "convert did not convert: nothing of join's was done");
             return convertCode;
-        }
-
-        if (options.DryRun && converted.Changed.Count > 0)
-        {
-            // Not a success: join's own steps were not checked, they run on the solution as convert writes it.
-            Problem("convert", Relative(solution), $"--dry-run: convert would write {converted.Changed.Count.ToString(CultureInfo.InvariantCulture)} files, and join checks nothing until they are written", "convert-first", 1,
-                doing: "Run dotnet modules convert first (without --dry-run), then run join --dry-run again.");
-            return 2;
         }
 
         var after = converter.InventoryAfter ?? throw new InvalidOperationException("convert returned 0 without an inventory after");
@@ -637,6 +656,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         Fault("write");
+        cancellationToken.ThrowIfCancellationRequested();
         if (!options.DryRun)
         {
             var written = overlay.WriteToDisk();
@@ -1502,7 +1522,10 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         await ReportText.ListAsync(writer, "To fix, then run join again:", report.Problems.Select(problem => problem.OneLine), whole: true);
         await ReportText.ListAsync(writer, $"Left to you, {ReportText.Count(report.Markers.Count, "place")}. A MODULE-JOIN comment at each {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run join again. What is so on purpose, once you have read it: --accept [join-<kind>] [--subject <glob>] --why <text>",
             report.Markers.Select(marker => marker.OneLine));
-        await ReportText.ListAsync(writer, "Worth knowing:", report.Notes.Where(note => !note.Contains("   at ", StringComparison.Ordinal)));
+        // Before the rest: the host's first run fails on these.
+        bool Asks(string note) => note.Contains(" — points at ", StringComparison.Ordinal) && report.HostFolders.Any(folder => note.StartsWith(folder, StringComparison.OrdinalIgnoreCase));
+        await ReportText.ListAsync(writer, "Before the first run: the host asks for these modules at their old addresses, where nothing answers now. Give each the host's address, or call the module in the process:", report.Notes.Where(Asks));
+        await ReportText.ListAsync(writer, "Worth knowing:", report.Notes.Where(note => !note.Contains("   at ", StringComparison.Ordinal) && !Asks(note)));
         if (report.Decided.Count > 0)
         {
             await writer.WriteLineAsync();

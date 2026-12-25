@@ -172,4 +172,41 @@ public class RunnerTests
         await Assert.That(probe.Errors.Single().Message).StartsWith("The probe's result could not be read");
         await Assert.That(File.Exists(fixture["result.json"])).IsFalse();
     }
+
+    [Test]
+    public async Task AProcessTheUserStops_IsKilled_AndTheRunIsNotGoneOnWith()
+    {
+        var (file, arguments) = Shell("ping -n 60 127.0.0.1 >nul", "sleep 60");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var started = System.Diagnostics.Stopwatch.StartNew();
+
+        await Assert.That(async () => await ProcessRunner.RunAsync(file, arguments, Path.GetTempPath(), TimeSpan.FromMinutes(1), cancellationToken: stop.Token)).Throws<OperationCanceledException>();
+
+        await Assert.That(started.Elapsed).IsLessThan(TimeSpan.FromSeconds(20));
+    }
+
+    [Test]
+    public async Task WhatGitHasNot_IsSaidBeforeARunThatWrites()
+    {
+        using var fixture = new Fixture(("Shop/Program.cs", "return;\n"));
+        await Assert.That(await Uncommitted.NoteAsync(fixture.Root, CancellationToken.None)).Contains("in no git repository");
+
+        await TestSupport.GitAsync(fixture.Root, "init", "-q");
+        await TestSupport.CommitAsync(fixture.Root, "the shop");
+        await Assert.That(await Uncommitted.NoteAsync(fixture.Root, CancellationToken.None)).IsNull();
+
+        fixture.Write("Shop/Program.cs", "return 1;\n");
+        await Assert.That(await Uncommitted.NoteAsync(fixture["Shop"], CancellationToken.None)).Contains("1 file has changes not committed (Shop/Program.cs)");
+    }
+
+    [Test]
+    public async Task AnErrorOfTheToolsOwn_IsALine_AndAFileToReport()
+    {
+        var said = Program.Unexpected(["evaluate", "Shop.slnx"], new InvalidOperationException("no such thing"));
+
+        await Assert.That(said).StartsWith("evaluate stopped on an error of its own: InvalidOperationException: no such thing").And.DoesNotContain("   at ");
+        var file = said.Split("with ")[1].Split(": https")[0];
+        await Assert.That(await File.ReadAllTextAsync(file)).Contains("dotnet modules evaluate Shop.slnx").And.Contains("no such thing");
+        File.Delete(file);
+    }
 }

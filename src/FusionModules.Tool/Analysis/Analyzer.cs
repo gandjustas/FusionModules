@@ -206,7 +206,8 @@ internal static class Analyzer
         // The test projects are read for the references they make (the radius of a change), and are not measured.
         var tests = options.IncludeTests ? [] : TestScope(inventory, options, scope);
         log($"Reading {scope.Count} project(s)" + (tests.Count == 0 ? "" : $" and {tests.Count} test project(s) for what they name"));
-        var (loaded, loadErrors) = await SourceLoader.LoadAsync([.. scope, .. tests], workspace, options.Inventory.Framework, verbose, cancellationToken, emitGeneratorsInto: restores ? workspace.Directory : null);
+        var (loaded, loadErrors) = await SourceLoader.LoadAsync([.. scope, .. tests], workspace, options.Inventory.Framework, verbose, cancellationToken, emitGeneratorsInto: restores ? workspace.Directory : null,
+            answers: await MsBuildAnswers.ForAsync(workspace.Directory, root, options.Inventory.NoCache, cancellationToken));
         var testPaths = tests.Select(t => t.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var sources = loaded.Where(l => !testPaths.Contains(l.Path)).ToList();
         var testSources = loaded.Where(l => testPaths.Contains(l.Path)).ToList();
@@ -349,6 +350,7 @@ internal static class Analyzer
         }
 
         options.Inventory.Static |= options.NoInventory;
+        options.Inventory.OnlyRead = true;
         return await new Inventory(options.Inventory, log).RunAsync(cancellationToken);
     }
 

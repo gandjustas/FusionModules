@@ -18,6 +18,7 @@ internal sealed partial class Joiner
     {
         var held = Tests(hostPath, modules, after);
         held &= AppHost(hostPath, modules, after);
+        ModulesAtTheHost(hostPath, modules);
         PointsAtServices(hostPath, modules);
         return held;
     }
@@ -441,12 +442,102 @@ internal sealed partial class Joiner
         }
     }
 
+    /// <summary>
+    /// The host's own address where its settings and its modules' code ask for a service that is a module now: nothing
+    /// answers at the old one, and the first page of the first run failed on it (eShopLite in a container, 0.23: the products'
+    /// page). In the settings of a host join makes, http(s)://localhost:&lt;the service's port&gt; becomes the host's. A name
+    /// that service discovery resolves — https+http://products — gets an address in the host's appsettings.Development.json,
+    /// services:&lt;service&gt;:http; under an Aspire AppHost its environment variables are read before it.
+    /// </summary>
+    private void ModulesAtTheHost(string hostPath, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
+    {
+        var hostDirectory = Path.GetDirectoryName(hostPath)!;
+        if (HttpUrls(Path.Combine(hostDirectory, "Properties", "launchSettings.json")).FirstOrDefault()?.TrimEnd('/') is not { } hostUrl)
+        {
+            return;
+        }
+
+        if (hostMade)
+        {
+            foreach (var file in SettingsFiles(hostDirectory).ToList())
+            {
+                if (Read(file) is not { } json)
+                {
+                    continue;
+                }
+
+                foreach (var leaf in Leaves(json).ToList())
+                {
+                    if (leaf.Value is not { } was || leaf.Key.StartsWith("Kestrel:", StringComparison.OrdinalIgnoreCase) || leaf.Key.Contains("grpc", StringComparison.OrdinalIgnoreCase) ||
+                        LocalAddress().Match(was) is not { Success: true } local ||
+                        modules.FirstOrDefault(module => LaunchPorts(Path.Combine(root, Path.GetDirectoryName(module.Project.Path) ?? "", "Properties", "launchSettings.json")).Contains(local.Groups["port"].Value)).Host is not { } service)
+                    {
+                        continue;
+                    }
+
+                    var line = SettingsPlace(file, leaf.Key);
+                    var url = hostUrl + was[(local.Groups["port"].Index + local.Groups["port"].Length)..];
+                    if (PointAt(file, line, was, url))
+                    {
+                        report.Steps.Add($"{Relative(file)}:{line.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {leaf.Key} is {url}, the host's own address — it was {was}, {service.Service}'s, which is a module of the host now");
+                    }
+                }
+            }
+        }
+
+        var code = SourceTree.Files(root, "*.cs").Select(file => (File: Path.GetFullPath(file), Text: Files.ReadAllText(file))).ToList();
+        if (!code.Any(file => file.Text.Contains("AddServiceDiscovery", StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        var folders = modules.Select(module => Path.GetDirectoryName(Path.Combine(root, module.Project.Path))!).Append(hostDirectory)
+            .Select(folder => Path.GetFullPath(folder) + Path.DirectorySeparatorChar).ToList();
+        var asking = code.Where(file => folders.Any(folder => file.File.StartsWith(folder, StringComparison.OrdinalIgnoreCase))).Select(file => file.Text)
+            .Concat(SettingsFiles(hostDirectory).Select(Files.ReadAllText)).ToList();
+        var asked = modules.Select(module => module.Host.Service).Distinct(StringComparer.Ordinal)
+            .Where(service => asking.Any(text => Regex.IsMatch(text, $@"(?i)""(http|https\+http|http\+https)://{Regex.Escape(service)}(?=[""/])"))).ToList();
+        var settings = Path.Combine(hostDirectory, "appsettings.Development.json");
+        var development = Files.Exists(settings) ? Read(settings) : [];
+        var known = SettingsFiles(hostDirectory).Select(Read).OfType<System.Text.Json.Nodes.JsonObject>().SelectMany(Leaves).Select(leaf => leaf.Key).ToList();
+        asked.RemoveAll(service => known.Any(key => key.StartsWith($"services:{service}:", StringComparison.OrdinalIgnoreCase)));
+        if (development is null || asked.Count == 0)
+        {
+            return;
+        }
+
+        var section = development.FirstOrDefault(pair => pair.Key.Equals("services", StringComparison.OrdinalIgnoreCase)).Value as System.Text.Json.Nodes.JsonObject;
+        if (section is null)
+        {
+            development["services"] = section = [];
+        }
+
+        foreach (var service in asked)
+        {
+            section[service] = new System.Text.Json.Nodes.JsonObject { ["http"] = new System.Text.Json.Nodes.JsonArray(AddressOf(service, hostDirectory) ?? hostUrl) };
+        }
+
+        Json.Write(settings, development);
+        report.Steps.Add($"{Relative(settings)}: services: {string.Join(", ", asked)} at {hostUrl}, the host's own address — the modules' code asks service discovery for them by name, and they answer in the host now; an AppHost's own addresses come before it");
+    }
+
+    /// <summary>The address of the endpoint a gRPC module has of its own in the host's settings, or null.</summary>
+    private string? AddressOf(string service, string hostDirectory) =>
+        GrpcEndpointOf.TryGetValue(service, out var endpoint) && Path.Combine(hostDirectory, "appsettings.json") is var file && Files.Exists(file)
+            ? Read(file)?["Kestrel"]?["Endpoints"]?[endpoint]?["Url"]?.ToString()
+            : null;
+
+    /// <summary>The host's folder and its modules', relative, each with its slash: an address in them is one the host itself asks.</summary>
+    private void InTheHost(string hostPath, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules) =>
+        report.HostFolders = [.. modules.Select(module => Path.Combine(root, module.Project.Path)).Append(hostPath).Select(project => Relative(Path.GetDirectoryName(project)!) + "/").Distinct(StringComparer.OrdinalIgnoreCase)];
+
     /// <summary>MapForwarder(pattern, address, path): the pattern the host forwards, and the path it forwards to.</summary>
     [GeneratedRegex(@"\.MapForwarder\(\s*""(?<from>[^""]+)""\s*,\s*""[^""]+""\s*,\s*""(?<to>[^""]+)""")]
     private static partial System.Text.RegularExpressions.Regex Forwarder();
 
     private void PointsAtServices(string hostPath, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
     {
+        InTheHost(hostPath, modules);
         var hostName = Path.GetFileNameWithoutExtension(hostPath);
         var patterns = AddressPatterns(modules);
         var own = modules.Select(module => Path.GetFullPath(Path.Combine(root, Path.GetDirectoryName(module.Project.Path) ?? "", "Properties", "launchSettings.json")))
@@ -473,7 +564,8 @@ internal sealed partial class Joiner
             .SelectMany(json => Leaves(json).Where(leaf => leaf.Key.StartsWith("Kestrel:", StringComparison.OrdinalIgnoreCase) && leaf.Key.EndsWith(":Url", StringComparison.OrdinalIgnoreCase)))
             .Select(leaf => Uri.TryCreate(leaf.Value?.Replace("*", "localhost", StringComparison.Ordinal).Replace("+", "localhost", StringComparison.Ordinal), UriKind.Absolute, out var uri) ? $"{uri.Host}:{uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : null)
             .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in files.Where(file => !own.Contains(file) && !(Path.GetFileName(file).StartsWith("Dockerfile", StringComparison.OrdinalIgnoreCase) && InModule(file))))
+        // A module's own appsettings are read by nothing now: what the host has of them is in its own files.
+        foreach (var file in files.Where(file => !own.Contains(file) && !((Path.GetFileName(file).StartsWith("Dockerfile", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(file).StartsWith("appsettings", StringComparison.OrdinalIgnoreCase)) && InModule(file))))
         {
             var lines = Files.ReadAllLines(file);
 
@@ -497,15 +589,21 @@ internal sealed partial class Joiner
             }
         }
 
-        // C#'s addresses outside the modules' own code — MultiShop's WebUI calls https://localhost:7070/api/… in
+        // What join has given the host's address of: nothing is left to say.
+        var given = SettingsFiles(hostDirectory).Select(Read).OfType<System.Text.Json.Nodes.JsonObject>().SelectMany(Leaves).Select(leaf => leaf.Key).ToList();
+        bool Resolved(string service, string line) => given.Any(key => key.StartsWith($"services:{service}:", StringComparison.OrdinalIgnoreCase)) && Regex.IsMatch(line, $@"(?i)""(http|https\+http|http\+https)://{Regex.Escape(service)}(?=[""/])");
+
+        // C#'s addresses — MultiShop's WebUI calls https://localhost:7070/api/… in
         // 25 files (D8), eShop's host MapForwarder("/product-images/{id}", "https+http://catalog-api", …): one
-        // line per file and service, at its first line, with how many more.
-        foreach (var file in SourceTree.Files(root, "*.cs").Where(file => !InModule(file)))
+        // line per file and service, at its first line, with how many more. In a module's code, the other services'.
+        foreach (var file in SourceTree.Files(root, "*.cs"))
         {
             var lines = Files.ReadAllLines(file);
-            foreach (var (service, pattern) in patterns)
+            var inside = moduleDirectories.FindIndex(directory => Path.GetFullPath(file).StartsWith(directory, StringComparison.OrdinalIgnoreCase));
+            foreach (var (service, pattern) in patterns.Where((_, index) => index != inside))
             {
-                var at = Enumerable.Range(0, lines.Length).Where(index => !Commented(lines[index]) && lines[index].Contains('"', StringComparison.Ordinal) && pattern.IsMatch(lines[index])).ToList();
+                var at = Enumerable.Range(0, lines.Length).Where(index => !Commented(lines[index]) && lines[index].Contains('"', StringComparison.Ordinal) && pattern.IsMatch(lines[index]) &&
+                                                                          (Forwarder().IsMatch(lines[index]) || !Resolved(service, lines[index]))).ToList();
                 if (at.Count > 0)
                 {
                     var more = at.Count > 1 ? $"; {(at.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} more line(s) of the file too" : string.Empty;

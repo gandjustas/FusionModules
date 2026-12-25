@@ -90,4 +90,18 @@ public class ProbeCacheTests
 
         await Assert.That(cache.Get(key)!.Runtime.StatementsNote).IsEqualTo("instrumented");
     }
+
+    [Test]
+    [Arguments("failed")]
+    [Arguments("timeout")]
+    public async Task AHostThatFailed_IsProbedAgain(string status)
+    {
+        // What made it fail may be outside the key: a port taken, a file elsewhere, a program not installed.
+        using var solution = new Solution();
+        var cache = new ProbeCache(Path.Combine(solution.Root, "cache"));
+
+        cache.Put(solution.Key(), new HostInfo { Service = "alpha", Runtime = new ProbeOutput { Status = status } });
+
+        await Assert.That(cache.Get(solution.Key())).IsNull();
+    }
 }

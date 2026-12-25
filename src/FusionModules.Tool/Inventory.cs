@@ -300,6 +300,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
             Error("evaluate", Relative(missing), "The solution lists a project that does not exist.");
         }
 
+        var answers = options.OnlyRead ? await MsBuildAnswers.ForAsync(workspace.Directory, input.Root, options.NoCache, cancellationToken) : null;
         using var gate = new SemaphoreSlim(Math.Max(2, Environment.ProcessorCount));
         while (pending.Count > 0)
         {
@@ -308,7 +309,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
                 await gate.WaitAsync(cancellationToken);
                 try
                 {
-                    return await ProjectEvaluator.EvaluateAsync(path, workspace.GlobalProperties, options.Framework, cancellationToken);
+                    return await ProjectEvaluator.EvaluateAsync(path, workspace.GlobalProperties, options.Framework, cancellationToken, answers);
                 }
                 finally
                 {

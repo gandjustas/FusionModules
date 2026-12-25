@@ -27,6 +27,8 @@ internal sealed class LoadedSolution(string path, Workspace workspace) : IDispos
         {
             if (solution is null)
             {
+                // The builds are behind, and what they regenerate among the sources is on the disk: only a change from here on is someone else's.
+                Files.Overlay?.ReadFromNow();
                 asOnDisk = path.EndsWith("proj", StringComparison.OrdinalIgnoreCase)
                     ? (await Loaded.OpenProjectAsync(path, cancellationToken: cancellationToken)).Solution
                     : await Loaded.OpenSolutionAsync(path, cancellationToken: cancellationToken);

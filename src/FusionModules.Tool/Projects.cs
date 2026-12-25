@@ -290,7 +290,7 @@ internal static class ProjectEvaluator
     /// management included. Multi-targeted projects are evaluated twice, the second time for one
     /// target framework, because item conditions on the framework only apply there.
     /// </summary>
-    public static async Task<ProjectInfo> EvaluateAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, CancellationToken cancellationToken)
+    public static async Task<ProjectInfo> EvaluateAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, CancellationToken cancellationToken, MsBuildAnswers? answers = null)
     {
         var project = new ProjectInfo
         {
@@ -301,7 +301,7 @@ internal static class ProjectEvaluator
 
         try
         {
-            var outer = await EvaluateOnceAsync(projectPath, globalProperties, null, cancellationToken);
+            var outer = await EvaluateOnceAsync(projectPath, globalProperties, null, answers, cancellationToken);
             var properties = outer.Properties;
             var frameworks = Split(properties.GetValueOrDefault("TargetFrameworks"));
             if (frameworks.Count == 0 && properties.GetValueOrDefault("TargetFramework") is { Length: > 0 } single)
@@ -314,7 +314,7 @@ internal static class ProjectEvaluator
             if (string.IsNullOrEmpty(properties.GetValueOrDefault("TargetFramework")) && frameworks.Count > 0)
             {
                 var chosen = Frameworks.Choose(frameworks, framework)!;
-                var inner = await EvaluateOnceAsync(projectPath, globalProperties, chosen, cancellationToken);
+                var inner = await EvaluateOnceAsync(projectPath, globalProperties, chosen, answers, cancellationToken);
                 properties = inner.Properties;
                 items = inner.Items;
             }
@@ -359,19 +359,19 @@ internal static class ProjectEvaluator
     /// not the second time. A project that really cannot be evaluated fails the same way twice,
     /// and its error is recorded.
     /// </summary>
-    private static async Task<Evaluation> EvaluateOnceAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, CancellationToken cancellationToken)
+    private static async Task<Evaluation> EvaluateOnceAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, MsBuildAnswers? answers, CancellationToken cancellationToken)
     {
         try
         {
-            return await TryEvaluateAsync(projectPath, globalProperties, framework, cancellationToken);
+            return await TryEvaluateAsync(projectPath, globalProperties, framework, answers, cancellationToken);
         }
         catch (Exception exception) when (exception is InvalidOperationException or JsonException)
         {
-            return await TryEvaluateAsync(projectPath, globalProperties, framework, cancellationToken);
+            return await TryEvaluateAsync(projectPath, globalProperties, framework, answers, cancellationToken);
         }
     }
 
-    private static async Task<Evaluation> TryEvaluateAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, CancellationToken cancellationToken)
+    private static async Task<Evaluation> TryEvaluateAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, MsBuildAnswers? answers, CancellationToken cancellationToken)
     {
         var arguments = new List<string> { "msbuild", projectPath, "-nologo" };
         arguments.AddRange(globalProperties.Select(p => $"-p:{p}"));
@@ -383,7 +383,12 @@ internal static class ProjectEvaluator
         arguments.AddRange(Properties.Select(p => $"-getProperty:{p}"));
         arguments.AddRange(Items.Select(i => $"-getItem:{i}"));
 
-        var result = await MsBuild.RunAsync(arguments, Path.GetDirectoryName(projectPath)!, TimeSpan.FromMinutes(3), cancellationToken);
+        var timeout = TimeSpan.FromMinutes(3);
+        var folder = Path.GetDirectoryName(projectPath)!;
+        // The properties a package gives (a test project's) come with what an earlier restore generated in obj.
+        var result = answers is null
+            ? await MsBuild.RunAsync(arguments, folder, timeout, cancellationToken)
+            : await answers.AskAsync(projectPath, arguments, Directory.Exists(Path.Combine(folder, "obj")) ? Directory.EnumerateFiles(Path.Combine(folder, "obj"), "*.nuget.g.*") : [], timeout, cancellationToken);
         if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
         {
             throw new InvalidOperationException($"Evaluation failed: {ProcessRunner.Tail(result.Output, 6)}");

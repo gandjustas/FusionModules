@@ -82,4 +82,6 @@ One meaning for every command:
 | 0 | Done, and nothing is left to look at |
 | 1 | Done, and something is left to you: `check` failed; `convert` or `join` left markers |
 | 2 | The answer is no: `compare` found a difference, `topology` something missing or a start that would fail; `convert` or `join` wrote nothing |
+| 3 | An error of the tool's own. The message names a file with the details to [report](https://github.com/gandjustas/FusionModules/issues) |
 | 4 | The command line or its input is wrong: nothing was done |
+| 130 | Stopped by Ctrl+C: `convert` and `join` wrote nothing |
