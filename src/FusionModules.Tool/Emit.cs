@@ -39,6 +39,7 @@ internal sealed partial class ProjectEmitter(
     public async Task<List<EmitFailure>> EmitAllAsync(CancellationToken cancellationToken)
     {
         var failures = new List<EmitFailure>();
+        await FindCallersAsync(cancellationToken);
         var order = converted.GetProjectDependencyGraph().GetTopologicallySortedProjects(cancellationToken).Where(Changed.Contains).ToList();
         foreach (var id in order)
         {
@@ -49,6 +50,23 @@ internal sealed partial class ProjectEmitter(
             }
         }
 
+        // Of a project convert did not change, only what it did not say before: one read without a generator of its build has errors as it is.
+        foreach (var id in callers)
+        {
+            var project = converted.GetProject(id)!;
+            if (projects.FirstOrDefault(candidate => string.Equals(candidate.FullPath, project.FilePath, StringComparison.OrdinalIgnoreCase)) is { } info &&
+                (await EmitAsync(id, cancellationToken)).Errors.Count > 0 &&
+                await CompileAsync(project, info, cancellationToken) is { } now &&
+                await CompileAsync(original.GetProject(id)!, info, cancellationToken) is { } was)
+            {
+                var before = Errors(was.Compilation, cancellationToken).Select(Key).ToHashSet(StringComparer.Ordinal);
+                if (Errors(now.Compilation, cancellationToken).Where(error => !before.Contains(Key(error))).ToList() is { Count: > 0 } added)
+                {
+                    failures.Add(new EmitFailure(project.Name, [.. added.Select(error => error.ToString())], Files(added), null));
+                }
+            }
+        }
+
         var built = order.Where(id => emitted[id].NeedsBuild).Select(id => converted.GetProject(id)!).ToList();
         if (failures.Count == 0 && built.Count > 0)
         {
@@ -56,6 +74,62 @@ internal sealed partial class ProjectEmitter(
         }
 
         return failures;
+    }
+
+    private static IEnumerable<Diagnostic> Errors(Compilation compilation, CancellationToken cancellationToken) =>
+        compilation.GetDiagnostics(cancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+
+    /// <summary>
+    /// The projects convert did not change that reference one whose members it did: they compile as they are — a WebApplication is an
+    /// IEndpointRouteBuilder too — but their assemblies call the member that was, and the host failed with MissingMethodException
+    /// (booking-modular-monolith's Identity, calling UseMigration of its building blocks).
+    /// </summary>
+    private readonly HashSet<ProjectId> callers = [];
+
+    private async Task FindCallersAsync(CancellationToken cancellationToken)
+    {
+        var graph = converted.GetProjectDependencyGraph();
+        foreach (var change in converted.GetChanges(original).GetProjectChanges())
+        {
+            var gone = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var id in change.GetChangedDocuments(onlyGetDocumentsWithTextChanges: true))
+            {
+                gone.UnionWith(await MembersAsync(original.GetDocument(id), cancellationToken));
+            }
+
+            if (gone.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var id in change.GetChangedDocuments(onlyGetDocumentsWithTextChanges: true).Concat(change.GetAddedDocuments()))
+            {
+                gone.ExceptWith(await MembersAsync(converted.GetDocument(id), cancellationToken));
+            }
+
+            if (gone.Count > 0)
+            {
+                callers.UnionWith(graph.GetProjectsThatTransitivelyDependOnThisProject(change.ProjectId).Except(Changed));
+            }
+        }
+    }
+
+    /// <summary>The members a file declares that another project may call, as their callers know them: the return type with the rest.</summary>
+    private static async Task<HashSet<string>> MembersAsync(Document? document, CancellationToken cancellationToken)
+    {
+        var members = new HashSet<string>(StringComparer.Ordinal);
+        if (document is not null && await document.GetSyntaxRootAsync(cancellationToken) is { } tree && await document.GetSemanticModelAsync(cancellationToken) is { } model)
+        {
+            foreach (var node in tree.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax>())
+            {
+                if (model.GetDeclaredSymbol(node, cancellationToken) is IMethodSymbol or IPropertySymbol && model.GetDeclaredSymbol(node, cancellationToken) is { DeclaredAccessibility: not Accessibility.Private } symbol)
+                {
+                    members.Add($"{(symbol as IMethodSymbol)?.ReturnType ?? (symbol as IPropertySymbol)?.Type} {symbol.GetDocumentationCommentId()}");
+                }
+            }
+        }
+
+        return members;
     }
 
     /// <summary>
@@ -234,7 +308,7 @@ internal sealed partial class ProjectEmitter(
         }
 
         var graph = converted.GetProjectDependencyGraph();
-        var mine = graph.GetProjectsThatThisProjectTransitivelyDependsOn(project.Id).Append(project.Id).Where(Changed.Contains).ToList();
+        var mine = graph.GetProjectsThatThisProjectTransitivelyDependsOn(project.Id).Append(project.Id).Where(id => Changed.Contains(id) || callers.Contains(id)).ToList();
         if (mine.Count == 0)
         {
             return null;

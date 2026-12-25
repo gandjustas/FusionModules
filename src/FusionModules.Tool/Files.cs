@@ -30,7 +30,39 @@ internal static class Files
 
     internal static void Changed() => Interlocked.Increment(ref version);
 
-    public static string ReadAllText(string path) => Overlay?.Text(path) ?? (Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllText(path));
+    public static string ReadAllText(string path) => Overlay?.Text(path) ?? (Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : FromDisk(path));
+
+    /// <summary>What is on disk, whatever the run holds, in the file's own encoding.</summary>
+    public static string FromDisk(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        using var reader = new StreamReader(new MemoryStream(bytes), EncodingOf(bytes), detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// The encoding a file is in, as the compiler reads it, with its byte order mark or none: UTF-16 and UTF-32 by their mark, UTF-8 where it is
+    /// valid, else the machine's code page. A file convert edits stays in it: dev-store's MessageBusConfig.cs, UTF-16, became UTF-8, a diff git
+    /// shows as binary (0.24's check).
+    /// </summary>
+    public static Encoding EncodingOf(byte[] bytes)
+    {
+        foreach (var marked in new Encoding[] { Encoding.UTF8, Encoding.UTF32, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            if (bytes.AsSpan().StartsWith(marked.Preamble))
+            {
+                return marked;
+            }
+        }
+
+        if (System.Text.Unicode.Utf8.IsValid(bytes))
+        {
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+
+        var page = CodePagesEncodingProvider.Instance.GetEncoding(0);
+        return page is null or UTF8Encoding ? Encoding.Latin1 : page;
+    }
 
     /// <summary>A file the run deletes: not there for its readers, though still on disk.</summary>
     private static bool Deleted(string path) => Overlay?.IsDeleted(path) == true;
@@ -40,7 +72,7 @@ internal static class Files
     {
         if (Overlay?.Text(path) is not { } text)
         {
-            return Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllLines(path);
+            return Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllLines(path, EncodingOf(File.ReadAllBytes(path)));
         }
 
         var lines = new List<string>();
@@ -168,7 +200,7 @@ internal sealed class Overlay
 
     /// <summary>The files whose text differs from the disk's: what writing the overlay changes.</summary>
     public IReadOnlyList<(string Path, string Text)> Changed() =>
-        [.. All().Where(pair => !File.Exists(pair.Path) || File.ReadAllText(pair.Path) != pair.Text)];
+        [.. All().Where(pair => !File.Exists(pair.Path) || Files.FromDisk(pair.Path) != pair.Text)];
 
     /// <summary>
     /// The files of a solution copied with the overlay over them: its changed files as the overlay

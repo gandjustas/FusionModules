@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Analyzers;
@@ -377,15 +378,20 @@ internal static partial class ProgramConversion
                 return false;
             }
 
-            if (SymbolEqualityComparer.Default.Equals(own.ReturnType, declared.Type))
+            var returned = ReturnedType(own);
+            if (SymbolEqualityComparer.Default.Equals(returned, declared.Type))
             {
-                edits.Add((declaration.SyntaxTree, declaration.ReturnType, "IHost"));
+                // Task<IApplicationBuilder> of an async method that returns what it was given (EcommerceDDD's SeedProductCatalogAsync): its argument.
+                var written = !SymbolEqualityComparer.Default.Equals(returned, own.ReturnType) && declaration.ReturnType is { } task
+                    ? task.DescendantNodesAndSelf().OfType<GenericNameSyntax>().First().TypeArgumentList.Arguments[0]
+                    : declaration.ReturnType;
+                edits.Add((declaration.SyntaxTree, written, "IHost"));
             }
             else if (own.ReturnType.SpecialType != SpecialType.System_Void &&
-                     !(own.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask", ContainingNamespace.Name: "Tasks" }) &&
+                     !(own.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask", IsGenericType: false, ContainingNamespace.Name: "Tasks" }) &&
                      body.DescendantNodes().OfType<ReturnStatementSyntax>().Any(statement =>
-                         statement.Expression is IdentifierNameSyntax returned &&
-                         SymbolEqualityComparer.Default.Equals(methodModel.GetSymbolInfo(returned, cancellationToken).Symbol, declared)))
+                         statement.Expression is IdentifierNameSyntax expression &&
+                         SymbolEqualityComparer.Default.Equals(methodModel.GetSymbolInfo(expression, cancellationToken).Symbol, declared)))
             {
                 return false;
             }
@@ -407,6 +413,100 @@ internal static partial class ProgramConversion
             }
 
             retyped.AddRange(edits.Where(edit => !retyped.Contains(edit)));
+            return true;
+        }
+
+        /// <summary>What a method gives: its return type, or, of an async one, what its task has.</summary>
+        private static ITypeSymbol ReturnedType(IMethodSymbol method) =>
+            method is { IsAsync: true, ReturnType: INamedTypeSymbol { Name: "Task" or "ValueTask", IsGenericType: true, ContainingNamespace.Name: "Tasks" } task } ? task.TypeArguments[0] : method.ReturnType;
+
+        /// <summary>For a use of the builder's configuration that moves: the parameters to be written <c>IConfigurationManager</c>.</summary>
+        private readonly Dictionary<ExpressionSyntax, List<(SyntaxTree Tree, SyntaxNode Node, string Text)>> _configurationParameters = [];
+
+        /// <summary>
+        /// Whether what takes the builder's configuration here can take the module's, an <c>IConfigurationManager</c>: all but a parameter of
+        /// the class <c>ConfigurationManager</c>. A method of the solution's that reads it as any configuration gets the interface
+        /// (EcommerceDDD's AddMarten: seven modules did not compile); one of a package's, or without the solution in view, does not.
+        /// </summary>
+        private bool TakenAsInterface(ExpressionSyntax configuration)
+        {
+            if (PassedTo(configuration, model) is not ({ } method, { } parameter) || !IsConfigurationManager(parameter.Type))
+            {
+                return true;
+            }
+
+            var edits = new List<(SyntaxTree Tree, SyntaxNode Node, string Text)>();
+            if (!SolutionWide || !AsInterface(method, parameter, edits, depth: 0))
+            {
+                return false;
+            }
+
+            _configurationParameters[configuration] = edits;
+            return true;
+        }
+
+        private static bool IsConfigurationManager(ITypeSymbol type) =>
+            type is INamedTypeSymbol { Name: "ConfigurationManager", TypeKind: TypeKind.Class, ContainingNamespace: { } space } && space.ToDisplayString() == "Microsoft.Extensions.Configuration";
+
+        /// <summary>A static method's <c>ConfigurationManager</c> parameter as an <c>IConfigurationManager</c>, when nothing it does with it needs the class.</summary>
+        private bool AsInterface(IMethodSymbol called, IParameterSymbol parameter, List<(SyntaxTree Tree, SyntaxNode Node, string Text)> edits, int depth)
+        {
+            var method = (called.ReducedFrom ?? called).OriginalDefinition;
+            if (depth > 3 || !method.IsStatic || !IsSolution(method.ContainingAssembly) ||
+                OnlyDeclaration(method) is not (MethodDeclarationSyntax declaration, { } methodModel) ||
+                parameter.Ordinal >= declaration.ParameterList.Parameters.Count ||
+                declaration.ParameterList.Parameters[parameter.Ordinal] is not { Type: { } typeSyntax } written ||
+                !typeSyntax.ToString().TrimEnd('?').EndsWith("ConfigurationManager", StringComparison.Ordinal) ||
+                methodModel.Compilation.GetTypeByMetadataName("Microsoft.Extensions.Configuration.IConfigurationManager") is not { } manager ||
+                methodModel.GetDeclaredSymbol(written, cancellationToken) is not { } declared ||
+                method.ContainingType.GetMembers(method.Name).OfType<IMethodSymbol>().Any(other =>
+                    other.Parameters.Length == method.Parameters.Length && SymbolEqualityComparer.Default.Equals(other.Parameters[parameter.Ordinal].Type, manager)))
+            {
+                return false;
+            }
+
+            var edit = (declaration.SyntaxTree, (SyntaxNode)typeSyntax, typeSyntax.ToString().Replace("ConfigurationManager", "IConfigurationManager"));
+            if (edits.Contains(edit))
+            {
+                return true;
+            }
+
+            edits.Add(edit);
+            foreach (var name in declaration.DescendantNodes().OfType<IdentifierNameSyntax>())
+            {
+                if (name.Identifier.ValueText != declared.Name || !SymbolEqualityComparer.Default.Equals(methodModel.GetSymbolInfo(name, cancellationToken).Symbol, declared))
+                {
+                    continue;
+                }
+
+                if (PassedTo(name, methodModel) is ({ } next, { } nextParameter))
+                {
+                    if (IsConfigurationManager(nextParameter.Type)
+                            ? AsInterface(next, nextParameter, edits, depth + 1)
+                            : nextParameter.Type.SpecialType == SpecialType.System_Object || SymbolEqualityComparer.Default.Equals(nextParameter.Type, manager) ||
+                              manager.AllInterfaces.Any(@interface => SymbolEqualityComparer.Default.Equals(@interface, nextParameter.Type)))
+                    {
+                        continue;
+                    }
+
+                    return false;
+                }
+
+                var reads = name.Parent switch
+                {
+                    ElementAccessExpressionSyntax element => element.Expression == name,
+                    MemberAccessExpressionSyntax access => access.Expression == name && access.Name.Identifier.ValueText is "GetSection" or "GetChildren" or "GetReloadToken" or "Sources" or "Properties",
+                    BinaryExpressionSyntax compared => compared.IsKind(SyntaxKind.EqualsExpression) || compared.IsKind(SyntaxKind.NotEqualsExpression),
+                    IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax or UnaryPatternSyntax { Pattern: ConstantPatternSyntax } } => true,
+                    ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } } => true,
+                    _ => false,
+                };
+                if (!reads)
+                {
+                    return false;
+                }
+            }
+
             return true;
         }
 
@@ -437,7 +537,7 @@ internal static partial class ProgramConversion
         }
 
         /// <summary>The method and parameter an identifier is passed to, as a receiver or an argument.</summary>
-        private (IMethodSymbol? Method, IParameterSymbol? Parameter) PassedTo(IdentifierNameSyntax name, SemanticModel methodModel)
+        private (IMethodSymbol? Method, IParameterSymbol? Parameter) PassedTo(ExpressionSyntax name, SemanticModel methodModel)
         {
             if (name.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax receiving } receiver && receiver.Expression == name &&
                 methodModel.GetSymbolInfo(receiving, cancellationToken).Symbol is IMethodSymbol { ReducedFrom: { } extension } reduced)
@@ -475,7 +575,7 @@ internal static partial class ProgramConversion
                 return false;
             }
 
-            var returnsIt = SymbolEqualityComparer.Default.Equals(own.ReturnType, own.Parameters[index].Type);
+            var returnsIt = SymbolEqualityComparer.Default.Equals(ReturnedType(own), own.Parameters[index].Type);
             foreach (var (node, callerModel) in callers)
             {
                 var invocation = node.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault();

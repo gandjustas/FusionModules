@@ -81,6 +81,16 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
   `DateTime.Now`) and a table named as EF Core names it anyway were differences. The first is a note, the second is nothing.
 - convert names a reason that stops several services once, with the services, and what to do once. A failure of a package's
   build task is shown by its error, not by the last line of its stack.
+- convert, join: a file that is not UTF-8 stays in its encoding. A UTF-16 file was written back as UTF-8.
+- convert moves in one run what took two: a method that had a mapping taken out, and is startup work with the rest, goes with it.
+- convert: a project that calls a changed method of a library is compiled again for the check. Its old assembly failed with
+  `MissingMethodException`, and the solution was not converted.
+- convert: a method of the solution that takes the builder's `ConfigurationManager` takes `IConfigurationManager`, as
+  a module's builder has it, where its body allows. Startup work that returns `Task<IApplicationBuilder>` returns
+  `Task<IHost>`. Neither compiled in the module.
+- convert: what each module registers is read the same way in the first run and in the next ones. The next one added
+  `service-collision` markers for what a program keeps. Services that start only after convert are named: their routes
+  are compared in the next run.
 - MOD0002 is not reported for an `IHostingStartup` that a program keeps in its own assembly, as the Identity
   templates do.
 

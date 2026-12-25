@@ -424,18 +424,11 @@ internal static partial class Markers
     /// <summary>The line break a file's text uses: CRLF where it has one, else LF.</summary>
     internal static string NewLineOf(string text) => text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
-    /// <summary>A file written back as UTF-8, with the byte order mark where it had one.</summary>
+    /// <summary>A file written back in the encoding it was in, with the byte order mark where it had one; in UTF-8 where that encoding has not all of the text's characters.</summary>
     internal static void Write(string path, string text)
     {
-        var bom = false;
-        if (File.Exists(path))
-        {
-            using var stream = File.OpenRead(path);
-            Span<byte> head = stackalloc byte[3];
-            bom = stream.ReadAtLeast(head, 3, throwOnEndOfStream: false) == 3 && head is [0xEF, 0xBB, 0xBF];
-        }
-
-        File.WriteAllText(path, text, new UTF8Encoding(bom));
+        var encoding = File.Exists(path) ? Files.EncodingOf(File.ReadAllBytes(path)) : new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        File.WriteAllText(path, text, encoding.GetString(encoding.GetBytes(text)) == text ? encoding : Encoding.UTF8);
     }
 
     [GeneratedRegex("TODO", RegexOptions.IgnoreCase)]

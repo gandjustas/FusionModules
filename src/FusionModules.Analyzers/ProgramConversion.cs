@@ -956,6 +956,14 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
             foreach (var candidate in moved)
             {
                 Give(candidate);
+                foreach (var (tree, node, text) in _configurationParameters.Where(pair => pair.Key.SyntaxTree == candidate.Node.SyntaxTree && candidate.Node.Span.Contains(pair.Key.Span)).SelectMany(pair => pair.Value))
+                {
+                    if (Plan.EditOf(tree) is var edit && !edit.Replaced.Any(replaced => replaced.Key == node))
+                    {
+                        edit.Replaced.Add(new KeyValuePair<SyntaxNode, string>(node, text));
+                    }
+                }
+
                 if (!candidate.Pieces.IsEmpty)
                 {
                     Plan.Registrations.AddRange(candidate.Pieces);
@@ -1834,6 +1842,11 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
                                 return false;
                             }
 
+                            if (alias.Rewrite == ModuleRewrite.BuilderConfiguration && !TakenAsInterface(identifier))
+                            {
+                                return false;
+                            }
+
                             rewrites[identifier] = alias.Rewrite == ModuleRewrite.BuilderEnvironment && NeedsWebEnvironment(identifier) ? ModuleRewrite.WebEnvironment : alias.Rewrite;
                             continue;
                         }
@@ -1849,6 +1862,10 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
                                 {
                                     rewrites[builderAccess] = ModuleRewrite.WebEnvironment;
                                     handled.Add(builderAccess.Name);
+                                }
+                                else if (builderAccess.Name.Identifier.Text == "Configuration" && !TakenAsInterface(builderAccess))
+                                {
+                                    return false;
                                 }
                                 else
                                 {

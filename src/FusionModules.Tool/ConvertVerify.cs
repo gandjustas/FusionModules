@@ -106,6 +106,12 @@ internal sealed partial class Converter
             }
         }
 
+        // ClassifiedAds' six waited for their databases before convert; their routes met the others' only in a second run.
+        if (comparison.Hosts.Where(host => host.Notes.Any(note => note.Contains("did not start in time before, and started after", StringComparison.Ordinal))).Select(host => host.Service).ToList() is { Count: > 0 } late)
+        {
+            report.Notes.Add($"{string.Join(", ", late)}: run convert once more. Their routes were read only now that they start, and what collides with the other services' is found then");
+        }
+
         return same;
     }
 

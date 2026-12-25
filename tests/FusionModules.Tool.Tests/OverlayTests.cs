@@ -43,6 +43,27 @@ public class OverlayTests
         await Assert.That(Encoding.UTF8.GetString(bytes).TrimStart('﻿')).IsEqualTo("class Module;\n");
     }
 
+    /// <summary>dev-store's MessageBusConfig.cs is UTF-16; convert wrote it back as UTF-8.</summary>
+    [Test]
+    [Arguments("utf-16")]
+    [Arguments("utf-16BE")]
+    [Arguments("iso-8859-1")]
+    public async Task AFileInAnotherEncoding_StaysInIt(string name)
+    {
+        using var temporary = TemporaryDirectory.Create();
+        var program = Path.Combine(temporary.FullPath.Value, "Program.cs");
+        var encoding = Encoding.GetEncoding(name);
+        byte[] Bytes(string text) => [.. encoding.Preamble, .. encoding.GetBytes(text)];
+        await File.WriteAllBytesAsync(program, Bytes("// é\nvar app = 1;\n"));
+        var overlay = new Overlay();
+        overlay.Set(program, Files.FromDisk(program).Replace("1;", "2;", StringComparison.Ordinal));
+
+        overlay.WriteToDisk();
+
+        await Assert.That(await File.ReadAllBytesAsync(program)).IsEquivalentTo(Bytes("// é\nvar app = 2;\n"));
+        await Assert.That(overlay.Changed()).IsEmpty();
+    }
+
     [Test]
     public async Task OneFileThatCannotBeWritten_LeavesEveryFileAsItWas_AndNamesIt()
     {

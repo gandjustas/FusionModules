@@ -744,8 +744,10 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         // the startup check does not compare it. The inventory before counted it as the future
         // module's; a run over this result reads it as the program's, and says the same. Nothing moved,
         // and everything is the program's: SaaStack's one call registers it all and builds the application,
-        // no statement on its own, and the markers "each module registers its own" were gone with the second run.
-        var kept = report.Services.Where(conversion => conversion.Outcome == "converted" && conversion.Service is not null)
+        // no statement on its own, and the markers "each module registers its own" were gone with the second run. One an earlier run
+        // converted is no different: a worker's empty module is loaded by no web host, and its program's registrations read as the module's
+        // (ClassifiedAds.Migrator: three markers with the second run).
+        var kept = report.Services.Where(conversion => conversion.Outcome is "converted" or "unchanged" && conversion.Service is not null)
             .ToDictionary(conversion => conversion.Service!, StringComparer.OrdinalIgnoreCase);
         before.Collisions.Services = Collisions.Services(before.Hosts, (host, index) =>
             IsPrograms(kept.GetValueOrDefault(host.Service), index));

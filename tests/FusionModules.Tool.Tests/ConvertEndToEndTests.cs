@@ -365,6 +365,48 @@ public class ConvertEndToEndTests
     }
 
     /// <summary>
+    /// booking-modular-monolith: UseFlights maps and seeds, UseIdentity adds middleware and seeds, by one method of the building blocks. The first
+    /// run took the mapping, the second moved the seeding, wrote the shared method for an IHost, and failed: Identity, unchanged, called what was.
+    /// </summary>
+    [Test]
+    public async Task Convert_MovesInOneRun_WhatAMappingTakenOutMadeStartupWork_AndTheOtherCallersOfItsMethodStillFindIt()
+    {
+        static string Library(params string[] references) => Fixture.Project(body: $"""
+              <ItemGroup>
+                <FrameworkReference Include="Microsoft.AspNetCore.App" />
+                {string.Concat(references.Select(reference => $"<ProjectReference Include=\"../{reference}/{reference}.csproj\" />"))}
+              </ItemGroup>
+            """);
+        const string Usings = "using Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\n";
+        using var fixture = new Fixture(
+            ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj", "Other/Other.csproj", "Flights/Flights.csproj", "Identity/Identity.csproj", "Blocks/Blocks.csproj")),
+            ("Alpha/Alpha.csproj", Fixture.Executable(body: """
+                  <ItemGroup>
+                    <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
+                    <ProjectReference Include="../Flights/Flights.csproj" />
+                    <ProjectReference Include="../Identity/Identity.csproj" />
+                  </ItemGroup>
+                """)),
+            ("Alpha/Program.cs", "using Flights;\nusing Identity;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddSignalR();\nvar app = builder.Build();\napp.UseFlights();\napp.UseIdentity();\napp.Run();\n"),
+            // A library is a service's own where another program does not use it: one has to be in view.
+            ("Other/Other.csproj", Fixture.Executable()),
+            ("Other/Program.cs", "WebApplication.CreateBuilder(args).Build().Run();\n"),
+            ("Blocks/Blocks.csproj", Library()),
+            ("Blocks/Seeding.cs", Usings + "namespace Blocks;\n\npublic static class Seeding\n{\n    public static IApplicationBuilder UseSeeding<T>(this IApplicationBuilder app)\n    {\n        using var scope = app.ApplicationServices.CreateScope();\n        return app;\n    }\n}\n"),
+            ("Flights/Flights.csproj", Library("Blocks")),
+            ("Flights/Use.cs", Usings + "using Blocks;\n\nnamespace Flights;\n\npublic static class Use\n{\n    public static WebApplication UseFlights(this WebApplication app)\n    {\n        app.UseSeeding<string>();\n        app.MapHub<Board>(\"/flights\");\n\n        return app;\n    }\n}\n\npublic class Board : Microsoft.AspNetCore.SignalR.Hub;\n"),
+            ("Identity/Identity.csproj", Library("Blocks")),
+            ("Identity/Use.cs", Usings + "using Blocks;\n\nnamespace Identity;\n\npublic static class Use\n{\n    public static WebApplication UseIdentity(this WebApplication app)\n    {\n        app.UseForwardedHeaders();\n        app.UseSeeding<int>();\n\n        return app;\n    }\n}\n")).WithLibraries();
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("convert-one-run"));
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Blocks/Seeding.cs"])).Contains("UseSeeding<T>(this IHost app)").Because(output);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Program.cs"])).DoesNotContain("UseFlights").And.Contains("app.UseIdentity();");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Contains("app.UseFlights();").And.Contains("MapHub<Board>(\"/flights\")");
+    }
+
+    /// <summary>
     /// CleanAspire and dev-store: a service's own method registers what a framework's call before it registers with TryAdd, in a way the source
     /// does not show. Moved before that call, it changed what the service composes, and nothing of the solution was converted.
     /// </summary>

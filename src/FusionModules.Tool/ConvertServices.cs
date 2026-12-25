@@ -119,23 +119,40 @@ internal sealed partial class Converter
                 continue;
             }
 
-            if (await ProgramToModule.PlanAsync(document, cancellationToken) is not { } plan)
+            // More than once: a method of the service's that a mapping has left may be startup work and nothing else now, and moves whole
+            // (booking-modular-monolith's UseFlightModules: the second run of convert moved what the first had made ready).
+            var tries = 0;
+            for (; tries < 4 && await ProgramToModule.PlanAsync(document, cancellationToken) is { } plan; tries++)
+            {
+                var next = await ProgramToModule.ConvertAsync(document, cancellationToken);
+                if (tries > 0 && !next.GetChanges(solution).GetProjectChanges().Any())
+                {
+                    break;
+                }
+
+                conversion.Moved += plan.Count;
+                conversion.StartupWork += plan.StartupWork.Count;
+                var moved = plan.Registrations.Concat(plan.Mappings).Select(statement => statement.Node).ToList();
+                foreach (var (node, name, ownCode) in plan.Facts.DistinctBy(fact => (fact.Node.SpanStart, fact.Name)))
+                {
+                    var place = $"{System.IO.Path.GetFileName(node.SyntaxTree.FilePath)}:{node.Line()}";
+                    var went = moved.Any(statement => statement.Span.Contains(node.Span));
+                    if (went || tries == 0)
+                    {
+                        conversion.DecidedByFacts.Add($"{name} at {place}: {(ownCode ? "added the service's own" : "added nothing of the service's own")}, {(went ? "moved" : "stays")}");
+                    }
+                }
+
+                solution = next;
+                document = solution.GetDocument(documentId)!;
+            }
+
+            if (tries == 0)
             {
                 continue;
             }
 
-            conversion.Moved += plan.Count;
-            conversion.StartupWork += plan.StartupWork.Count;
-            var moved = plan.Registrations.Concat(plan.Mappings).Select(statement => statement.Node).ToList();
-            foreach (var (node, name, ownCode) in plan.Facts.DistinctBy(fact => (fact.Node.SpanStart, fact.Name)))
-            {
-                var place = $"{System.IO.Path.GetFileName(node.SyntaxTree.FilePath)}:{node.Line()}";
-                var went = moved.Any(statement => statement.Span.Contains(node.Span));
-                conversion.DecidedByFacts.Add($"{name} at {place}: {(ownCode ? "added the service's own" : "added nothing of the service's own")}, {(went ? "moved" : "stays")}");
-            }
-
-            solution = await ProgramToModule.ConvertAsync(document, cancellationToken);
-            await ExplainAsync(solution.GetDocument(document.Id), conversion, facts, cancellationToken);
+            await ExplainAsync(document, conversion, facts, cancellationToken);
             converted = true;
         }
 
