@@ -25,6 +25,8 @@
     <EnablePackageValidation>false</EnablePackageValidation>
     <!-- Everything is internal; there is nothing for documentation comments to document. -->
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- A command runs for seconds and shows no window: a background collection costs it time and saves it no pause anyone sees. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>

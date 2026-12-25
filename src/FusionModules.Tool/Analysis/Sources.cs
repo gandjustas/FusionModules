@@ -59,7 +59,7 @@ internal static class SourceLoader
     /// tree) — so that what it writes is part of what is read. Null: a generator that is not built is skipped.
     /// </param>
     public static async Task<(List<SourceProject> Projects, List<(string Path, string Message)> Errors)> LoadAsync(
-        IReadOnlyList<ProjectInfo> projects, Workspace workspace, string? framework, Action<string> log, CancellationToken cancellationToken, string? emitGeneratorsInto = null)
+        IReadOnlyList<ProjectInfo> projects, Workspace workspace, string? framework, Action<string> log, CancellationToken cancellationToken, string? emitGeneratorsInto = null, MsBuildAnswers? answers = null)
     {
         var errors = new List<(string Path, string Message)>();
         using var gate = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 2, 2, 8));
@@ -68,7 +68,7 @@ internal static class SourceLoader
             await gate.WaitAsync(cancellationToken);
             try
             {
-                return await ArgumentsAsync(project, workspace, framework, cancellationToken);
+                return await ArgumentsAsync(project, workspace, framework, answers, cancellationToken);
             }
             finally
             {
@@ -79,6 +79,8 @@ internal static class SourceLoader
         var byPath = read.ToDictionary(a => a.Project.FullPath, StringComparer.OrdinalIgnoreCase);
         var loaded = new Dictionary<string, SourceProject>(StringComparer.OrdinalIgnoreCase);
         var metadata = new ConcurrentDictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
+#pragma warning disable VSTHRD003 // The tasks awaited are started here, and there is no context to come back to: a project's work begins when that of those it names is done.
+        var started = new List<(Arguments Arguments, Parsed Parsed, Task<(SourceProject Project, List<string> Errors)> Task)>();
         foreach (var project in InDependencyOrder(projects))
         {
             var arguments = byPath[project.FullPath];
@@ -88,11 +90,43 @@ internal static class SourceLoader
                 continue;
             }
 
-            var errorsOfProject = new List<string>();
-            loaded[project.FullPath] = Compile(arguments, loaded, metadata, errorsOfProject, emitGeneratorsInto, cancellationToken);
-            errors.AddRange(errorsOfProject.Select(message => (project.FullPath, message)));
-            var generated = loaded[project.FullPath].Files.Count(f => f.Value.Generated);
-            log($"  {project.Name}: {loaded[project.FullPath].Files.Count - generated} source file(s)" + (generated > 0 ? $", {generated} generated" : ""));
+            // Each as soon as those it names are done: its project references, and the ones its compiler is given the output of.
+            var parsed = Parsed.Of(arguments);
+            var needs = started.Where(s => parsed.Names.Contains(s.Parsed.AssemblyName) || project.ProjectReferencePaths.Contains(s.Arguments.Project.FullPath, StringComparer.OrdinalIgnoreCase))
+                .Select(s => s.Task);
+            started.Add((arguments, parsed, CompileAsync(arguments, parsed, Task.WhenAll(needs))));
+        }
+
+        async Task<(SourceProject, List<string>)> CompileAsync(Arguments arguments, Parsed parsed, Task<(SourceProject Project, List<string> Errors)[]> needs)
+        {
+            var before = await needs;
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                return await Task.Run(() =>
+                {
+                    var errorsOfProject = new List<string>();
+                    return (Compile(arguments, parsed, before.ToDictionary(p => p.Project.Path, p => p.Project, StringComparer.OrdinalIgnoreCase), metadata, errorsOfProject, emitGeneratorsInto, cancellationToken), errorsOfProject);
+                }, cancellationToken);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        foreach (var (project, errorsOfProject) in await Task.WhenAll(started.Select(s => s.Task)))
+        {
+            loaded[project.Path] = project;
+            errors.AddRange(errorsOfProject.Select(message => (project.Path, message)));
+            var generated = loaded[project.Path].Files.Count(f => f.Value.Generated);
+            log($"  {project.Name}: {loaded[project.Path].Files.Count - generated} source file(s)" + (generated > 0 ? $", {generated} generated" : ""));
+        }
+#pragma warning restore VSTHRD003
+
+        if (answers is { Taken: > 0 })
+        {
+            log($"  {answers.Taken} of {read.Length} project(s) as an earlier run read them: nothing MSBuild reads has changed (--no-cache asks it again)");
         }
 
         return ([.. loaded.Values], errors);
@@ -131,14 +165,17 @@ internal static class SourceLoader
         return ordered;
     }
 
-    private static async Task<Arguments> ArgumentsAsync(ProjectInfo project, Workspace workspace, string? framework, CancellationToken cancellationToken)
+    private static async Task<Arguments> ArgumentsAsync(ProjectInfo project, Workspace workspace, string? framework, MsBuildAnswers? answers, CancellationToken cancellationToken)
     {
         var arguments = ArgumentsOf(project, workspace, framework);
 
         ProcessResult result;
         try
         {
-            result = await MsBuild.RunAsync(arguments, Path.GetDirectoryName(project.FullPath)!, TimeSpan.FromMinutes(5), cancellationToken);
+            var timeout = TimeSpan.FromMinutes(5);
+            result = answers is null
+                ? await MsBuild.RunAsync(arguments, Path.GetDirectoryName(project.FullPath)!, timeout, cancellationToken)
+                : await answers.AskAsync(project.FullPath, arguments, Restored(project, workspace), timeout, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -146,6 +183,17 @@ internal static class SourceLoader
         }
 
         return Parse(project, result);
+    }
+
+    /// <summary>What the restore wrote for a project: its assets — every package's version — and the build files of the packages; in its obj, or in the work directory.</summary>
+    private static IEnumerable<string> Restored(ProjectInfo project, Workspace workspace)
+    {
+        var name = Path.GetFileNameWithoutExtension(project.FullPath);
+        var artifacts = Path.Combine(workspace.Directory, Workspace.ArtifactsDirectory, "obj");
+        return new[] { Path.Combine(Path.GetDirectoryName(project.FullPath)!, "obj") }
+            .Concat(Directory.Exists(artifacts) ? Directory.EnumerateDirectories(artifacts, name + "-*") : [])
+            .Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.nuget.g.*").Append(Path.Combine(folder, "project.assets.json")));
     }
 
     /// <summary>The command line that has MSBuild give a project's compiler arguments without running the compiler.</summary>
@@ -223,13 +271,26 @@ internal static class SourceLoader
         return errors.Count > 0 ? string.Join("\n", errors) : ProcessRunner.Tail(output, 6);
     }
 
+    /// <summary>A project's compiler arguments as the compiler reads them, with the names of the assemblies it is given: its references and its analyzers.</summary>
+    private sealed record Parsed(CSharpCommandLineArguments Csc, string AssemblyName, HashSet<string> Names)
+    {
+        public static Parsed Of(Arguments arguments)
+        {
+            var project = arguments.Project;
+            var csc = CSharpCommandLineParser.Default.Parse(arguments.Csc, Path.GetDirectoryName(project.FullPath)!, sdkDirectory: null);
+            return new Parsed(csc, csc.CompilationName ?? project.AssemblyName ?? project.Name,
+                csc.MetadataReferences.Select(r => r.Reference).Concat(csc.AnalyzerReferences.Select(r => r.FilePath))
+                    .Select(path => Path.GetFileNameWithoutExtension(path)).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        }
+    }
+
     private static SourceProject Compile(
-        Arguments arguments, Dictionary<string, SourceProject> loaded, ConcurrentDictionary<string, MetadataReference> metadata, List<string> errors, string? emitGeneratorsInto, CancellationToken cancellationToken)
+        Arguments arguments, Parsed command, Dictionary<string, SourceProject> loaded, ConcurrentDictionary<string, MetadataReference> metadata, List<string> errors, string? emitGeneratorsInto, CancellationToken cancellationToken)
     {
         var project = arguments.Project;
         var unloaded = new List<(string Generator, string Why)>();
         var directory = Path.GetDirectoryName(project.FullPath)!;
-        var parsed = CSharpCommandLineParser.Default.Parse(arguments.Csc, directory, sdkDirectory: null);
+        var parsed = command.Csc;
         var byAssembly = loaded.Values.GroupBy(p => p.AssemblyName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         var files = new Dictionary<SyntaxTree, SourceFile>();
@@ -282,7 +343,7 @@ internal static class SourceLoader
             }
         }
 
-        var assemblyName = parsed.CompilationName ?? project.AssemblyName ?? project.Name;
+        var assemblyName = command.AssemblyName;
         var compilation = CSharpCompilation.Create(assemblyName, files.Keys, references, parsed.CompilationOptions);
         try
         {
@@ -441,7 +502,7 @@ internal static class SourceLoader
 internal static class Generators
 {
     private static readonly Loader AssemblyLoader = new();
-    private static readonly ConcurrentDictionary<string, (ImmutableArray<ISourceGenerator> Found, string? Failure)> Loaded = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Lock Emitting = new();
 
     /// <summary>What the analyzers and generators of a project read of its .editorconfig files.</summary>
     private static AnalyzerConfigOptionsProvider OptionsOf(CSharpCommandLineArguments arguments)
@@ -456,6 +517,16 @@ internal static class Generators
     /// <paramref name="directory"/>. Nothing is built, so nothing goes into the solution's tree.
     /// </summary>
     public static void EmitMissing(
+        CSharpCommandLineArguments arguments, IReadOnlyDictionary<string, SourceProject> byAssembly, string directory, string user, List<string> errors, CancellationToken cancellationToken)
+    {
+        // Two projects that use one generator are read at once: the second finds it written.
+        lock (Emitting)
+        {
+            EmitMissingAlone(arguments, byAssembly, directory, user, errors, cancellationToken);
+        }
+    }
+
+    private static void EmitMissingAlone(
         CSharpCommandLineArguments arguments, IReadOnlyDictionary<string, SourceProject> byAssembly, string directory, string user, List<string> errors, CancellationToken cancellationToken)
     {
         var root = System.IO.Path.GetFullPath(directory).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
@@ -483,7 +554,6 @@ internal static class Generators
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
             File.WriteAllBytes(path, stream.ToArray());
             Emitted[path] = generator.Compilation;
-            Loaded.TryRemove(path, out _);
             AssemblyLoader.Forget(path);
         }
     }
@@ -496,11 +566,8 @@ internal static class Generators
         var generators = new List<ISourceGenerator>();
         foreach (var path in arguments.AnalyzerReferences.Select(r => r.FilePath).Where(File.Exists))
         {
-            var (found, failure) = Loaded.GetOrAdd(path, static p =>
-            {
-                var (_, found, failure) = StatementFacts.LoadGenerators([new AnalyzerFileReference(p, AssemblyLoader)])[0];
-                return (found, failure);
-            });
+            // Instances of this project's own, as the compiler has them: another project's run at the same time.
+            var (_, found, failure) = StatementFacts.LoadGenerators([new AnalyzerFileReference(path, AssemblyLoader)])[0];
             generators.AddRange(found);
             if (failure is not null)
             {
@@ -532,7 +599,6 @@ internal static class Generators
     private sealed class Loader : IAnalyzerAssemblyLoader
     {
         private readonly ConcurrentDictionary<string, Beside> contexts = new(StringComparer.OrdinalIgnoreCase);
-        private readonly ConcurrentDictionary<string, Assembly> assemblies = new(StringComparer.OrdinalIgnoreCase);
 
         public void AddDependencyLocation(string fullPath)
         {
@@ -544,19 +610,29 @@ internal static class Generators
         /// </summary>
         public void Forget(string fullPath)
         {
-            assemblies.TryRemove(fullPath, out _);
             contexts.TryRemove(System.IO.Path.GetDirectoryName(fullPath)!, out _);
         }
 
         public Assembly LoadFromPath(string fullPath) =>
-            assemblies.GetOrAdd(fullPath, path => contexts.GetOrAdd(System.IO.Path.GetDirectoryName(path)!, directory => new Beside(directory)).LoadBytes(path));
+            contexts.GetOrAdd(System.IO.Path.GetDirectoryName(fullPath)!, static directory => new Beside(directory)).LoadBytes(fullPath);
 
         private sealed class Beside(string directory) : System.Runtime.Loader.AssemblyLoadContext($"generators in {directory}")
         {
+            private readonly Dictionary<string, Assembly> assemblies = new(StringComparer.OrdinalIgnoreCase);
+
+            /// <summary>Once: an assembly of one name cannot be loaded twice into a context, and projects read at once ask for the same one.</summary>
             public Assembly LoadBytes(string path)
             {
-                using var stream = new MemoryStream(File.ReadAllBytes(path));
-                return LoadFromStream(stream);
+                lock (assemblies)
+                {
+                    if (!assemblies.TryGetValue(path, out var assembly))
+                    {
+                        using var stream = new MemoryStream(File.ReadAllBytes(path));
+                        assemblies[path] = assembly = LoadFromStream(stream);
+                    }
+
+                    return assembly;
+                }
             }
 
             protected override Assembly? Load(AssemblyName assemblyName)
