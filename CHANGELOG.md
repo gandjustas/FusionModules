@@ -30,6 +30,12 @@ on Microsoft's eShopLite.
   (it was an error, `'App' could not be found`), the host gets Blazor's scripts, and the pages link the
   host's bundle of styles.
 - join: `--host` naming a module says what to do about it. convert's last line proposes a new folder.
+- join: a module that opens another service's database, by a connection string that service brought
+  into the host join made, is a `join-dbcontext` marker on the first run. It was a line, "not a
+  difference of the code", and exit 0; the second run, with the host's settings on the disk, left the marker.
+- convert, join: a solution below its repository's root (`src/Shop.slnx`) builds in the copy. The
+  copy has the files of the folders above it and what their `.props` and `.targets` import. Without
+  them join stopped at "the joined solution does not restore".
 - evaluate: a library the modules share, or one taken for its wiring, is no `wide-radius` finding, and
   neither is one fewer than five projects depend on. For a solution that has modules, the first step is
   `baseline create`, not `modularize`.

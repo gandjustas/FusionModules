@@ -498,8 +498,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         HttpsRedirection(Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs"));
 
         // 8. Built and probed in a copy of the sources with join's changes; compared with the services after convert.
-        var copy = Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N"));
-        SourceCopy.Make(root, copy, overlay);
+        var copy = SourceCopy.Make(root, Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N")), overlay);
 
         var copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
         builtCopy = false;
@@ -519,8 +518,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 return 2;
             }
 
-            copy = Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N"));
-            SourceCopy.Make(root, copy, overlay);
+            copy = SourceCopy.Make(root, Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N")), overlay);
             copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
             if (!await BuildAsync(copiedSolution, copy, root, workspace, "verify", cancellationToken))
             {

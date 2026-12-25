@@ -154,8 +154,7 @@ internal sealed partial class ProjectEmitter(
     /// </summary>
     private async Task<List<EmitFailure>> BuildCopyAsync(List<Project> built, CancellationToken cancellationToken)
     {
-        var copy = Path.Combine(directory, "sources", Guid.NewGuid().ToString("N"));
-        SourceCopy.Make(root, copy, overlay);
+        var copy = SourceCopy.Make(root, Path.Combine(directory, "sources", Guid.NewGuid().ToString("N")), overlay);
 
         var failures = new List<EmitFailure>();
         foreach (var project in built)

@@ -497,8 +497,7 @@ internal sealed partial class Joiner
     /// </summary>
     private async Task<bool> FixAsync(string solution, Overlay overlay, Workspace workspace, IReadOnlyCollection<string> modules, string host, IReadOnlySet<string> keptPublic, CancellationToken cancellationToken, IReadOnlyList<Problem>? fromBuild = null)
     {
-        var copy = Path.Combine(workspace.Directory, "join", Guid.NewGuid().ToString("N"));
-        SourceCopy.Make(root, copy, overlay);
+        var copy = SourceCopy.Make(root, Path.Combine(workspace.Directory, "join", Guid.NewGuid().ToString("N")), overlay);
         var copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
         var scoped = Scoped(copiedSolution, workspace);
         var restore = new List<string> { "restore", scoped, "-nologo", "-v:q" };
