@@ -140,6 +140,7 @@ internal sealed partial class Converter
         await ReportText.ListAsync(writer, "What the changed services compose otherwise:", report.Services.SelectMany(service => service.Differences.Select(difference => $"{service.Name}: {difference}")));
         await ReportText.ListAsync(writer, $"Left to you before join, {ReportText.Count(report.Markers.Count, "edit")}. A MODULE-JOIN comment at each place {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run convert again.",
             report.Markers.Select(marker => marker.OneLine));
+        await ReportText.ListAsync(writer, "dotnet build stops here, though all of it compiles. Fix each; a rule of your own analyzers can be turned off for the file in .editorconfig:", report.RuleErrors);
         await ReportText.ListAsync(writer, "convert settled for one host:", report.Settled);
         await ReportText.ListAsync(writer, "Will differ in one host:", report.Behaviour);
         await ReportText.ListAsync(writer, "Worth knowing:", report.Notes);
@@ -153,7 +154,7 @@ internal sealed partial class Converter
 
     private static async Task NextAsync(ConvertReport report, TextWriter writer)
     {
-        if (report.Written && report.Failures.Count == 0 && report.Markers.Count == 0 && report.Services.Count > 1)
+        if (report.Written && report.Failures.Count == 0 && report.Markers.Count == 0 && report.RuleErrors.Count == 0 && report.Services.Count > 1)
         {
             await writer.WriteLineAsync($"Next: dotnet modules join {FromHere(report.Solution)} --host <new folder> composes the modules in one host, made there; dotnet modules baseline create {FromHere(report.Solution)} --level modules records what they use of each other, for dotnet modules check in CI");
         }
@@ -220,6 +221,10 @@ internal sealed partial class Converter
         if (report.Built is true)
         {
             await writer.WriteLineAsync("The changed projects compile.");
+            foreach (var error in report.RuleErrors)
+            {
+                await writer.WriteLineAsync($"dotnet build stops at: {error}");
+            }
         }
 
         if (report.Same is { } same)

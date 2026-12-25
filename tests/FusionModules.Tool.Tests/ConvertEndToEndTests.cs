@@ -334,7 +334,19 @@ public class ConvertEndToEndTests
     {
         // MultiShop's D1, progcoder's 14: a program with nothing of its own to move — convert made no
         // module, join did not take the service, and the class written by hand lacked HostingStartup.
-        using var fixture = OneService("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
+        // Wolverine copies every startup filter under a key, the module's own with them: one more registration of the framework's was
+        // "composes something else" and nothing was written (booking-modular-monolith, 0.24's check).
+        using var fixture = OneService("""
+            var builder = WebApplication.CreateBuilder(args);
+            foreach (var filter in builder.Services.Where(service => service.ServiceType == typeof(Microsoft.AspNetCore.Hosting.IStartupFilter) && !service.IsKeyedService).ToList())
+            {
+                builder.Services.AddKeyedSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter>("copy", (_, _) => (Microsoft.AspNetCore.Hosting.IStartupFilter)filter.ImplementationInstance!);
+            }
+
+            var app = builder.Build();
+            app.Run();
+
+            """);
         var workDirectory = WorkDirectory("convert-empty");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);

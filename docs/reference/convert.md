@@ -80,7 +80,7 @@ all.
 | Code | Meaning | Written |
 |---|---|---|
 | 0 | Converted. Nothing is left to do before [join](join.md). | Everything |
-| 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. | Everything |
+| 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. Or `dotnet build` stops at what an analyzer says of the result: see [Limits](#limits). | Everything |
 | 2 | Not converted: none of the services can be a module, a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
 | 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
 
@@ -182,6 +182,10 @@ probes the run before kept ([the work directory](inventory.md#the-work-directory
   cannot compile as it is, with the same errors before conversion (pages of a host that name a
   Razor class library's components, which only the build generates): its errors are not
   convert's, the build from the copy proves it, and its own build output is what is probed.
+- **Your own analyzers.** Those of the changed projects that raise a rule to an error run over the result. Their errors
+  do not stop convert: they are listed under **dotnet build stops here**, with exit code 1. So is a program that uses the
+  types of a project that is a module now ([MOD0004](../rules/MOD0004.md)). An analyzer built for a newer compiler than the
+  tool's is not run.
 - **Programs not run are not built.** A program the deployment does not run is held to the
   compile errors it had before conversion.
 - **What it cannot see** it does not mark: a value that only a library or the environment reads,

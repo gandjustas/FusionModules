@@ -85,9 +85,17 @@ internal static class ServiceProbe
         }
 
         object? host = null;
+        var caught = new CaughtByProgram();
         try
         {
             host = factory(args);
+        }
+        catch (InvalidOperationException exception) when (!buildStarted && entryPointCompleted.Task is { IsCompletedSuccessfully: true, Result: null } && caught.Last is { } own)
+        {
+            // try { … } catch (Exception e) { Log.Fatal(e); return 1; } around the whole program, ABP's template: "exited without ever
+            // building an IHost" said nothing of what stopped it.
+            _ = exception;
+            result.Errors.Add(ProbeError.From("program", own));
         }
         catch (Exception exception)
         {
@@ -96,6 +104,7 @@ internal static class ServiceProbe
             result.Errors.Add(ProbeError.From(buildStarted ? "build" : "program", exception));
         }
 
+        caught.Dispose();
         result.EnvironmentName = environmentName;
         result.HostingStartupAssemblies = SplitList(configuration?["hostingStartupAssemblies"]);
 
@@ -111,6 +120,26 @@ internal static class ServiceProbe
         finally
         {
             StatementMarks.Resolve(result, serviceIndex, hostedIndex, frameworkIndex);
+        }
+    }
+
+    /// <summary>The last exception thrown while the program ran to its host: what it caught itself, where it then ended with no host.</summary>
+    private sealed class CaughtByProgram : IDisposable
+    {
+        public CaughtByProgram() => AppDomain.CurrentDomain.FirstChanceException += OnThrown;
+
+        public Exception? Last { get; private set; }
+
+        public void Dispose() => AppDomain.CurrentDomain.FirstChanceException -= OnThrown;
+
+        // The resolver's own, thrown to say that there is no host, is not the program's.
+        private void OnThrown(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
+        {
+            if (args.Exception is not (OperationCanceledException or System.Reflection.TargetInvocationException or AggregateException) &&
+                !args.Exception.Message.StartsWith("The entry point exited", StringComparison.Ordinal))
+            {
+                Last = args.Exception;
+            }
         }
     }
 
@@ -346,6 +375,12 @@ internal static class ServiceProbe
                     modules.Add(new ProbeModule { Type = TypeNames.Of(module), Assembly = module.Assembly.GetName().Name });
                 }
 
+                continue;
+            }
+
+            // A copy of a startup filter under a key, the module's own included: Wolverine makes one of each, and no host reads them.
+            if (descriptor.IsKeyedService && descriptor.ServiceType.FullName == "Microsoft.AspNetCore.Hosting.IStartupFilter")
+            {
                 continue;
             }
 

@@ -144,6 +144,9 @@ internal sealed class ConvertReport
     /// <summary>The changed projects compiled in the tool's process.</summary>
     public bool? Built { get; set; }
 
+    /// <summary>What stops <c>dotnet build</c> though the compiler takes what convert wrote: errors of the solution's own analyzers, and a program that uses the types of a module (MOD0004).</summary>
+    public List<string> RuleErrors { get; set; } = [];
+
     public bool? Same { get; set; }
 
     public List<ServiceConversion> Services { get; set; } = [];
@@ -366,7 +369,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             {
                 var compared = report.Same is not null;
                 report.Verification = Verification.Of(
-                    new VerifiedStages(report.Built, compared ? true : null, compared ? true : null),
+                    new VerifiedStages(report.Built, compared ? true : null, compared ? true : null, RuleErrors: report.RuleErrors.Count),
                     report.Services.SelectMany(service => service.Differences),
                     command,
                     differencesFail: true,
@@ -430,7 +433,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     internal static bool NothingTaken(ConvertReport report) => report.Services.Count > 0 && report.Services.TrueForAll(service => service.Outcome == "not taken");
 
     /// <summary>2 when a step did not hold, or there was no service to take, nothing written; else 1 where markers are left, 0 where none is.</summary>
-    private int ExitCode(ConvertReport report) => report.Failures.Count > 0 || (options.Into is null && NothingTaken(report)) ? 2 : report.Markers.Count > 0 ? 1 : 0;
+    private int ExitCode(ConvertReport report) => report.Failures.Count > 0 || (options.Into is null && NothingTaken(report)) ? 2 : report.Markers.Count > 0 || report.RuleErrors.Count > 0 ? 1 : 0;
 
     /// <summary>
     /// The services that did not build before convert — their own projects or what they reference,
@@ -574,7 +577,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     internal static List<string> NotStarted(IEnumerable<HostInfo> services) =>
         [.. services.Where(host => host.Runtime is { Status: "failed" })
             .Select(host => Inventory.FirstError(host.Runtime!) is { } error
-                ? $"{host.Service} does not start as it is, before convert: {(error.Type is null ? "" : error.Type + ": ")}{error.Message.Split('\n')[0].Trim()}{(error.Hint is null ? "" : " — " + error.Hint)}. Make it start on its own under the probe — what it needs at its start reachable or optional —, then run convert again; convert proves a conversion by what each service composes when it starts."
+                ? $"{host.Service} does not start as it is, before convert: {(error.Type is null ? "" : error.Type + ": ")}{error.Message.Split('\n')[0].Trim()}{(error.Hint is null ? "" : " — " + error.Hint)}. Make it start on its own under the probe, then run convert again: a setting it lacks is given with --env {host.Service}:NAME=VALUE (Jwt__Key=…), a server it waits for is started or made optional. convert proves a conversion by what each service composes when it starts."
                 : $"{host.Service} does not start as it is, before convert. Make it start on its own under the probe, then run convert again.")];
 
     /// <summary>
@@ -666,11 +669,13 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         // Modules or programs, as convert writes them: what a converted service's program keeps — a
         // package's call such as AddCarter() — registers for the program, not for its module, and
         // the startup check does not compare it. The inventory before counted it as the future
-        // module's; a run over this result reads it as the program's, and says the same.
+        // module's; a run over this result reads it as the program's, and says the same. Nothing moved,
+        // and everything is the program's: SaaStack's one call registers it all and builds the application,
+        // no statement on its own, and the markers "each module registers its own" were gone with the second run.
         var kept = report.Services.Where(conversion => conversion.Outcome == "converted" && conversion.Service is not null)
             .ToDictionary(conversion => conversion.Service!, StringComparer.OrdinalIgnoreCase);
         before.Collisions.Services = Collisions.Services(before.Hosts, (host, index) =>
-            kept.TryGetValue(host.Service, out var conversion) && conversion.KeptRegistrations.ContainsKey(index));
+            IsPrograms(kept.GetValueOrDefault(host.Service), index));
         SplitPackageServices(before);
         report.Collisions = CollisionPlaces(before, (service, index) =>
             kept.TryGetValue(service, out var conversion) && conversion.KeptRegistrations.TryGetValue(index, out var place)
@@ -697,6 +702,10 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         report.EntityConfigurationFiles = [.. (await ChangesAsync(withModules, solution, cancellationToken)).Select(change => ProcessFacts.Relative(before.Root, change.Path))];
         return new ConvertPlan(original, solution, processWide);
     }
+
+    /// <summary>Whether a registration, by its index in the host's services, stays the program's as convert writes the service.</summary>
+    internal static bool IsPrograms(ServiceConversion? conversion, int registration) =>
+        conversion is not null && (conversion.Moved == 0 || conversion.KeptRegistrations.ContainsKey(registration));
 
     private static Project? ProjectOf(Solution solution, string root, ProjectInfo info) =>
         System.IO.Path.GetFullPath(System.IO.Path.Combine(root, info.Path)) is var full
@@ -882,6 +891,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         report.Settled.AddRange(settling.Applied.Select(item => Settle.Line(item.Card) + Settle.EditedAt(item.Card)));
         report.SchemesRenamed = settling.Applied.Any(item => item.Card.Kind == "auth-scheme");
         report.KeyedTypes.UnionWith(settling.Applied.Where(item => item.Card.Kind == "service-collision").Select(item => item.Card.Key["service-collision|".Length..]));
+        report.RuleErrors = await emitter.BrokenRulesAsync(cancellationToken);
         Phase(report, "compile");
 
         // A card whose first place is no C# — eShop's route-collision of two `@page "/"`, Home.razor:1 first — stands at its

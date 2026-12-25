@@ -418,7 +418,7 @@ internal static class Comparison
             }
 
             var was = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            foreach (var (entity, lines) in sources.SelectMany(source => ModelLines(source.Model!)))
+            foreach (var (entity, lines) in sources.SelectMany(source => ModelLines(source.Model!, Tables(source))))
             {
                 if (!was.TryGetValue(entity, out var known))
                 {
@@ -428,7 +428,7 @@ internal static class Comparison
                 known.UnionWith(lines);
             }
 
-            var now = ModelLines(context.Model).ToDictionary(pair => pair.Entity, pair => pair.Lines, StringComparer.Ordinal);
+            var now = ModelLines(context.Model, Tables(context)).ToDictionary(pair => pair.Entity, pair => pair.Lines, StringComparer.Ordinal);
             foreach (var entity in was.Keys.Union(now.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 var what = entity.Length == 0 ? $"model {context.Type}" : $"model {context.Type}: {entity}";
@@ -455,17 +455,31 @@ internal static class Comparison
     /// headings it stands under, so that an annotation says whose it is:
     /// <c>Properties / Price / Annotations / Relational:ColumnType: numeric(18,2)</c>.
     /// </summary>
-    internal static IEnumerable<(string Entity, HashSet<string> Lines)> ModelLines(ProbeDbModel model)
+    internal static IEnumerable<(string Entity, HashSet<string> Lines)> ModelLines(ProbeDbModel model, bool tables = true)
     {
         if (model.Lines.Count > 0)
         {
-            yield return (string.Empty, Flatten(model.Lines));
+            yield return (string.Empty, Flatten(tables ? model.Lines : WithoutTables(model.Lines)));
         }
 
         foreach (var entity in model.Entities)
         {
-            yield return (entity.Name, Flatten(entity.Lines));
+            yield return (entity.Name, Flatten(tables ? entity.Lines : WithoutTables(entity.Lines)));
         }
+    }
+
+    /// <summary>
+    /// Whether the context's provider has tables. The in-memory one takes a table's name and does nothing with it: the ToTable that MOD0016 writes
+    /// for a DbSet's name, which a relational provider gives by itself, was a difference (VerticalSliceArchitecture, 0.24's check).
+    /// </summary>
+    private static bool Tables(ProbeDbContext context) => context.Provider != "Microsoft.EntityFrameworkCore.InMemory";
+
+    /// <summary>The lines without what only a relational provider reads, and without a heading left with nothing under it.</summary>
+    private static List<string> WithoutTables(List<string> lines)
+    {
+        var kept = lines.Where(line => !line.TrimStart().StartsWith("Relational:", StringComparison.Ordinal)).ToList();
+        static int Indent(string line) => line.Length - line.TrimStart().Length;
+        return [.. kept.Where((line, i) => line.Trim() != "Annotations:" || (i + 1 < kept.Count && Indent(kept[i + 1]) > Indent(line)))];
     }
 
     private static HashSet<string> Flatten(List<string> lines)

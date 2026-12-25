@@ -58,6 +58,45 @@ internal sealed partial class ProjectEmitter(
         return failures;
     }
 
+    /// <summary>
+    /// What stops <c>dotnet build</c> though all of it compiles, each with its place under the root: the errors of the solution's own analyzers
+    /// in the changed projects, and a program that uses the types of a service that is a module now (MOD0004).
+    /// </summary>
+    public async Task<List<string>> BrokenRulesAsync(CancellationToken cancellationToken)
+    {
+        var errors = new List<string>();
+        foreach (var id in Changed)
+        {
+            var project = converted.GetProject(id)!;
+            if (projects.FirstOrDefault(candidate => string.Equals(candidate.FullPath, project.FilePath, StringComparison.OrdinalIgnoreCase)) is not { } info ||
+                await CompileAsync(project, info, cancellationToken) is not { } compiled)
+            {
+                continue;
+            }
+
+            var broken = await SolutionRules.BrokenAsync(compiled.Compilation, project, async () =>
+                original.GetProject(id) is { } was && await CompileAsync(was, info, cancellationToken) is { } before ? before.Compilation : null, cancellationToken);
+            errors.AddRange(broken.Select(error => error.Location.SourceTree?.FilePath is { Length: > 0 } file
+                ? $"{ProcessFacts.Relative(root, file)}:{error.Location.GetLineSpan().StartLinePosition.Line + 1} {error.Id}: {error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}"
+                : $"{project.Name} {error.Id}: {error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}"));
+        }
+
+        // DrawTogether.MigrationService takes the DbContext of the web project beside it: a module is not a library, and the build says so there.
+        var graph = converted.GetProjectDependencyGraph();
+        foreach (var id in Changed.SelectMany(graph.GetProjectsThatTransitivelyDependOnThisProject).Distinct())
+        {
+            if (converted.GetProject(id) is { CompilationOptions.OutputKind: OutputKind.ConsoleApplication or OutputKind.WindowsApplication } program &&
+                projects.FirstOrDefault(candidate => string.Equals(candidate.FullPath, program.FilePath, StringComparison.OrdinalIgnoreCase)) is { } info &&
+                await CompileAsync(program, info, cancellationToken) is { } compiled)
+            {
+                errors.AddRange((await SolutionRules.UsedModulesAsync(compiled.Compilation, program.AnalyzerOptions, cancellationToken)).Select(used =>
+                    $"{(used.At is { } at ? $"{ProcessFacts.Relative(root, at.SourceTree!.FilePath)}:{at.GetLineSpan().StartLinePosition.Line + 1}" : program.Name)} MOD0004: {program.Name} uses {used.What}, and that project is a module now. Move it into a library that both reference"));
+            }
+        }
+
+        return errors;
+    }
+
     private async Task<EmittedProject> EmitAsync(ProjectId id, CancellationToken cancellationToken)
     {
         if (emitted.TryGetValue(id, out var done))
@@ -123,7 +162,7 @@ internal sealed partial class ProjectEmitter(
     }
 
     /// <summary>An error as it reads wherever it is compiled: its id, its file and its message, not its position.</summary>
-    private static string Key(Diagnostic diagnostic) => $"{diagnostic.Id}|{diagnostic.Location.SourceTree?.FilePath}|{diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}";
+    internal static string Key(Diagnostic diagnostic) => $"{diagnostic.Id}|{diagnostic.Location.SourceTree?.FilePath}|{diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}";
 
     private static HashSet<string> Files(IEnumerable<Diagnostic> errors) =>
         new(errors.Select(error => error.Location.SourceTree?.FilePath).OfType<string>().Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);

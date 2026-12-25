@@ -332,17 +332,18 @@ internal static class ProgramToModule
 
         // The module's name is known before its code is written: the executing assembly is named by it.
         var className = existing?.Symbol.Name ?? ClassName(project, projectCompilation, RootNamespace(project));
-        var registrations = Text(plan.Registrations, builder, endpoints, className);
+        var hidden = HiddenNames(plan, model, projectCompilation, existing?.Symbol.ContainingNamespace.ToDisplayString() ?? RootNamespace(project), cancellationToken);
+        var registrations = Text(plan.Registrations, builder, endpoints, className, hidden);
         var mappings = plan.Mappings.Count == 0
             ? string.Empty
-            : $"{app}.UseEndpoints({endpoints} =>\n{{\n{ModuleEditing.Indent(Text(plan.Mappings, builder, endpoints, className), "    ", "\n")}\n}});";
+            : $"{app}.UseEndpoints({endpoints} =>\n{{\n{ModuleEditing.Indent(Text(plan.Mappings, builder, endpoints, className, hidden), "    ", "\n")}\n}});";
 
         // The program's startup work: a hosted service of the module's, registered first.
         string? startupWork = null;
         if (plan.StartupWork.Count > 0)
         {
             var startupName = StartupWorkName(existing?.Symbol);
-            startupWork = StartupWorkClass(plan, startupName, className);
+            startupWork = StartupWorkClass(plan, startupName, className, hidden);
             var registration = $"{builder}.Services.AddHostedService<{startupName}>();";
             registrations = registrations.Length == 0 ? registration : registration + "\n\n" + registrations;
             namespaces.UnionWith(["Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Hosting", "System.Threading", "System.Threading.Tasks"]);
@@ -434,7 +435,7 @@ internal static class ProgramToModule
     /// statements in <c>StartingAsync</c>, given the host — under the application's name — and
     /// what else of it the statements used, with <c>\n</c> line breaks.
     /// </summary>
-    private static string StartupWorkClass(ConversionPlan plan, string name, string className)
+    private static string StartupWorkClass(ConversionPlan plan, string name, string className, Dictionary<SyntaxNode, string> hidden)
     {
         var host = plan.StartupHostName ?? "app";
         var fields = new List<(string Type, string Name)> { ("IHost", host) };
@@ -448,7 +449,7 @@ internal static class ProgramToModule
             fields.Add(("IConfiguration", "configuration"));
         }
 
-        var body = string.Concat(plan.StartupWork.Select(statement => StartupText(statement, host, className)));
+        var body = string.Concat(plan.StartupWork.Select(statement => StartupText(statement, host, className, hidden)));
         body = CollapseBlankLines(BuilderRewriting.Outdent(body).Replace("\r\n", "\n")).Trim('\n');
         var awaits = plan.StartupWork.Any(statement => statement.Node.DescendantNodes().OfType<AwaitExpressionSyntax>().Any());
 
@@ -486,12 +487,12 @@ internal static class ProgramToModule
     }
 
     /// <summary>A statement of the startup work as the module writes it: the application's parts by their fields, and the start's token where a call takes one.</summary>
-    private static string StartupText(MovedStatement statement, string host, string className)
+    private static string StartupText(MovedStatement statement, string host, string className, Dictionary<SyntaxNode, string> hidden)
     {
         var rewrites = statement.Rewrites.ToDictionary(pair => pair.Key, pair => pair.Value);
         var tokens = statement.TokenArguments.ToDictionary(pair => (SyntaxNode)pair.Key, pair => pair.Value);
         var rewritten = statement.Node.ReplaceNodes(
-            rewrites.Keys.Concat(tokens.Keys).Distinct(),
+            rewrites.Keys.Concat(tokens.Keys).Concat(Within(hidden, statement.Node)).Distinct(),
             (original, current) =>
             {
                 if (rewrites.TryGetValue(original, out var rewrite))
@@ -504,6 +505,11 @@ internal static class ProgramToModule
                         ModuleRewrite.ModuleAssembly => $"typeof({className}).Assembly",
                         _ => host,
                     }).WithTriviaFrom(original);
+                }
+
+                if (hidden.TryGetValue(original, out var space))
+                {
+                    return Qualified(space, current);
                 }
 
                 return current is InvocationExpressionSyntax invocation && tokens.TryGetValue(original, out var parameter)
@@ -711,14 +717,16 @@ internal static class ProgramToModule
     }
 
     /// <summary>The statements as module code, comments included, outdented, with <c>\n</c> line breaks.</summary>
-    private static string Text(List<MovedStatement> statements, string builder, string endpoints, string className)
+    private static string Text(List<MovedStatement> statements, string builder, string endpoints, string className, Dictionary<SyntaxNode, string> hidden)
     {
         var parts = statements.Select(statement =>
         {
             var rewritten = statement.Node.ReplaceNodes(
-                statement.Rewrites.Select(rewrite => rewrite.Key),
-                (original, _) => SyntaxFactory.ParseExpression(Replacement(statement.Rewrites.First(rewrite => rewrite.Key == original).Value, builder, endpoints, className))
-                    .WithTriviaFrom(original));
+                statement.Rewrites.Select(rewrite => rewrite.Key).Concat(Within(hidden, statement.Node)),
+                (original, current) => hidden.TryGetValue(original, out var space)
+                    ? Qualified(space, current)
+                    : SyntaxFactory.ParseExpression(Replacement(statement.Rewrites.First(rewrite => rewrite.Key == original).Value, builder, endpoints, className))
+                        .WithTriviaFrom(original));
 
             // A call cut out of a chain: builder.Services.Call(…), on one line, where the chain was.
             if (statement.IsLink && rewritten is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } link)
@@ -1163,6 +1171,60 @@ internal static class ProgramToModule
 
         return namespaces;
     }
+
+    /// <summary>
+    /// The names of the moved code that mean something else in the module's namespace, each with the namespace to write before it. A
+    /// top-level program is in the global namespace, and the module in the project's own: NarForumUser.Client, a namespace, hid the class
+    /// Client the program registers (0.24's check: CS0118).
+    /// </summary>
+    private static Dictionary<SyntaxNode, string> HiddenNames(ConversionPlan plan, SemanticModel model, Compilation compilation, string moduleNamespace, CancellationToken cancellationToken)
+    {
+        // The module's namespace and those around it, the innermost first; one that no code declares has no members.
+        var around = new List<INamespaceSymbol>();
+        INamespaceSymbol? current = compilation.GlobalNamespace;
+        foreach (var part in moduleNamespace.Split('.'))
+        {
+            current = current?.GetNamespaceMembers().FirstOrDefault(inner => inner.Name == part);
+            if (current is null)
+            {
+                break;
+            }
+
+            around.Insert(0, current);
+        }
+
+        var hidden = new Dictionary<SyntaxNode, string>();
+        foreach (var statement in plan.Registrations.Concat(plan.Mappings).Concat(plan.StartupWork))
+        {
+            var replaced = statement.Rewrites.Select(rewrite => rewrite.Key.Span).ToList();
+            var statementModel = statement.Model ?? model;
+            foreach (var name in statement.Node.DescendantNodesAndSelf().OfType<SimpleNameSyntax>())
+            {
+                if (IsQualified(name) || name is IdentifierNameSyntax { IsVar: true } || name.Parent is NameColonSyntax or NameEqualsSyntax || replaced.Any(span => span.Contains(name.Span)) ||
+                    (name is IdentifierNameSyntax identifier && statementModel.GetAliasInfo(identifier, cancellationToken) is not null) ||
+                    statementModel.GetSymbolInfo(name, cancellationToken).Symbol is not INamespaceOrTypeSymbol { ContainingType: null, ContainingNamespace: not null } symbol ||
+                    symbol is ITypeSymbol and not INamedTypeSymbol)
+                {
+                    continue;
+                }
+
+                var arity = (symbol as INamedTypeSymbol)?.Arity ?? 0;
+                var found = around.SelectMany(space => space.GetMembers(name.Identifier.ValueText).Where(member => (member as INamedTypeSymbol)?.Arity is null or 0 ? arity == 0 : ((INamedTypeSymbol)member).Arity == arity).Take(1)).FirstOrDefault();
+                if (found is not null && found.ToDisplayString() != symbol.ToDisplayString())
+                {
+                    hidden[name] = symbol.ContainingNamespace.IsGlobalNamespace ? "global::" : symbol.ContainingNamespace.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ".";
+                }
+            }
+        }
+
+        return hidden;
+    }
+
+    private static IEnumerable<SyntaxNode> Within(Dictionary<SyntaxNode, string> hidden, SyntaxNode node) =>
+        hidden.Keys.Where(name => name.SyntaxTree == node.SyntaxTree && node.FullSpan.Contains(name.Span));
+
+    private static SyntaxNode Qualified(string space, SyntaxNode name) =>
+        SyntaxFactory.ParseTypeName(space + name.WithoutTrivia().ToFullString()).WithTriviaFrom(name);
 
     private static bool IsQualified(SimpleNameSyntax name) =>
         (name.Parent is QualifiedNameSyntax qualified && qualified.Right == name) ||

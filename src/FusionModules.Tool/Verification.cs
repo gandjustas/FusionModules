@@ -49,7 +49,7 @@ internal sealed class VerifyCommandReport
 }
 
 /// <summary>How far the run's own checks got: null where it did not get to the check. Published is join's: null, and it is listed as not verified.</summary>
-internal sealed record VerifiedStages(bool? Built, bool? Started, bool? Compared, bool? Published = null);
+internal sealed record VerifiedStages(bool? Built, bool? Started, bool? Compared, bool? Published = null, int RuleErrors = 0);
 
 internal static class Verification
 {
@@ -91,7 +91,9 @@ internal static class Verification
     {
         var items = new List<VerificationItem>
         {
-            Item("builds", stages.Built, null),
+            stages.Built is true && stages.RuleErrors > 0
+                ? new VerificationItem { Check = "builds", Status = "differs", Detail = $"it compiles, and analyzers stop dotnet build at {stages.RuleErrors.ToString(CultureInfo.InvariantCulture)} error(s), listed" }
+                : Item("builds", stages.Built, null),
             Item("host starts", stages.Started, null),
         };
         var lines = differences.ToList();

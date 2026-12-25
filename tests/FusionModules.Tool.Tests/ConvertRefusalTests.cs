@@ -12,6 +12,19 @@ public class ConvertRefusalTests
         Hosts = [new HostInfo { Service = "trips", Project = "Trips/Trips.csproj", Runtime = new ProbeOutput { Status = "built", Errors = [new ProbeError { Stage = "startup", Type = "System.InvalidOperationException", Message = message }] } }],
     };
 
+    /// <summary>SaaStack: one call registers everything and builds the application. Its module is empty, and what the call registers is the program's.</summary>
+    [Test]
+    public async Task WhatAServiceRegisters_IsItsPrograms_WhereNothingMovedOrTheStatementStays()
+    {
+        var moved = new ServiceConversion { Project = "A/A.csproj", Service = "a", Outcome = "converted", Moved = 2 };
+        moved.KeptRegistrations[3] = ("Program.cs", 4);
+
+        await Assert.That(Converter.IsPrograms(moved, 3)).IsTrue();
+        await Assert.That(Converter.IsPrograms(moved, 1)).IsFalse();
+        await Assert.That(Converter.IsPrograms(new ServiceConversion { Project = "B/B.csproj", Service = "b", Outcome = "converted" }, 1)).IsTrue();
+        await Assert.That(Converter.IsPrograms(null, 1)).IsFalse();
+    }
+
     [Test]
     public async Task AClassRegisteredAsItselfTwice_AndOnceNow_IsNoDifference()
     {

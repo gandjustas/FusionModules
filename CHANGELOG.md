@@ -58,6 +58,22 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 - evaluate, modularize: where MSBuild reads no project, its reason is shown, and git submodules not
   fetched are named. The answer was "the solution's projects are all tests".
 - The failure of a build task is shown with its exception, not with lines of its stack.
+- convert said "builds" of a solution whose own analyzers then stopped `dotnet build`. It runs them over what it
+  wrote, lists their errors and exits with 1. The same for a program beside the service that uses the types of what
+  is a module now (MOD0004), such as a migration service that takes the web project's `DbContext`.
+- The analyzers' package keeps CA1812, "an internal class that is apparently never instantiated", from a module,
+  its controllers and its entity configurations: the framework makes them.
+- convert, MOD0015: a connection string read once and used by a health check too kept every `AddDbContext` in
+  `Program.cs`. It is declared in both places now.
+- convert, MOD0015: a name that means something else in the module's namespace is written in full. The converted
+  project did not compile (CS0118).
+- convert refused two more kinds of service with "a host composes something else than before": one with Wolverine,
+  which copies each startup filter, and one on EF Core's in-memory provider, where a table has no name.
+- convert: the markers of a service that keeps all its registrations in `Program.cs` were gone with the second run.
+- A service that does not start: where its program catches the exception itself, that exception is shown. The advice
+  names `--env <service>:NAME=VALUE`.
+- MOD0002 is not reported for an `IHostingStartup` that a program keeps in its own assembly, as the Identity
+  templates do.
 
 ## 0.23.0 — 2026-12-25
 

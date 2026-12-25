@@ -356,10 +356,22 @@ public class ComparisonTests
             .IsEquivalentTo(["- health check IdentityDbContext", "- health check self"]);
     }
 
-    private static HostInfo WithContext(string service, ProbeDbModel? model)
+    /// <summary>MOD0016 writes ToTable for a DbSet's name: a relational provider has it either way, the in-memory one only then, and reads it never.</summary>
+    [Test]
+    public async Task ATablesName_IsNoDifference_WhereTheProviderHasNoTables()
+    {
+        var plain = Model([], ("Shop.Order", ["EntityType: Order", "  Properties:", "    Id (int) Required PK"]));
+        var named = Model([], ("Shop.Order", ["EntityType: Order", "  Properties:", "    Id (int) Required PK", "  Annotations:", "    Relational:TableName: Orders"]));
+        const string InMemory = "Microsoft.EntityFrameworkCore.InMemory";
+
+        await Assert.That(Comparison.Compare(Document(WithContext("shop", plain, InMemory)), Document(WithContext("shop", named, InMemory))).Hosts.Single().Differences).IsEmpty();
+        await Assert.That(Comparison.Compare(Document(WithContext("shop", plain)), Document(WithContext("shop", named))).Hosts.Single().Differences).IsNotEmpty();
+    }
+
+    private static HostInfo WithContext(string service, ProbeDbModel? model, string provider = "Npgsql")
     {
         var host = Host(service, []);
-        host.Runtime!.DbContexts = [new() { Type = "Shop.ShopContext", Provider = "Npgsql", ConnectionString = "Database=shop", Lifetime = "Scoped", Model = model }];
+        host.Runtime!.DbContexts = [new() { Type = "Shop.ShopContext", Provider = provider, ConnectionString = "Database=shop", Lifetime = "Scoped", Model = model }];
         return host;
     }
 
