@@ -3,8 +3,12 @@
 `convert` turns every service of a solution into a module. It moves the service's own registrations
 and endpoints from `Program.cs` to a new `Module.cs`. Each service still runs on its own, as before.
 
-**Use it** as the first change of a migration, before [`join`](join.md) puts the modules into one
+**Use it** as the first change of a migration, before [`join`](join.md) puts the modules into a new
 host. It is useful without `join` as well.
+
+**Skip it** when an existing project, such as your website, is to be the host. `convert` would make
+the website a module, and a module cannot be the host. Run [`join`](join.md#choose-the-host)
+at once: it converts the other services itself.
 
 ## Quick start
 

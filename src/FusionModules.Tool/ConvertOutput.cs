@@ -151,7 +151,7 @@ internal sealed partial class Converter
     {
         if (report.Written && report.Failures.Count == 0 && report.Markers.Count == 0 && report.Services.Count > 1)
         {
-            await writer.WriteLineAsync($"Next: dotnet modules join {FromHere(report.Solution)} --host <project> composes the modules in one host; dotnet modules baseline create {FromHere(report.Solution)} --level modules records what they use of each other, for dotnet modules check in CI");
+            await writer.WriteLineAsync($"Next: dotnet modules join {FromHere(report.Solution)} --host <new folder> composes the modules in one host, made there; dotnet modules baseline create {FromHere(report.Solution)} --level modules records what they use of each other, for dotnet modules check in CI");
         }
     }
 

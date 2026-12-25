@@ -139,6 +139,22 @@ public class ProbeLogicTests
     }
 
     [Test]
+    public async Task StaticFiles_AreOnceEach_WithoutTheirCompressedAndFingerprintedCopies_APackagesAsOne()
+    {
+        var endpoints = new[]
+            {
+                "/Site.css", "/Site.css.gz", "/Site.x3k9f0a2bc.css", "/Site.x3k9f0a2bc.css.gz",
+                "/_framework/blazor.web.js", "/_framework/blazor.web.69gtqladhm.js.br",
+                "/_content/Grid/grid.css", "/_content/Grid/js/grid.min.js", "/lib/javascript.min.js",
+            }
+            .Select(route => new ProbeEndpoint { Route = route, Kind = "other", Assembly = StaticAssets.Assembly })
+            .Append(new ProbeEndpoint { Route = "/orders", Kind = "minimal", Assembly = "Shop" });
+
+        await Assert.That(StaticAssets.Files(endpoints)!).IsEquivalentTo(["Site.css", "_content/Grid/", "_framework/blazor.web.js", "lib/javascript.min.js"]);
+        await Assert.That(StaticAssets.Files([])).IsNull();
+    }
+
+    [Test]
     public async Task OfSeveralRegistrations_TheLastWins_ButCollectionsAreLeftAlone()
     {
         var registrations = new List<ProbeService>

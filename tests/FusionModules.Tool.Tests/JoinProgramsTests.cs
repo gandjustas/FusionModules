@@ -602,6 +602,27 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task TheOnlyBlazorApp_GoesIntoItsModule_WhereItsComponentIsSeen()
+    {
+        // eShopLite's Store, converted and joined into a new host (the first run of 0.21): "'App' could not be found" in the host's program.
+        const string Module = "using FusionModules;\n\n[assembly: HostingStartup(typeof(Store.Module))]\n\nnamespace Store;\n\ninternal sealed class Module : ModuleBase\n{\n}\n";
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Program.cs", HostProgram),
+            ("Store/Program.cs", "using Store.Components;\n\nvar builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.MapStaticAssets();\napp.MapRazorComponents<App>()\n    .AddInteractiveServerRenderMode();\napp.Run();\n"),
+            ("Store/Module.cs", Module),
+            ("Store/Components/App.razor", "<Routes />\n"),
+            ("Catalog/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"));
+
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [JoinProgramsTests.Module("Store"), JoinProgramsTests.Module("Catalog")]));
+
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(overlay.Text(fixture["Host/Program.cs"])!).Contains("app.MapStaticAssets();").And.DoesNotContain("MapRazorComponents");
+        await Assert.That(overlay.Text(fixture["Store/Module.cs"])!).Contains("using Store.Components;").And.Contains(
+            "    protected override void Configure(IApplicationBuilder app)\n    {\n        app.UseEndpoints(endpoints => endpoints.MapRazorComponents<App>()\n            .AddInteractiveServerRenderMode());\n    }\n");
+    }
+
+    [Test]
     public async Task AnOwnCall_WithALocalThatNamesTheBuildersMember_IsTheSameArguments_AsTheMember()
     {
         // progcoder 1 (round 6, 2.2): Discount.Grpc's `var cfg = builder.Configuration; … AddDistributedTracing(cfg)` against
@@ -3615,7 +3636,7 @@ public class JoinProgramsTests
 
         ConvertReport Converted(bool written = true) => new() { Solution = "Shop.slnx", Written = written, Services = [new ServiceConversion { Project = "Basket/Basket.csproj" }, new ServiceConversion { Project = "Orders/Orders.csproj" }] };
 
-        await Assert.That((await SaidAsync(Converted())).TrimEnd().Split(Environment.NewLine)[^1]).StartsWith("Next: dotnet modules join Shop.slnx --host <project>").And.Contains("dotnet modules baseline create Shop.slnx --level modules");
+        await Assert.That((await SaidAsync(Converted())).TrimEnd().Split(Environment.NewLine)[^1]).StartsWith("Next: dotnet modules join Shop.slnx --host <new folder>").And.Contains("dotnet modules baseline create Shop.slnx --level modules");
         await Assert.That(await SaidAsync(Converted(written: false))).DoesNotContain("Next:");
         var failed = Converted();
         failed.Failures.Add("does not compile");

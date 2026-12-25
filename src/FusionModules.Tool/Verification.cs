@@ -59,7 +59,7 @@ internal static class Verification
     /// <summary>What the probe's comparison covers, each with the categories of difference lines that are about it.</summary>
     private static readonly (string Check, string[] Categories)[] Compared =
     [
-        ("endpoints", ["endpoint", "response", "static asset endpoints"]),
+        ("endpoints", ["endpoint", "response", "static asset endpoints", "static file"]),
         ("DI registrations", ["registration", "winner", "framework registrations", "registration order of"]),
         ("middleware order", ["pipeline"]),
         ("hosted services", ["hosted service", "start order of the application's hosted services"]),

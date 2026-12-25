@@ -556,6 +556,7 @@ internal static class WebProbe
 
         result.Errors.AddRange(FilterErrors);
 
+        result.StaticFiles = StaticAssets.Files(result.Endpoints);
         var collapsed = StaticAssets.Collapse(result.Endpoints);
         result.StaticAssetEndpoints = collapsed > 0 ? collapsed : null;
     }

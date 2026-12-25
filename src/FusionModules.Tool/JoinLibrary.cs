@@ -173,6 +173,41 @@ internal sealed partial class Joiner
     /// <summary>The host's own wwwroot, served at the root: a module's file of the same name goes under the module's path.</summary>
     internal void HostAtRoot(string hostPath) => servedAtRoot.UnionWith(WebRootFiles(Path.GetDirectoryName(hostPath)!));
 
+    /// <summary>
+    /// What the SDK gives a program by its own components, and a host without any does not get: Blazor's scripts (_framework/blazor.*.js,
+    /// files since .NET 10), without which a page is shown and answers no click; and the bundle of the components' styles, which has the
+    /// program's name, the host's now. Found on eShopLite, whose frontend was made a module.
+    /// </summary>
+    internal void HostServesBlazor(string hostPath, IReadOnlyList<ProjectInfo> modules)
+    {
+        var edit = ProjectFile.Load(hostPath);
+        var host = edit.Property("AssemblyName") is { Length: > 0 } named && !named.Contains('$', StringComparison.Ordinal) ? named : Path.GetFileNameWithoutExtension(hostPath);
+        var components = false;
+        foreach (var module in modules)
+        {
+            var directory = Path.GetDirectoryName(Path.Combine(root, module.Path))!;
+            components |= SourceTree.Files(directory, "*.razor").Any();
+            var bundle = new Regex($@"(?<![\w.-]){Regex.Escape(module.AssemblyName ?? module.Name)}\.styles\.css\b");
+            foreach (var view in SourceTree.Files(directory, "*.cshtml").Concat(SourceTree.Files(directory, "*.razor")))
+            {
+                var text = Files.ReadAllText(view);
+                var now = bundle.Replace(text, _ => $"{host}.styles.css");
+                if (now != text)
+                {
+                    Files.Write(view, now);
+                    report.Steps.Add($"{Relative(view)}: links {host}.styles.css, the bundle of the components' styles: the host builds it now");
+                }
+            }
+        }
+
+        if (components && !SourceTree.Files(Path.GetDirectoryName(hostPath)!, "*.razor").Any() && edit.Property("RequiresAspNetWebAssets") is null)
+        {
+            edit.SetProperty("RequiresAspNetWebAssets", "true");
+            edit.Save();
+            report.Steps.Add($"{Relative(hostPath)}: RequiresAspNetWebAssets — the host has no component of its own, and the SDK would give it no Blazor script (_framework/blazor.web.js)");
+        }
+    }
+
     /// <summary>A project's wwwroot files, relative to wwwroot, '/'-separated.</summary>
     private static List<string> WebRootFiles(string directory)
     {

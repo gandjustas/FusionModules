@@ -132,6 +132,9 @@ internal sealed partial class Joiner
         // which the host's UseModuleRouting() calls while the module is in the process. In the host's program, a host
         // started with other modules alone — join's own test fixtures — failed for want of its services (0.12).
         var routingIntoModule = new List<(string Directory, string App, StatementSyntax Statement, Moved Moved, IReadOnlyList<UsingDirectiveSyntax> Usings, string Service)>();
+        // The one Blazor app of the host, where a service brings it and the host has none: two are left to the owner.
+        var blazor = hostStatements.Any(MapsBlazor) ? [] : modules.Select(module => Path.Combine(root, Path.GetDirectoryName(module.Project.Path) ?? "", "Program.cs"))
+            .Where(file => Files.Exists(file) && CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<ExpressionStatementSyntax>().Any(MapsBlazor)).ToList();
         foreach (var (service, project) in modules)
         {
             var program = Path.Combine(root, Path.GetDirectoryName(project.Path) ?? "", "Program.cs");
@@ -304,6 +307,19 @@ internal sealed partial class Joiner
                     {
                         routingIntoModule.Add((Path.GetDirectoryName(program)!, parts.App, statement, new Moved(text, origin, Normalize(text), ModulePlace(Path.GetDirectoryName(program)!, "ConfigureRouting")), parts.Root.Usings, service.Service));
                         continue;
+                    }
+
+                    // The service's Blazor app, whose root component the host's program cannot name: a frontend made a module met
+                    // "'App' could not be found" and a Do that says this by hand (eShopLite, the first run of 0.21).
+                    if (blazor is [var only] && only == program && MapsBlazor(statement) && OwnComponent(statement, Path.GetDirectoryName(program)!) &&
+                        !statement.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText != parts.App && Declared(parts.Kept).Contains(token.ValueText, StringComparer.Ordinal)))
+                    {
+                        var mapped = Renamed(statement, new Dictionary<string, string>(StringComparer.Ordinal) { [parts.App] = "endpoints" }).Trim().TrimEnd(';');
+                        if (AddToModule(Path.GetDirectoryName(program)!, "app", [SyntaxFactory.ParseStatement($"app.UseEndpoints(endpoints => {mapped});")], parts.Root.Usings, "Configure", "IApplicationBuilder", "app"))
+                        {
+                            report.Steps.Add($"{origin}: into {configuring} — {service.Service}'s Blazor app, whose component the host does not see");
+                            continue;
+                        }
                     }
 
                     if (!seen.Add(normalized + identity))
@@ -2290,6 +2306,15 @@ internal sealed partial class Joiner
     /// Where in a service's module a statement of its program goes when the host cannot compile it:
     /// the module's method (ConfigureServices or Configure) at its line, or its class where it has none.
     /// </summary>
+    /// <summary>app.MapRazorComponents&lt;App&gt;(), with what is chained to it.</summary>
+    private static bool MapsBlazor(StatementSyntax statement) =>
+        statement is ExpressionStatementSyntax && statement.DescendantNodes().OfType<GenericNameSyntax>().Any(name => name.Identifier.ValueText == "MapRazorComponents" && name.Parent is MemberAccessExpressionSyntax);
+
+    /// <summary>Whether the root component a mapping names is a .razor file of the project's own.</summary>
+    private static bool OwnComponent(StatementSyntax statement, string directory) =>
+        statement.DescendantNodes().OfType<GenericNameSyntax>().First(name => name.Identifier.ValueText == "MapRazorComponents").TypeArgumentList.Arguments is [{ } component] &&
+        component.ToString().Split('.', ':')[^1] is var type && SourceTree.Files(directory, "*.razor").Any(file => Path.GetFileNameWithoutExtension(file) == type);
+
     private string ModulePlace(string directory, string method)
     {
         if (ModuleClass.Below(directory).FirstOrDefault() is { File: { } file, Class: { } module })
