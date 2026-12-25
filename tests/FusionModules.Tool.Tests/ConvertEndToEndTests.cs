@@ -367,6 +367,7 @@ public class ConvertEndToEndTests
     /// <summary>
     /// booking-modular-monolith: UseFlights maps and seeds, UseIdentity adds middleware and seeds, by one method of the building blocks. The first
     /// run took the mapping, the second moved the seeding, wrote the shared method for an IHost, and failed: Identity, unchanged, called what was.
+    /// The one program of the solution: its libraries are its own (VerticalSliceArchitecture's stayed "shared with another program").
     /// </summary>
     [Test]
     public async Task Convert_MovesInOneRun_WhatAMappingTakenOutMadeStartupWork_AndTheOtherCallersOfItsMethodStillFindIt()
@@ -379,7 +380,7 @@ public class ConvertEndToEndTests
             """);
         const string Usings = "using Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\n";
         using var fixture = new Fixture(
-            ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj", "Other/Other.csproj", "Flights/Flights.csproj", "Identity/Identity.csproj", "Blocks/Blocks.csproj")),
+            ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj", "Flights/Flights.csproj", "Identity/Identity.csproj", "Blocks/Blocks.csproj")),
             ("Alpha/Alpha.csproj", Fixture.Executable(body: """
                   <ItemGroup>
                     <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
@@ -388,9 +389,6 @@ public class ConvertEndToEndTests
                   </ItemGroup>
                 """)),
             ("Alpha/Program.cs", "using Flights;\nusing Identity;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddSignalR();\nvar app = builder.Build();\napp.UseFlights();\napp.UseIdentity();\napp.Run();\n"),
-            // A library is a service's own where another program does not use it: one has to be in view.
-            ("Other/Other.csproj", Fixture.Executable()),
-            ("Other/Program.cs", "WebApplication.CreateBuilder(args).Build().Run();\n"),
             ("Blocks/Blocks.csproj", Library()),
             ("Blocks/Seeding.cs", Usings + "namespace Blocks;\n\npublic static class Seeding\n{\n    public static IApplicationBuilder UseSeeding<T>(this IApplicationBuilder app)\n    {\n        using var scope = app.ApplicationServices.CreateScope();\n        return app;\n    }\n}\n"),
             ("Flights/Flights.csproj", Library("Blocks")),

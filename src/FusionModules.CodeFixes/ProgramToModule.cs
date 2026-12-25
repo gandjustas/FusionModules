@@ -586,7 +586,8 @@ internal static class ProgramToModule
         var dependents = new HashSet<ProjectId>(graph.GetProjectsThatTransitivelyDependOnThisProject(project.Id));
         // Any other program in view means the solution is: a reference no web program shares is the
         // service's own. None at all — dotnet format given the one project — and nothing can be told.
-        var inView = false;
+        // convert has the solution: its one program's libraries are that program's (VerticalSliceArchitecture's AddApplication()).
+        var inView = SolutionWide.Value;
         var others = new List<Project>();
         var anyOthers = new List<Project>();
         foreach (var other in solution.Projects)
