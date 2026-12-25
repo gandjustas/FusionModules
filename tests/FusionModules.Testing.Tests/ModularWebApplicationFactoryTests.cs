@@ -224,6 +224,21 @@ public class ModularWebApplicationFactoryTests
     }
 
     [Test]
+    public async Task AHostWithNoModuleLoaded_SaysSo_AndNamesThoseItKnows()
+    {
+        // The variable forgotten: every module's route answers 404, and no module is there to write the report.
+        var logged = new List<string>();
+        await using var modular = new ModularWebApplicationFactory<Program>();
+        await using var factory = modular.WithWebHostBuilder(builder => builder.ConfigureServices(
+            services => services.AddSingleton<ILoggerProvider>(new ListLoggerProvider(logged))));
+
+        _ = factory.Services;
+
+        await Assert.That(Report(logged)).IsEqualTo(
+            $"Topology: modules: none; HOSTINGSTARTUPASSEMBLIES is not set, or names none of this host's modules: {Module}");
+    }
+
+    [Test]
     public async Task ARoute_ReadsAsALineOfTheRouteTable()
     {
         await Assert.That(new ModuleRoute("OrdersModule", "GET", "/orders/{id}").ToString()).IsEqualTo("GET /orders/{id} (OrdersModule)");

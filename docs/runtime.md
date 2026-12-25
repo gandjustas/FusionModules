@@ -397,6 +397,15 @@ The module list is decided by configuration — `HOSTINGSTARTUPASSEMBLIES` — a
 deployments of one image. When a job runs twice, or not at all, read this line first. The last part
 lists only contracts that several modules actually implement, not every type the allow-list mentions.
 
+With no module loaded there is none to write the line, and every module's route answers 404. A host
+that calls `ValidateModules()` and references modules says so itself:
+
+```text
+Topology: modules: none; HOSTINGSTARTUPASSEMBLIES is not set, or names none of this host's modules: Catalog, Orders
+```
+
+It is no failure: a host may be started without its modules on purpose.
+
 ### Endpoints
 
 Each module that serves endpoints is counted, by the same owner the route check uses: the

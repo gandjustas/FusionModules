@@ -265,6 +265,12 @@ internal static class AnalyzerTest
                 public static IServiceCollection AddHostedService<THostedService>(this IServiceCollection services)
                     where THostedService : Microsoft.Extensions.Hosting.IHostedService => services;
             }
+
+            // Where the framework has them, for the generated code that names the class; no extensions here, beside those above.
+            public static class ServiceCollectionServiceExtensions
+            {
+                public static IServiceCollection AddSingleton<TService, TImplementation>(IServiceCollection services) where TImplementation : TService => services;
+            }
         }
 
         // What a module's ConfigureServices overloads are written against.
@@ -300,6 +306,11 @@ internal static class AnalyzerTest
             public interface ILoggerFactory
             {
                 ILogger CreateLogger(string categoryName);
+            }
+
+            public static class LoggerExtensions
+            {
+                public static void LogInformation(ILogger logger, string message, params object[] args) { }
             }
         }
 

@@ -142,7 +142,8 @@ monolith: { environment: { HOSTINGSTARTUPASSEMBLIES: "Orders;Catalog" } }
 ## If it does not work
 
 - **404 on a module's route.** The module is not named in `HOSTINGSTARTUPASSEMBLIES` where the
-  application runs. The log line that starts with `Topology:` lists the modules that loaded.
+  application runs. The log line that starts with `Topology:` lists the modules that loaded, or says
+  `modules: none` and names those the host knows.
 - **MOD0001, a public type in a module.** Make it `internal`. If another module needs it, move it to
   a shared library.
 - **MOD0004, the host uses a module's type.** Move that code into the module.
