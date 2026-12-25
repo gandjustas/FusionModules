@@ -88,6 +88,8 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 - convert: a method of the solution that takes the builder's `ConfigurationManager` takes `IConfigurationManager`, as
   a module's builder has it, where its body allows. Startup work that returns `Task<IApplicationBuilder>` returns
   `Task<IHost>`. Neither compiled in the module.
+- convert: a service that stopped at its migrations before, and now starts with its routing written out, composes the
+  same. It was a difference.
 - convert: in a solution with one program its libraries are its own, and what they register moves. It stayed, "shared
   with another program".
 - convert: what each module registers is read the same way in the first run and in the next ones. The next one added

@@ -164,7 +164,7 @@ internal sealed partial class Converter
             // answers requests it never got before: new answers, not changed ones.
             if (difference.Contains(StartupWorkMarker, StringComparison.Ordinal) ||
                 (startupWork && (difference is "- status built" or "+ status started" || difference.StartsWith("+ response ", StringComparison.Ordinal))) ||
-                (startedNow && PipelineGrewOn(difference)))
+                (startedNow && (PipelineGrewOn(difference) || RoutingMadeExplicit(difference, grewOn: true))))
             {
                 continue;
             }
@@ -272,7 +272,8 @@ internal sealed partial class Converter
     /// authorization and antiforgery WebApplication adds there too — the rest unchanged. The
     /// implicit ones stand first in the pipeline, as these do.
     /// </summary>
-    internal static bool RoutingMadeExplicit(string difference)
+    /// <param name="grewOn">The program also ran on past where it stopped: more may follow (booking-modular-monolith: both at once).</param>
+    internal static bool RoutingMadeExplicit(string difference, bool grewOn = false)
     {
         if (!difference.StartsWith("pipeline: ", StringComparison.Ordinal) || difference["pipeline: ".Length..].Split(" -> ") is not [var was, var now])
         {
@@ -289,7 +290,8 @@ internal sealed partial class Converter
         // What leads now that the program did not place itself — WebApplication adds each implicit
         // one only where the program has none — and then the program's pipeline as it was.
         var leading = after.TakeWhile(step => ImplicitMiddleware.Contains(step) && !before.Contains(step)).Count();
-        return after.Skip(leading).SequenceEqual(before, StringComparer.Ordinal);
+        var rest = after.Skip(leading);
+        return (grewOn ? rest.Take(before.Length) : rest).SequenceEqual(before, StringComparer.Ordinal);
     }
 
     /// <summary>The pipeline as it was, and more after it: what a program adds once it runs on past where it stopped.</summary>

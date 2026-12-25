@@ -72,6 +72,16 @@ public class StatementFactsTests
     public async Task RoutingMadeExplicit_OnlyAtTheHead(string difference, bool expected) =>
         await Assert.That(Converter.RoutingMadeExplicit(difference)).IsEqualTo(expected);
 
+    /// <summary>booking-modular-monolith: its migrations stopped it; now it starts, and its routing is written out as well.</summary>
+    [Test]
+    [Arguments("pipeline: Cors -> Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware > Cors > Gzip", true)]
+    [Arguments("pipeline: Cors -> Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware > Gzip > Cors", false)]
+    public async Task RoutingMadeExplicit_OfAProgramThatGrewOn_IsToldApart(string difference, bool expected)
+    {
+        await Assert.That(Converter.RoutingMadeExplicit(difference, grewOn: true)).IsEqualTo(expected);
+        await Assert.That(Converter.RoutingMadeExplicit(difference)).IsFalse();
+    }
+
     /// <summary>A host that now starts runs the program on past where it stopped: only more after the same pipeline.</summary>
     [Test]
     [Arguments("pipeline: Swagger -> Swagger > HttpsRedirection", true)]

@@ -138,7 +138,7 @@ internal sealed partial class Converter
 
         await ReportText.ListAsync(writer, "Not written, because:", report.Failures, whole: true);
         await ReportText.ListAsync(writer, "What the changed services compose otherwise:", report.Services.SelectMany(service => service.Differences.Select(difference => $"{service.Name}: {difference}")));
-        await ReportText.ListAsync(writer, $"Left to you before join, {ReportText.Count(report.Markers.Count, "edit")}. A MODULE-JOIN comment at each place {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run convert again.",
+        await ReportText.ListAsync(writer, $"Left to you before join, {ReportText.Count(report.Markers.Count, "edit")}. A MODULE-JOIN comment at each place {(report.Written || report.Changed.Count == 0 ? "says" : "would say")} what to do: do it, delete the comment, run convert again.",
             report.Markers.Select(marker => marker.OneLine));
         await ReportText.ListAsync(writer, "dotnet build stops here, though all of it compiles. Fix each; a rule of your own analyzers can be turned off for the file in .editorconfig:", report.RuleErrors);
         await ReportText.ListAsync(writer, "convert settled for one host:", report.Settled);

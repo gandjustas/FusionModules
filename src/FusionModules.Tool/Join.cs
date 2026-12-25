@@ -1522,7 +1522,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         await ReportText.ListAsync(writer, "To fix, then run join again:", report.Problems.Select(problem => problem.OneLine), whole: true);
-        await ReportText.ListAsync(writer, $"Left to you, {ReportText.Count(report.Markers.Count, "place")}. A MODULE-JOIN comment at each {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run join again. What is so on purpose, once you have read it: --accept [join-<kind>] [--subject <glob>] --why <text>",
+        await ReportText.ListAsync(writer, $"Left to you, {ReportText.Count(report.Markers.Count, "place")}. A MODULE-JOIN comment at each {(report.Written || report.Changed.Count == 0 ? "says" : "would say")} what to do: do it, delete the comment, run join again. What is so on purpose, once you have read it: --accept [join-<kind>] [--subject <glob>] --why <text>",
             report.Markers.Select(marker => marker.OneLine));
         // Before the rest: the host's first run fails on these.
         bool Asks(string note) => note.Contains(" — points at ", StringComparison.Ordinal) && report.HostFolders.Any(folder => note.StartsWith(folder, StringComparison.OrdinalIgnoreCase));
