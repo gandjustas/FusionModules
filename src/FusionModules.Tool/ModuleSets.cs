@@ -93,10 +93,13 @@ internal sealed class RequirementReason
     public List<string> Places { get; set; } = [];
 
     [JsonIgnore]
+    public bool OnlyTaken { get; set; }
+
+    [JsonIgnore]
     public string Text => (Kind switch
     {
         "types" => "does not start without it: it uses its types",
-        "service" => $"calls {Name}, and fails when it is resolved",
+        "service" => $"{(OnlyTaken ? "takes" : "calls")} {Name}, and fails when it is resolved",
         _ => $"queries {Name}, and the query fails: nothing else puts it in the model",
     }) + (Registered == false ? " (no host of the inventory registers it)" : "") + (Places.Count > 0 ? $" — {Places[0]}" : "");
 }
@@ -247,7 +250,7 @@ internal static class ModuleSets
     }
 
     private static RequirementReason Reason(ModuleNeed need) =>
-        new() { Kind = need.Kind, Name = need.Name, Fails = need.Kind == "service" ? "resolve" : "query", Registered = need.Registered, Places = need.Places };
+        new() { Kind = need.Kind, Name = need.Name, Fails = need.Kind == "service" ? "resolve" : "query", Registered = need.Registered, Places = need.Places, OnlyTaken = need.OnlyTaken };
 
     public static void Write(TextWriter writer, ModuleSetsReport report)
     {

@@ -292,6 +292,14 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             graph.RunsOnConstruction(typeNode, constructor);
         }
 
+        foreach (var parameter in type.InstanceConstructors.SelectMany(c => c.Parameters).Where(p => p.Type.TypeKind == TypeKind.Interface))
+        {
+            if (Find(parameter.ContainingSymbol) is { } constructor && Find(parameter.Type.OriginalDefinition) is { } service)
+            {
+                graph.ConstructorServices.Add((constructor, service, parameter.Locations.FirstOrDefault() is { IsInSource: true } location ? LineOf(location) : 0));
+            }
+        }
+
         // An interface's member, wherever the type gets its implementation from — a base class too.
         foreach (var contract in type.AllInterfaces.SelectMany(i => i.GetMembers()))
         {

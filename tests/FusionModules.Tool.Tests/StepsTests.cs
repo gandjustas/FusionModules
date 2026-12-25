@@ -497,19 +497,22 @@ public class StepsTests
     }
 
     [Test]
-    public async Task AContractLibraryARunBeforeMade_IsUsed_NotMadeAgainNorAModule()
+    [Arguments("App.Contracts")]
+    // The solution's own, named otherwise than a run would: MySolution.Contracts was made beside Shop.Contracts (the first run of 0.21).
+    [Arguments("Shared.Contracts")]
+    public async Task AContractLibraryThatIsThere_IsUsed_NotMadeAgainNorAModule(string library)
     {
         // fitnet chapter 2 and MyWarehouse, run again after the contracts step: a second Contracts project was proposed.
         var (_, _, _, steps) = StepsOf(
-            Library("App.Contracts", [], ("Marker.cs", "namespace App.Contracts; public interface IMarker { }")),
-            Shop(["App.Contracts"],
+            Library(library, [], ("Marker.cs", $"namespace {library}; public interface IMarker {{ }}")),
+            Shop([library],
                 ("Orders/OrderService.cs", "namespace App.Orders; public class OrderService { public string Run() => \"o\"; }"),
                 ("Billing/Invoices.cs", "namespace App.Billing; public class Invoices { public App.Orders.OrderService? Source { get; set; } public string Run() => \"b\"; }")));
 
         var contracts = steps.Single(s => s.Kind == "contracts");
         await Assert.That(contracts.Edits.Any(e => e.Do is "create-project" or "add-to-solution")).IsFalse();
-        await Assert.That(contracts.Edits.Single(e => e.Do == "move").To).IsEqualTo("App.Contracts");
-        await Assert.That(steps.SelectMany(s => s.Edits).Any(e => e.Do == "module-class" && e.Project == "App.Contracts")).IsFalse();
+        await Assert.That(contracts.Edits.Single(e => e.Do == "move").To).IsEqualTo(library);
+        await Assert.That(steps.SelectMany(s => s.Edits).Any(e => e.Do == "module-class" && e.Project == library)).IsFalse();
     }
 
     [Test]

@@ -1592,6 +1592,7 @@ internal static class Steps
 
     /// <summary>
     /// The contract library: a library of that name a run before made (the second run proposed another, found on MyWarehouse and fitnet),
+    /// or the only contract library there is,
     /// else the solution's root namespace (or its name) and .Contracts, unless a project has it, then .ModuleContracts.
     /// </summary>
     internal static (string Name, bool Exists) ContractsProject(ConstructionFacts facts, AssemblyNaming naming)
@@ -1604,6 +1605,13 @@ internal static class Steps
             {
                 return (name, true);
             }
+        }
+
+        // The solution's own, by whatever name before the suffix: a solution named MySolution with a Shop.Contracts was given a second
+        // library beside it, and the first one emptied (the first run of 0.21). Of several, which one is the author's to say.
+        if (Measures.ContractLibraries(facts.Graph).ToList() is [var own])
+        {
+            return (own, true);
         }
 
         var taken = facts.Graph.Projects.Values.SelectMany(p => new[] { p.Name, p.AssemblyName }).ToHashSet(StringComparer.OrdinalIgnoreCase);

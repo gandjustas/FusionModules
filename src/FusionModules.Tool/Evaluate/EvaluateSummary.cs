@@ -11,6 +11,9 @@ internal static class EvaluateSummary
 {
     private const int MaxFindings = 5;
 
+    /// <summary>The fewest projects a change must reach to be worth a line.</summary>
+    private const int MinWide = 5;
+
     public static ReportSummary Of(EvaluateDocument document)
     {
         var totals = document.Totals;
@@ -98,14 +101,20 @@ internal static class EvaluateSummary
         if (document.Radius is { } radius)
         {
             var t = radius.Totals;
-            var wide = t.Projects > 0 && t.LargestRadius * 10 >= t.Projects * 3;
-            if (wide && t.LargestRadiusProject is { } largest)
+            // Not a library the modules share: that is what it is for. Nor one that every reference takes for its wiring (ServiceDefaults).
+            // And in a solution of a few projects a third of them is one or two (the first run of 0.21: the first thing said of a
+            // healthy shop of four was its contracts).
+            var forAll = (document.Modules?.Shared.Select(s => s.Name) ?? []).Concat((document.Underused?.References ?? [])
+                .GroupBy(r => r.To, StringComparer.Ordinal).Where(g => g.All(r => r.Wiring == true)).Select(g => g.Key)).ToHashSet(StringComparer.Ordinal);
+            var wide = radius.Projects.Where(p => p.DependentsTotal >= MinWide && p.DependentsTotal * 10 >= t.Projects * 3 && !forAll.Contains(p.Project))
+                .OrderByDescending(p => p.DependentsTotal).ThenBy(p => p.Project, StringComparer.Ordinal).ToList();
+            if (wide.Count > 0)
             {
-                var reached = radius.Projects.Where(p => p.DependentsTotal * 10 >= t.Projects * 3).Select(p => $"{p.Project}: {p.DependentsTotal} dependents, {p.TestsTotal} test projects").Take(5).ToList();
+                var reached = wide.Select(p => $"{p.Project}: {p.DependentsTotal} dependents, {p.TestsTotal} test projects").Take(5).ToList();
                 candidates.Add((4, new Finding
                 {
                     Kind = "wide-radius",
-                    Text = $"A change to {largest} reaches {t.LargestRadius} of the {t.Projects} projects (the mean is {t.MeanRadius.ToString("0.0", CultureInfo.InvariantCulture)}).",
+                    Text = $"A change to {wide[0].Project} reaches {wide[0].DependentsTotal} of the {t.Projects} projects (the mean is {t.MeanRadius.ToString("0.0", CultureInfo.InvariantCulture)}).",
                     Do = "keep what those projects take from it to the types they name (see the use of the references), and test it where it is rather than through its dependents.",
                     Evidence = reached,
                 }));
@@ -158,6 +167,16 @@ internal static class EvaluateSummary
                     _ => new FirstStep { Text = $"take out the heaviest link of the folders' cycles, {subject}, before any split along the folders." },
                 };
             }
+        }
+
+        // It has its modules already: what is next is to keep them, not to look for others.
+        if (document.Modules is not null)
+        {
+            return new FirstStep
+            {
+                Text = "nothing here asks to be fixed first, and the solution has its modules: record what they use of each other, commit the file, and let dotnet modules check tell in each pull request what is new.",
+                Command = NextCommand("baseline create", document),
+            };
         }
 
         return new FirstStep

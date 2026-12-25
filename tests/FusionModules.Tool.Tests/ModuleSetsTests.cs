@@ -72,6 +72,20 @@ public class ModuleSetsTests
     }
 
     [Test]
+    public async Task AServiceOnlyAConstructorTakes_IsNeededToo()
+    {
+        // The first run of 0.21: "nothing is missing that the code shows", and the host did not start — it checks its services in Development.
+        var taken = Sets(Shop("public class OrdersController(IStock stock) : Microsoft.AspNetCore.Mvc.ControllerBase { public int Get() => 1; private int Unused() => stock.Left(1); }"), "Orders");
+
+        await Assert.That(taken.Set!.HostingStartupAssemblies).IsEqualTo("Orders;Stock");
+        await Assert.That(Text(taken)).Contains("Orders takes IStock, and fails when it is resolved — Orders/OrdersController.cs:1");
+
+        // One the code creates itself is given its arguments there: the container is not asked.
+        var created = Sets(Shop("public class Shelf(IStock? stock) { public int Size => 1; } public class OrdersController : Microsoft.AspNetCore.Mvc.ControllerBase { public int Get() => new Shelf(null).Size; }"), "Orders");
+        await Assert.That(created.Lacks).IsFalse();
+    }
+
+    [Test]
     [Arguments("public class OrdersController(IPricing? pricing = null) : Microsoft.AspNetCore.Mvc.ControllerBase { public int Get() => pricing?.Of(1) ?? 0; }", true)]
     [Arguments("public class OrdersController(System.Collections.Generic.IEnumerable<IPricing> all) : Microsoft.AspNetCore.Mvc.ControllerBase { public int Get() { foreach (var one in all) { return one.Of(1); } return 0; } }", true)]
     [Arguments("public class Services { public T? GetService<T>() => default; } public class OrdersController(Services services) : Microsoft.AspNetCore.Mvc.ControllerBase { public int Get() => services.GetService<IPricing>()?.Of(1) ?? 0; }", true)]
