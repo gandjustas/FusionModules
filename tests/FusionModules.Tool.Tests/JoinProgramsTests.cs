@@ -1188,6 +1188,53 @@ public class JoinProgramsTests
         await Assert.That(run.Problems.Where(problem => problem.Code == "service-collision").Select(problem => $"{problem.File}:{problem.Line}")).Contains("Catalog/Program.cs:3");
     }
 
+    /// <summary>eShopOnWeb: "cannot convert from IConfigurationManager to ConfigurationManager" and IHostEnvironment, at five places of two modules.</summary>
+    [Test]
+    public async Task AStatementThatGoesIntoTheModule_TakesWhatTheModulesBuilderHas()
+    {
+        const string Methods = """
+            namespace Web;
+
+            public static class Registrations
+            {
+                public static void AddDatabaseContexts(this IServiceCollection services, IWebHostEnvironment environment, ConfigurationManager configuration) =>
+                    services.AddLocal(configuration);
+
+                public static void AddLocal(this IServiceCollection services, Microsoft.Extensions.Configuration.ConfigurationManager? configuration) { }
+
+                public static void AddOther(this IServiceCollection services, ConfigurationManager configuration) { }
+            }
+            """;
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Web/Module.cs", "using FusionModules;\n\nnamespace Web;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"),
+            ("Web/Registrations.cs", Methods),
+            ("Web/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddDatabaseContexts(builder.Environment, builder.Configuration);\nvar app = builder.Build();\napp.Run();\n"));
+
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Web")]));
+
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(overlay.Text(fixture["Web/Module.cs"])!).Contains("AddDatabaseContexts((Microsoft.AspNetCore.Hosting.IWebHostEnvironment)builder.Environment, builder.Configuration);");
+        await Assert.That(overlay.Text(fixture["Web/Registrations.cs"])!).Contains("IWebHostEnvironment environment, IConfigurationManager configuration)")
+            .And.Contains("Microsoft.Extensions.Configuration.IConfigurationManager? configuration)").And.Contains("AddOther(this IServiceCollection services, ConfigurationManager configuration)");
+    }
+
+    /// <summary>eShopOnWeb's builder.Configuration.AddConfigurationFile("appsettings.test.json"): its module could not add it, and the host cannot name it.</summary>
+    [Test]
+    public async Task TheServicesOwnConfigurationSource_IsAProblem_WithWhereItGoes()
+    {
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Web/Module.cs", "using FusionModules;\n\nnamespace Web;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"),
+            ("Web/Sources.cs", "namespace Web;\n\npublic static class Sources\n{\n    public static void AddTestFile(this ConfigurationManager configuration) => configuration.AddJsonFile(\"test.json\", true);\n}\n"),
+            ("Web/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Configuration.AddTestFile();\nvar app = builder.Build();\napp.Run();\n"));
+
+        var (held, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Web")]));
+
+        await Assert.That(held).IsFalse();
+        await Assert.That(report.Problems.Single().OneLine).StartsWith("Web/Program.cs(2,1): join program: AddTestFile, ").And.Contains("Do: Call AddTestFile in ").And.Contains("ConfigureAppConfiguration(");
+    }
+
     [Test]
     public async Task ARegistrationNamingTheServicesOwnCode_GoesIntoItsModule_OneWithAProgramsLocalStays()
     {

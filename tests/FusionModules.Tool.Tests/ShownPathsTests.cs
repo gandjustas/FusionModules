@@ -9,6 +9,11 @@ namespace FusionModules.Tool.Tests;
 public class ShownPathsTests
 {
     [Test]
+    public async Task AProblem_IsOneLine_WhateverCodeItQuotes() =>
+        await Assert.That(new Problem("program", "Worker/Program.cs", 27, 1, "builder", "made by Host.CreateDefaultBuilder(args)\r\n    .UseLogger()\n    .ConfigureServices(…)", "Make it\nWebApplication's.").OneLine)
+            .IsEqualTo("Worker/Program.cs(27,1): join program: made by Host.CreateDefaultBuilder(args) .UseLogger() .ConfigureServices(…) Do: Make it WebApplication's.");
+
+    [Test]
     public async Task APrintedPath_IsFromTheCurrentFolder_WhetherTheSolutionsOrTheRepositorys()
     {
         using var temporary = TemporaryDirectory.Create();

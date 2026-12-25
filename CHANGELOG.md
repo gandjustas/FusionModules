@@ -90,6 +90,11 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
   `Task<IHost>`. Neither compiled in the module.
 - convert: a service that stopped at its migrations before, and now starts with its routing written out, composes the
   same. It was a difference.
+- join: a statement of a program that goes into the module takes what the module's builder has: the web environment is cast,
+  and a `ConfigurationManager` parameter of the solution's method becomes `IConfigurationManager`. A service's own
+  method that adds a configuration source is a problem that says where it goes. They were compiler errors.
+- join: where the tests use `WebApplicationFactory<Program>` itself, the advice can be followed: a class of their own.
+  A problem is one line, whatever code it quotes.
 - convert: in a solution with one program its libraries are its own, and what they register moves. It stayed, "shared
   with another program".
 - convert: what each module registers is read the same way in the first run and in the next ones. The next one added

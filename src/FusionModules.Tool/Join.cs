@@ -59,11 +59,12 @@ internal sealed record Problem(string Stage, string? File, int? Line, int? Colum
 {
     /// <summary>
     /// <c>file(line,column): join stage: message Do: instruction</c> — what, where, why, and the one
-    /// thing to do; the place relative to the solution.
+    /// thing to do; the place relative to the solution. One line whatever of the code it quotes: ClassifiedAds'
+    /// builder is a chain of calls over nine.
     /// </summary>
-    public string OneLine => (File is null
+    public string OneLine => string.Join(' ', ((File is null
         ? $"join {Stage}: {Message}"
-        : $"{File}({(Line ?? 1).ToString(CultureInfo.InvariantCulture)},{(Column ?? 1).ToString(CultureInfo.InvariantCulture)}): join {Stage}: {Message}") + $" Do: {Do}";
+        : $"{File}({(Line ?? 1).ToString(CultureInfo.InvariantCulture)},{(Column ?? 1).ToString(CultureInfo.InvariantCulture)}): join {Stage}: {Message}") + $" Do: {Do}").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 }
 
 /// <summary>What join did, or why it did not: the JSON of --report, and what the output says.</summary>
@@ -838,7 +839,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         var directory = given.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(given)! : given;
         var name = given.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(given) : Path.GetFileName(directory.TrimEnd('/', '\\'));
         return SourceCopy.Relative(root, directory) is null
-            ? throw new InventoryInputException($"--host {options.Host} is outside the solution's directory: the host is made beside its modules.")
+            ? throw new InventoryInputException($"--host {options.Host} is outside the solution's directory: the host is made beside its modules, in {Converter.FromHere(root)}.")
             : (Path.Combine(directory, name + ".csproj"), false);
     }
 
