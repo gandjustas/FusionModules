@@ -107,7 +107,13 @@ internal sealed partial class FusionPackages
 
     /// <summary>`dotnet restore` of a project, what it printed; <paramref name="fresh"/>: the sources asked, not NuGet's HTTP cache — by both its properties, the older SDKs' and the newer ones'.</summary>
     public static async Task<string> RestoreAsync(string project, bool fresh, CancellationToken cancellationToken) =>
-        (await ProcessRunner.RunAsync("dotnet", ["restore", project, "-nologo", .. fresh ? (string[])["-p:RestoreNoCache=true", "-p:RestoreNoHttpCache=true"] : []], Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(10), cancellationToken: cancellationToken)).Output;
+        (await ProcessRunner.RunAsync("dotnet", ["restore", project, "-nologo", .. fresh ? Fresh : []], Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(10), cancellationToken: cancellationToken)).Output;
+
+    /// <summary>What makes a restore ask the sources themselves, not NuGet's HTTP cache.</summary>
+    public static readonly string[] Fresh = ["-p:RestoreNoCache=true", "-p:RestoreNoHttpCache=true"];
+
+    /// <summary>Whether a restore failed for one of the packages, which its sources have not, or not yet as NuGet's cache knows them.</summary>
+    public static bool Missing(string output) => NotFound().IsMatch(output);
 
     /// <summary>Every file as it was before the run; one that cannot be written does not keep the others from it, and is said.</summary>
     public void Undo()

@@ -184,14 +184,42 @@ internal static partial class HostBuilder
         return errors;
     }
 
-    /// <summary>The lines of MSBuild's output that report an error: "path(1,2): error CS1002: … [project]".</summary>
     /// <summary>The first three error lines of an output, distinct and in ordinal order: what the same failure says, whichever project's restore wrote it first.</summary>
     public static List<string> FirstErrors(string output) =>
         [.. ErrorLines(output).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(3)];
 
-    public static IEnumerable<string> ErrorLines(string output) =>
-        output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(l => l.Contains(": error ", StringComparison.Ordinal));
+    /// <summary>
+    /// The lines of MSBuild's output that report an error: "path(1,2): error CS1002: … [project]". NuGet writes some
+    /// errors in several lines, each with the code again ("error NU1102: Unable to find package …", then
+    /// "error NU1102:   - Found 78 version(s) in nuget.org …"): the first is the error, and of the rest only what a
+    /// source has is kept, in it. Alone or sorted, they said less than nothing ("Versions from … were not considered").
+    /// </summary>
+    public static IEnumerable<string> ErrorLines(string output)
+    {
+        var errors = new List<string>();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(l => l.Contains(": error ", StringComparison.Ordinal)))
+        {
+            if (NuGetDetail.Match(line) is not { Success: true } detail)
+            {
+                errors.Add(line);
+                continue;
+            }
+
+            // The error it belongs to: the same start, up to the code. Projects restored side by side write theirs in between.
+            var of = errors.FindLastIndex(error => error.StartsWith(detail.Groups["start"].Value, StringComparison.Ordinal));
+            if (of < 0)
+            {
+                errors.Add(line);
+            }
+            else if (detail.Groups["text"].Value is var text && text.StartsWith("Found ", StringComparison.Ordinal) && !errors[of].Contains(text, StringComparison.Ordinal))
+            {
+                var end = detail.Groups["end"].Value;
+                errors[of] = end.Length > 0 && errors[of].EndsWith(end, StringComparison.Ordinal) ? $"{errors[of][..^end.Length]}; {text}{end}" : $"{errors[of]}; {text}";
+            }
+        }
+
+        return errors;
+    }
 
     /// <summary>
     /// The project an error line concerns: the compiler's and MSBuild's name it in brackets at the end
@@ -205,6 +233,10 @@ internal static partial class HostBuilder
 
     [GeneratedRegex(@"\[([^\[\]]+\.(?:csproj|fsproj|vbproj))(?:::[^\]]*)?\]\s*$")]
     private static partial Regex ProjectSuffix { get; }
+
+    /// <summary>A further line of NuGet's error: its start with the code, what it says after the dash, the project in brackets.</summary>
+    [GeneratedRegex(@"^(?<start>.*?: error NU\d+:)\s+- (?<text>.*?)(?<end>\s\[[^\[\]]+\.\w+\])?\s*$")]
+    private static partial Regex NuGetDetail { get; }
 
     [GeneratedRegex(@"^\s*(.+?\.(?:csproj|fsproj|vbproj))\s*:\s*error\s")]
     private static partial Regex LeadingProject { get; }
