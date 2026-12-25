@@ -181,6 +181,11 @@ internal static class ReferenceMeasures
 
     // ---- The use of each reference ----
 
+    /// <summary>Whether the author's code goes through the assemblies of the program: those loaded, those referenced, the files beside it.</summary>
+    private static bool LooksThroughAssemblies(SourceProject project) =>
+        project.Files.Where(f => !f.Value.Generated).Any(f => f.Key.GetRoot().DescendantTokens().Any(token => token.ValueText
+            is "GetAssemblies" or "GetReferencedAssemblies" or "DependencyContext" or "LoadFrom" or "LoadFromAssemblyPath" or "LoadFromAssemblyName" or "*.dll"));
+
     /// <summary>The types the compilation declares in its source, nested ones too.</summary>
     internal static IEnumerable<INamedTypeSymbol> DeclaredTypes(Compilation compilation) =>
         compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type).OfType<INamedTypeSymbol>();
@@ -330,6 +335,35 @@ internal static class ReferenceMeasures
             return seen;
         }
 
+        // What a program finds at run time among the assemblies beside it, and no code names: controllers, which MVC takes from every assembly
+        // referenced, and whatever a program that goes through its assemblies looks for (a modular monolith's IModule: Confab, Inflow).
+        var withEntries = graph.Nodes.Where(n => n.Entry is not null).Select(n => n.Project).ToHashSet(StringComparer.Ordinal);
+        var scanning = projects.Measured.Where(p => LooksThroughAssemblies(p)).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var outputs = graph.Mains.Keys.Where(measured.Contains).ToDictionary(p => p, p => Closure([p]), StringComparer.Ordinal);
+
+        // The reference alone puts the project in the output of a program, and there it is found: without it the program loses what it does.
+        bool Loaded(string from, string to) =>
+            outputs.Any(output => output.Value.Contains(from) && output.Value.Contains(to) && Lost(output.Key, output.Value, from, to) is { Count: > 0 } lost
+                && (output.Value.Overlaps(scanning) || lost.Overlaps(withEntries)));
+
+        HashSet<string> Lost(string program, HashSet<string> output, string from, string to)
+        {
+            var left = new HashSet<string>(StringComparer.Ordinal);
+            var stack = new Stack<string>([program]);
+            while (stack.TryPop(out var current))
+            {
+                if (left.Add(current))
+                {
+                    foreach (var next in projects.References.GetValueOrDefault(current, []).Where(next => current != from || next != to))
+                    {
+                        stack.Push(next);
+                    }
+                }
+            }
+
+            return left.Contains(to) ? new HashSet<string>(StringComparer.Ordinal) : output.Except(left, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        }
+
         var none = new HashSet<string>(StringComparer.Ordinal);
         var rows = new List<ReferenceUse>();
         foreach (var from in projects.Measured)
@@ -363,7 +397,7 @@ internal static class ReferenceMeasures
                         var others = Closure(projects.References[from.Name].Where(r => r != to));
                         var through = Closure([to]);
                         var needed = (usedProjects.TryGetValue(from.Name, out var named) ? named : none).Any(c => c != to && measured.Contains(c) && through.Contains(c) && !others.Contains(c));
-                        status = needed ? "transitive" : "unused";
+                        status = needed ? "transitive" : Loaded(from.Name, to) ? "loaded" : "unused";
                     }
                 }
 
@@ -419,6 +453,7 @@ internal static class ReferenceMeasures
                 Unused = rows.Count(r => r.Status == "unused"),
                 TransitiveOnly = rows.Count(r => r.Status == "transitive"),
                 ByDesign = rows.Count(r => r.Status == "module"),
+                Loaded = rows.Count(r => r.Status == "loaded"),
                 NoVisibleTypes = rows.Count(r => r.Status != "module" && r.Share is null),
             },
             References = rows,

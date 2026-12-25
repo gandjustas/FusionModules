@@ -489,6 +489,9 @@ internal sealed class UsageTotals
     /// <summary>A program's reference to a module it composes: it never names the module's types, and the reference copies the assembly.</summary>
     public int ByDesign { get; set; }
 
+    /// <summary>Those that put a project beside a program which finds it at run time, and name no type of it.</summary>
+    public int Loaded { get; set; }
+
     /// <summary>References to a project that shows no type: no share.</summary>
     public int NoVisibleTypes { get; set; }
 }
@@ -510,7 +513,7 @@ internal sealed class ReferenceUse
 
     public bool InternalsVisible { get; set; }
 
-    /// <summary>used | transitive | unused | module</summary>
+    /// <summary>used | transitive | loaded | unused | module. Loaded: no type is named, and the reference alone puts the project beside a program that finds it at run time — by its controllers, or by going through its assemblies.</summary>
     public string Status { get; set; } = "used";
 
     /// <summary>The types named, when there are three or fewer: what a thin reference is there for. Absent otherwise.</summary>

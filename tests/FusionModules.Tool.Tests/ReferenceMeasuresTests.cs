@@ -36,6 +36,26 @@ public class ReferenceMeasuresTests
 
     // ---- The radius of a change ----
 
+    /// <summary>
+    /// A modular monolith that finds its modules among the loaded assemblies names no type of theirs: the report said to remove the
+    /// bootstrapper's references, which are what puts the modules beside it (Confab: 7 of them, Inflow: 5).
+    /// </summary>
+    [Test]
+    [Arguments("foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) { }", "public class Rules { }", "loaded")]
+    [Arguments("", "public class Orders : Microsoft.AspNetCore.Mvc.ControllerBase { public string Index() => \"\"; }", "loaded")]
+    [Arguments("", "public class Rules { }", "unused")]
+    public async Task AReferenceThatNamesNoType_AndPutsAModuleBesideAProgramThatFindsIt_IsNotUnused(string program, string module, string status)
+    {
+        var report = Usage(0.1,
+            Code.Library("Sales.Core", [], ("Core.cs", "namespace Sales.Core; public class Core { }")),
+            Code.Library("Sales", ["Sales.Core"], ("Sales.cs", $"namespace Sales; {module} public class Uses {{ public object Core() => new Sales.Core.Core(); }}")),
+            Code.Program("Host", ["Sales", "Sales.Core"], ("Program.cs", $"{program} return;")));
+
+        await Assert.That(report.References.Single(r => r.From == "Host" && r.To == "Sales").Status).IsEqualTo(status);
+        // Beside the program without this reference too: through Sales.
+        await Assert.That(report.References.Single(r => r.From == "Host" && r.To == "Sales.Core").Status).IsEqualTo("unused");
+    }
+
     [Test]
     public async Task ChainOfProjects_EachProjectIsReachedByThoseAbove_AtTheirDistance()
     {
