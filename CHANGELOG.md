@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.23.0 — 2026-12-25
+
 What a user meets when something goes wrong, and how long the analysis takes.
 
 ### Added
