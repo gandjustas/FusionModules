@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using FusionModules.Tool.Probe;
 
 namespace FusionModules.Tool;
@@ -11,7 +12,7 @@ internal sealed record ProcessResult(int ExitCode, string StandardOutput, string
     public string Output => StandardOutput + StandardError;
 }
 
-internal static class ProcessRunner
+internal static partial class ProcessRunner
 {
     /// <summary>
     /// What `dotnet run` / `dotnet test` put in the environment of the process they start, and what
@@ -274,10 +275,55 @@ internal static class ProcessRunner
                || Secrets.IsSecretName(name);
     }
 
-    /// <summary>The last lines of a process's output, for an error message.</summary>
+    /// <summary>The last lines of a process's output, for an error message; of dotnet's refusal for want of an SDK, what it is about.</summary>
     public static string Tail(string text, int lines = 15)
     {
+        if (MissingSdk(text) is { } missing)
+        {
+            return missing;
+        }
+
         var all = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return string.Join("\n", all.Skip(Math.Max(0, all.Length - lines)));
     }
+
+    /// <summary>
+    /// Says once, and first, that the solution's global.json asks for an SDK this machine has not: every dotnet call in its directory
+    /// fails for that reason, one for each project, and what is left of the solution then reads as something else ("the projects are all tests").
+    /// </summary>
+    public static async Task RequireSdkAsync(string input, CancellationToken cancellationToken)
+    {
+        var directory = Directory.Exists(input) ? input : Path.GetDirectoryName(Path.GetFullPath(input))!;
+        if (!Directory.Exists(directory))
+        {
+            return;
+        }
+
+        var version = await RunAsync("dotnet", ["--version"], directory, TimeSpan.FromMinutes(1), cancellationToken: cancellationToken);
+        if (!version.Succeeded && MissingSdk(version.Output) is { } missing)
+        {
+            // No build of this run, and MSBuildLocator would print dotnet's refusal once more.
+            dotnetRan = false;
+            throw new InventoryInputException(missing);
+        }
+    }
+
+    /// <summary>The SDK a global.json asks for and this machine has not, and those it has: dotnet says it in a dozen lines, in the user's language. Null for any other output.</summary>
+    internal static string? MissingSdk(string text)
+    {
+        if (!text.Contains("aka.ms/dotnet/sdk-not-found", StringComparison.Ordinal) || AskedSdk.Match(text) is not { Success: true } asked)
+        {
+            return null;
+        }
+
+        var installed = InstalledSdk.Matches(text).Select(match => match.Groups["version"].Value).Distinct(StringComparer.Ordinal).ToList();
+        return $"{asked.Groups["file"].Value} asks for the .NET SDK {asked.Groups["version"].Value}, which is not installed here " +
+            $"({(installed.Count == 0 ? "no SDK is" : "installed: " + string.Join(", ", installed))}). Install it, or let that file take another: its version, or its rollForward.";
+    }
+
+    [GeneratedRegex(@"\[(?<version>\d+\.\d+\.\d+[^\]\s]*)\][^\[]*\[(?<file>[^\]]*global\.json)\]")]
+    private static partial Regex AskedSdk { get; }
+
+    [GeneratedRegex(@"^\s*(?<version>\d+\.\d+\.\d+\S*) \[[^\]]+\]\s*$", RegexOptions.Multiline)]
+    private static partial Regex InstalledSdk { get; }
 }

@@ -336,4 +336,44 @@ public class CodeGraphTests
         // A nested type is named by its container's namespace and its own name.
         await Assert.That(CodeFacts.HasMetadataName(Type("A.B.C+Inner"), "A.B.Inner")).IsTrue();
     }
+
+    /// <summary>Of 41 open solutions, those on these frameworks read as nearly empty without an inventory: ardalis' template had 12 types of 71 reached.</summary>
+    [Test]
+    public async Task TheHandlersOfFastEndpoints_Quartz_CapAndWolverine_AreEntries()
+    {
+        var analysis = Code.Of(("App.cs", """
+            namespace FastEndpoints { public abstract class BaseEndpoint { } public abstract class Endpoint<T> : BaseEndpoint { public virtual void Configure() { } public virtual Task HandleAsync(T request) => Task.CompletedTask; public virtual Task ExecuteAsync(T request) => Task.CompletedTask; } }
+            namespace Quartz { public interface IJob { Task Execute(object context); } }
+            namespace DotNetCore.CAP { public sealed class CapSubscribeAttribute(string name) : Attribute { public string Name => name; } }
+            namespace Wolverine.Http { public abstract class WolverineHttpMethodAttribute : Attribute; public sealed class WolverineGetAttribute(string route) : WolverineHttpMethodAttribute { public string Route => route; } }
+            namespace App
+            {
+                public class Get : FastEndpoints.Endpoint<int> { public override void Configure() { } public override Task HandleAsync(int request) => Task.CompletedTask; public Task Other() => Task.CompletedTask; }
+                public class Nightly : Quartz.IJob { public Task Execute(object context) => Task.CompletedTask; }
+                public class Subscriber { [DotNetCore.CAP.CapSubscribe("paid")] public void On(string id) { } }
+                public static class Orders { [Wolverine.Http.WolverineGet("/orders")] public static string List() => ""; }
+                public class PlainHandler { public void Handle(string message) { } }
+            }
+            """));
+
+        var entries = analysis.Graph.Nodes.Where(node => node.Entry is not null && node.Name.StartsWith("App.", StringComparison.Ordinal)).Select(node => $"{node.Entry} {node.Name}").Order(StringComparer.Ordinal);
+
+        // PlainHandler is Wolverine's only where Wolverine is referenced.
+        await Assert.That(string.Join('\n', entries)).IsEqualTo("endpoint App.Get.HandleAsync\nendpoint App.Orders.List\nevent App.Subscriber.On\nhosted App.Nightly.Execute");
+    }
+
+    [Test]
+    public async Task WhereNoEntryReachesMostOfTheCode_ThatIsTheFirstThingSaid()
+    {
+        // With the Program of the top-level statements, which no entry leads to either.
+        var unseen = string.Concat(Enumerable.Range(0, 25).Select(i => $"public class Rule{i} {{ public int Value => {i}; }}\n"));
+        var document = Code.Evaluation([Code.Program("App", [], ("Program.cs", "return;"), ("App.cs", $"namespace App;\npublic class Home : Microsoft.AspNetCore.Mvc.ControllerBase {{ public string Index() => \"\"; }}\n{unseen}"))]);
+        document.Inventory.Source = "none";
+
+        var summary = EvaluateSummary.Of(document);
+
+        await Assert.That(summary.Findings[0].Kind).IsEqualTo("entries-unknown");
+        await Assert.That(summary.Findings[0].Text).StartsWith("26 types of 27 are reached by no entry the source shows");
+        await Assert.That(summary.FirstStep!.Command!).DoesNotContain("--no-inventory");
+    }
 }

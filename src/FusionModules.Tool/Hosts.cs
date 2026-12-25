@@ -100,9 +100,40 @@ internal static partial class HostBuilder
 
     public static async Task<ProcessResult> RestoreAsync(string target, Workspace workspace, CancellationToken cancellationToken)
     {
-        var arguments = RestoreArguments(target, workspace);
-        return await ProcessRunner.RunAsync("dotnet", arguments, Path.GetDirectoryName(target)!, TimeSpan.FromMinutes(15), cancellationToken: cancellationToken);
+        var result = await RestoreOnceAsync(target);
+        if (result.Succeeded || result.TimedOut || Path.GetExtension(target).ToLowerInvariant() is not (".sln" or ".slnx"))
+        {
+            return result;
+        }
+
+        // A project of no .NET language — Visual Studio's docker-compose.dcproj — can stop NuGet for the whole solution
+        // ("Invalid restore input"): the others are restored through a filter of the solution, in the work directory.
+        var projects = await SolutionReader.ProjectsAsync(target, cancellationToken);
+        var readable = projects.Where(project => Path.GetExtension(project).ToLowerInvariant() is ".csproj" or ".fsproj" or ".vbproj").ToList();
+        if (readable.Count == 0 || !await HasOthersAsync(target, readable.Count, cancellationToken))
+        {
+            return result;
+        }
+
+        var filter = Path.Combine(workspace.Directory, Path.GetFileNameWithoutExtension(target) + ".restore.slnf");
+        var directory = Path.GetDirectoryName(target)!;
+        await File.WriteAllTextAsync(filter, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            solution = new { path = Path.GetRelativePath(workspace.Directory, target), projects = readable.Select(project => Path.GetRelativePath(directory, project)) },
+        }), cancellationToken);
+        var filtered = await RestoreOnceAsync(filter);
+        return filtered.Succeeded ? filtered : result;
+
+        Task<ProcessResult> RestoreOnceAsync(string what) =>
+            ProcessRunner.RunAsync("dotnet", RestoreArguments(what, workspace), Path.GetDirectoryName(target)!, TimeSpan.FromMinutes(15), cancellationToken: cancellationToken);
     }
+
+    /// <summary>Whether the solution lists more than the projects of the .NET languages.</summary>
+    private static async Task<bool> HasOthersAsync(string solution, int known, CancellationToken cancellationToken) =>
+        AnyProjectFile.Count(await File.ReadAllTextAsync(solution, cancellationToken)) > known;
+
+    [GeneratedRegex(@"\.\w*proj\b", RegexOptions.IgnoreCase)]
+    private static partial Regex AnyProjectFile { get; }
 
     /// <summary>
     /// Builds the given projects in one MSBuild invocation through a generated traversal project, so
@@ -199,6 +230,22 @@ internal static partial class HostBuilder
         var errors = new List<string>();
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(l => l.Contains(": error ", StringComparison.Ordinal)))
         {
+            if (TaskDetail.Match(line) is { Success: true } task)
+            {
+                // What a task threw goes into the error that says it failed; its stack is not said.
+                var failed = errors.FindLastIndex(error => error.StartsWith(task.Groups["start"].Value, StringComparison.Ordinal));
+                if (failed < 0)
+                {
+                    errors.Add(line);
+                }
+                else if (task.Groups["threw"].Success)
+                {
+                    Append(failed, task.Groups["threw"].Value, task.Groups["end"].Value);
+                }
+
+                continue;
+            }
+
             if (NuGetDetail.Match(line) is not { Success: true } detail)
             {
                 errors.Add(line);
@@ -211,14 +258,22 @@ internal static partial class HostBuilder
             {
                 errors.Add(line);
             }
-            else if (detail.Groups["text"].Value is var text && text.StartsWith("Found ", StringComparison.Ordinal) && !errors[of].Contains(text, StringComparison.Ordinal))
+            else if (detail.Groups["text"].Value is var text && text.StartsWith("Found ", StringComparison.Ordinal))
             {
-                var end = detail.Groups["end"].Value;
-                errors[of] = end.Length > 0 && errors[of].EndsWith(end, StringComparison.Ordinal) ? $"{errors[of][..^end.Length]}; {text}{end}" : $"{errors[of]}; {text}";
+                Append(of, text, detail.Groups["end"].Value);
             }
         }
 
         return errors;
+
+        // Before the project in brackets, once.
+        void Append(int of, string text, string end)
+        {
+            if (!errors[of].Contains(text, StringComparison.Ordinal))
+            {
+                errors[of] = end.Length > 0 && errors[of].EndsWith(end, StringComparison.Ordinal) ? $"{errors[of][..^end.Length]}; {text}{end}" : $"{errors[of]}; {text}";
+            }
+        }
     }
 
     /// <summary>
@@ -237,6 +292,10 @@ internal static partial class HostBuilder
     /// <summary>A further line of NuGet's error: its start with the code, what it says after the dash, the project in brackets.</summary>
     [GeneratedRegex(@"^(?<start>.*?: error NU\d+:)\s+- (?<text>.*?)(?<end>\s\[[^\[\]]+\.\w+\])?\s*$")]
     private static partial Regex NuGetDetail { get; }
+
+    /// <summary>A further line of a task's failure (MSB4018): the exception with its message, or a line of its stack, which MSBuild indents.</summary>
+    [GeneratedRegex(@"^(?<start>.*?: error MSB4018:)(?: (?<threw>[\w.+`]+Exception: .*?)|\s{2,}\S.*?)(?<end>\s\[[^\[\]]+\.\w+\])?\s*$")]
+    private static partial Regex TaskDetail { get; }
 
     [GeneratedRegex(@"^\s*(.+?\.(?:csproj|fsproj|vbproj))\s*:\s*error\s")]
     private static partial Regex LeadingProject { get; }

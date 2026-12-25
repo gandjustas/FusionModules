@@ -57,6 +57,20 @@ internal static partial class Names
     /// <returns>The names that were shared.</returns>
     public static List<string> TellApart(IReadOnlyList<ProjectInfo> projects)
     {
+        var apart = Apart(projects);
+        List<string> shared = [.. apart.Keys.Select(project => project.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal)];
+        foreach (var (project, name) in apart)
+        {
+            project.Name = name;
+        }
+
+        return shared;
+    }
+
+    /// <summary>The names <see cref="TellApart"/> gives, of the projects that share theirs.</summary>
+    public static Dictionary<ProjectInfo, string> Apart(IReadOnlyList<ProjectInfo> projects)
+    {
+        var apart = new Dictionary<ProjectInfo, string>();
         var shared = projects.GroupBy(project => project.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).ToList();
         var taken = projects.Select(project => project.Name).Except(shared.Select(group => group.Key), StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var group in shared)
@@ -70,7 +84,7 @@ internal static partial class Names
                 {
                     foreach (var (member, name) in members.Zip(names))
                     {
-                        member.Project.Name = name;
+                        apart[member.Project] = name;
                         taken.Add(name);
                     }
 
@@ -79,7 +93,7 @@ internal static partial class Names
             }
         }
 
-        return [.. shared.Select(group => group.Key).Order(StringComparer.Ordinal)];
+        return apart;
 
         // Without the project's own directory, which has its name.
         static List<string> DirectoriesOf(ProjectInfo project)

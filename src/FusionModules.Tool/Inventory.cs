@@ -44,6 +44,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         phase.Restart();
         input = InputResolver.Resolve(options.Path);
         var target = input.Solution ?? input.Project!;
+        await ProcessRunner.RequireSdkAsync(target, cancellationToken);
         workspace = new Workspace(options.WorkDirectory is null ? Workspace.DefaultFor(target) : Path.GetFullPath(options.WorkDirectory), options.Configuration);
 
         document.Tool = $"FusionModules.Tool {Program.Version}";
@@ -485,7 +486,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         var profile = options.LaunchProfile is null ? profiles.FirstOrDefault() : profiles.FirstOrDefault(p => p.Name == options.LaunchProfile);
         return new DeploymentService
         {
-            Name = project.Name,
+            Name = Names.Apart(document.Projects).GetValueOrDefault(project) ?? project.Name,
             Kind = "project",
             Type = project.Kind,
             Project = project.Path,

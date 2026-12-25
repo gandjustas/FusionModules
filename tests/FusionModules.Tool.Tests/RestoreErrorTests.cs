@@ -36,6 +36,44 @@ public class RestoreErrorTests
     }
 
     [Test]
+    public async Task ATaskThatThrew_IsOneError_WithItsException_AndNoStack()
+    {
+        const string Task = """
+            C:\n\GitVersioning.targets(17,5): error MSB4018: The "GetBuildVersion" task failed unexpectedly. [C:\n\P.proj]
+            C:\n\GitVersioning.targets(17,5): error MSB4018: GitVersioning.GitException: Shallow clone lacks the objects required. [C:\n\P.proj]
+            C:\n\GitVersioning.targets(17,5): error MSB4018:  ---> GitVersioning.GitException: A commit could not be found. [C:\n\P.proj]
+            C:\n\GitVersioning.targets(17,5): error MSB4018:    at GitVersioning.GitRepository.GetCommit(GitObjectId sha) [C:\n\P.proj]
+            C:\n\GitVersioning.targets(17,5): error MSB4018:    --- End of inner exception stack trace --- [C:\n\P.proj]
+            """;
+
+        await Assert.That(string.Join('\n', HostBuilder.FirstErrors(Task))).IsEqualTo(
+            """C:\n\GitVersioning.targets(17,5): error MSB4018: The "GetBuildVersion" task failed unexpectedly.; GitVersioning.GitException: Shallow clone lacks the objects required. [C:\n\P.proj]""");
+    }
+
+    [Test]
+    public async Task AnSdkThatIsNotInstalled_IsNamed_WithTheFileThatAsksForIt()
+    {
+        const string Refusal = """
+            A compatible .NET SDK was not found.
+
+            Requested SDK version: 8.0.413
+            global.json file: C:\s\global.json
+
+            Installed SDKs:
+            10.0.405 [C:\Program Files\dotnet\sdk]
+            11.0.101 [C:\Program Files\dotnet\sdk]
+
+            Install the [8.0.413] .NET SDK or update [C:\s\global.json] to match an installed SDK.
+
+            Learn about SDK resolution:
+            https://aka.ms/dotnet/sdk-not-found
+            """;
+
+        await Assert.That(ProcessRunner.Tail(Refusal, 5)).IsEqualTo(
+            @"C:\s\global.json asks for the .NET SDK 8.0.413, which is not installed here (installed: 10.0.405, 11.0.101). Install it, or let that file take another: its version, or its rollForward.");
+    }
+
+    [Test]
     public async Task ALineWithoutItsError_AndACompilersError_AreKept()
     {
         await Assert.That(HostBuilder.ErrorLines("A.csproj : error NU1102:   - Found 1 version(s) in x")).Count().IsEqualTo(1);

@@ -60,4 +60,17 @@ public class SharedNamesTests
         (exitCode, output, error) = await TestSupport.RunToolAsync(fixture.Root, "modularize", "Shop.slnx", "--no-inventory");
         await Assert.That(exitCode).IsEqualTo(0).Because(output + error);
     }
+
+    [Test]
+    public async Task HostsOfOneName_AreServicesOfNamesOfTheirOwn()
+    {
+        using var fixture = new Fixture(
+            ("src/Orders/Worker/Worker.csproj", Fixture.Project("Microsoft.NET.Sdk.Web")), ("src/Orders/Worker/Program.cs", "WebApplication.CreateBuilder(args).Build().Run();"),
+            ("src/Stock/Worker/Worker.csproj", Fixture.Project("Microsoft.NET.Sdk.Web")), ("src/Stock/Worker/Program.cs", "WebApplication.CreateBuilder(args).Build().Run();"),
+            ("Shop.slnx", "<Solution><Project Path=\"src/Orders/Worker/Worker.csproj\" /><Project Path=\"src/Stock/Worker/Worker.csproj\" /></Solution>"));
+
+        var document = await new Inventory(new InventoryOptions { Path = fixture["Shop.slnx"], Static = true, Quiet = true }, _ => { }).RunAsync();
+
+        await Assert.That(string.Join(' ', document.Hosts.Select(host => host.Service).Order(StringComparer.Ordinal))).IsEqualTo("Orders.Worker Stock.Worker");
+    }
 }
