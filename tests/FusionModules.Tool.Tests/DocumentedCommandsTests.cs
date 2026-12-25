@@ -14,7 +14,7 @@ public partial class DocumentedCommandsTests
     [Test]
     public async Task EveryCommandInTheDocumentation_IsTaken_WithItsOptions()
     {
-        var root = Root();
+        var root = Fixture.RepositoryRoot;
         var files = new[] { "README.md" }.Select(file => Path.Combine(root, file))
             .Concat(new[] { "docs", "skill", "samples", "src" }.Select(folder => Path.Combine(root, folder)).Where(Directory.Exists).SelectMany(folder => Directory.EnumerateFiles(folder, "*.md", SearchOption.AllDirectories)))
             .Select(file => (Path: file, Name: Path.GetRelativePath(root, file).Replace('\\', '/')))
@@ -52,19 +52,6 @@ public partial class DocumentedCommandsTests
 
         await Assert.That(string.Join("\n", wrong.Distinct(StringComparer.Ordinal))).IsEmpty();
         await Assert.That(count).IsGreaterThan(50);
-    }
-
-    private static string Root()
-    {
-        for (var directory = AppContext.BaseDirectory; directory is not null; directory = Path.GetDirectoryName(directory))
-        {
-            if (File.Exists(Path.Combine(directory, "FusionModules.slnx")))
-            {
-                return directory;
-            }
-        }
-
-        throw new InvalidOperationException("the repository's root was not found above the tests");
     }
 
     [GeneratedRegex(@"[ \t]*[\\`]\r?\n[ \t]*")]

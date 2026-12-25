@@ -15,8 +15,8 @@ internal static class SourceScans
     /// </summary>
     public static List<TestHost> TestHosts(Analysis analysis)
     {
-        var solution = analysis.Sources.Select(s => s.AssemblyName).ToHashSet(StringComparer.Ordinal);
-        var programs = analysis.Sources.Where(s => analysis.Graph.Mains.ContainsKey(s.Name)).Select(s => s.AssemblyName).ToHashSet(StringComparer.Ordinal);
+        var solution = analysis.Sources.Select(s => s.Compilation.AssemblyName ?? s.AssemblyName).ToHashSet(StringComparer.Ordinal);
+        var programs = analysis.Sources.Where(s => analysis.Graph.Mains.ContainsKey(s.Name)).Select(s => s.Compilation.AssemblyName ?? s.AssemblyName).ToHashSet(StringComparer.Ordinal);
         var hosts = new List<TestHost>();
         foreach (var test in analysis.TestSources)
         {
@@ -102,7 +102,7 @@ internal static class SourceScans
     /// <summary>For each test project, the graph ids of the solution's types its code names (fitnet: nine test projects were listed for one that names the moved types).</summary>
     public static Dictionary<string, HashSet<string>> NamedByTests(Analysis analysis)
     {
-        var solution = analysis.Sources.Select(s => s.AssemblyName).ToHashSet(StringComparer.Ordinal);
+        var solution = analysis.Sources.Select(s => s.Compilation.AssemblyName ?? s.AssemblyName).ToHashSet(StringComparer.Ordinal);
         var named = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var test in analysis.TestSources)
         {

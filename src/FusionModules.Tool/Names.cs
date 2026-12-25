@@ -49,6 +49,50 @@ internal static partial class Names
             return "{" + (match.Groups["catchAll"].Length > 0 ? "*" : "") + string.Join(",", constraints) + (optional ? "?" : "") + "}";
         }).ToLowerInvariant();
 
+    /// <summary>
+    /// Gives projects that share a name one each: the directories they are in, as many as tell them apart —
+    /// <c>src/Services/Account/Command/Application</c> and seven more are Account.Command.Application, … The analysis
+    /// knows a project by its name, and read eight services' Application as one (EventualShop: 9 projects of 78).
+    /// </summary>
+    /// <returns>The names that were shared.</returns>
+    public static List<string> TellApart(IReadOnlyList<ProjectInfo> projects)
+    {
+        var shared = projects.GroupBy(project => project.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).ToList();
+        var taken = projects.Select(project => project.Name).Except(shared.Select(group => group.Key), StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in shared)
+        {
+            var members = group.Select(project => (Project: project, Directories: DirectoriesOf(project))).ToList();
+            var most = members.Max(member => member.Directories.Count);
+            for (var depth = 1; depth <= most; depth++)
+            {
+                var names = members.Select(member => string.Join('.', member.Directories.TakeLast(depth).Append(group.Key))).ToList();
+                if (depth == most || (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == names.Count && !names.Exists(taken.Contains)))
+                {
+                    foreach (var (member, name) in members.Zip(names))
+                    {
+                        member.Project.Name = name;
+                        taken.Add(name);
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return [.. shared.Select(group => group.Key).Order(StringComparer.Ordinal)];
+
+        // Without the project's own directory, which has its name.
+        static List<string> DirectoriesOf(ProjectInfo project)
+        {
+            var parts = project.Path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries).SkipLast(1).Where(part => part is not ("." or "..")).ToList();
+            return parts.Count > 0 && string.Equals(parts[^1], project.Name, StringComparison.OrdinalIgnoreCase) ? parts[..^1] : parts;
+        }
+    }
+
+    /// <summary>A host's project by the name the analysis knows it by.</summary>
+    public static string ProjectOf(InventoryDocument inventory, string path) =>
+        inventory.Projects.Find(project => string.Equals(project.Path, path, StringComparison.OrdinalIgnoreCase))?.Name ?? Path.GetFileNameWithoutExtension(path);
+
     /// <summary>The hosts a command names, by service or project name; all of them when none is named.</summary>
     public static List<HostInfo> Hosts(InventoryDocument inventory, IReadOnlyCollection<string> names, string document = "the inventory") =>
         names.Count == 0

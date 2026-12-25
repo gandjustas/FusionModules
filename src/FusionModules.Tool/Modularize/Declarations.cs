@@ -19,7 +19,7 @@ internal sealed class Declarations
 
     private Declarations(Analysis analysis)
     {
-        solutionAssemblies = analysis.Sources.Select(s => s.AssemblyName).ToHashSet(StringComparer.Ordinal);
+        solutionAssemblies = analysis.Sources.Select(s => s.Compilation.AssemblyName ?? s.AssemblyName).ToHashSet(StringComparer.Ordinal);
         sources = analysis.Sources;
         foreach (var project in analysis.Sources)
         {

@@ -46,7 +46,7 @@ internal static class ReferenceMeasures
                 // A reference the compilation does not see (an analyzer, ReferenceOutputAssembly=false) is no dependency the code can name: it is no edge.
                 References = all.ToDictionary(
                     s => s.Name,
-                    s => s.References.Where(r => byName.TryGetValue(r, out var to) && s.Compilation.ReferencedAssemblyNames.Any(a => string.Equals(a.Name, to.AssemblyName, StringComparison.Ordinal))).Order(StringComparer.Ordinal).ToList(),
+                    s => s.References.Where(r => byName.TryGetValue(r, out var to) && s.Compilation.ReferencedAssemblyNames.Any(a => string.Equals(a.Name, to.Compilation.AssemblyName, StringComparison.Ordinal))).Order(StringComparer.Ordinal).ToList(),
                     StringComparer.Ordinal),
             };
         }

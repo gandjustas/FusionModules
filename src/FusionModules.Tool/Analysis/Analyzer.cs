@@ -154,6 +154,12 @@ internal static class Analyzer
             project.ProjectReferencePaths = [.. project.ProjectReferences.Select(r => Path.GetFullPath(Path.Combine(root, r)))];
         }
 
+        if (Names.TellApart(inventory.Projects) is { Count: > 0 } shared)
+        {
+            var example = inventory.Projects.First(project => project.Name.EndsWith("." + shared[0], StringComparison.OrdinalIgnoreCase)).Name;
+            notes.Add($"{(shared.Count == 1 ? "One name is" : $"{shared.Count} names are")} of several projects each ({string.Join(", ", shared.Take(5))}{(shared.Count > 5 ? ", …" : "")}): such a project is named with its directories, {example}.");
+        }
+
         // An inventory read from a file does not say which libraries are packable: ask MSBuild for the ones that could be the surface.
         foreach (var project in Unreferenced(inventory).Where(p => p.IsPackable is null))
         {
@@ -288,7 +294,7 @@ internal static class Analyzer
 
         var runtime = RuntimeFacts.From(inventory);
         var unmatched = Entries.Apply(graph, runtime);
-        var programs = hosts.Where(h => h.State == "program").Select(h => Path.GetFileNameWithoutExtension(h.Project)).ToHashSet(StringComparer.Ordinal);
+        var programs = hosts.Where(h => h.State == "program").Select(h => Names.ProjectOf(inventory, h.Project)).ToHashSet(StringComparer.Ordinal);
         var (mains, mainsAlways) = Entries.EnterAtMain(graph, programs, ProjectsOfKind(inventory, "console", "client"));
         var publicApi = Entries.EnterAtPublicApi(graph, surface ?? new HashSet<string>(StringComparer.Ordinal));
         foreach (var node in graph.Nodes.Where(n => n.Entry is not null))
