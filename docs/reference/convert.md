@@ -71,6 +71,9 @@ all.
    A host that stopped early — its program opens a database after `Build()` — is compared as far as it
    was read: the endpoints it did not reach before are named in a note, and the verdict names the checks
    "compared in part".
+   A service that composes something else is converted again with less moved, and compared again. First
+   the statements that register what differs stay in its `Program.cs`; if that is not enough, all of them
+   do. A note names the service and the difference. The other services are converted as they were.
 7. **Writes,** only when all of the above held: the converted code, convert's own edits, and the
    MODULE-JOIN markers. All the files or none: when one cannot be written, or was changed while
    convert worked, those written already are put back, the file is named, and the exit code is 2.
@@ -81,7 +84,7 @@ all.
 |---|---|---|
 | 0 | Converted. Nothing is left to do before [join](join.md). | Everything |
 | 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. Or `dotnet build` stops at what an analyzer says of the result: see [Limits](#limits). | Everything |
-| 2 | Not converted: none of the services can be a module, a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
+| 2 | Not converted: none of the services can be a module, a host did not build before, the conversion does not compile, a host composes something else after it whatever stays in its program, or `--verify-command` failed. | Nothing |
 | 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
 
 Codes 3 (an error of the tool's own) and 130 (Ctrl+C) are [every command's](../compatibility.md#exit-codes); nothing is written with either.
