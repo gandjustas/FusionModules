@@ -368,6 +368,7 @@ public class ConvertEndToEndTests
     /// booking-modular-monolith: UseFlights maps and seeds, UseIdentity adds middleware and seeds, by one method of the building blocks. The first
     /// run took the mapping, the second moved the seeding, wrote the shared method for an IHost, and failed: Identity, unchanged, called what was.
     /// The one program of the solution: its libraries are its own (VerticalSliceArchitecture's stayed "shared with another program").
+    /// The seeding fails, as theirs without a database: the program maps after convert what it did not reach before, and that is no difference.
     /// </summary>
     [Test]
     public async Task Convert_MovesInOneRun_WhatAMappingTakenOutMadeStartupWork_AndTheOtherCallersOfItsMethodStillFindIt()
@@ -390,7 +391,7 @@ public class ConvertEndToEndTests
                 """)),
             ("Alpha/Program.cs", "using Flights;\nusing Identity;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddSignalR();\nvar app = builder.Build();\napp.UseFlights();\napp.UseIdentity();\napp.Run();\n"),
             ("Blocks/Blocks.csproj", Library()),
-            ("Blocks/Seeding.cs", Usings + "namespace Blocks;\n\npublic static class Seeding\n{\n    public static IApplicationBuilder UseSeeding<T>(this IApplicationBuilder app)\n    {\n        using var scope = app.ApplicationServices.CreateScope();\n        return app;\n    }\n}\n"),
+            ("Blocks/Seeding.cs", Usings + "namespace Blocks;\n\npublic static class Seeding\n{\n    public static IApplicationBuilder UseSeeding<T>(this IApplicationBuilder app)\n    {\n        using var scope = app.ApplicationServices.CreateScope();\n        scope.ServiceProvider.GetRequiredService<System.Version>();\n        return app;\n    }\n}\n"),
             ("Flights/Flights.csproj", Library("Blocks")),
             ("Flights/Use.cs", Usings + "using Blocks;\n\nnamespace Flights;\n\npublic static class Use\n{\n    public static WebApplication UseFlights(this WebApplication app)\n    {\n        app.UseSeeding<string>();\n        app.MapHub<Board>(\"/flights\");\n\n        return app;\n    }\n}\n\npublic class Board : Microsoft.AspNetCore.SignalR.Hub;\n"),
             ("Identity/Identity.csproj", Library("Blocks")),

@@ -123,6 +123,9 @@ internal static partial class Comparison
     /// service did, and has every registration and DbContext one of them had — once, the programs'
     /// shared ones included, so those are compared as sets.
     /// </summary>
+    /// <summary>The one difference of a host whose first probe ran out of time before the program had built anything.</summary>
+    internal const string NothingRead = "nothing of it was read before: it was still at its first statements when the time ran out, and there is nothing to compare with; --timeout <seconds> gives it longer";
+
     /// <summary>After an added line of a merge that a service had too: the host has it more often than any service did.</summary>
     internal const string MoreOften = " — more often than any service composed it";
 
@@ -158,6 +161,13 @@ internal static partial class Comparison
         // showed is a change (0.19's trial: two solutions of seven refused, one of them by its time alone).
         var stopped = before.Where(source => source.Runtime!.EndpointsReadFrom is { } from && !from.StartsWith("pipeline", StringComparison.Ordinal)).ToList();
         var late = !merged && before[0].Runtime!.Status == "timeout" && after.Runtime.Status != "timeout";
+        if (late && before[0].Runtime is { EnvironmentName: null, Services: null or { Count: 0 } } && after.Runtime.EnvironmentName is not null)
+        {
+            // Every line of the second would be a difference (EcommerceDDD's product catalog: "- environment (none)", and two hundred more).
+            host.Differences.Add(NothingRead);
+            return host;
+        }
+
         if (late)
         {
             host.Notes.Add($"{after.Service}: did not start in time before, and {(after.Runtime.Status == "started" ? "started" : "got further")} after — compared as far as it was read; --timeout <seconds> gives it longer");

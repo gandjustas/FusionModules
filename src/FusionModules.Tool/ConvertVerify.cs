@@ -50,7 +50,7 @@ internal sealed partial class Converter
         var same = comparison.OnlyBefore.Count == 0 && comparison.OnlyAfter.Count == 0;
         foreach (var host in comparison.Hosts)
         {
-            var differences = Unexpected(RegisteredOnceNow(host.Differences, after.Hosts.FirstOrDefault(now => now.Service == host.Service)?.Runtime), report.Services.FirstOrDefault(service => service.Service == host.Service), report.SchemesRenamed, report.KeyedTypes).ToList();
+            var differences = Unexpected(RegisteredOnceNow(host.Differences, after.Hosts.FirstOrDefault(now => now.Service == host.Service)?.Runtime), report.Services.FirstOrDefault(service => service.Service == host.Service), report.SchemesRenamed, report.KeyedTypes, ranOn: host.InPart.Contains("endpoints")).ToList();
 
             // A response the probe did not send on one side, or that timed out there, is not an
             // answer to compare (MultiShop's WebUI pages, waiting on an address nobody listens at,
@@ -92,6 +92,13 @@ internal sealed partial class Converter
             if (differences.Count > 0 && serviceConversion?.Outcome is null or "unchanged" or "not taken")
             {
                 report.Notes.Add($"{host.Service}: convert wrote nothing to it; its two probes differ ({string.Join("; ", differences.Take(3))}{(differences.Count > 3 ? "; …" : "")}) — the probe's runs, not a change: not counted");
+                differences = [];
+            }
+
+            // Nothing moved out of its program, and nothing was read of it before: there is nothing convert could have changed.
+            if (serviceConversion is { Moved: 0 } && differences is [Comparison.NothingRead])
+            {
+                report.Notes.Add($"{host.Service}: {Comparison.NothingRead}");
                 differences = [];
             }
 
@@ -138,7 +145,7 @@ internal sealed partial class Converter
     /// a hosted service of its own, and — the work having moved out of the program, where it failed
     /// without a database under the probe — a host that now starts.
     /// </summary>
-    private static IEnumerable<string> Unexpected(List<string> differences, ServiceConversion? conversion = null, bool schemesRenamed = false, IReadOnlySet<string>? keyed = null)
+    private static IEnumerable<string> Unexpected(List<string> differences, ServiceConversion? conversion = null, bool schemesRenamed = false, IReadOnlySet<string>? keyed = null, bool ranOn = false)
     {
         if (schemesRenamed)
         {
@@ -157,7 +164,9 @@ internal sealed partial class Converter
 
         // A host that now starts — its startup work no longer failing without a database — runs
         // the program past where it stopped: the middleware after it is added too, the rest as it was.
-        var startedNow = startupWork && differences.Contains("- status built") && differences.Contains("+ status started");
+        // So does one whose startup work fails still, as a hosted service's now (booking-modular-monolith without its database): it maps
+        // what it had not reached (ranOn).
+        var startedNow = startupWork && (ranOn || (differences.Contains("- status built") && differences.Contains("+ status started")));
         foreach (var difference in differences)
         {
             // A host whose startup work failed without a database under the probe now starts, and

@@ -75,6 +75,18 @@ public class ComparisonTests
         await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).Contains("+ endpoint GET /items (minimal, Catalog; no authorization)");
     }
 
+    /// <summary>EcommerceDDD's product catalog under load: the time ran out before its builder was made, and everything after was "composed otherwise".</summary>
+    [Test]
+    public async Task AHostNothingWasReadOf_IsOneDifference_ThatSaysSo()
+    {
+        var before = Document(Host("catalog", []));
+        before.Hosts[0].Runtime!.Status = "timeout";
+        var after = Document(Host("catalog", []));
+        after.Hosts[0].Runtime!.EnvironmentName = "Development";
+
+        await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).IsEquivalentTo([Comparison.NothingRead]);
+    }
+
     [Test]
     public async Task AHostThatDidNotStartInTimeBefore_AndDoesAfter_IsNoDifference_ButSaid()
     {

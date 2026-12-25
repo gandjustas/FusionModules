@@ -265,12 +265,20 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             {
                 // What stays for it, before all else worth knowing: one service's order used to be the whole solution's "not converted".
                 report.Notes.InsertRange(0, report.Services.Where(service => service is { KeptBack: not null, Outcome: not "not taken" }).Select(service => service.KeptBack!.Services is null
-                    ? $"{service.Name}: everything stays in its program. With what convert moves, it composed something else: {service.KeptBack.Difference}"
+                    ? $"{service.Name}: everything stays in its program. With what convert moves, {(service.KeptBack.Difference == Comparison.NothingRead ? "it could not be checked" : "it composed something else")}: {service.KeptBack.Difference}"
                     : $"{service.Name}: what registers {string.Join(", ", service.KeptBack.Services.Order(StringComparer.Ordinal).Take(3))} stays in its program. Moved, it came in another order: {service.KeptBack.Difference}"));
                 return (report, exitCode);
             }
 
             log($"{string.Join(", ", report.Services.Where(service => service.Differences.Count > 0).Select(service => service.Name))}: composes something else with what convert moves — once more with that left in the program");
+            foreach (var service in report.Services)
+            {
+                foreach (var difference in service.Differences)
+                {
+                    log($"  {service.Name}: {difference}");
+                }
+            }
+
             options.Into?.Clear();
         }
     }
@@ -293,7 +301,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             var before = inventoryBefore?.Hosts.FirstOrDefault(host => host.Service == service.Service)?.Runtime;
             var after = InventoryAfter?.Hosts.FirstOrDefault(host => host.Service == service.Service)?.Runtime;
             var services = known is null && before is { Statements.Count: > 0, StatementsNote: null } && after is not null ? Comparison.RegisteredOtherwise(before, after) : null;
-            options.KeptBack[service.Name] = new KeptBack(services is { Count: > 0 } ? services : null, known?.Difference ?? service.Differences[0]);
+            options.KeptBack[service.Name] = new KeptBack(services is { Count: > 0 } ? services : null, known?.Difference ?? string.Join("; ", service.Differences.Take(5)));
             more = true;
         }
 
