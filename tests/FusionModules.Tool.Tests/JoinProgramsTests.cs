@@ -3369,6 +3369,49 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task AModuleThatOpensAnotherModulesDatabase_InAHostJoinMakes_IsAMarkerOnTheFirstRun()
+    {
+        // eShopLite, 0.22: the website had ConnectionStrings:DefaultConnection, the two services read it and had none. In the host
+        // join made, whose settings the disk has not yet, the first run said "the probe's environment" and exited 0; the second, a marker.
+        using var fixture = new Fixture(
+            ("Store/Store.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />"),
+            ("Store/appsettings.json", "{\n  \"ConnectionStrings\": {\n    \"DefaultConnection\": \"Data Source=store.db\"\n  }\n}\n"),
+            ("Stock/Stock.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />"),
+            ("Stock/Module.cs", "class Module\n{\n    void Add(WebHostBuilderContext context, IServiceCollection services) =>\n        services.AddDbContext<StockContext>(options => options.UseSqlite(context.Configuration.GetConnectionString(\"DefaultConnection\") ?? \"Data Source=stock.db\"));\n}\n"));
+        List<string> differences =
+        [
+            "- DbContext Stock.StockContext (Microsoft.EntityFrameworkCore.Sqlite: Data Source=stock.db; Scoped; migrations - -)",
+            "+ DbContext Stock.StockContext (Microsoft.EntityFrameworkCore.Sqlite: Data Source=store.db; Scoped; migrations - -)",
+        ];
+        List<(HostInfo Host, ProjectInfo Project)> modules =
+        [
+            (new HostInfo { Service = "store", Project = "Store/Store.csproj", Configuration = new(StringComparer.Ordinal) { ["appsettings.json"] = new(StringComparer.Ordinal) { ["ConnectionStrings:DefaultConnection"] = "Data Source=store.db" } } },
+             new ProjectInfo { Path = "Store/Store.csproj", Name = "Store", AssemblyName = "Store" }),
+            (new HostInfo { Service = "stock", Project = "Stock/Stock.csproj", Runtime = new() { DbContexts = [new() { Type = "Stock.StockContext" }] } },
+             new ProjectInfo { Path = "Stock/Stock.csproj", Name = "Stock", AssemblyName = "Stock" }),
+        ];
+
+        List<string> kept = [];
+        List<Card> cards = [];
+        var (held, overlay, report) = Run(fixture, joiner =>
+        {
+            var settled = joiner.Settings(fixture["Host/Host.csproj"], modules);
+            kept = joiner.WhatDiffers(differences, hostPath: fixture["Host/Host.csproj"], modules: modules);
+            cards = joiner.DifferenceCards(kept, modules, fixture["Host/Host.csproj"]);
+            return settled;
+        });
+
+        await Assert.That(held).IsTrue();
+        await Assert.That(File.Exists(fixture["Host/appsettings.json"])).IsFalse();
+        await Assert.That(overlay.Text(fixture["Host/appsettings.json"])!).Contains("Data Source=store.db");
+        await Assert.That(kept).IsEquivalentTo([differences[0]]);
+        await Assert.That(cards.Single().Kind).IsEqualTo("join-dbcontext");
+        await Assert.That(cards.Single().Title).IsEqualTo("StockContext opens another database in the host than stock did: ConnectionStrings:DefaultConnection, store's setting");
+        await Assert.That(cards.Single().Choice).EndsWith("ConnectionStrings:DefaultConnection stays store's.");
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("the host composes it with other options", StringComparison.Ordinal));
+    }
+
+    [Test]
     public async Task AKeyOfTheHostsOwn_ThatAModuleReads_AndItsServiceRanWithout_IsSaid()
     {
         using var fixture = new Fixture(

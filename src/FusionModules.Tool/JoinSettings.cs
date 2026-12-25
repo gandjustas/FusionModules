@@ -892,8 +892,18 @@ internal sealed partial class Joiner
     }
 
     /// <summary>The appsettings*.json files of a project's folder, its own (not below).</summary>
-    private static IEnumerable<string> SettingsFiles(string directory) =>
-        Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "appsettings*.json").Where(file => !(Files.Overlay?.IsDeleted(file) ?? false)) : [];
+    private static IEnumerable<string> SettingsFiles(string directory)
+    {
+        // And the ones this run holds in memory that the disk has not yet: a host join makes has all of its settings there, and
+        // a context that opened the website's database in it was "the probe's environment" on the first run and a marker on the
+        // second (eShopLite, 0.22).
+        var own = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
+        var added = (Files.Overlay?.Added(directory, "appsettings*.json") ?? [])
+            .Where(file => string.Equals(Path.GetDirectoryName(Path.GetFullPath(file)), own, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal);
+        return Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "appsettings*.json").Where(file => !(Files.Overlay?.IsDeleted(file) ?? false)).Concat(added)
+            : added;
+    }
 
     private static JsonObject? Read(string file) => Json.Read(file) as JsonObject;
 

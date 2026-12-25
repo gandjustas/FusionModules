@@ -15,6 +15,9 @@ internal sealed partial class Joiner
     {
         /// <summary>The line said of it when the settings were joined: a marker says it better.</summary>
         public string? Note { get; set; }
+
+        /// <summary>The services whose settings gave the host the key, where it is not the host's own.</summary>
+        public string? Brought { get; init; }
     }
 
     private readonly List<HostKey> hostKeys = [];
@@ -82,7 +85,10 @@ internal sealed partial class Joiner
                 if (value is not null && !Had(service, key) && string.Equals(Probe.Secrets.MaskConnectionString(value), connection, StringComparison.Ordinal))
                 {
                     return hostKeys.FirstOrDefault(known => known.Service == service.Service && known.Key.Equals(key, StringComparison.OrdinalIgnoreCase)) ??
-                           new HostKey(service.Service, key, value, Relative(file), SettingsPlace(file, key));
+                           new HostKey(service.Service, key, value, Relative(file), SettingsPlace(file, key))
+                           {
+                               Brought = modules.Where(module => Had(module.Host, key)).Select(module => module.Host.Service).Distinct(StringComparer.Ordinal).ToList() is { Count: > 0 } from ? string.Join(", ", from) : null,
+                           };
                 }
             }
         }
@@ -99,10 +105,12 @@ internal sealed partial class Joiner
         }
 
         var place = $"{key.File}:{key.Line.ToString(CultureInfo.InvariantCulture)}";
-        card.Title = $"{type.Split('.')[^1]} opens another database in the host than {key.Service} did: {key.Key}, the host's own setting";
-        card.Why = $"{key.Service} had no {key.Key}, and opened what its code names without it; {place} has the key, {Shown(key.Key, key.Value)}, and one process has one value of a key. " +
+        card.Title = $"{type.Split('.')[^1]} opens another database in the host than {key.Service} did: {key.Key}, {(key.Brought is null ? "the host's own setting" : $"{key.Brought}'s setting")}";
+        card.Why = $"{key.Service} had no {key.Key}, and opened what its code names without it; {place} has the key, {Shown(key.Key, key.Value)}{(key.Brought is null ? "" : $", as {key.Brought} had it")}, and one process has one value of a key. " +
                    "Where two modules read it so, both open one database.";
-        card.Choice = $"Make {key.Service} open its own database: read a key of its own here and set it in the host's settings, or take the host's key out of {key.File} if no code of the host reads it.";
+        card.Choice = key.Brought is null
+            ? $"Make {key.Service} open its own database: read a key of its own here and set it in the host's settings, or take the host's key out of {key.File} if no code of the host reads it."
+            : $"Make {key.Service} open its own database: read a key of its own here and set it in the host's settings. {key.Key} stays {key.Brought}'s.";
         card.StopsStart = false;
     }
 
