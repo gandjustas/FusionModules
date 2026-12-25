@@ -1107,8 +1107,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
     internal const string BuildPassesVariable = "FUSION_MODULES_JOIN_BUILD_PASSES";
 
+    /// <summary>A code of the compiler's or of FusionModules' own analyzers: any other is of the solution's.</summary>
+    [GeneratedRegex(@"^(?:CS|MOD)\d+$")]
+    private static partial Regex CompilerOrModuleRule { get; }
+
     /// <summary>A failed build's errors, each a problem at its place, in the solution's own paths when the build was of a copy.</summary>
-    private void ReportBuildErrors(List<string> errors, ProcessResult result, string target, string directory, string? copyOf, string stage)
+    internal void ReportBuildErrors(List<string> errors, ProcessResult result, string target, string directory, string? copyOf, string stage)
     {
         foreach (var line in errors)
         {
@@ -1142,6 +1146,10 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                         // join's own line (UseModuleRouting): not a service's statement to move (ms-sample's "into ,").
                         ? (Why: $" (written by {origin.Origin}: the host does not compile it — it needs FusionModules, referenced and imported)",
                            Do: "Make the host's program compile with FusionModules, referenced and imported; then run join again.")
+                        : !CompilerOrModuleRule.IsMatch(match.Groups["code"].Value)
+                            // An analyzer of the solution's own on the text join wrote: it compiles, and no other place is right for it.
+                            ? (Why: $" (moved from {origin.Origin}: it compiles, and {match.Groups["code"].Value} is an analyzer's rule, not the compiler's)",
+                               Do: $"Turn {match.Groups["code"].Value} off for the host's program in .editorconfig — [**/{Path.GetFileName(Path.GetDirectoryName(match.Groups["file"].Value))}/Program.cs] with dotnet_diagnostic.{match.Groups["code"].Value}.severity = none —; then run join again.")
                         : (Why: $" (moved from {origin.Origin}: the host does not compile it — it names the module's own code, which the host does not see)",
                            Do: MoveDo(origin.Origin, origin.Into))
                     : match.Groups["code"].Value is "CS0122" or "CS0281"

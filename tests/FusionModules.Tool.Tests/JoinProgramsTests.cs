@@ -110,6 +110,26 @@ public class JoinProgramsTests
         await Assert.That(text).Contains("app.UseSeedData();");
     }
 
+    /// <summary>A vertical slice solution under StyleCop: SA1513 at an if/else was "names the module's own code, which the host does not see".</summary>
+    [Test]
+    public async Task AnAnalyzersRule_AtAMovedStatement_IsNotCodeOutOfReach_AndABlankLineFollowsABlock()
+    {
+        using var fixture = new Fixture(
+            ("Host/Program.cs", HostProgram),
+            ("Api/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\nif (app.Environment.IsDevelopment())\n{\n    app.UseSeedData();\n}\n\napp.UseWebSockets();\napp.Run();\n"));
+
+        var joiner = Joiner.Over(fixture.Root);
+        var (_, overlay, _) = Run(fixture, step => { joiner = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Api")]); });
+        var text = overlay.Text(fixture["Host/Program.cs"])!.ReplaceLineEndings("\n");
+        var line = joiner.HostOrigins.First(origin => origin.Value.Origin == "Api/Program.cs:3").Key;
+        string Error(string code) => $"{fixture["Host/Program.cs"]}({line},1): error {code}: it is so [{fixture["Host/Host.csproj"]}]";
+        joiner.ReportBuildErrors([Error("SA1513"), Error("CS0103")], new ProcessResult(1, string.Empty, string.Empty, false, TimeSpan.Zero), fixture["Host/Host.csproj"], fixture.Root, null, "verify");
+
+        await Assert.That(text).Contains("    app.UseSeedData();\n}\n\napp.UseWebSockets();\n");
+        await Assert.That(joiner.Report.Problems[0].OneLine).Contains("SA1513 is an analyzer's rule").And.Contains("[**/Host/Program.cs] with dotnet_diagnostic.SA1513.severity = none").And.DoesNotContain("does not see");
+        await Assert.That(joiner.Report.Problems[1].OneLine).Contains("which the host does not see");
+    }
+
     [Test]
     public async Task AChainOfMiddleware_AfterACallTheHostMakesOnce_KeepsTheRestOfTheChain_ItselfAndInABlock()
     {

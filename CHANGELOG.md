@@ -95,6 +95,8 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
   method that adds a configuration source is a problem that says where it goes. They were compiler errors.
 - join: where the tests use `WebApplicationFactory<Program>` itself, the advice can be followed: a class of their own.
   A problem is one line, whatever code it quotes.
+- join: a rule of your own analyzers at a statement in the host's program is said to be that, with the lines for
+  .editorconfig; it was "the module's own code, which the host does not see". A blank line follows a block there.
 - convert: in a solution with one program its libraries are its own, and what they register moves. It stayed, "shared
   with another program".
 - convert: what each module registers is read the same way in the first run and in the next ones. The next one added

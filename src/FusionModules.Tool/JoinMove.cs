@@ -2175,7 +2175,9 @@ internal sealed partial class Joiner
             tail.InsertRange(0, between.Concat(behind));
         }
 
-        string Block(IReadOnlyList<Moved> statements) => string.Concat(statements.Select(statement => statement.Text.ReplaceLineEndings(newLine) + newLine));
+        // A blank line after a block's closing brace, as programs are written and as analyzers ask (StyleCop's SA1513).
+        string Block(IReadOnlyList<Moved> statements) => string.Concat(statements.Select(statement =>
+            statement.Text.ReplaceLineEndings(newLine) + newLine + (statement.Text.TrimEnd().EndsWith('}') ? newLine : string.Empty)));
         var edits = new List<(int Position, string Text)>();
         if (before.Count > 0)
         {
