@@ -831,6 +831,12 @@ internal sealed partial class Converter
             return $"{first.Name}: the program's own method — nothing of the service's stays in it once the whole application's calls leave, another program calls it, or it registers someone else's contract after what stays; join moves it into Module.ConfigureServices, unless it uses a local of the program";
         }
 
+        if (facts?.Decide(statement) == true)
+        {
+            // Pitstop's AddDbContext<VehicleManagementDBContext>: "names nothing of the service's" beside "registrations 4 of its own".
+            return new Why($"{first.Name}: adds the service's own (inventory), and stays for its place: it reads the configuration after the program adds a source to it, uses a local that stays, or comes after a contract that stays", OwnKeptBack: true);
+        }
+
         return model.Compilation.References.OfType<CompilationReference>().Any(reference => reference.Compilation.AssemblyName == assembly) ||
                SymbolEqualityComparer.Default.Equals(first.ContainingAssembly, model.Compilation.Assembly)
             ? $"{first.Name}: the solution's code ({assembly}) — shared with another program, someone else's contract after what stays, or a method that does not split"

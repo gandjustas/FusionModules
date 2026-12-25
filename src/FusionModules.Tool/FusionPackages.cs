@@ -251,7 +251,7 @@ internal sealed partial class FusionPackages
         var added = new List<string>();
         foreach (var project in projects.Where(project => !(leave is not null && string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase)) && IsService(project)))
         {
-            var central = CentralPackages.For(Path.GetDirectoryName(project)!);
+            var central = CentralPackages.ForProject(project);
             Keep(project);
             var edit = ProjectFile.Load(project);
             edit.AddItem("PackageReference", "FusionModules", central.On ? [] : [("Version", version)]);
@@ -286,6 +286,13 @@ internal sealed partial class FusionPackages
         }
 
         var frameworks = Above(project).Prepend(project).Select(file => Framework().Match(File.ReadAllText(file))).FirstOrDefault(match => match.Success)?.Groups["value"].Value;
+        // $(DefaultTargetFramework), set in a Directory.Build.props: what it says there.
+        if (frameworks is not null && FrameworkProperty().Match(frameworks) is { Success: true } property)
+        {
+            var value = Above(project).Prepend(project).Select(file => Regex.Match(File.ReadAllText(file), $@"<{property.Groups["name"].Value}\b[^>]*>(?<value>[^<]*)<")).FirstOrDefault(match => match.Success)?.Groups["value"].Value;
+            frameworks = value ?? frameworks;
+        }
+
         if (frameworks is not null && !frameworks.Contains("$(", StringComparison.Ordinal) && !Frameworks.CanBeModule(frameworks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
         {
             return false;
@@ -339,6 +346,9 @@ internal sealed partial class FusionPackages
 
     [GeneratedRegex(@"<TargetFrameworks?>(?<value>[^<]+)<", RegexOptions.ExplicitCapture)]
     private static partial Regex Framework();
+
+    [GeneratedRegex(@"^\s*\$\((?<name>\w+)\)\s*$", RegexOptions.ExplicitCapture)]
+    private static partial Regex FrameworkProperty();
 
     [GeneratedRegex(@"NU110[123]:[^\r\n]*FusionModules[^\r\n]*")]
     private static partial Regex NotFound();

@@ -25,6 +25,8 @@ all.
    tool. When no project references `FusionModules`, each web service and worker for net8.0 or later
    gets the reference; when one does, the others are left out on purpose. If the package sources do
    not have the version, the run ends with exit 4. The files are put back when nothing is written.
+   Where `.editorconfig` raises every analyzer diagnostic to an error, MOD0015 and MOD0016 are set to
+   `suggestion` below that line: they are advice on what can move into a module.
 1. **Builds the hosts in place**, with restore, as `dotnet build` would, into their own `bin/` and
    `obj/`. These are the services the deployment runs and the projects they reference. A service
    that does not build stops the run: exit 2.
@@ -79,7 +81,7 @@ all.
 |---|---|---|
 | 0 | Converted. Nothing is left to do before [join](join.md). | Everything |
 | 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. | Everything |
-| 2 | Not converted: a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
+| 2 | Not converted: none of the services can be a module, a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
 | 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
 
 Codes 3 (an error of the tool's own) and 130 (Ctrl+C) are [every command's](../compatibility.md#exit-codes); nothing is written with either.

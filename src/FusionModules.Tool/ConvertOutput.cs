@@ -26,6 +26,7 @@ internal sealed partial class Converter
         var hosts = inventory.Hosts.ToDictionary(host => host.Service, StringComparer.OrdinalIgnoreCase);
         var lines = new List<string>();
         var collisions = inventory.Collisions;
+        var solution = Collisions.SolutionAssemblies(inventory);
 
         // By its place in the code as convert writes it, where it gives one; else as the inventory read it.
         string StatementOf(string service, Func<ProbeStatement, ProbeOutput, bool> adds)
@@ -52,8 +53,9 @@ internal sealed partial class Converter
             var serviceType = collision.ServiceType.Split(" [")[0];
             // simple-store D7: MassTransit's IAgentRegistration, each program's — "to reconcile", though the
             // package registers its own in each module and the startup check lets it be (rule 11).
-            var packages = !collision.ByModules && collision.ServiceAssembly is { Length: > 0 } declaring &&
-                           collision.Sites.All(site => site.Implementations.All(implementation => ImplementationAssembly(implementation) is { } assembly &&
+            // Not by the first word of the name alone: Pitstop.Infrastructure.Messaging is a package to the services, and Pitstop.VehicleManagementAPI is one of them.
+            var packages = !collision.ByModules && collision.ServiceAssembly is { Length: > 0 } declaring && !solution.Contains(declaring) &&
+                           collision.Sites.All(site => site.Implementations.All(implementation => ImplementationAssembly(implementation) is { } assembly && !solution.Contains(assembly) &&
                                                                                                    assembly.Split('.')[0] == declaring.Split('.')[0]));
             // As join says it (round 6, 3.2): convert's "to reconcile" for Carter.ICarterModule, join's "no collision".
             var why = !collision.ByModules && Joiner.OncePerHostTypes.TryGetValue(serviceType, out var registrar) && ProgramParts.OncePerHost.Contains(registrar)
@@ -110,6 +112,8 @@ internal sealed partial class Converter
 
     private static string Headline(ConvertReport report) => report.Failures.Count > 0
         ? $"Not converted: {FromHere(report.Solution)} (nothing written)."
+        : Converter.NothingTaken(report)
+        ? $"Nothing to convert in {FromHere(report.Solution)}: {(report.Services.Count == 1 ? "its one service cannot be a module" : $"none of its {report.Services.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} services can be a module")} (nothing written)."
         : $"Converted {FromHere(report.Solution)}{(report.Written ? string.Empty : " (nothing written)")}.";
 
     /// <summary>What came of the run, what is left to the user, what was verified: what the console shows without --details.</summary>

@@ -163,6 +163,17 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
     private static readonly string[] OrderSensitivePrefixes = ["Replace", "Remove"];
 
     /// <summary>
+    /// Calls on <c>builder.Host</c> and <c>builder.WebHost</c> that add no configuration source. Any other may, and what reads the
+    /// configuration after it stays. <c>builder.Host.UseSerilog(…)</c> comes first in many programs: every context whose connection
+    /// string was read after it stayed in the program (pitstop, 0.24's check).
+    /// </summary>
+    private static readonly ImmutableHashSet<string> LeaveConfiguration = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "UseSerilog", "UseNLog", "UseLog4Net", "ConfigureLogging", "ConfigureServices", "ConfigureContainer", "UseServiceProviderFactory", "UseDefaultServiceProvider",
+        "ConfigureKestrel", "UseKestrel", "UseIIS", "UseIISIntegration", "UseHttpSys", "UseQuic", "UseSockets", "UseStaticWebAssets",
+        "UseSentry", "UseWolverine", "UseOrleans", "UseNServiceBus");
+
+    /// <summary>
     /// Receivers of calls that configure the host as a whole — logging, metrics, configuration
     /// sources, the host and web host builders. An own method that makes such a call is not the
     /// project's alone, whatever else it registers.
@@ -590,8 +601,10 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
 
                 if (SymbolEqualityComparer.Default.Equals(body[i].StartSymbol, scope.Builder) &&
                     calls.Count > 0 &&
-                    calls[0].Access.Name.Identifier.Text is "Configuration" or "Host" or "WebHost" &&
-                    calls.Any(call => call.Invocation is not null))
+                    calls[0].Access.Name.Identifier.Text is var part &&
+                    (part == "Configuration"
+                        ? calls.Any(call => call.Invocation is not null)
+                        : part is "Host" or "WebHost" && calls.Any(call => call.Invocation is not null && !LeaveConfiguration.Contains(call.Access.Name.Identifier.Text))))
                 {
                     lastConfigurationChange = i;
                 }

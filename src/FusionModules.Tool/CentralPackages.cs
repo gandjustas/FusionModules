@@ -4,7 +4,7 @@ namespace FusionModules.Tool;
 
 /// <summary>
 /// Central package management as MSBuild finds it for a folder: the nearest Directory.Packages.props at or above it, which manages the
-/// versions when ManagePackageVersionsCentrally is true there or in a Directory.Build.props on the way. One reader for modularize, its
+/// versions when ManagePackageVersionsCentrally is true there in a Directory.Build.props on the way, or in the project itself. One reader for modularize, its
 /// phase 1 and join: modularize looked only at the solution's folder and took any Directory.Packages.props for management on.
 /// </summary>
 internal sealed partial record CentralPackages
@@ -22,9 +22,14 @@ internal sealed partial record CentralPackages
     /// What governs <paramref name="directory"/>: the first Directory.Packages.props up from it, no further than <paramref name="root"/>
     /// when one is given (join keeps to its copy of the sources), else up to the file system's root, as MSBuild looks.
     /// </summary>
-    public static CentralPackages For(string directory, string? root = null)
+    public static CentralPackages For(string directory, string? root = null) => For(directory, root, flagged: false);
+
+    /// <summary>What governs a project that exists: its own ManagePackageVersionsCentrally counts too (pitstop has it in every project, and none above).</summary>
+    public static CentralPackages ForProject(string project) =>
+        For(Path.GetDirectoryName(Path.GetFullPath(project))!, root: null, flagged: ManagesCentrally().IsMatch(Files.ReadAllText(project)));
+
+    private static CentralPackages For(string directory, string? root, bool flagged)
     {
-        var flagged = false;
         for (var current = Path.GetFullPath(directory); current is not null; current = Path.GetDirectoryName(current))
         {
             if (root is not null && Path.GetRelativePath(root, current).StartsWith("..", StringComparison.Ordinal))

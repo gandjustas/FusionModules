@@ -96,6 +96,8 @@ internal static class AnalyzerTest
                 public Microsoft.Extensions.DependencyInjection.IServiceCollection Services => null;
                 public Microsoft.Extensions.Configuration.IConfigurationManager Configuration => null;
                 public Microsoft.Extensions.Hosting.IHostEnvironment Environment => null;
+                public Microsoft.Extensions.Hosting.IHostBuilder Host => null;
+                public Microsoft.AspNetCore.Hosting.IWebHostBuilder WebHost => null;
                 public WebApplication Build() => new WebApplication();
             }
 

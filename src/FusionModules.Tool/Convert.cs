@@ -338,6 +338,11 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             }
 
             var settling = EditsAndMarkers(before, plan.ProcessWide, report);
+            if (!NothingTaken(report))
+            {
+                KeepAdvice(before.Root, report);
+            }
+
             await VerifyAsync(before, plan, overlay, settling, report, cancellationToken);
             report.Markers = [.. Markers.Read(before.Root).Where(marker => Markers.IsConverts(marker.Kind))];
             report.Changed = [.. overlay.Changed().Select(change => ProcessFacts.Relative(before.Root, change.Path))];
@@ -421,8 +426,11 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         }
     }
 
-    /// <summary>2 when a step did not hold, nothing written; else 1 where markers are left, 0 where none is.</summary>
-    private static int ExitCode(ConvertReport report) => report.Failures.Count > 0 ? 2 : report.Markers.Count > 0 ? 1 : 0;
+    /// <summary>Whether there are services and convert can take none: their framework, most often ("Converted Confab.sln", exit 0, was said of three on net5.0).</summary>
+    internal static bool NothingTaken(ConvertReport report) => report.Services.Count > 0 && report.Services.TrueForAll(service => service.Outcome == "not taken");
+
+    /// <summary>2 when a step did not hold, or there was no service to take, nothing written; else 1 where markers are left, 0 where none is.</summary>
+    private int ExitCode(ConvertReport report) => report.Failures.Count > 0 || (options.Into is null && NothingTaken(report)) ? 2 : report.Markers.Count > 0 ? 1 : 0;
 
     /// <summary>
     /// The services that did not build before convert — their own projects or what they reference,
@@ -751,6 +759,35 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     }
 
     /// <summary>
+    /// An .editorconfig that raises every analyzer diagnostic to an error makes one of the advice convert leaves (a context it does not split, a
+    /// statement that can move later), and the converted solution would not build: the two rules are set back to what they are, below that line.
+    /// </summary>
+    private static void KeepAdvice(string root, ConvertReport report)
+    {
+        string[] rules = ["MOD0015", "MOD0016"];
+        foreach (var name in new[] { ".editorconfig", ".globalconfig" })
+        {
+            var path = System.IO.Path.Combine(root, name);
+            if (!Files.Exists(path))
+            {
+                continue;
+            }
+
+            var text = Files.ReadAllText(path);
+            var missing = rules.Where(rule => !text.Contains($"dotnet_diagnostic.{rule}.severity", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (missing.Count == 0 || Modularize.Repository.RaisedLines(text).FirstOrDefault() is not { } raised)
+            {
+                continue;
+            }
+
+            var newLine = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var at = text.IndexOf(raised, StringComparison.Ordinal) + raised.Length;
+            Markers.Write(path, text.Insert(at, string.Concat(missing.Select(rule => $"{newLine}dotnet_diagnostic.{rule}.severity = suggestion"))));
+            report.Settled.Add($"severity: {name} raises every analyzer diagnostic to an error, and {string.Join(" and ", missing)} are advice on what can move into a module: they stay suggestions there");
+        }
+    }
+
+    /// <summary>
     /// What convert finds across the solution as converted — in memory —: what it can make itself it
     /// makes, proved by the compilation that follows; what does not stop one host's start is a line of
     /// the report; a MODULE-JOIN marker only for what is left (29.11.2026).
@@ -871,7 +908,9 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
         report.Built = true;
         report.Same = Compare(before, after, report);
-        if (report.Same == false)
+        var needy = options.Into is null ? NeedsModules(before, after) : [];
+        report.Failures.AddRange(needy);
+        if (report.Same == false && needy.Count == 0)
         {
             report.Failures.Add("a host composes something else than before: see each service's 'differs'");
         }
@@ -1102,6 +1141,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         }
 
         var allowed = AllowedCollisions(converted);
+        var solution = Collisions.SolutionAssemblies(before);
         foreach (var (collision, sites) in unplaced)
         {
             var type = collision.ServiceType.Split(" [")[0];
@@ -1114,7 +1154,8 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 continue;
             }
 
-            if (once.FirstOrDefault(card => card.Key["one-per-process|".Length..].StartsWith(package + ".", StringComparison.Ordinal) && sites.All(site => card.Services.Contains(site.Service))) is { } bus)
+            // A package's own type only: the names of a solution's projects begin alike (Pitstop.Infrastructure.Messaging, Pitstop.VehicleManagementAPI).
+            if (!(collision.ServiceAssembly is { Length: > 0 } declaring && solution.Contains(declaring)) && once.FirstOrDefault(card => card.Key["one-per-process|".Length..].StartsWith(package + ".", StringComparison.Ordinal) && sites.All(site => card.Services.Contains(site.Service))) is { } bus)
             {
                 bus.StopsStart = true;
                 bus.Why += $" The startup check stops one host's start on {type}, which {package} registers for each of them.";

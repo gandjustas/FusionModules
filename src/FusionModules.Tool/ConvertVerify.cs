@@ -50,7 +50,7 @@ internal sealed partial class Converter
         var same = comparison.OnlyBefore.Count == 0 && comparison.OnlyAfter.Count == 0;
         foreach (var host in comparison.Hosts)
         {
-            var differences = Unexpected(host.Differences, report.Services.FirstOrDefault(service => service.Service == host.Service), report.SchemesRenamed, report.KeyedTypes).ToList();
+            var differences = Unexpected(RegisteredOnceNow(host.Differences, after.Hosts.FirstOrDefault(now => now.Service == host.Service)?.Runtime), report.Services.FirstOrDefault(service => service.Service == host.Service), report.SchemesRenamed, report.KeyedTypes).ToList();
 
             // A response the probe did not send on one side, or that timed out there, is not an
             // answer to compare (MultiShop's WebUI pages, waiting on an address nobody listens at,
@@ -108,6 +108,24 @@ internal sealed partial class Converter
 
         return same;
     }
+
+    /// <summary>
+    /// The services that use the types of other services' projects — their DTOs, most often (MicroservicePatterns' TripPlanningService): as
+    /// modules, those must run in the same process, and the service no longer starts alone. FusionModules' check says so when the converted
+    /// service starts; the comparison said "no connection string" of its context, or nothing where the service had not started in time before.
+    /// </summary>
+    internal static List<string> NeedsModules(InventoryDocument before, InventoryDocument after)
+    {
+        static Match? Requires(HostInfo? host) => host?.Runtime?.Errors.Select(error => RequiresModules().Match(error.Message ?? string.Empty)).FirstOrDefault(match => match.Success);
+        return [.. after.Hosts
+            .Where(host => Requires(before.Hosts.FirstOrDefault(was => was.Service == host.Service)) is null)
+            .Select(host => (host.Service, Match: Requires(host)))
+            .Where(host => host.Match is not null)
+            .Select(host => $"{host.Service} uses types of {host.Match!.Groups["names"].Value.Replace("'", string.Empty, StringComparison.Ordinal)}, services too: as modules they must run in one process with it, and it would not start alone — move the types it uses into a library both reference, or remove its reference to those projects, and run convert again")];
+    }
+
+    [GeneratedRegex("^Module '[^']+' requires (?<names>'[^']+'(?:, '[^']+')*), which (?:was|were) not activated", RegexOptions.ExplicitCapture)]
+    private static partial Regex RequiresModules();
 
     /// <summary>
     /// What a conversion is expected to change in what a host composes: the module's startup work,
@@ -180,6 +198,31 @@ internal sealed partial class Converter
             {
                 left.Remove(removed);
                 left.Remove(added);
+            }
+        }
+
+        return left;
+    }
+
+    /// <summary>
+    /// A class registered as itself twice the same way, and once now: MassTransit's AddConsumer adds the consumer only where it is not
+    /// there yet, and the module's own AddScoped of it comes first now (SampleBank). One resolution gives the same class, and nobody asks for all
+    /// the registrations of a class under its own name. What is taken out is said by nothing: nothing changed.
+    /// </summary>
+    internal static List<string> RegisteredOnceNow(List<string> differences, ProbeOutput? after)
+    {
+        var left = new List<string>(differences);
+        foreach (var service in after?.Services ?? [])
+        {
+            if (service.ImplementationType != service.ServiceType || service.Key is not null)
+            {
+                continue;
+            }
+
+            var same = $"{Names.Service(service)} -> {Names.Implementation(service)}";
+            if (left.Remove($"- registration {service.Lifetime} {same}"))
+            {
+                left.Remove($"- winner {same}");
             }
         }
 

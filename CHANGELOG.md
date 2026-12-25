@@ -20,6 +20,8 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 - evaluate: a reference that names no type, and puts a module beside a program that finds it at run time, is
   *found at run time* (`loaded` in the JSON). It was called unused, and the first step was to remove it: a
   modular monolith that looks for its modules among the loaded assemblies would have lost them.
+- convert: where none of the services can be a module, on net6.0 for one, it says "Nothing to convert" with exit 2.
+  It said "Converted" with exit 0.
 
 ### Fixed
 
@@ -33,6 +35,28 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 - join: when the joined solution does not restore, the message names the package that is missing. It
   used to show a side line of NuGet's error. A package of a release minutes old is asked for again without
   NuGet's cache.
+- convert under central package versions that each project turns on itself: the reference it added had a
+  version, and the solution did not restore (NU1008).
+- convert added FusionModules to a project whose framework, set by a property in `Directory.Build.props`, is
+  older than net8.0.
+- convert where `.editorconfig` raises every analyzer diagnostic to an error: MOD0015 and MOD0016, advice on
+  what can move into a module, stopped the build convert starts with. They stay suggestions there: convert
+  adds the two lines.
+- convert refused a service whose consumer is registered by its own `AddScoped` and by MassTransit's `AddConsumer`:
+  the second no longer adds it, and nothing else changes.
+- convert: a service that uses types of other services' projects cannot start alone as a module. That is
+  the reason given now, with their names. It was "a host composes something else than before".
+- evaluate: "remove the reference" is said only where the solution's source compiles without it: the project
+  itself and every project above it, with the packages the reference brings taken away too. The use of a
+  reference by EF Core's migrations and by generated code counts.
+- evaluate, modularize: a project named as tests (`Orders.Tests`, `OrderingTests`) is one, without a test
+  package of its own too. It was a service.
+- convert, MOD0015: `builder.Host.UseSerilog(…)` and the like add no configuration, so what reads a connection
+  string after them moves into the module. Each such `AddDbContext` stayed in `Program.cs`.
+- convert: a collision of a type from the solution's own library is not taken for a package's because their names
+  begin with the same word. The second run dropped its marker.
+- evaluate, modularize: where MSBuild reads no project, its reason is shown, and git submodules not
+  fetched are named. The answer was "the solution's projects are all tests".
 - The failure of a build task is shown with its exception, not with lines of its stack.
 
 ## 0.23.0 — 2026-12-25

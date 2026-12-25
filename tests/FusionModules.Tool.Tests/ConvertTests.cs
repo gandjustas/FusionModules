@@ -679,6 +679,16 @@ public class ConvertTests
         await Assert.That(lines).Contains(line => line.StartsWith("service MassTransit.IAgentRegistration (programs: the package's — MassTransit registers its own in each module of one host, and the startup check lets it be: rule 11, nothing to do)", StringComparison.Ordinal));
         await Assert.That(lines).Contains(line => line.StartsWith("service Shop.IClock (programs: to reconcile", StringComparison.Ordinal));
 
+        // pitstop: Pitstop.Infrastructure.Messaging is a package to its services, and they begin with the same word; what they register is theirs.
+        inventory.Projects.Add(new ProjectInfo { Name = "Shop.Orders", Path = "Orders/Shop.Orders.csproj" });
+        inventory.Collisions.Services.Add(new ServiceCollision
+        {
+            ServiceType = "Shop.Messaging.IOutboxStore",
+            ServiceAssembly = "Shop.Messaging",
+            Sites = [new ServiceSite { Service = "catalog", Implementations = ["Shop.Orders.OutboxStore (Shop.Orders)"] }, new ServiceSite { Service = "order", Implementations = ["Shop.Orders.OtherStore (Shop.Orders)"] }],
+        });
+        await Assert.That(Converter.CollisionPlaces(inventory)).Contains(line => line.StartsWith("service Shop.Messaging.IOutboxStore (programs: to reconcile", StringComparison.Ordinal));
+
         // round 6, 3.2: convert's "to reconcile" for Carter.ICarterModule, where join says "no collision" — now as join says it.
         inventory.Collisions.Services.Add(new ServiceCollision
         {

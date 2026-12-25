@@ -91,6 +91,23 @@ internal sealed class Workspace
 
 internal static partial class HostBuilder
 {
+    /// <summary>
+    /// MOD0015 and MOD0016 say what can move into a module: advice, and what convert is run for. Where the solution raises every
+    /// analyzer diagnostic to an error (fitnet's .editorconfig), its programs do not build with FusionModules until convert has run —
+    /// and convert needs them built. Imported after the project, so that its own NoWarn stays.
+    /// </summary>
+    private static string AdviceIsNoError(Workspace workspace)
+    {
+        const string Targets = "<Project><PropertyGroup><NoWarn>$(NoWarn);MOD0015;MOD0016</NoWarn></PropertyGroup></Project>";
+        var path = Path.Combine(workspace.Directory, "advice.targets");
+        if (!File.Exists(path) || File.ReadAllText(path) != Targets)
+        {
+            File.WriteAllText(path, Targets);
+        }
+
+        return path;
+    }
+
     internal static List<string> RestoreArguments(string target, Workspace workspace)
     {
         var arguments = new List<string> { "restore", target, "-nologo", "-v:q" };
@@ -173,6 +190,7 @@ internal static partial class HostBuilder
 
         var arguments = new List<string> { "msbuild", path, "-nologo", "-m", "-v:m", "-clp:NoSummary;ErrorsOnly" };
         arguments.AddRange(workspace.GlobalProperties.Select(p => $"-p:{p}"));
+        arguments.Add($"-p:CustomAfterMicrosoftCommonTargets={AdviceIsNoError(workspace)}");
         ProcessResult result;
         try
         {
