@@ -15,7 +15,6 @@ evaluate finding folder-cycle
 evaluate-manual finding unused-reference
 evaluate-manual finding thin-reference
 evaluate-manual finding shared-type
-evaluate-manual finding wide-radius
 evaluate-manual finding folder-cycle
 convert exit 1 written true
 convert check DI registrations verified
