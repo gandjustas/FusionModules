@@ -226,12 +226,15 @@ internal static partial class HostBuilder
             {
                 errors[project.FullPath].Add(result.Succeeded
                     ? $"The build succeeded but produced no {project.TargetPath}."
-                    : $"The build failed: {ProcessRunner.Tail(result.Output, 8)}");
+                    : $"The build failed: {(FirstError(result.Output) ?? ProcessRunner.Tail(result.Output, 8))}");
             }
         }
 
         return errors;
     }
+
+    /// <summary>An error of the build that names no project of the solution — a package's task that fails for all of them — before the last lines of the output, which are its stack.</summary>
+    private static string? FirstError(string output) => ProcessRunner.MissingSdk(output) is null ? ErrorLines(output).FirstOrDefault() : null;
 
     /// <summary>The first three error lines of an output, distinct and in ordinal order: what the same failure says, whichever project's restore wrote it first.</summary>
     public static List<string> FirstErrors(string output) =>

@@ -368,10 +368,9 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 report.Notes.AddRange(OutsideFilter(before, leftOut.Value, [.. services.Where(host => Outside(host) && host.Runtime is { Status: "failed" }).Select(host => host.Service)]));
             }
 
-            foreach (var line in NotStarted(services.Where(host => !Takes(before, host) && !Outside(host))))
+            foreach (var host in services.Where(host => !Takes(before, host) && !Outside(host) && host.Runtime is { Status: "failed" }))
             {
-                report.Notes.Add(line.Split(". Make it start", 2)[0].Replace("does not start as it is, before convert", "does not start under the probe", StringComparison.Ordinal) +
-                                 " — not taken by convert (" + WhyNotTaken(before, services.First(host => line.StartsWith(host.Service + " ", StringComparison.Ordinal))) + "), so not a failure");
+                report.Notes.Add($"{host.Service} does not start under the probe{WhyNotStarted(host)} — not taken by convert ({WhyNotTaken(before, host)}), so not a failure");
             }
 
             // simple-store 3 (round 4, 3.3): Checkout.API left out of the .slnx's Debug build — convert took it
@@ -497,10 +496,13 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// restore included; a test project of the solution that does not is not theirs.
     /// </summary>
     private List<string> NotBuilt(InventoryDocument before) =>
-        [.. Services(before).Where(host => host.BuildError is not null)
+        [.. Services(before).Where(host => host.BuildError is not null).GroupBy(host => host.BuildError!.Split('\n')[0], host => host.Service, StringComparer.Ordinal)
             // As the tree is now, edits after convert's last run included: eShop's CS9113 came of convert's own content-root
             // marker done to the letter, and "before convert" read as the solution's own fault (round 6, 1.11).
-            .Select(host => $"{host.Service} does not build as the tree is now — before this run of convert, with what was edited since its last (a marker done, say): {host.BuildError!.Split('\n')[0]}")];
+            // What fails for every service alike is one reason: food-delivery's nine told one package's error nine times.
+            .Select(same => $"{Listed([.. same])} {(same.Count() == 1 ? "does" : "do")} not build as the tree is now — before this run of convert, with what was edited since its last (a marker done, say): {same.Key}")];
+
+    private static string Listed(List<string> names) => names.Count == 1 ? names[0] : $"{string.Join(", ", names[..^1])} and {names[^1]}";
 
     /// <summary>
     /// The services that reference FusionModules where the restore failed and resolved no version of it: without the package
@@ -629,13 +631,26 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// <summary>
     /// The services the probe could not start before convert: what convert compares them by is
     /// their failure, which the conversion cannot be proved against — and join leaves such a module
-    /// uncompared. Each with the exception's first line and the probe's hint.
+    /// uncompared. Each reason once, with the exception's first line and the probe's hint, and the services
+    /// it is of; then, once, what to do (eShopOnAbp's eight each told it, 0.24's check).
     /// </summary>
-    internal static List<string> NotStarted(IEnumerable<HostInfo> services) =>
-        [.. services.Where(host => host.Runtime is { Status: "failed" })
-            .Select(host => Inventory.FirstError(host.Runtime!) is { } error
-                ? $"{host.Service} does not start as it is, before convert: {(error.Type is null ? "" : error.Type + ": ")}{error.Message.Split('\n')[0].Trim()}{(error.Hint is null ? "" : " — " + error.Hint)}. Make it start on its own under the probe, then run convert again: a setting it lacks is given with --env {host.Service}:NAME=VALUE (Jwt__Key=…), a server it waits for is started or made optional. convert proves a conversion by what each service composes when it starts."
-                : $"{host.Service} does not start as it is, before convert. Make it start on its own under the probe, then run convert again.")];
+    internal static List<string> NotStarted(IEnumerable<HostInfo> services)
+    {
+        var failed = services.Where(host => host.Runtime is { Status: "failed" }).ToList();
+        List<string> lines = [.. failed.GroupBy(WhyNotStarted, host => host.Service, StringComparer.Ordinal)
+            .Select(same => $"{Listed([.. same])} {(same.Count() == 1 ? "does not start as it is" : "do not start as they are")}, before convert{same.Key}")];
+        if (lines.Count > 0)
+        {
+            lines.Add($"convert proves a conversion by what each service composes when it starts. Make {(failed.Count == 1 ? "it" : "them")} start under the probe, then run convert again: " +
+                      $"a setting a service lacks is given with --env {(failed.Count == 1 ? failed[0].Service : "<service>")}:NAME=VALUE (Jwt__Key=…), a server it waits for is started or made optional.");
+        }
+
+        return lines;
+    }
+
+    private static string WhyNotStarted(HostInfo host) => Inventory.FirstError(host.Runtime!) is { } error
+        ? $": {(error.Type is null ? "" : error.Type + ": ")}{error.Message.Split('\n')[0].Trim()}{(error.Hint is null ? "" : " — " + error.Hint)}"
+        : "";
 
     /// <summary>
     /// The inventory of the solution as it is, taken now — its hosts built in place — or read from

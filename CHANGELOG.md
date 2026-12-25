@@ -79,6 +79,8 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
   gateway's `Configuration/Ocelot`, did not start under the probe. It gets a copy of that file or folder.
 - convert, join, compare: seed data with a value made anew at each start (Identity's `ConcurrencyStamp`, a password's hash,
   `DateTime.Now`) and a table named as EF Core names it anyway were differences. The first is a note, the second is nothing.
+- convert names a reason that stops several services once, with the services, and what to do once. A failure of a package's
+  build task is shown by its error, not by the last line of its stack.
 - MOD0002 is not reported for an `IHostingStartup` that a program keeps in its own assembly, as the Identity
   templates do.
 

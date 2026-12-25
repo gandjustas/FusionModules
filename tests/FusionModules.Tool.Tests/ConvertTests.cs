@@ -338,10 +338,14 @@ public class ConvertTests
         var failures = Converter.NotStarted([
             Probed("catalog", "failed", new ProbeError { Stage = "build", Type = "MassTransit.ConfigurationException", Message = "Call AddEntityFrameworkOutbox<TBus, CatalogDbContext>() when configuring the entity framework outbox on bus type ICatalogBus.\nat …" }),
             Probed("cart", "started"),
+            Probed("orders", "failed", new ProbeError { Stage = "build", Type = "System.Exception", Message = "No queue" }),
+            Probed("payment", "failed", new ProbeError { Stage = "build", Type = "System.Exception", Message = "No queue" }),
         ]);
 
-        await Assert.That(failures.Count).IsEqualTo(1);
-        await Assert.That(failures[0]).StartsWith("catalog does not start as it is, before convert: MassTransit.ConfigurationException: Call AddEntityFrameworkOutbox<TBus, CatalogDbContext>()").And.Contains("then run convert again");
+        await Assert.That(failures.Count).IsEqualTo(3);
+        await Assert.That(failures[1]).IsEqualTo("orders and payment do not start as they are, before convert: System.Exception: No queue");
+        await Assert.That(failures[2]).Contains("then run convert again").And.Contains("--env <service>:NAME=VALUE");
+        await Assert.That(failures[0]).StartsWith("catalog does not start as it is, before convert: MassTransit.ConfigurationException: Call AddEntityFrameworkOutbox<TBus, CatalogDbContext>()");
         await Assert.That(failures[0]).DoesNotContain("at …");
     }
 
