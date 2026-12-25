@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.22.0 — 2026-12-25
+
 What a first run in an empty container showed: the package's README, then the tool's, on a small shop and
 on Microsoft's eShopLite.
 
