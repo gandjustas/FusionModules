@@ -1,3 +1,4 @@
+using FusionModules.Analyzers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -102,7 +103,7 @@ internal static class CodeFacts
             return "grpc";
         }
 
-        if (method.Name is "ExecuteAsync" or "StartAsync" && Implements(type, "Microsoft.Extensions.Hosting.IHostedService"))
+        if (method.Name is "ExecuteAsync" or "StartAsync" && IsHosted(type))
         {
             return "hosted";
         }
@@ -197,8 +198,12 @@ internal static class CodeFacts
             return "component";
         }
 
-        return Implements(type, "Microsoft.Extensions.Hosting.IHostedService") ? "hosted" : null;
+        return IsHosted(type) ? "hosted" : null;
     }
+
+    /// <summary>A hosted service, and not the one the generated ValidateModules has to say that no module is loaded: that is no work of the application's.</summary>
+    private static bool IsHosted(INamedTypeSymbol type) =>
+        Implements(type, "Microsoft.Extensions.Hosting.IHostedService") && type.ContainingType?.Name != ModuleFacts.ValidateModulesClassName;
 
     /// <summary>A middleware by convention: a constructor taking the next RequestDelegate, and Invoke(HttpContext).</summary>
     public static bool IsConventionalMiddleware(INamedTypeSymbol type) =>
