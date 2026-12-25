@@ -476,13 +476,20 @@ internal static class CommandLine
                 (result.UnmatchedTokens.Count > 0 ? $"Unknown command '{result.UnmatchedTokens[0]}'." : result.Errors[0].Message));
         }
 
-        return await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        // Ctrl+C: the default two seconds, but for the commands that change the solution, which first put back what they changed on the disk.
+        var configuration = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
+        if (result.CommandResult.Command.Name is "convert" or "join")
+        {
+            configuration.ProcessTerminationTimeout = TimeSpan.FromSeconds(30);
+        }
+
+        return await result.InvokeAsync(configuration);
     }
 
     /// <summary>Binds a command to what runs it.</summary>
-    public static Command Runs<T>(this Command<T> command, Func<T, Task<int>> run)
+    public static Command Runs<T>(this Command<T> command, Func<T, CancellationToken, Task<int>> run)
     {
-        command.SetAction((result, _) => run(command.Of(result)));
+        command.SetAction((result, cancellationToken) => run(command.Of(result), cancellationToken));
         return command;
     }
 
@@ -554,7 +561,7 @@ internal static class CommandLine
         private readonly Option<string?> workDirectory = Text("--work-dir", "Where the tool keeps what is its own: probe results, the probed hosts' working directories (default: a directory under the system temp directory). The solution builds in place, in its own bin and obj.", "dir");
         private readonly Option<int?> parallel = Count("--parallel", "Probes to run at once (default: half the processors, at most 4).");
         private readonly Option<bool> quiet = Flag("--quiet", "No progress on standard error.", "-q");
-        private readonly Option<bool> noCache = Flag("--no-cache", "Probe every host anew. Otherwise a host whose files, environment and options are as a run before probed them is taken from that probe.");
+        private readonly Option<bool> noCache = Flag("--no-cache", "Probe every host anew. Otherwise a host whose files, environment and options are as a run before probed them is taken from that probe. For evaluate, modularize, baseline and check also: read every project anew; otherwise one is as an earlier run read it, where nothing MSBuild reads has changed.");
 
         public InventoryArguments() => variables.Validators.Add(result => Pairs(result, "--env expects NAME=VALUE"));
 

@@ -210,6 +210,9 @@ internal static class ProcessRunner
             }
 
             await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10), CancellationToken.None));
+
+            // Stopped by the user, not by its timeout: a process cut off is no answer to go on with.
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         // What arrived by the time the output closes, or a few seconds after the process ended.

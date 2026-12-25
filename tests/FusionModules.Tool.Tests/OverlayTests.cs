@@ -42,4 +42,59 @@ public class OverlayTests
         await Assert.That(bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble)).IsEqualTo(marked);
         await Assert.That(Encoding.UTF8.GetString(bytes).TrimStart('﻿')).IsEqualTo("class Module;\n");
     }
+
+    [Test]
+    public async Task OneFileThatCannotBeWritten_LeavesEveryFileAsItWas_AndNamesIt()
+    {
+        using var fixture = new Fixture(("A/Program.cs", "var a = 1;\n"), ("B/Old.cs", "class Old;\n"), ("C/Program.cs", "var c = 1;\n"));
+        var overlay = new Overlay();
+        overlay.Set(fixture["A/Program.cs"], "var a = 2;\n");
+        overlay.Set(fixture["Host/Properties/New.cs"], "class New;\n");
+        overlay.Delete(fixture["B/Old.cs"]);
+        overlay.Set(fixture["C/Program.cs"], "var c = 2;\n");
+        // A folder where a file is to be: no system writes that, whoever runs the test.
+        Directory.CreateDirectory(fixture["D/Module.cs"]);
+        overlay.Set(fixture["D/Module.cs"], "class Module;\n");
+
+        var exception = await Assert.That(overlay.WriteToDisk).Throws<NotWrittenException>();
+
+        await Assert.That(exception!.File).IsEqualTo(fixture["D/Module.cs"]);
+        await Assert.That(exception.Why).Contains("Nothing was changed");
+        await Assert.That(await File.ReadAllTextAsync(fixture["A/Program.cs"])).IsEqualTo("var a = 1;\n");
+        await Assert.That(await File.ReadAllTextAsync(fixture["B/Old.cs"])).IsEqualTo("class Old;\n");
+        await Assert.That(await File.ReadAllTextAsync(fixture["C/Program.cs"])).IsEqualTo("var c = 1;\n");
+        await Assert.That(Directory.Exists(fixture["Host"])).IsFalse();
+    }
+
+    [Test]
+    public async Task AFileChangedWhileTheRunWorked_IsNotWrittenOver_AndNothingIsWritten()
+    {
+        using var fixture = new Fixture(("A.cs", "1\n"), ("B.cs", "1\n"));
+        var overlay = new Overlay();
+        overlay.Set(fixture["A.cs"], "2\n");
+        overlay.Set(fixture["B.cs"], "2\n");
+        await File.WriteAllTextAsync(fixture["B.cs"], "the user's\n");
+        File.SetLastWriteTimeUtc(fixture["B.cs"], DateTime.UtcNow.AddSeconds(1));
+
+        var exception = await Assert.That(overlay.WriteToDisk).Throws<NotWrittenException>();
+
+        await Assert.That(exception!.File).IsEqualTo(fixture["B.cs"]);
+        await Assert.That(await File.ReadAllTextAsync(fixture["A.cs"])).IsEqualTo("1\n");
+        await Assert.That(await File.ReadAllTextAsync(fixture["B.cs"])).IsEqualTo("the user's\n");
+    }
+
+    /// <summary>A build of the solution that regenerates a source, before the sources are read, is no one else's change.</summary>
+    [Test]
+    public async Task AFileABuildRewroteBeforeItWasRead_IsWritten()
+    {
+        using var fixture = new Fixture(("A.cs", "1\n"));
+        var overlay = new Overlay();
+        await File.WriteAllTextAsync(fixture["A.cs"], "generated\n");
+        await Task.Delay(50);
+        overlay.ReadFromNow();
+        overlay.Set(fixture["A.cs"], "2\n");
+
+        await Assert.That(overlay.WriteToDisk()).IsEquivalentTo([fixture["A.cs"]]);
+        await Assert.That(await File.ReadAllTextAsync(fixture["A.cs"])).IsEqualTo("2\n");
+    }
 }

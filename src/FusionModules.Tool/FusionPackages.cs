@@ -16,6 +16,15 @@ internal sealed partial class FusionPackages
 
     private readonly Dictionary<string, byte[]> originals = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The edits of a run that has not ended: what the process puts back when it is stopped before the run can.</summary>
+    private static FusionPackages? pending;
+
+    /// <summary>The run ended and wrote: its edits stay.</summary>
+    public void Kept() => Interlocked.CompareExchange(ref pending, null, this);
+
+    /// <summary>The process ends with a run unfinished: its edits put back.</summary>
+    public static void UndoPending() => pending?.Undo();
+
     private readonly string root;
 
     private readonly string version;
@@ -37,6 +46,7 @@ internal sealed partial class FusionPackages
     public static async Task<FusionPackages> BringAsync(string root, IReadOnlyList<string> projects, string? leave, string version, Func<string, bool, CancellationToken, Task<string>> restore, Action<string> log, CancellationToken cancellationToken)
     {
         var packages = new FusionPackages(Path.GetFullPath(root), version);
+        pending = packages;
         if (!NuGetVersion.TryParse(version, out var parsed) || parsed.Version == new Version(0, 0, 0, 0))
         {
             // A tool built without a version (no git tags) has no package of its own to ask for.
@@ -91,6 +101,7 @@ internal sealed partial class FusionPackages
         finally
         {
             Files.Overlay = overlay;
+            overlay?.ReadFromNow();
         }
     }
 
@@ -98,15 +109,27 @@ internal sealed partial class FusionPackages
     public static async Task<string> RestoreAsync(string project, bool fresh, CancellationToken cancellationToken) =>
         (await ProcessRunner.RunAsync("dotnet", ["restore", project, "-nologo", .. fresh ? (string[])["-p:RestoreNoCache=true", "-p:RestoreNoHttpCache=true"] : []], Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(10), cancellationToken: cancellationToken)).Output;
 
-    /// <summary>Every file as it was before the run.</summary>
+    /// <summary>Every file as it was before the run; one that cannot be written does not keep the others from it, and is said.</summary>
     public void Undo()
     {
-        foreach (var (file, bytes) in originals)
+        lock (originals)
         {
-            File.WriteAllBytes(file, bytes);
+            foreach (var (file, bytes) in originals)
+            {
+                try
+                {
+                    File.WriteAllBytes(file, bytes);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"{Shown(root, file)}: the version of FusionModules raised in it for this run could not be put back ({exception.Message}): git checkout -- {Shown(root, file)}");
+                }
+            }
+
+            originals.Clear();
         }
 
-        originals.Clear();
+        Kept();
     }
 
     private void Raise(List<string> projects)

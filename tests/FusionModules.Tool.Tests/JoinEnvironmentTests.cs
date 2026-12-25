@@ -790,4 +790,48 @@ public class JoinEnvironmentTests
         await Assert.That(overlay.Text(fixture["Basket.FunctionalTests/Basket.FunctionalTests.csproj"]) ?? "").Contains("<PackageReference Include=\"FusionModules.Testing\" />").Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(overlay.Text(fixture["Directory.Packages.props"]) ?? "").Contains("<PackageVersion Include=\"FusionModules.Testing\" Version=\"0.5.0-join.c1\" />");
     }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ModulesThatAskForEachOther_GetTheHostsAddress(bool hostMade)
+    {
+        // A shop's site asks its services by name (service discovery) and by the port of a launch profile: nothing answers at
+        // either once they are the host's modules, and the first page of the first run failed.
+        using var fixture = new Fixture(
+            ("Defaults/Extensions.cs", "builder.Services.AddServiceDiscovery();\n"),
+            ("Products/Products.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Products/Properties/launchSettings.json", "{ \"profiles\": { \"https\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:7001\" } } }\n"),
+            ("Site/Site.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Site/Module.cs", "client.BaseAddress = new(\"https+http://products\");\nvar stock = \"http://stock:8080\";\n"),
+            ("Site/appsettings.json", "{ \"ProductsUrl\": \"https://localhost:7001\" }\n"),
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Properties/launchSettings.json", "{ \"profiles\": { \"http\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:5443;http://localhost:5080\" } } }\n"),
+            ("Host/appsettings.json", "{\n  \"ProductsUrl\": \"https://localhost:7001/api/\",\n  \"Other\": \"https://localhost:9000\"\n}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        joiner.HostMade = hostMade;
+        string settings, development;
+        Files.Overlay = new Overlay();
+        try
+        {
+            joiner.Surroundings(fixture["Host/Host.csproj"], [Module("products", "Products"), Module("site", "Site"), Module("stock", "Stock")], new InventoryDocument());
+            settings = Files.ReadAllText(fixture["Host/appsettings.json"]);
+            development = Files.ReadAllText(fixture["Host/appsettings.Development.json"]);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(System.Text.Json.Nodes.JsonNode.Parse(development)!["services"]!["products"]!["http"]![0]!.ToString()).IsEqualTo("http://localhost:5080");
+        await Assert.That(development).DoesNotContain("stock");
+        await Assert.That(settings).Contains(hostMade ? "\"http://localhost:5080/api/\"" : "\"https://localhost:7001/api/\"").And.Contains("https://localhost:9000");
+
+        // What join could not give an address is left to the owner, before all else; a module's own settings are read by nothing.
+        using var writer = new StringWriter();
+        await Joiner.WriteBriefAsync(joiner.Report, writer);
+        var first = writer.ToString().Split("Before the first run")[1];
+        await Assert.That(first).Contains("Site/Module.cs:2 — points at stock").And.DoesNotContain("points at products, which is a module of Host now (not edited: client").And.DoesNotContain("Site/appsettings.json");
+        await Assert.That(first.Contains("Host/appsettings.json:2 — points at products", StringComparison.Ordinal)).IsEqualTo(!hostMade);
+    }
 }
