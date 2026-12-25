@@ -145,6 +145,9 @@ internal sealed class CodeGraph
     /// <summary>A member that takes an entity from any context by its type, <c>db.Set&lt;E&gt;()</c>: (member, entity type, line). The context's model has it only if someone configures it.</summary>
     public List<(int From, int Entity, int Line)> EntityUses { get; } = [];
 
+    /// <summary>A constructor's parameter whose type is an interface of the solution's: (constructor, interface, line). The container gives it, whether or not the type calls it.</summary>
+    public List<(int Constructor, int Service, int Line)> ConstructorServices { get; } = [];
+
     /// <summary>A member that puts an entity in a model by hand, <c>modelBuilder.Entity&lt;E&gt;()</c>: (member, entity type).</summary>
     public List<(int From, int Entity)> EntityMappings { get; } = [];
 

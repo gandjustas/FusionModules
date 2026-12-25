@@ -275,6 +275,7 @@ internal static class Comparison
         }
 
         Models(host, before, after, merged);
+        StaticFiles(host, before, after, merged);
 
         // The application's hosted services start in registration order, and a module registers
         // before the program does: the same ones in another order are a difference of their own.
@@ -303,6 +304,39 @@ internal static class Comparison
         }
 
         return host;
+    }
+
+    /// <summary>
+    /// The files the services served by MapStaticAssets and the host does not, in one line: a page without its styles or
+    /// without Blazor's script answers 200, and nothing else here says so (eShopLite, 0.22). What the host serves
+    /// besides is no difference, and neither is what the SDK makes for each program under the program's own name.
+    /// </summary>
+    private static void StaticFiles(HostComparison host, IReadOnlyList<HostInfo> before, HostInfo after, bool merged)
+    {
+        var served = before.Select(source => source.Runtime!).Append(after.Runtime!).ToList();
+        if (!merged || served.All(runtime => runtime.StaticAssetEndpoints is null))
+        {
+            return;
+        }
+
+        if (served.Any(runtime => runtime.StaticAssetEndpoints > 0 && runtime.StaticFiles is null))
+        {
+            host.Notes.Add("static files not compared: an inventory of an earlier version has their number alone");
+            return;
+        }
+
+        static bool OfTheProgram(string file) =>
+            file.StartsWith("_framework/Microsoft.NET.Sdk.", StringComparison.Ordinal) ||
+            (!file.Contains('/', StringComparison.Ordinal) && (file.EndsWith(".styles.css", StringComparison.Ordinal) || file.EndsWith(".modules.json", StringComparison.Ordinal)));
+        var gone = before.SelectMany(source => source.Runtime!.StaticFiles ?? []).Where(file => !OfTheProgram(file))
+            .Except(after.Runtime!.StaticFiles ?? [], StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+
+        // One join serves under the module's own path, another module's being at the root: said where it moved it.
+        gone.RemoveAll(file => (after.Runtime.StaticFiles ?? []).Any(served => served.EndsWith("/" + file, StringComparison.Ordinal)));
+        if (gone.Count > 0)
+        {
+            host.Differences.Add($"- static file {string.Join(", ", gone.Take(5))}{(gone.Count > 5 ? $" and {(gone.Count - 5).ToString(System.Globalization.CultureInfo.InvariantCulture)} more" : "")}");
+        }
     }
 
     /// <summary>
@@ -474,7 +508,7 @@ internal static class Comparison
 
     private static string Endpoint(ProbeEndpoint endpoint) =>
         $"{(endpoint.Methods is { Count: > 0 } methods ? string.Join(",", methods.Order(StringComparer.Ordinal)) : "*")} " +
-        $"{(endpoint.Route is { } route ? "/" + route.TrimStart('/') : endpoint.DisplayName)} ({endpoint.Kind}" +
+        $"{(endpoint.Route is { } route ? "/" + route.TrimStart('/') : endpoint.Kind == "static-assets" ? "static files (MapStaticAssets)" : endpoint.DisplayName)} ({endpoint.Kind}" +
         $"{(endpoint.Assembly is null ? "" : ", " + endpoint.Assembly)}; " +
         $"{(endpoint.AllowAnonymous ? "anonymous" : endpoint.Authorization is { Count: > 0 } policies ? string.Join(", ", policies.Order(StringComparer.Ordinal)) : "no authorization")})";
 }

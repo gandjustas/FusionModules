@@ -63,7 +63,7 @@ internal static class ServiceProbe
                 // including those WebApplicationBuilder.Host collected.
                 hostBuilder.ConfigureServices((context, services) =>
                 {
-                    snapshot = [.. services];
+                    snapshot = [.. services.Where(descriptor => !IsNoModulesReport(descriptor))];
                     byModule = RegisteredByModules(services);
                     configuration = context.Configuration;
                     environmentName = context.HostingEnvironment.EnvironmentName;
@@ -420,6 +420,10 @@ internal static class ServiceProbe
     /// <summary>FusionModules' own assemblies: what they register is wiring, not the application.</summary>
     internal static bool IsFusionModules(string assembly) =>
         assembly.Equals("FusionModules", StringComparison.OrdinalIgnoreCase) || assembly.StartsWith("FusionModules.", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What the generated ValidateModules adds to a host without modules, to say so in the log: in the host's assembly, and not the application's either.</summary>
+    private static bool IsNoModulesReport(ServiceDescriptor descriptor) =>
+        !descriptor.IsKeyedService && descriptor.ImplementationType?.FullName == "Microsoft.Extensions.Hosting.FusionModulesHostApplicationBuilderExtensions+NoModulesReport";
 
     private static ProbeService Describe(ServiceDescriptor descriptor)
     {

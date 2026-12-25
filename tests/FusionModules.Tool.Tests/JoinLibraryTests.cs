@@ -208,6 +208,41 @@ public class JoinLibraryTests
     }
 
     [Test]
+    public async Task AHostWithoutComponents_IsGivenBlazorsScripts_AndThePagesLinkItsStyles()
+    {
+        // eShopLite's frontend, a module (0.22): _framework/blazor.web.js was 404 in the host, and Store.styles.css is the host's by its name.
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n"),
+            ("Shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <AssemblyName>My.Shop</AssemblyName>\n  </PropertyGroup>\n</Project>\n"),
+            ("Shop/Shop.razor", "<p>Shop</p>\n"),
+            ("Web/Web.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"),
+            ("Web/App.razor", "<link rel=\"stylesheet\" href=\"@Assets[\"Web.styles.css\"]\" />\n<link rel=\"stylesheet\" href=\"Other.Web.styles.css\" />\n"),
+            ("Api/Api.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.HostServesBlazor(fixture["Host/Host.csproj"], [Service("Api")]);
+            await Assert.That(overlay.Text(fixture["Host/Host.csproj"])).IsNull();
+
+            joiner.HostServesBlazor(fixture["Host/Host.csproj"], [Service("Api"), Service("Web")]);
+
+            // A host with components of its own has them already.
+            joiner.HostServesBlazor(fixture["Shop/Shop.csproj"], [Service("Web")]);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(overlay.Text(fixture["Host/Host.csproj"])!).Contains("<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>");
+        await Assert.That(overlay.Text(fixture["Web/App.razor"])).IsEqualTo(
+            "<link rel=\"stylesheet\" href=\"@Assets[\"Host.styles.css\"]\" />\n<link rel=\"stylesheet\" href=\"Other.Web.styles.css\" />\n");
+        await Assert.That(overlay.Text(fixture["Shop/Shop.csproj"])).IsNull();
+    }
+
+    [Test]
     public async Task AMartenStoreInterface_StaysPublic_MartenGeneratesItsStore()
     {
         // run-aspnetcore D4 (round 5, 1.2): MOD0001's fix made IBasketStore (AddMartenStore<IBasketStore>) internal —

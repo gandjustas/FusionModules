@@ -17,7 +17,7 @@ internal sealed partial class Joiner
     /// <summary>The comparison's sections a difference line starts with, longest first.</summary>
     private static readonly string[] Sections =
     [
-        "framework registrations", "authentication scheme", "hosted service", "health check", "registration", "endpoint", "DbContext", "error", "status", "environment", "model",
+        "framework registrations", "authentication scheme", "hosted service", "health check", "registration", "endpoint", "static file", "DbContext", "error", "status", "environment", "model",
     ];
 
     /// <summary>join's markers of the solution taken out of its files, in the overlay: they are written anew from what is found now.</summary>
@@ -113,7 +113,7 @@ internal sealed partial class Joiner
             place ??= section == "endpoint" && RouteOf().Match(what) is { Success: true } path ? HostStatementMapping(hostPath, path.Groups["path"].Value) : null;
             // Not a module's code: the host's line that maps it (MultiShop's Ocelot controllers by
             // MapControllers, the static assets by MapStaticAssets), before the module's class or UseModuleRouting.
-            place ??= (section == "endpoint" ? HostMapping(hostPath, what) : null) ?? (module.Project is not null ? ModuleClassPlace(directories) : null) ?? HostProgramPlace(hostPath);
+            place ??= (section is "endpoint" or "static file" ? HostMapping(hostPath, section == "endpoint" ? what : "MapStaticAssets") : null) ?? (module.Project is not null ? ModuleClassPlace(directories) : null) ?? HostProgramPlace(hostPath);
             var kind = Markers.JoinKind + section.Replace(' ', '-').ToLowerInvariant();
             var card = new Card
             {
@@ -137,6 +137,13 @@ internal sealed partial class Joiner
             if (service is not null)
             {
                 card.Services.Add(service);
+            }
+
+            if (section == "static file")
+            {
+                card.Title = $"The joined host does not serve {what}, which a service served after convert";
+                card.Why = "MapStaticAssets serves the files of the host's build: its own wwwroot and those of the libraries it references. A page that links one of these is shown without it.";
+                card.Choice = "Find what the pages that link these files need: a file of a module's belongs in the module's wwwroot; a file the SDK makes for a program, in the host's project (the property or the package the service's project had).";
             }
 
             if (section == "DbContext")

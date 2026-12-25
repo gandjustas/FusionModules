@@ -32,5 +32,6 @@ Each step is one command of the `dotnet modules` tool. You can stop after any of
   up there; it is not meant to be read through.
 - [boundaries.md](boundaries.md): modules that the projects do not show. Rarely needed.
 - [compatibility.md](compatibility.md): supported SDKs and frameworks, and what may still change.
+- [upgrading.md](upgrading.md): from 0.3 and earlier.
 - [performance.md](performance.md): what the package costs a build and a request.
 - [experiments/](experiments/): the tools tried on a real migration, with numbers.

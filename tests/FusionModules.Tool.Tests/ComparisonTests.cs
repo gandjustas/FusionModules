@@ -159,6 +159,38 @@ public class ComparisonTests
     }
 
     [Test]
+    public async Task AMergedHost_ServesTheStaticFilesItsServicesDid()
+    {
+        // eShopLite (0.22): "The joined host composes endpoint * 332 static asset endpoints", where the service had 338, said nothing
+        // of what was wrong: no Blazor script in the host.
+        static void Serves(HostInfo host, int endpoints, params string[] files)
+        {
+            host.Runtime!.Endpoints = [new() { Kind = "static-assets", DisplayName = $"{endpoints} static asset endpoints (MapStaticAssets)", Assembly = "Microsoft.AspNetCore.StaticAssets" }];
+            host.Runtime.StaticAssetEndpoints = endpoints;
+            host.Runtime.StaticFiles = files.Length == 0 ? null : [.. files];
+        }
+
+        var before = Document(Host("store", []), Host("admin", []));
+        Serves(before.Hosts[0], 338, "Site.css", "Store.styles.css", "Store.modules.json", "_framework/blazor.web.js", "_framework/Microsoft.NET.Sdk.BlazorWeb.HotReload.js");
+        Serves(before.Hosts[1], 12, "lib/grid.css");
+        var after = Document(Host("webapp", ["Store", "Admin"]));
+
+        // The program's own names are the host's now, a file under the module's path is where join put it, and more files are no difference.
+        Serves(after.Hosts[0], 332, "Site.css", "Host.styles.css", "Store.bundle.scp.css", "_framework/blazor.web.js", "admin/lib/grid.css");
+        await Assert.That(Merged().Differences).IsEmpty();
+
+        Serves(after.Hosts[0], 320, "Site.css");
+        await Assert.That(Merged().Differences).IsEquivalentTo(["- static file _framework/blazor.web.js, lib/grid.css"]);
+
+        // A baseline of 0.21, committed beside the host: their number alone.
+        Serves(before.Hosts[0], 338);
+        await Assert.That(Merged().Differences).IsEmpty();
+        await Assert.That(Merged().Notes).Contains(note => note.StartsWith("static files not compared", StringComparison.Ordinal));
+
+        HostComparison Merged() => Comparison.CompareMerged(before, ["store", "admin"], after, "webapp").Hosts.Single();
+    }
+
+    [Test]
     [Arguments("Program.<Main>$b__0_1", "lambda")]
     [Arguments("Catalog.Module.<ConfigureServices>b__3_0", "lambda")]
     [Arguments("Catalog.Extensions.<>c__DisplayClass3_0.<AddStore>b__1", "lambda")]

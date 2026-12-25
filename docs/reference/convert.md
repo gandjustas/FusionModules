@@ -171,8 +171,9 @@ probes the run before kept ([the work directory](inventory.md#the-work-directory
 ## Limits
 
 - **Compiled in memory.** The tool's Roslyn compiles the changed projects. A changed `.razor` page
-  is checked by building a copy of the sources outside the solution, from the solution's folder:
-  a `Directory.Build.props` above that folder is not in the copy. So is a project the tool's Roslyn
+  is checked by building a copy of the sources outside the solution: the solution's folder, and from
+  the folders between it and the repository's root (the nearest `.git`) their own files, with what
+  their `.props` and `.targets` import. So is a project the tool's Roslyn
   cannot compile as it is, with the same errors before conversion (pages of a host that name a
   Razor class library's components, which only the build generates): its errors are not
   convert's, the build from the copy proves it, and its own build output is what is probed.

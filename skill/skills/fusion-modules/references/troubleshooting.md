@@ -200,7 +200,8 @@ makes, map it. See "Once per process" in [the host](host.md).
 ## Every request answers 404, the host's own included or not
 
 No module loaded: the host was started without the launch profile or the variable that names them.
-The `Topology:` line in the log has no `modules:` part.
+The log says `Topology: modules: none` and names the modules the host knows, when the host calls
+`ValidateModules()`; there is no `Topology:` line at all when it does not.
 
 ## `/health` throws, or says Healthy too easily
 

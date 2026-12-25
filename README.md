@@ -11,45 +11,69 @@ A module is an ordinary class library. It is activated by naming its assembly in
 rather than a rebuild. ASP.NET Core has had every mechanism for this for years; this package is
 one base class over them, plus the analyzers that stop the architecture from leaking.
 
+## Get started
+
+A host and one module, from an empty folder:
+
+```bash
+dotnet new web -n Shop.Host
+dotnet new classlib -n Orders          # then delete Orders/Class1.cs
+dotnet add Orders package FusionModules
+dotnet add Shop.Host package FusionModules
+dotnet add Shop.Host reference Orders
+```
+
 ```csharp
-// OrdersModule/Module.cs — the whole module contract
+// Orders/Module.cs — the whole module contract
 using FusionModules;
 
 [assembly: HostingStartup(typeof(Module))]
 
-class Module : ModuleBase
+sealed class Module : ModuleBase
 {
-    protected override void ConfigureServices(IHostApplicationBuilder builder)
-        => builder.Services.AddScoped<IOrderService, OrderService>();
+    protected override void ConfigureServices(IHostApplicationBuilder builder) =>
+        builder.Services.AddSingleton<OrderList>();
 
-    protected override void Configure(IApplicationBuilder app)
-        => app.UseEndpoints(e => e.MapGroup("/orders").MapGet("/unpaid", (IOrderService s) => s.Unpaid()));
+    protected override void Configure(IApplicationBuilder app) =>
+        app.UseEndpoints(endpoints => endpoints.MapGet("/orders", (OrderList orders) => orders.All));
+}
+
+sealed class OrderList
+{
+    public string[] All => ["Order 1", "Order 2"];
 }
 ```
 
 ```csharp
-// the host — note that it knows nothing about any module
+// Shop.Host/Program.cs — it knows nothing about any module
 // (ValidateModules is generated from its references and checks HOSTINGSTARTUPASSEMBLIES)
 var builder = WebApplication.CreateBuilder(args).ValidateModules();
 var app = builder.Build();
 app.UseRouting();
+app.MapGet("/", () => "shop");
 app.Run();
 ```
 
+```bash
+HOSTINGSTARTUPASSEMBLIES=Orders dotnet run --project Shop.Host -- --urls http://localhost:5080
+curl http://localhost:5080/orders      # ["Order 1","Order 2"]; without the variable, 404
+```
+
+In PowerShell, set it first: `$env:HOSTINGSTARTUPASSEMBLIES = "Orders"`. With more modules, one image
+is several deployments:
+
 ```yaml
-# same image, three services
-orders:    { environment: { HOSTINGSTARTUPASSEMBLIES: "Orders.Entities;OrdersModule" } }
-customers: { environment: { HOSTINGSTARTUPASSEMBLIES: "Customers.Entities;CustomersModule" } }
-monolith:  { environment: { HOSTINGSTARTUPASSEMBLIES: "Orders.Entities;Customers.Entities;Monolith" } }
+orders:    { environment: { HOSTINGSTARTUPASSEMBLIES: "Orders" } }
+monolith:  { environment: { HOSTINGSTARTUPASSEMBLIES: "Orders;Catalog" } }
 ```
 
-## Install
+**You have services already?** [Migrating an existing system](#migrating-an-existing-system).
+**Want to see what a solution is like first?** `dotnet modules evaluate` changes nothing in it:
+[docs/evaluate.md](docs/evaluate.md).
 
-```
-dotnet add package FusionModules
-```
+## Packages
 
-That is the whole dependency. The analyzers come with it. `net8.0`, `net10.0` and `net11.0`, built
+`FusionModules` is the whole dependency. The analyzers come with it. `net8.0`, `net10.0` and `net11.0`, built
 with the .NET SDK 8.0.100 or later; what each package runs on is in
 [docs/compatibility.md](docs/compatibility.md).
 
@@ -249,52 +273,10 @@ them did not compile. `FusionModules.Testing` is those, with no test framework i
 Modules also load by name at runtime, so `PublishTrimmed` and `PublishAot` are off the table for
 the host. That is the cost of the approach and it is worth knowing before you adopt it.
 
-## Upgrading from 0.3
+## Upgrading
 
-- MOD0001 reports a public `PageModel` in a module, as it does a controller: a public one takes the
-  services it is built with and the models it binds public with it. Razor Pages finds an internal
-  one as it is. `dotnet format analyzers --diagnostics MOD0001` makes them internal and leaves their
-  constructors and handler methods public, as they have to stay.
-- MOD0001 reports a public SignalR hub the same way, and the same command makes it internal. The
-  client interface of a `Hub<TClient>` stays exempt and public: SignalR's generated proxy needs it
-  ([MOD0010](docs/rules/MOD0010.md)).
-
-## Upgrading from 0.1
-
-0.2 numbers the rules by severity — errors first, then warnings — and that moves most of them.
-**Every `#pragma warning disable`, `<NoWarn>` and `.editorconfig` severity that names a rule has to
-be renumbered**, or it silently applies to a different rule:
-
-| 0.1 | 0.2 | Rule |
-|---|---|---|
-| MOD0001 | MOD0001 | A module must not expose public types — controllers included now |
-| MOD0002 | MOD0002 | The type named by HostingStartup must be a module — now with a code fix |
-| MOD0005 | MOD0003 | A module must be named by an assembly-level HostingStartup attribute |
-| MOD0003 | MOD0004 | The host must not use types from a module |
-| — | MOD0005 | A library that is not a module must not use types from a module |
-| — | MOD0006 | The host's builder does not load modules (`CreateSlimBuilder`, `CreateEmptyBuilder`) |
-| MOD0004 | MOD0007 | The host must not declare an ApplicationPart for a module |
-| MOD0006 | MOD0008 | A module must not replace the application pipeline |
-| MOD0007 | MOD0009 | A module must not register itself as a startup filter — was "Redundant IStartupFilter registration"; now an error, only for the module itself, with a code fix |
-| MOD0009 | MOD0010 | A hub's client interface must be reachable from SignalR's generated proxy |
-| — | MOD0011 | MVC never discovers the module's controllers or pages — with a code fix |
-| — | MOD0012 | The host does not validate its modules |
-| MOD0020 | MOD0013 | The FusionModules package is not referenced |
-| MOD0008 | — | A hosted service in a module: removed. Delete its suppressions — under 0.2, MOD0008 is an error |
-
-Besides the numbers:
-
-- A module overrides `ConfigureServices(IHostApplicationBuilder)`. The
-  `ConfigureServices(WebHostBuilderContext, IServiceCollection)` overload still runs, after it, but is
-  obsolete; the code fix for CS0672 moves its body across.
-- A module's controllers are internal, like the rest of it: MOD0001 reports a public one and its
-  fix makes it internal, and MOD0011 reports a module that then never calls
-  `AllowInternalControllers()` — its fix writes the call.
-- `GetLoadedModules` returns the host's own assembly first, as before, then each module after the
-  modules it references, and by name otherwise, whatever order `HOSTINGSTARTUPASSEMBLIES` lists them
-  in; a composing module no longer has to be listed last.
-- The host checks `HOSTINGSTARTUPASSEMBLIES` itself: call the generated `builder.ValidateModules()`
-  where the builder is created. MOD0012 says where it is missing, and its code fix adds it.
+From 0.3 or earlier: [docs/upgrading.md](docs/upgrading.md). What changed since, by version: the
+[changelog](CHANGELOG.md).
 
 ## Status
 

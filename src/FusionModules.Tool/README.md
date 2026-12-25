@@ -83,13 +83,18 @@ Complete: HOSTINGSTARTUPASSEMBLIES=Catalog;Orders
 **See what modules a monolith could have.** `dotnet modules modularize MySolution.slnx` proposes ways to
 divide it, with what each costs, and the steps to one.
 
-**Move services to one application.** Commit first, then a step at a time; the system works after each:
+**Move services to one application.** Commit first. Choose the host, the project all of them will run in:
 
 ```bash
-dotnet modules convert MySolution.slnx --dry-run
+# A new project, made there. convert first: a step to review and commit on its own.
 dotnet modules convert MySolution.slnx
 dotnet modules join MySolution.slnx --host src/Shop.Host
+
+# Or a website you have. No convert before: it would make the website a module too.
+dotnet modules join MySolution.slnx --host src/Shop.Web/Shop.Web.csproj
 ```
+
+`--dry-run` with either shows the result and writes nothing.
 
 **Know what runs and what writes:**
 

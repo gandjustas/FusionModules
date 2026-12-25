@@ -105,6 +105,10 @@ internal sealed class ModuleNeed
     /// <summary>Where the module uses it, at most five: Project/File.cs:line.</summary>
     public List<string> Places { get; set; } = [];
 
+    /// <summary>For a service: only a constructor takes it, and nothing reached calls it. The host fails without it all the same.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool OnlyTaken { get; set; }
+
     /// <summary>The project the use is in, where the need is of no module (<see cref="ModulesMeasure.HostNeeds"/>).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string Consumer { get; set; } = "";
@@ -256,6 +260,19 @@ internal static class ModulesMeasure
             }
         }
 
+        // Taken by a constructor and called by nothing an entry reaches: the container still has to give it, at the start where it
+        // checks its services (Development). Said to lack nothing in the first run of 0.21, and the host did not start. A type the
+        // code creates itself is given its arguments there, by nobody's registration.
+        var created = graph.Links.Keys.Where(l => graph[l.To].Kind == NodeKind.Constructor).Select(l => l.To).ToHashSet();
+        var called = found.Keys.ToHashSet();
+        foreach (var (constructor, service, line) in graph.ConstructorServices)
+        {
+            if (consumerOf[constructor] is var consumer and >= 0 && !called.Contains((consumer, "service", service)) && !created.Contains(constructor) && implementers.TryGetValue(service, out var givers))
+            {
+                Need(constructor, "service", service, givers, 1, [line]);
+            }
+        }
+
         // A module may add to what another configures (sample 03's OrderCustomerConfiguration): the entity is the declaring module's to give, where it does.
         List<int> GiversOf(int entity, List<int> givers) =>
             moduleOf[entity] >= 0 && givers.Where(giver => moduleOf[giver] == moduleOf[entity]).ToList() is { Count: > 0 } own ? own : givers;
@@ -294,6 +311,7 @@ internal static class ModulesMeasure
                 Referenced = f.Value.By.Overlaps(Behind(startsWith, consumers[f.Key.Module])),
                 Optional = f.Key.Kind == "service" && Optional(consumers[f.Key.Module], f.Key.Type) ? true : null,
                 Consumer = g.Key,
+                OnlyTaken = f.Key.Kind == "service" && !called.Contains(f.Key),
                 Registered = f.Key.Kind != "service" || registered.Count == 0 ? null : registered.Contains(CodeGraph.Normalize(graph[f.Key.Type].Name)),
                 Places = [.. f.Value.Places.OrderByDescending(p => p.Weight).ThenBy(p => p.Place, StringComparer.Ordinal).Select(p => p.Place).Distinct(StringComparer.Ordinal).Take(MostPlaces)],
             }).ToList(),

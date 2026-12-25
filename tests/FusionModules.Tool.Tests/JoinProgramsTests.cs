@@ -602,6 +602,27 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task TheOnlyBlazorApp_GoesIntoItsModule_WhereItsComponentIsSeen()
+    {
+        // eShopLite's Store, converted and joined into a new host (the first run of 0.21): "'App' could not be found" in the host's program.
+        const string Module = "using FusionModules;\n\n[assembly: HostingStartup(typeof(Store.Module))]\n\nnamespace Store;\n\ninternal sealed class Module : ModuleBase\n{\n}\n";
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Program.cs", HostProgram),
+            ("Store/Program.cs", "using Store.Components;\n\nvar builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.MapStaticAssets();\napp.MapRazorComponents<App>()\n    .AddInteractiveServerRenderMode();\napp.Run();\n"),
+            ("Store/Module.cs", Module),
+            ("Store/Components/App.razor", "<Routes />\n"),
+            ("Catalog/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"));
+
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [JoinProgramsTests.Module("Store"), JoinProgramsTests.Module("Catalog")]));
+
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(overlay.Text(fixture["Host/Program.cs"])!).Contains("app.MapStaticAssets();").And.DoesNotContain("MapRazorComponents");
+        await Assert.That(overlay.Text(fixture["Store/Module.cs"])!).Contains("using Store.Components;").And.Contains(
+            "    protected override void Configure(IApplicationBuilder app)\n    {\n        app.UseEndpoints(endpoints => endpoints.MapRazorComponents<App>()\n            .AddInteractiveServerRenderMode());\n    }\n");
+    }
+
+    [Test]
     public async Task AnOwnCall_WithALocalThatNamesTheBuildersMember_IsTheSameArguments_AsTheMember()
     {
         // progcoder 1 (round 6, 2.2): Discount.Grpc's `var cfg = builder.Configuration; … AddDistributedTracing(cfg)` against
@@ -3348,6 +3369,49 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task AModuleThatOpensAnotherModulesDatabase_InAHostJoinMakes_IsAMarkerOnTheFirstRun()
+    {
+        // eShopLite, 0.22: the website had ConnectionStrings:DefaultConnection, the two services read it and had none. In the host
+        // join made, whose settings the disk has not yet, the first run said "the probe's environment" and exited 0; the second, a marker.
+        using var fixture = new Fixture(
+            ("Store/Store.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />"),
+            ("Store/appsettings.json", "{\n  \"ConnectionStrings\": {\n    \"DefaultConnection\": \"Data Source=store.db\"\n  }\n}\n"),
+            ("Stock/Stock.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />"),
+            ("Stock/Module.cs", "class Module\n{\n    void Add(WebHostBuilderContext context, IServiceCollection services) =>\n        services.AddDbContext<StockContext>(options => options.UseSqlite(context.Configuration.GetConnectionString(\"DefaultConnection\") ?? \"Data Source=stock.db\"));\n}\n"));
+        List<string> differences =
+        [
+            "- DbContext Stock.StockContext (Microsoft.EntityFrameworkCore.Sqlite: Data Source=stock.db; Scoped; migrations - -)",
+            "+ DbContext Stock.StockContext (Microsoft.EntityFrameworkCore.Sqlite: Data Source=store.db; Scoped; migrations - -)",
+        ];
+        List<(HostInfo Host, ProjectInfo Project)> modules =
+        [
+            (new HostInfo { Service = "store", Project = "Store/Store.csproj", Configuration = new(StringComparer.Ordinal) { ["appsettings.json"] = new(StringComparer.Ordinal) { ["ConnectionStrings:DefaultConnection"] = "Data Source=store.db" } } },
+             new ProjectInfo { Path = "Store/Store.csproj", Name = "Store", AssemblyName = "Store" }),
+            (new HostInfo { Service = "stock", Project = "Stock/Stock.csproj", Runtime = new() { DbContexts = [new() { Type = "Stock.StockContext" }] } },
+             new ProjectInfo { Path = "Stock/Stock.csproj", Name = "Stock", AssemblyName = "Stock" }),
+        ];
+
+        List<string> kept = [];
+        List<Card> cards = [];
+        var (held, overlay, report) = Run(fixture, joiner =>
+        {
+            var settled = joiner.Settings(fixture["Host/Host.csproj"], modules);
+            kept = joiner.WhatDiffers(differences, hostPath: fixture["Host/Host.csproj"], modules: modules);
+            cards = joiner.DifferenceCards(kept, modules, fixture["Host/Host.csproj"]);
+            return settled;
+        });
+
+        await Assert.That(held).IsTrue();
+        await Assert.That(File.Exists(fixture["Host/appsettings.json"])).IsFalse();
+        await Assert.That(overlay.Text(fixture["Host/appsettings.json"])!).Contains("Data Source=store.db");
+        await Assert.That(kept).IsEquivalentTo([differences[0]]);
+        await Assert.That(cards.Single().Kind).IsEqualTo("join-dbcontext");
+        await Assert.That(cards.Single().Title).IsEqualTo("StockContext opens another database in the host than stock did: ConnectionStrings:DefaultConnection, store's setting");
+        await Assert.That(cards.Single().Choice).EndsWith("ConnectionStrings:DefaultConnection stays store's.");
+        await Assert.That(report.Said()).DoesNotContain(note => note.Contains("the host composes it with other options", StringComparison.Ordinal));
+    }
+
+    [Test]
     public async Task AKeyOfTheHostsOwn_ThatAModuleReads_AndItsServiceRanWithout_IsSaid()
     {
         using var fixture = new Fixture(
@@ -3615,7 +3679,7 @@ public class JoinProgramsTests
 
         ConvertReport Converted(bool written = true) => new() { Solution = "Shop.slnx", Written = written, Services = [new ServiceConversion { Project = "Basket/Basket.csproj" }, new ServiceConversion { Project = "Orders/Orders.csproj" }] };
 
-        await Assert.That((await SaidAsync(Converted())).TrimEnd().Split(Environment.NewLine)[^1]).StartsWith("Next: dotnet modules join Shop.slnx --host <project>").And.Contains("dotnet modules baseline create Shop.slnx --level modules");
+        await Assert.That((await SaidAsync(Converted())).TrimEnd().Split(Environment.NewLine)[^1]).StartsWith("Next: dotnet modules join Shop.slnx --host <new folder>").And.Contains("dotnet modules baseline create Shop.slnx --level modules");
         await Assert.That(await SaidAsync(Converted(written: false))).DoesNotContain("Next:");
         var failed = Converted();
         failed.Failures.Add("does not compile");

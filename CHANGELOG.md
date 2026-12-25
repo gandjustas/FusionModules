@@ -11,6 +11,40 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+What a first run in an empty container showed: the package's README, then the tool's, on a small shop and
+on Microsoft's eShopLite.
+
+### Added
+
+- `ValidateModules()`: a host that knows modules and has none loaded says so in the log, with their
+  names: `Topology: modules: none; HOSTINGSTARTUPASSEMBLIES is not set, or names none of this host's
+  modules: Catalog, Orders`. Before, it logged nothing and answered 404.
+- join: `join-static-file`, files a service served by `MapStaticAssets` and the host does not, by name.
+  It replaces a pair of comments with the number of the files alone. An inventory has the files, `staticFiles`.
+- The repository's README starts with a host and a module that run. `docs/join.md` says how to choose
+  the host.
+
+### Changed
+
+- join: a website made a module keeps working. Its `MapRazorComponents<App>()` goes into its module
+  (it was an error, `'App' could not be found`), the host gets Blazor's scripts, and the pages link the
+  host's bundle of styles.
+- join: `--host` naming a module says what to do about it. convert's last line proposes a new folder.
+- join: a module that opens another service's database, by a connection string that service brought
+  into the host join made, is a `join-dbcontext` marker on the first run. It was a line, "not a
+  difference of the code", and exit 0; the second run, with the host's settings on the disk, left the marker.
+- convert, join: a solution below its repository's root (`src/Shop.slnx`) builds in the copy. The
+  copy has the files of the folders above it and what their `.props` and `.targets` import. Without
+  them join stopped at "the joined solution does not restore".
+- evaluate: a library the modules share, or one taken for its wiring, is no `wide-radius` finding, and
+  neither is one fewer than five projects depend on. For a solution that has modules, the first step is
+  `baseline create`, not `modularize`.
+- topology `--modules`, evaluate: a service that only a constructor takes counts as needed. Without
+  it the host fails when the class is resolved, in Development already at start, and the report said
+  that nothing was missing.
+- modularize: the solution's one contract library is used whatever its name begins with. A second one was
+  proposed beside it.
+
 ## 0.21.0 — 2026-12-25
 
 ### Changed

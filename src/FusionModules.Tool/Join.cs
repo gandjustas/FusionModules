@@ -469,6 +469,8 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             libraries.Add(Path.GetFullPath(projectPath));
         }
 
+        HostServesBlazor(hostPath, [.. movers.Select(module => module.Project)]);
+
         // The services' contexts of one database, one context of the host (without --keep-contexts: convert took them apart).
         if (!options.KeepContexts)
         {
@@ -496,8 +498,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         HttpsRedirection(Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs"));
 
         // 8. Built and probed in a copy of the sources with join's changes; compared with the services after convert.
-        var copy = Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N"));
-        SourceCopy.Make(root, copy, overlay);
+        var copy = SourceCopy.Make(root, Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N")), overlay);
 
         var copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
         builtCopy = false;
@@ -517,8 +518,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 return 2;
             }
 
-            copy = Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N"));
-            SourceCopy.Make(root, copy, overlay);
+            copy = SourceCopy.Make(root, Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N")), overlay);
             copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
             if (!await BuildAsync(copiedSolution, copy, root, workspace, "verify", cancellationToken))
             {
@@ -806,7 +806,10 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         if (File.Exists(given))
         {
             return given.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-                ? (ProcessFacts.HasModule(given) ? throw new InventoryInputException($"{Relative(given)} has a module: it is a service join takes, not the host.") : (given, true))
+                ? (ProcessFacts.HasModule(given) ? throw new InventoryInputException(
+                    $"{Relative(given)} is a module (convert made it one, or you did): join puts modules into a host, and a module is none. "
+                    + $"To keep it as the host — a website the other services join —, take its conversion back (git restore its folder to the commit before) and run join on the solution: join converts the others itself. "
+                    + "Or name a new directory, and join makes a host there.") : (given, true))
                 : throw new InventoryInputException($"--host {options.Host}: a C# project file (.csproj), or a directory to make one in.");
         }
 

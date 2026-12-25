@@ -101,6 +101,12 @@ internal sealed class ProbeOutput
     public int? StaticAssetEndpoints { get; set; }
 
     /// <summary>
+    /// The files behind them, by path: a file once, without its compressed and fingerprinted copies, and a package's as
+    /// one entry, "_content/Package/". Null in an inventory of a version before 0.22.
+    /// </summary>
+    public List<string>? StaticFiles { get; set; }
+
+    /// <summary>
     /// The application's own request pipeline, in order: the middleware Program.cs (or a Startup's
     /// Configure) added to its application builder, by middleware type or, for a delegate, by the
     /// method it runs — a lambda by the type it is written in. Not what the host adds around it
@@ -618,6 +624,33 @@ internal static class StaticAssets
 
         return count;
     }
+
+    /// <summary>The files those endpoints serve (<see cref="ProbeOutput.StaticFiles"/>); null without any. Read before <see cref="Collapse"/>.</summary>
+    public static List<string>? Files(IEnumerable<ProbeEndpoint> endpoints)
+    {
+        var files = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var endpoint in endpoints.Where(e => e.Kind == "static-assets" || (e.Kind == "other" && e.Assembly == Assembly)))
+        {
+            var file = (endpoint.Route ?? "").TrimStart('/');
+            file = file.EndsWith(".gz", StringComparison.Ordinal) || file.EndsWith(".br", StringComparison.Ordinal) ? file[..^3] : file;
+            var parts = file.Split('/');
+            if (parts is ["_content", var package, _, ..])
+            {
+                files.Add($"_content/{package}/");
+            }
+            else if (file.Length > 0)
+            {
+                // site.2agy5h8hdd.css: ten letters and digits the build makes of the file's content.
+                parts[^1] = string.Join('.', parts[^1].Split('.').Where((segment, i) => i == 0 || !IsFingerprint(segment)));
+                files.Add(string.Join('/', parts));
+            }
+        }
+
+        return files.Count > 0 ? [.. files] : null;
+    }
+
+    private static bool IsFingerprint(string segment) =>
+        segment.Length == 10 && segment.Any(char.IsAsciiDigit) && segment.All(c => char.IsAsciiDigit(c) || char.IsAsciiLetterLower(c));
 }
 
 internal static class Overrides

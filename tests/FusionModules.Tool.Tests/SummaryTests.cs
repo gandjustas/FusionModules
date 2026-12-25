@@ -50,6 +50,38 @@ public class SummaryTests
     }
 
     [Test]
+    public async Task ASolutionWithModules_IsToldToKeepThem_AndNothingOfItsContracts()
+    {
+        // The package's own example, the first run of 0.21: its one finding was that Shop.Contracts reaches the others, and its first step modularize.
+        Project[] Modules(int count) => [.. Enumerable.Range(1, count).Select(i => ModuleCompositionTests.Module($"M{i}", ["Shop.Contracts"], ModuleCompositionTests.Endpoint($"M{i}", "Shop.Contracts.Clock.Now();")))];
+        var small = Evaluation([
+            Library("Shop.Contracts", [], ("Clock.cs", "namespace Shop.Contracts; public class Clock { public static string Now() => \"now\"; }")),
+            .. Modules(2),
+            Program("Host", ["M1", "M2"], ("Program.cs", "return;"))]);
+
+        await Assert.That(small.Summary!.Findings.Select(f => f.Kind)).DoesNotContain("wide-radius");
+        await Assert.That(small.Summary!.FirstStep!.Command).StartsWith("dotnet modules baseline create ");
+
+        // A library the modules share is meant to be used by them all, however many.
+        var large = Evaluation([
+            Library("Shop.Contracts", [], ("Clock.cs", "namespace Shop.Contracts; public class Clock { public static string Now() => \"now\"; }")),
+            .. Modules(8),
+            Program("Host", [.. Enumerable.Range(1, 8).Select(i => $"M{i}")], ("Program.cs", "return;"))]);
+        await Assert.That(large.Summary!.Findings.Select(f => f.Kind)).DoesNotContain("wide-radius");
+    }
+
+    [Test]
+    public async Task ALibraryManyProjectsStandOn_IsAFinding_WhereThereAreNoModules()
+    {
+        var document = Evaluation([
+            Library("Core", [], ("Clock.cs", "namespace Core; public class Clock { public static string Now() => \"now\"; }")),
+            .. Enumerable.Range(1, 5).Select(i => Library($"L{i}", ["Core"], ($"A{i}.cs", $"namespace N{i}; public class A {{ public static string V() => Core.Clock.Now(); }}"))),
+            Program("App", [.. Enumerable.Range(1, 5).Select(i => $"L{i}")], ("Program.cs", string.Join(' ', Enumerable.Range(1, 5).Select(i => $"N{i}.A.V();"))))]);
+
+        await Assert.That(document.Summary!.Findings.Single(f => f.Kind == "wide-radius").Text).StartsWith("A change to Core reaches 6 of the 7 projects");
+    }
+
+    [Test]
     public async Task TheNextCommand_NamesTheInputFromTheCurrentFolder_AndKeepsNoInventory()
     {
         // A review of 0.12: evaluate Host/Host.csproj --no-inventory suggested "modularize Host.csproj" — not found, exit 4.

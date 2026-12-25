@@ -89,6 +89,12 @@ elsewhere, from the solution's directory, for at most 60 minutes. Not exit 0, no
 (exit 2), and its last lines are in the report. The copy has the sources without `bin`, `obj` and
 `.git`: the command builds what it runs.
 
+**The copy** is of the solution's folder. Where the solution is below its repository's root
+(`src/Shop.slnx`), it stands as deep in the copy, and the folders above it give their own files
+(`Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `global.json`, a key file — each
+up to 1 MB) and what their `.props` and `.targets` import by a path they spell out. Sources and
+projects elsewhere in the repository are not in the copy.
+
 ```
 dotnet modules join MySolution.slnx --host src/Host --verify-command "dotnet test tests/Functional"
 ```
@@ -279,6 +285,10 @@ a problem as for any join; nothing is written until it holds.
      into its module's `ConfigureServices(IHostApplicationBuilder)` (made where the module has
      none), and a line says so; one that uses a local of the program goes to the host, and a
      build error there says to move it;
+   - `MapRazorComponents<App>()`, with what is chained to it, goes into its module's `Configure` where
+     it is the only Blazor app of the join and `App` is a component of the service's own: the host's
+     program cannot name it. A host that maps a Blazor app of its own keeps that one, and the
+     service's is a problem: one host is one Blazor app;
    - the host's `Run`/`RunAsync` stays as it is;
    - each statement once:
      - what is the same in text goes once;
@@ -320,6 +330,10 @@ a problem as for any join; nothing is written until it holds.
    - `AssemblyName` is stated;
    - its build no longer generates an OpenAPI document;
    - a Worker SDK project becomes `Microsoft.NET.Sdk`, with the Worker SDK's usings;
+   - a host without a component of its own gets `RequiresAspNetWebAssets` where a module has `.razor`
+     files: without it the SDK gives the host no `_framework/blazor.web.js`, and pages are shown but
+     answer no click. The modules' pages link the host's bundle of component styles
+     (`Host.styles.css`) in place of the service's;
    - its `wwwroot` is served where it was: its own `StaticWebAssetBasePath` stays; else at the root,
      unless the host or a module serves a file of that name there, then under the service's path.
 
@@ -432,10 +446,13 @@ join writes MODULE-JOIN comments of its own kinds:
   `join-endpoint`, `join-registration`, `join-framework-registrations`, `join-hosted-service`,
   `join-health-check`, `join-authentication-scheme`, `join-dbcontext`, `join-error`,
   `join-status`, `join-environment`, `join-model`, and `join-difference` for the rest;
+- `join-static-file` — files a service served by `MapStaticAssets` and the host does not: a page
+  that links one is shown without its styles or scripts;
 - `join-dbcontext` also stands where a module opens the host's database: the host's settings have a
   connection string its service never had, and one process has one value of a key. Give the module a
-  key of its own, or take the host's out. Any other setting of the host's a module reads that way is
-  a note;
+  key of its own, or take the host's out. The key may be another service's, which join wrote into the
+  settings of the host it made: the marker names that service. Any other setting of the host's a
+  module reads that way is a note;
 - `join-default-scheme` — the module's endpoints and code that name no scheme authenticate with
   the host's default scheme (step 5). Where the host's default is a policy scheme of its own code
   whose selector names the module's scheme (a literal or a scheme constant, in the

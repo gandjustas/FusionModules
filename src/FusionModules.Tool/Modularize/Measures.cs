@@ -100,6 +100,13 @@ internal static class Measures
         new("inCycles", "modules in cycles ↓", "min", "goal", m => m.InCycles),
     ];
 
+    /// <summary>The solution's contract libraries: no module and no program, by its name …Contracts or …ModuleContracts, and another project references it.</summary>
+    internal static IEnumerable<string> ContractLibraries(CodeGraph graph) =>
+        graph.Projects.Values.Where(p => !p.IsModule && !graph.Mains.ContainsKey(p.Name)
+                && new[] { p.Name, p.AssemblyName }.Any(n => n is "Contracts" or "ModuleContracts" || n.EndsWith(".Contracts", StringComparison.Ordinal) || n.EndsWith(".ModuleContracts", StringComparison.Ordinal))
+                && graph.Projects.Values.Any(q => q.References.Contains(p.Name, StringComparer.Ordinal)))
+            .Select(p => p.Name);
+
     public static VariantMeasures Of(ConstructionFacts facts, Variant variant)
     {
         var (graph, of, modules) = (facts.Graph, variant.Of, variant.Modules);
@@ -147,10 +154,7 @@ internal static class Measures
         // where they belong: they are not left to move, and it is no module's home (found on fitnet, where the second run made it the
         // home of the module whose context the contracts held, and on MyWarehouse, where a run right after the contracts step did not
         // know the library yet).
-        var contractLibraries = graph.Projects.Values.Where(p => !p.IsModule && !graph.Mains.ContainsKey(p.Name)
-                && new[] { p.Name, p.AssemblyName }.Any(n => n is "Contracts" or "ModuleContracts" || n.EndsWith(".Contracts", StringComparison.Ordinal) || n.EndsWith(".ModuleContracts", StringComparison.Ordinal))
-                && graph.Projects.Values.Any(q => q.References.Contains(p.Name, StringComparer.Ordinal)))
-            .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var contractLibraries = ContractLibraries(graph).ToHashSet(StringComparer.Ordinal);
         var asLaidOut = variant.Id is "now-projects" or Construction.NowModules;
         bool MayHold(int m, string project) => !contractLibraries.Contains(project) && (asLaidOut || modules[m].Kind == "host" || !graph.Mains.ContainsKey(project) || facts.Clients.Contains(project)
             || (graph.Projects.TryGetValue(project, out var p) && p.IsModule)

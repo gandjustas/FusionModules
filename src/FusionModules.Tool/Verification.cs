@@ -59,7 +59,7 @@ internal static class Verification
     /// <summary>What the probe's comparison covers, each with the categories of difference lines that are about it.</summary>
     private static readonly (string Check, string[] Categories)[] Compared =
     [
-        ("endpoints", ["endpoint", "response", "static asset endpoints"]),
+        ("endpoints", ["endpoint", "response", "static asset endpoints", "static file"]),
         ("DI registrations", ["registration", "winner", "framework registrations", "registration order of"]),
         ("middleware order", ["pipeline"]),
         ("hosted services", ["hosted service", "start order of the application's hosted services"]),
@@ -209,8 +209,7 @@ internal static class Verification
     /// <summary>The user's command, in a copy of the sources with the run's result: what would be written, before it is.</summary>
     public static async Task<VerifyCommandReport> RunCommandAsync(string command, string root, Overlay overlay, string workDirectory, Action<string> log, CancellationToken cancellationToken)
     {
-        var copy = Path.Combine(workDirectory, "verify", Guid.NewGuid().ToString("N"));
-        SourceCopy.Make(root, copy, overlay);
+        var copy = SourceCopy.Make(root, Path.Combine(workDirectory, "verify", Guid.NewGuid().ToString("N")), overlay);
         log($"Running your command in a copy with the result: {command}");
         var (shell, arguments) = OperatingSystem.IsWindows()
             ? ("cmd.exe", new[] { "/d", "/s", "/c", command })

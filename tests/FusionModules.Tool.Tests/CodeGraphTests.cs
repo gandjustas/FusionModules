@@ -47,6 +47,17 @@ public class CodeGraphTests
     }
 
     [Test]
+    public async Task TheReportOfTheGeneratedValidateModules_IsNoEntryOfTheApplication()
+    {
+        var analysis = Code.Analyze([Code.Program("App", [],
+            ("Program.cs", "return;"),
+            ("FusionModules.KnownModules.g.cs", "namespace Microsoft.Extensions.Hosting; static class FusionModulesHostApplicationBuilderExtensions { sealed class NoModulesReport : IHostedService { public System.Threading.Tasks.Task StartAsync(System.Threading.CancellationToken token) => null; public System.Threading.Tasks.Task StopAsync(System.Threading.CancellationToken token) => null; } }"),
+            ("Worker.cs", "namespace App; public class Worker : Microsoft.Extensions.Hosting.IHostedService { public System.Threading.Tasks.Task StartAsync(System.Threading.CancellationToken token) => null; public System.Threading.Tasks.Task StopAsync(System.Threading.CancellationToken token) => null; }"))]);
+
+        await Assert.That(analysis.Reach.Entries.Where(entry => analysis.Graph[entry].Entry == "hosted").Select(entry => analysis.Graph[entry].Name)).IsEquivalentTo(["App.Worker.StartAsync"]);
+    }
+
+    [Test]
     public async Task TheSourceNamesItsEntries_AWorkerOnce_AnEventsHandler_AndNotTheCodeThatPublishes()
     {
         var analysis = Code.Analyze(Shop.Projects());

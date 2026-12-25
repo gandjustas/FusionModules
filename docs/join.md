@@ -3,8 +3,8 @@
 `join` puts several services into one host, so that they run as one process. Each service becomes a
 module, and its project becomes a library.
 
-**Use it** when the services should be deployed together. Run [`convert`](convert.md) first; `join`
-starts from its result.
+**Use it** when the services should be deployed together. It converts the services that are not
+modules yet; run [`convert`](convert.md) before it if you want to review that step on its own.
 
 ## Quick start
 
@@ -13,8 +13,19 @@ dotnet modules join MySolution.slnx --host src/Host --dry-run
 dotnet modules join MySolution.slnx --host src/Host --verify-command "dotnet test"
 ```
 
-`--host` is an existing project, or a folder for a new one. `--dry-run` shows the result and writes
-nothing.
+`--dry-run` shows the result and writes nothing.
+
+## Choose the host
+
+The host is the project that all the modules run in. There are two ways:
+
+| Host | `--host` | Good when |
+|---|---|---|
+| A new project | a folder that does not exist yet | the services are equal, or you do not know yet |
+| A service you have, usually the website | its `.csproj` | one project is the front door already, and its address and settings should stay |
+
+The host must not be a module. If you ran `convert` before, every service is one, the website too:
+join into a new folder, or take the website's conversion back first.
 
 `join` makes the changes in a copy, builds it, starts the host without its databases and brokers,
 compares what the host sets up with what the services set up, and publishes the host. Only then does

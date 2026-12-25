@@ -225,7 +225,7 @@ public sealed class KnownModulesGenerator : IIncrementalGenerator
                 public static TBuilder {{ModuleFacts.ValidateModulesMethodName}}<TBuilder>(this TBuilder builder, bool runtimeTopologyChecks = true)
                     where TBuilder : global::Microsoft.Extensions.Hosting.IHostApplicationBuilder
                 {
-                    Validate(builder.Configuration);{{builderLine}}
+                    Validate(builder.Configuration, builder.Services);{{builderLine}}
                     if (!runtimeTopologyChecks)
                     {
                         builder.Configuration[RuntimeTopologyChecksKey] = "false";
@@ -243,7 +243,7 @@ public sealed class KnownModulesGenerator : IIncrementalGenerator
                 {
                     return builder.ConfigureServices((context, services) =>
                     {
-                        Validate(context.Configuration);{{contextLine}}
+                        Validate(context.Configuration, services);{{contextLine}}
                         if (!runtimeTopologyChecks)
                         {
                             context.Configuration[RuntimeTopologyChecksKey] = "false";
@@ -255,7 +255,7 @@ public sealed class KnownModulesGenerator : IIncrementalGenerator
                 // appsettings.json or the environment.
                 private const string RuntimeTopologyChecksKey = {{Literal(TopologyConventions.RuntimeTopologyChecksKey)}};{{field}}
 
-                private static void Validate(global::Microsoft.Extensions.Configuration.IConfiguration configuration)
+                private static void Validate(global::Microsoft.Extensions.Configuration.IConfiguration configuration, global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
                 {
                     var requested = configuration[global::Microsoft.AspNetCore.Hosting.WebHostDefaults.HostingStartupAssembliesKey] ?? string.Empty;
 
@@ -297,6 +297,37 @@ public sealed class KnownModulesGenerator : IIncrementalGenerator
                         throw new global::System.InvalidOperationException(
                             "HOSTINGSTARTUPASSEMBLIES = '" + requested + "'" + global::System.Environment.NewLine +
                             string.Join(global::System.Environment.NewLine, problems));
+                    }
+
+                    if (started.Count == 0 && known.Count > 0)
+                    {
+                        // The modules write the "Topology:" line, and none of them is here to.
+                        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::Microsoft.Extensions.Hosting.IHostedService, NoModulesReport>(services);
+                    }
+                }
+
+                /// <summary>Says, as the host starts, that no module is loaded: their routes answer 404, and nothing else says why.</summary>
+                private sealed class NoModulesReport : global::Microsoft.Extensions.Hosting.IHostedService
+                {
+                    private readonly global::Microsoft.Extensions.Logging.ILoggerFactory loggers;
+
+                    public NoModulesReport(global::Microsoft.Extensions.Logging.ILoggerFactory loggers)
+                    {
+                        this.loggers = loggers;
+                    }
+
+                    public global::System.Threading.Tasks.Task StartAsync(global::System.Threading.CancellationToken cancellationToken)
+                    {
+                        global::Microsoft.Extensions.Logging.LoggerExtensions.LogInformation(
+                            this.loggers.CreateLogger("FusionModules"),
+                            "Topology: modules: none; HOSTINGSTARTUPASSEMBLIES is not set, or names none of this host's modules: {KnownModules}",
+                            string.Join(", ", global::FusionModules.KnownModules.Names));
+                        return global::System.Threading.Tasks.Task.CompletedTask;
+                    }
+
+                    public global::System.Threading.Tasks.Task StopAsync(global::System.Threading.CancellationToken cancellationToken)
+                    {
+                        return global::System.Threading.Tasks.Task.CompletedTask;
                     }
                 }
             }
