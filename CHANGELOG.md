@@ -11,6 +11,10 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.26.0 — 2026-12-26
+
+Settings and package versions: nothing lost, nothing of others changed.
+
 ### Fixed
 
 - join: a list that differs between two services' settings (`Cors:AllowedOrigins` of four and of five) is one problem,
