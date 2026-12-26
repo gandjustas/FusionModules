@@ -35,8 +35,9 @@ Project files read as the XML they are.
   Under strict analyzers the line stopped the build (CA1515, S1118).
 - convert, MOD0016: where the context's file keeps its usings inside the namespace, the new files do too. They were at
   the top, and IDE0065 stopped the build of a solution that makes it an error.
-- convert: where warnings are errors and an analyzer needs a newer compiler than the tool has (the SDK's style rules),
-  the report says to run `dotnet build`. It said only that the solution builds.
+- convert: the errors that stop `dotnet build` include those of rules raised all together
+  (`dotnet_analyzer_diagnostic.severity = error`) and of the SDK's style rules (`EnforceCodeStyleInBuild`). Where an
+  analyzer needs a newer compiler than the tool has, the report says to run `dotnet build`.
 - convert: a service that stopped before it mapped its endpoints, and maps them after the conversion, is named with "run
   convert once more", as one that did not start in time is. Its routes are compared with the others' only then.
 - join: `--host` outside the solution's directory is refused with the path to give instead.

@@ -17,7 +17,7 @@ internal static class SolutionRules
     /// <summary>The errors of the analyzers that the project has now and had not before, in ordinal order.</summary>
     public static async Task<List<Diagnostic>> BrokenAsync(Compilation after, Project project, Func<Task<Compilation?>> before, CancellationToken cancellationToken)
     {
-        var analyzers = project.AnalyzerReferences.SelectMany(reference => Load(reference)).Where(analyzer => MayStop(analyzer, after)).ToImmutableArray();
+        var analyzers = project.AnalyzerReferences.SelectMany(reference => Load(reference)).Where(analyzer => MayStop(analyzer, after, project.AnalyzerOptions)).ToImmutableArray();
         if (analyzers.Length == 0)
         {
             return [];
@@ -43,8 +43,7 @@ internal static class SolutionRules
 
     /// <summary>
     /// The project's analyzers that need a newer compiler than this process has, where a warning is an error: their rules are not run
-    /// here, and dotnet build runs them. The SDK's style rules (EnforceCodeStyleInBuild) are of the SDK's own compiler: IDE0065 stopped
-    /// evolutionary-architecture's build, and convert had said that it builds.
+    /// here, and dotnet build runs them. An SDK newer than the tool brings its style rules (EnforceCodeStyleInBuild) for its own compiler.
     /// </summary>
     public static List<string> NotRun(Compilation compilation, Project project) =>
         compilation.Options.GeneralDiagnosticOption != ReportDiagnostic.Error
@@ -102,12 +101,12 @@ internal static class SolutionRules
             .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed && diagnostic.Id != "AD0001")];
 
     /// <summary>Whether a rule of the analyzer's may be an error here: most solutions raise none, and nothing is run for them.</summary>
-    private static bool MayStop(DiagnosticAnalyzer analyzer, Compilation compilation)
+    private static bool MayStop(DiagnosticAnalyzer analyzer, Compilation compilation, AnalyzerOptions options)
     {
         try
         {
             // The package's own advice and errors: convert's to keep, and checked as it converts.
-            return analyzer is not DiagnosticSuppressor && analyzer.SupportedDiagnostics.Any(rule => !rule.Id.StartsWith("MOD0", StringComparison.Ordinal) && IsError(rule, compilation));
+            return analyzer is not DiagnosticSuppressor && analyzer.SupportedDiagnostics.Any(rule => !rule.Id.StartsWith("MOD0", StringComparison.Ordinal) && (IsError(rule, compilation) || IsErrorInBulk(rule, compilation, options)));
         }
         catch (Exception)
         {
@@ -126,6 +125,24 @@ internal static class SolutionRules
         return compilation.Options.SyntaxTreeOptionsProvider is { } provider &&
                ((provider.TryGetGlobalDiagnosticValue(rule.Id, CancellationToken.None, out var global) && Stops(global, all)) ||
                 compilation.SyntaxTrees.Any(tree => provider.TryGetDiagnosticValue(tree, rule.Id, CancellationToken.None, out var severity) && Stops(severity, all)));
+    }
+
+    /// <summary>
+    /// Whether .editorconfig raises all rules, or the rule's category, to an error, which no rule's own severity shows; and a style rule
+    /// (IDE…), whose severity can stand in its option too: those are here only where the build enforces them (EnforceCodeStyleInBuild).
+    /// evolutionary-architecture's build stopped at IDE0065, and convert had listed the errors without it.
+    /// </summary>
+    private static bool IsErrorInBulk(DiagnosticDescriptor rule, Compilation compilation, AnalyzerOptions options)
+    {
+        if (rule.Id.StartsWith("IDE", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var category = $"dotnet_analyzer_diagnostic.category-{rule.Category}.severity";
+        return compilation.SyntaxTrees.Select(options.AnalyzerConfigOptionsProvider.GetOptions)
+            .Any(tree => (tree.TryGetValue(category, out var severity) || tree.TryGetValue("dotnet_analyzer_diagnostic.severity", out severity)) &&
+                         severity.Trim().ToLowerInvariant() is var level && (level == "error" || (level == "warning" && compilation.Options.GeneralDiagnosticOption == ReportDiagnostic.Error)));
     }
 
     private static bool Stops(ReportDiagnostic severity, ReportDiagnostic all) =>
