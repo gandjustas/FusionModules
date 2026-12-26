@@ -216,11 +216,11 @@ host with seven modules and one database:
 | | Services | Modular monolith |
 |---|---:|---:|
 | .NET processes | 9 | 2 |
-| Memory of the processes, idle | 1294 MB | 371 MB |
-| Threads | 478 | 107 |
+| Memory of the processes, idle | 1294 MB | 369 MB |
+| Threads | 478 | 108 |
 | Types in the code | 340 | 231 |
 
-`convert` and `join` got it to two processes, with some 300 lines changed by hand; sign-in was the hardest.
+`convert` and `join` got it to two processes, with 190 lines changed by hand; sign-in was the hardest.
 One database, contracts instead of the broker and simpler ordering code were written by hand after that.
 So the smaller code is mostly a simpler application, not the package. Measured on one development machine,
 debug builds.

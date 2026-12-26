@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool;
 
@@ -46,7 +47,7 @@ internal static class ReferenceMeasures
                 // A reference the compilation does not see (an analyzer, ReferenceOutputAssembly=false) is no dependency the code can name: it is no edge.
                 References = all.ToDictionary(
                     s => s.Name,
-                    s => s.References.Where(r => byName.TryGetValue(r, out var to) && s.Compilation.ReferencedAssemblyNames.Any(a => string.Equals(a.Name, to.AssemblyName, StringComparison.Ordinal))).Order(StringComparer.Ordinal).ToList(),
+                    s => s.References.Where(r => byName.TryGetValue(r, out var to) && s.Compilation.ReferencedAssemblyNames.Any(a => string.Equals(a.Name, to.Compilation.AssemblyName, StringComparison.Ordinal))).Order(StringComparer.Ordinal).ToList(),
                     StringComparer.Ordinal),
             };
         }
@@ -181,6 +182,11 @@ internal static class ReferenceMeasures
 
     // ---- The use of each reference ----
 
+    /// <summary>Whether the author's code goes through the assemblies of the program: those loaded, those referenced, the files beside it.</summary>
+    private static bool LooksThroughAssemblies(SourceProject project) =>
+        project.Files.Where(f => !f.Value.Generated).Any(f => f.Key.GetRoot().DescendantTokens().Any(token => token.ValueText
+            is "GetAssemblies" or "GetReferencedAssemblies" or "DependencyContext" or "LoadFrom" or "LoadFromAssemblyPath" or "LoadFromAssemblyName" or "*.dll"));
+
     /// <summary>The types the compilation declares in its source, nested ones too.</summary>
     internal static IEnumerable<INamedTypeSymbol> DeclaredTypes(Compilation compilation) =>
         compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type).OfType<INamedTypeSymbol>();
@@ -224,6 +230,36 @@ internal static class ReferenceMeasures
 
             yield return (type, names);
         }
+    }
+
+    /// <summary>
+    /// The top-level types of other assemblies that the project's whole source names, by assembly: what dotnet ef and the generators wrote too,
+    /// which the graph leaves out. A migrations project names the contexts in nothing else ([DbContext(typeof(OrdersContext))]), and
+    /// "names no type, remove the reference" was the report's first step for one that does not compile without it. A using alone is no use.
+    /// </summary>
+    internal static Dictionary<string, HashSet<string>> NamedInSource(Compilation compilation)
+    {
+        var named = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var model = compilation.GetSemanticModel(tree);
+            foreach (var name in tree.GetRoot().DescendantNodes(node => node is not UsingDirectiveSyntax).OfType<SimpleNameSyntax>())
+            {
+                var symbol = model.GetSymbolInfo(name) is var info ? info.Symbol ?? info.CandidateSymbols.FirstOrDefault() : null;
+                var type = symbol as INamedTypeSymbol ?? symbol?.ContainingType;
+                while (type?.ContainingType is { } outer)
+                {
+                    type = outer;
+                }
+
+                if (type?.ContainingAssembly is { } assembly && !SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly))
+                {
+                    named.GetOrNew(assembly.Name).Add(type.Name);
+                }
+            }
+        }
+
+        return named;
     }
 
     /// <summary>
@@ -312,7 +348,7 @@ internal static class ReferenceMeasures
             }
         }
 
-        HashSet<string> Closure(IEnumerable<string> start)
+        HashSet<string> Closure(IEnumerable<string> start, HashSet<(string From, string To)>? without = null)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var stack = new Stack<string>(start);
@@ -320,7 +356,7 @@ internal static class ReferenceMeasures
             {
                 if (seen.Add(current))
                 {
-                    foreach (var next in projects.References.GetValueOrDefault(current, []))
+                    foreach (var next in projects.References.GetValueOrDefault(current, []).Where(next => without?.Contains((current, next)) != true))
                     {
                         stack.Push(next);
                     }
@@ -330,7 +366,66 @@ internal static class ReferenceMeasures
             return seen;
         }
 
+        // What a program finds at run time among the assemblies beside it, and no code names: controllers, which MVC takes from every assembly
+        // referenced, and whatever a program that goes through its assemblies looks for (a modular monolith's IModule: Confab, Inflow).
+        var withEntries = graph.Nodes.Where(n => n.Entry is not null).Select(n => n.Project).ToHashSet(StringComparer.Ordinal);
+        var scanning = projects.Measured.Where(p => LooksThroughAssemblies(p)).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var outputs = graph.Mains.Keys.Where(measured.Contains).ToDictionary(p => p, p => Closure([p]), StringComparer.Ordinal);
+
+        // The reference alone puts the project in the output of a program, and there it is found: without it the program loses what it does.
+        bool Loaded(string from, string to) =>
+            outputs.Any(output => output.Value.Contains(from) && output.Value.Contains(to) && Lost(output.Key, output.Value, from, to) is { Count: > 0 } lost
+                && (output.Value.Overlaps(scanning) || lost.Overlaps(withEntries)));
+
+        HashSet<string> Lost(string program, HashSet<string> output, string from, string to)
+        {
+            var left = new HashSet<string>(StringComparer.Ordinal);
+            var stack = new Stack<string>([program]);
+            while (stack.TryPop(out var current))
+            {
+                if (left.Add(current))
+                {
+                    foreach (var next in projects.References.GetValueOrDefault(current, []).Where(next => current != from || next != to))
+                    {
+                        stack.Push(next);
+                    }
+                }
+            }
+
+            return left.Contains(to) ? new HashSet<string>(StringComparer.Ordinal) : output.Except(left, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        }
+
+        // Only of the projects with a reference the graph finds no use of: each is bound whole.
+        bool Unnamed(string from, string to) => !(usedProjects.TryGetValue(from, out var uses) && uses.Contains(to));
+        var inSource = projects.Measured
+            .Where(p => projects.References[p.Name].Any(to => measured.Contains(to) && Unnamed(p.Name, to)))
+            .AsParallel()
+            .Select(p => (p.Name, Named: NamedInSource(p.Compilation)))
+            .ToDictionary(p => p.Name, p => p.Named, StringComparer.Ordinal);
+        // What the report calls unused it asks to remove, all of it: each is compiled without, along with those before it.
+        var files = analysis.Inventory.Projects.GroupBy(p => p.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        string PathOf(string project) => files.TryGetValue(project, out var file) ? Path.Combine(analysis.Inventory.Root, file.Path) : project;
+        var removed = new HashSet<(string From, string To)>();
+        var proofs = projects.Measured.ToDictionary(p => p.Name, p => new WithoutReferences(
+            p.Compilation, files.GetValueOrDefault(p.Name)?.ProjectAssetsFile is { Length: > 0 } assets ? assets : Path.Combine(p.Directory, "obj", "project.assets.json")), StringComparer.Ordinal);
+        var closures = projects.Measured.ToDictionary(p => p.Name, p => Closure([p.Name]), StringComparer.Ordinal);
+
+        // The project itself, and each that references it: what a reference brings in reaches those too (starterkit's Shared → Core, whose types Identity.Contracts names).
+        bool CompilesWithout(string from, string to)
+        {
+            var cut = new HashSet<(string From, string To)>(removed) { (from, to) };
+            var paths = cut.Select(edge => (PathOf(edge.From), PathOf(edge.To))).ToList();
+            return projects.Measured.Where(p => closures[p.Name].Contains(from)).All(p =>
+            {
+                var left = Closure([p.Name], cut);
+                return proofs[p.Name].Compile(closures[p.Name].Where(r => !left.Contains(r)).Select(r => projects.ByName[r].Compilation.AssemblyName ?? r), paths);
+            });
+        }
+
         var none = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> InSource(string from, string to) =>
+            inSource.TryGetValue(from, out var assemblies) && assemblies.TryGetValue(projects.ByName[to].Compilation.AssemblyName ?? to, out var types) ? types : none;
+
         var rows = new List<ReferenceUse>();
         foreach (var from in projects.Measured)
         {
@@ -348,7 +443,9 @@ internal static class ReferenceMeasures
 
                 visible.UnionWith(used);
                 var status = "used";
-                if (used.Count == 0)
+                var outsideTheGraph = used.Count == 0 ? InSource(from.Name, to) : none;
+                var count = used.Count + outsideTheGraph.Count;
+                if (count == 0)
                 {
                     var fromModule = analysis.Graph.Projects.TryGetValue(from.Name, out var a) && a.IsModule;
                     var toModule = analysis.Graph.Projects.TryGetValue(to, out var b) && b.IsModule;
@@ -360,10 +457,17 @@ internal static class ReferenceMeasures
                     else
                     {
                         // Needed only for what it brings in: A names a project that it reaches through this reference alone.
-                        var others = Closure(projects.References[from.Name].Where(r => r != to));
+                        var others = Closure(projects.References[from.Name].Where(r => r != to && !removed.Contains((from.Name, r))), removed);
                         var through = Closure([to]);
-                        var needed = (usedProjects.TryGetValue(from.Name, out var named) ? named : none).Any(c => c != to && measured.Contains(c) && through.Contains(c) && !others.Contains(c));
-                        status = needed ? "transitive" : "unused";
+                        var needed = through.Any(c => c != to && measured.Contains(c) && !others.Contains(c) && (!Unnamed(from.Name, c) || InSource(from.Name, c).Count > 0));
+                        status = needed ? "transitive"
+                            : Loaded(from.Name, to) ? "loaded"
+                            : CompilesWithout(from.Name, to) ? "unused"
+                            : "transitive";
+                        if (status == "unused")
+                        {
+                            removed.Add((from.Name, to));
+                        }
                     }
                 }
 
@@ -371,12 +475,13 @@ internal static class ReferenceMeasures
                 {
                     From = from.Name,
                     To = to,
-                    Used = used.Count,
-                    Visible = visible.Count,
-                    Share = visible.Count == 0 ? null : (double)used.Count / visible.Count,
+                    Used = count,
+                    Visible = Math.Max(visible.Count, count),
+                    Share = visible.Count == 0 && count == 0 ? null : (double)count / Math.Max(visible.Count, count),
                     InternalsVisible = sees,
                     Status = status,
-                    UsedTypes = used.Count is > 0 and <= 3 ? [.. used.Select(t => graph[t].Name).Order(StringComparer.Ordinal)] : null,
+                    Pattern = status == "unused" ? ProjectReferences.PatternOf(PathOf(from.Name), PathOf(to)) : null,
+                    UsedTypes = count is > 0 and <= 3 ? [.. used.Select(t => graph[t].Name).Concat(outsideTheGraph).Order(StringComparer.Ordinal)] : null,
                     Wiring = used.Count > 0 && used.All(t => graph[t].IsStatic) ? true : null,
                 });
             }
@@ -419,6 +524,7 @@ internal static class ReferenceMeasures
                 Unused = rows.Count(r => r.Status == "unused"),
                 TransitiveOnly = rows.Count(r => r.Status == "transitive"),
                 ByDesign = rows.Count(r => r.Status == "module"),
+                Loaded = rows.Count(r => r.Status == "loaded"),
                 NoVisibleTypes = rows.Count(r => r.Status != "module" && r.Share is null),
             },
             References = rows,

@@ -8,11 +8,21 @@ namespace FusionModules.EntityFrameworkCore;
 /// </summary>
 internal static class ModuleEntities
 {
-    /// <summary>A loaded module: its name and the entities it configures.</summary>
-    internal sealed record Module(string Name, IReadOnlyCollection<Type> Entities);
+    /// <summary>
+    /// A loaded module: its name, the entities it configures, and whether EF Core has anything to look at in it — a
+    /// configuration it cannot create is not in the model, and EF Core says so itself.
+    /// </summary>
+    internal sealed record Module(string Name, IReadOnlyCollection<Type> Entities, bool HasConfigurations);
 
     /// <summary>A module of the model as reflection sees it.</summary>
-    public static Module Of(Assembly assembly) => new(assembly.GetName().Name ?? string.Empty, ConfiguredEntities(assembly));
+    public static Module Of(Assembly assembly)
+    {
+        var configurations = LoadableTypes(assembly).Where(type => type is { IsAbstract: false, IsGenericTypeDefinition: false } && Configured(type).Any()).ToList();
+        return new(
+            assembly.GetName().Name ?? string.Empty,
+            [.. configurations.Where(type => type.GetConstructor(Constructors, Type.EmptyTypes) is not null).SelectMany(Configured).Distinct()],
+            configurations.Count > 0);
+    }
 
     /// <summary>
     /// A type as a reader writes it: <c>IdentityRoleClaim&lt;String&gt;</c> rather than reflection's
@@ -30,16 +40,18 @@ internal static class ModuleEntities
         return name + "<" + string.Join(", ", type.GetGenericArguments().Select(Readable)) + ">";
     }
 
-    /// <summary>The entities named by the assembly's <see cref="IEntityTypeConfiguration{TEntity}"/> classes.</summary>
-    private static Type[] ConfiguredEntities(Assembly assembly) =>
-        [.. LoadableTypes(assembly)
-            // What EF Core's ApplyConfigurationsFromAssembly applies: it skips a configuration without a
-            // public parameterless constructor, and the line names only what is in the model.
-            .Where(type => !type.IsAbstract && !type.IsGenericTypeDefinition && type.GetConstructor(Type.EmptyTypes) is not null)
-            .SelectMany(type => type.GetInterfaces())
+    /// <summary>
+    /// The parameterless constructors EF Core's ApplyConfigurationsFromAssembly calls: a public one, and since EF Core 9 any.
+    /// By the version that runs, not the one this package was built with: a net8.0 host may have EF Core 9.
+    /// </summary>
+    private static readonly BindingFlags Constructors = BindingFlags.Instance | BindingFlags.Public |
+        (typeof(ModelBuilder).Assembly.GetName().Version?.Major >= 9 ? BindingFlags.NonPublic : BindingFlags.Default);
+
+    /// <summary>The entities a class is an <see cref="IEntityTypeConfiguration{TEntity}"/> of.</summary>
+    private static IEnumerable<Type> Configured(Type type) =>
+        type.GetInterfaces()
             .Where(@interface => @interface.IsGenericType && @interface.GetGenericTypeDefinition() == typeof(IEntityTypeConfiguration<>))
-            .Select(@interface => @interface.GetGenericArguments()[0])
-            .Distinct()];
+            .Select(@interface => @interface.GetGenericArguments()[0]);
 
     /// <summary>
     /// The assembly's types, or those of them that load: a module with an optional dependency that is

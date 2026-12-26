@@ -95,6 +95,7 @@ public sealed class ModuleAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol hostingStartupAttribute,
         INamedTypeSymbol? moduleBase)
     {
+        var hostingStartup = context.Compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Hosting.IHostingStartup");
         context.RegisterSyntaxNodeAction(
             syntaxContext =>
             {
@@ -129,6 +130,14 @@ public sealed class ModuleAnalyzer : DiagnosticAnalyzer
 
                 var moduleType = syntaxContext.SemanticModel.GetTypeInfo(typeOf.Type, syntaxContext.CancellationToken).Type;
                 if (moduleType is null or IErrorTypeSymbol || ModuleFacts.InheritsFrom(moduleType, moduleBase))
+                {
+                    return;
+                }
+
+                // An application's own hosting startup, which ASP.NET Core runs as it is: the Identity template writes an IdentityHostingStartup
+                // into the program, and the reference to FusionModules alone stopped its build. In a library it is a module written by hand.
+                if (syntaxContext.Compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication &&
+                    hostingStartup is not null && ModuleFacts.Implements(moduleType, hostingStartup))
                 {
                     return;
                 }

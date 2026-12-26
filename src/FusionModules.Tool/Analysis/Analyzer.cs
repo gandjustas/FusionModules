@@ -154,6 +154,12 @@ internal static class Analyzer
             project.ProjectReferencePaths = [.. project.ProjectReferences.Select(r => Path.GetFullPath(Path.Combine(root, r)))];
         }
 
+        if (Names.TellApart(inventory.Projects) is { Count: > 0 } shared)
+        {
+            var example = inventory.Projects.First(project => project.Name.EndsWith("." + shared[0], StringComparison.OrdinalIgnoreCase)).Name;
+            notes.Add($"{(shared.Count == 1 ? "One name is" : $"{shared.Count} names are")} of several projects each ({string.Join(", ", shared.Take(5))}{(shared.Count > 5 ? ", …" : "")}): such a project is named with its directories, {example}.");
+        }
+
         // An inventory read from a file does not say which libraries are packable: ask MSBuild for the ones that could be the surface.
         foreach (var project in Unreferenced(inventory).Where(p => p.IsPackable is null))
         {
@@ -181,6 +187,14 @@ internal static class Analyzer
         var scope = Scope(inventory, options, notes);
         if (scope.Count == 0)
         {
+            // Two of the solutions of 0.24's check keep their shared projects and package versions in a git submodule: cloned without it,
+            // MSBuild reads no project, and "the projects are all tests" was said of 19 and 77 of them.
+            if (inventory.Projects.FirstOrDefault(p => p.InSolution && p.Error is not null && p.Kind != "test") is { Error: { } unread } first)
+            {
+                var submodules = File.Exists(Path.Combine(inventory.Root, ".gitmodules")) ? "\nThe repository has git submodules: git submodule update --init fetches those that are not here." : string.Empty;
+                throw new AnalysisException($"No C# project to read: MSBuild reads none of them, the first: {first.Path}: {unread}{submodules}");
+            }
+
             throw new AnalysisException(
                 "No C# project to read: the solution's projects are all tests" + (options.IncludeTests ? "" : " (--include-tests reads them)") + ", app hosts or left out by --exclude.");
         }
@@ -288,7 +302,7 @@ internal static class Analyzer
 
         var runtime = RuntimeFacts.From(inventory);
         var unmatched = Entries.Apply(graph, runtime);
-        var programs = hosts.Where(h => h.State == "program").Select(h => Path.GetFileNameWithoutExtension(h.Project)).ToHashSet(StringComparer.Ordinal);
+        var programs = hosts.Where(h => h.State == "program").Select(h => Names.ProjectOf(inventory, h.Project)).ToHashSet(StringComparer.Ordinal);
         var (mains, mainsAlways) = Entries.EnterAtMain(graph, programs, ProjectsOfKind(inventory, "console", "client"));
         var publicApi = Entries.EnterAtPublicApi(graph, surface ?? new HashSet<string>(StringComparer.Ordinal));
         foreach (var node in graph.Nodes.Where(n => n.Entry is not null))

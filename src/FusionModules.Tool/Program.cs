@@ -267,6 +267,7 @@ internal static class Program
 
     private static async Task<int> ConvertAsync(ConvertOptions options, CancellationToken cancellationToken)
     {
+        await ProcessRunner.RequireSdkAsync(options.Inventory.Path, cancellationToken);
         if (!Microsoft.Build.Locator.MSBuildLocator.IsRegistered)
         {
             Microsoft.Build.Locator.MSBuildLocator.RegisterDefaults();
@@ -312,6 +313,7 @@ internal static class Program
 
     private static async Task<int> JoinAsync(JoinOptions options, CancellationToken cancellationToken)
     {
+        await ProcessRunner.RequireSdkAsync(options.Inventory.Path, cancellationToken);
         if (!Microsoft.Build.Locator.MSBuildLocator.IsRegistered)
         {
             Microsoft.Build.Locator.MSBuildLocator.RegisterDefaults();

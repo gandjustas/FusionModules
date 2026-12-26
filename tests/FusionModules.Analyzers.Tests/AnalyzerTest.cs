@@ -94,8 +94,11 @@ internal static class AnalyzerTest
             public sealed class WebApplicationBuilder : Microsoft.Extensions.Hosting.IHostApplicationBuilder
             {
                 public Microsoft.Extensions.DependencyInjection.IServiceCollection Services => null;
-                public Microsoft.Extensions.Configuration.IConfigurationManager Configuration => null;
+                public Microsoft.Extensions.Configuration.ConfigurationManager Configuration => null;
+                Microsoft.Extensions.Configuration.IConfigurationManager Microsoft.Extensions.Hosting.IHostApplicationBuilder.Configuration => null;
                 public Microsoft.Extensions.Hosting.IHostEnvironment Environment => null;
+                public Microsoft.Extensions.Hosting.IHostBuilder Host => null;
+                public Microsoft.AspNetCore.Hosting.IWebHostBuilder WebHost => null;
                 public WebApplication Build() => new WebApplication();
             }
 
@@ -214,6 +217,13 @@ internal static class AnalyzerTest
             }
 
             public interface IConfigurationManager : IConfiguration { }
+
+            public interface IConfigurationRoot : IConfiguration { }
+
+            public sealed class ConfigurationManager : IConfigurationManager, IConfigurationRoot
+            {
+                public string this[string key] { get => null; set { } }
+            }
         }
 
         namespace Microsoft.Extensions.Hosting

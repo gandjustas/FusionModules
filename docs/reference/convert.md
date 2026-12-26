@@ -25,6 +25,8 @@ all.
    tool. When no project references `FusionModules`, each web service and worker for net8.0 or later
    gets the reference; when one does, the others are left out on purpose. If the package sources do
    not have the version, the run ends with exit 4. The files are put back when nothing is written.
+   Where `.editorconfig` raises every analyzer diagnostic to an error, MOD0015 and MOD0016 are set to
+   `suggestion` below that line: they are advice on what can move into a module.
 1. **Builds the hosts in place**, with restore, as `dotnet build` would, into their own `bin/` and
    `obj/`. These are the services the deployment runs and the projects they reference. A service
    that does not build stops the run: exit 2.
@@ -69,6 +71,9 @@ all.
    A host that stopped early — its program opens a database after `Build()` — is compared as far as it
    was read: the endpoints it did not reach before are named in a note, and the verdict names the checks
    "compared in part".
+   A service that composes something else is converted again with less moved, and compared again. First
+   the statements that register what differs stay in its `Program.cs`; if that is not enough, all of them
+   do. A note names the service and the difference. The other services are converted as they were.
 7. **Writes,** only when all of the above held: the converted code, convert's own edits, and the
    MODULE-JOIN markers. All the files or none: when one cannot be written, or was changed while
    convert worked, those written already are put back, the file is named, and the exit code is 2.
@@ -78,8 +83,8 @@ all.
 | Code | Meaning | Written |
 |---|---|---|
 | 0 | Converted. Nothing is left to do before [join](join.md). | Everything |
-| 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. | Everything |
-| 2 | Not converted: a host did not build before, the conversion does not compile, a host composes something else after it, or `--verify-command` failed. | Nothing |
+| 1 | Converted, with MODULE-JOIN markers: the edits [join](join.md) needs first. A rerun is 1 again until they are made. Or `dotnet build` stops at what an analyzer says of the result: see [Limits](#limits). | Everything |
+| 2 | Not converted: none of the services can be a module, a host did not build before, the conversion does not compile, a host composes something else after it whatever stays in its program, or `--verify-command` failed. | Nothing |
 | 4 | Input error: no solution, a wrong argument, `--before` older than the sources. | Nothing |
 
 Codes 3 (an error of the tool's own) and 130 (Ctrl+C) are [every command's](../compatibility.md#exit-codes); nothing is written with either.
@@ -180,6 +185,10 @@ probes the run before kept ([the work directory](inventory.md#the-work-directory
   cannot compile as it is, with the same errors before conversion (pages of a host that name a
   Razor class library's components, which only the build generates): its errors are not
   convert's, the build from the copy proves it, and its own build output is what is probed.
+- **Your own analyzers.** Those of the changed projects that raise a rule to an error run over the result. Their errors
+  do not stop convert: they are listed under **dotnet build stops here**, with exit code 1. So is a program that uses the
+  types of a project that is a module now ([MOD0004](../rules/MOD0004.md)). An analyzer built for a newer compiler than the
+  tool's is not run.
 - **Programs not run are not built.** A program the deployment does not run is held to the
   compile errors it had before conversion.
 - **What it cannot see** it does not mark: a value that only a library or the environment reads,

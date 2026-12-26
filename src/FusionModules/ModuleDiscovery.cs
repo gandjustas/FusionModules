@@ -56,7 +56,8 @@ public static class ModuleDiscovery
         /// </para>
         /// <para>
         /// One call is enough for the whole application: application parts are a single list, and this
-        /// configures how all of them are read. Calling it from several modules is harmless.
+        /// configures how all of them are read. Calling it from several modules is harmless. An application's
+        /// own subclass of <see cref="ControllerFeatureProvider"/> stays, and still decides about public types.
         /// </para>
         /// </remarks>
         /// <example>
@@ -75,34 +76,36 @@ public static class ModuleDiscovery
             {
                 var providers = manager.FeatureProviders;
 
-                // In place, not appended: providers run in list order, and a provider that filters
-                // controllers would otherwise run before discovery and see nothing to filter.
-                var index = -1;
-                for (var i = providers.Count - 1; i >= 0; i--)
+                // The application's own subclass stays: it decides which public types are controllers. The list has
+                // each type once, whatever the number of providers that find it.
+                var own = providers.OfType<ModuleControllerFeatureProvider>().FirstOrDefault();
+                var stock = providers.FirstOrDefault(provider => provider.GetType() == typeof(ControllerFeatureProvider));
+                var custom = providers.LastOrDefault(provider => provider is ControllerFeatureProvider and not ModuleControllerFeatureProvider && provider != stock);
+                if (own is not null && stock is null)
                 {
-                    if (providers[i] is ControllerFeatureProvider)
-                    {
-                        index = i;
-                        providers.RemoveAt(i);
-                    }
-                }
-
-                if (index < 0)
-                {
-                    // MVC has not registered its own yet — there is nothing to replace, so append.
-                    // Not the double-call case: this provider is itself a ControllerFeatureProvider,
-                    // so a second call finds and removes it above and never reaches here. The guard
-                    // stays because an appended provider must not be appended twice either.
-                    if (providers.Any(provider => provider is ModuleControllerFeatureProvider))
-                    {
-                        return;
-                    }
-
-                    providers.Add(new ModuleControllerFeatureProvider());
                     return;
                 }
 
-                providers.Insert(index, new ModuleControllerFeatureProvider());
+                // In place, not appended: providers run in list order, and a provider that filters
+                // controllers would otherwise run before discovery and see nothing to filter.
+                if (stock is not null)
+                {
+                    if (own is not null)
+                    {
+                        providers.Remove(own);
+                    }
+
+                    providers[providers.IndexOf(stock)] = new ModuleControllerFeatureProvider(publicToo: true);
+                }
+                else if (custom is not null)
+                {
+                    providers.Insert(providers.IndexOf(custom) + 1, new ModuleControllerFeatureProvider(publicToo: false));
+                }
+                else
+                {
+                    // MVC has not registered its own yet — there is nothing to replace, so append.
+                    providers.Add(new ModuleControllerFeatureProvider(publicToo: true));
+                }
             });
         }
 
@@ -210,11 +213,10 @@ public static class ModuleDiscovery
     /// MVC's own controller test, minus the requirement that the type be public.
     /// </summary>
     /// <remarks>
-    /// A third-party <see cref="ControllerFeatureProvider"/> subclass is discarded along with the
-    /// stock one. That is unavoidable: two providers append into one list, so leaving it would
-    /// discover every public controller twice.
+    /// In place of the stock provider it finds the public controllers too. Where the application has replaced
+    /// the stock one with a subclass of its own, that one decides about the public types, and this about the rest.
     /// </remarks>
-    private sealed class ModuleControllerFeatureProvider : ControllerFeatureProvider
+    private sealed class ModuleControllerFeatureProvider(bool publicToo) : ControllerFeatureProvider
     {
         protected override bool IsController(TypeInfo typeInfo)
         {
@@ -223,6 +225,7 @@ public static class ModuleDiscovery
             // The base rejected these through IsPublic, which is false for any nested type.
             if (typeInfo.IsNested) return false;
             if (typeInfo.ContainsGenericParameters) return false;
+            if (typeInfo.IsPublic && !publicToo) return false;
             if (typeInfo.IsDefined(typeof(NonControllerAttribute))) return false;
 
             return typeInfo.Name.EndsWith("Controller", StringComparison.OrdinalIgnoreCase) ||

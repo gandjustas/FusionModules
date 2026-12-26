@@ -50,13 +50,21 @@ internal static partial class ProjectReferences
     public static bool HasFusionModules(string projectFile) => HasFusionModulesItself(projectFile) ||
         (Document(projectFile) is { } project && FromAbove(projectFile, project, [.. BuildImports, "Directory.Packages.props"]).Any(item => NamesFusionModules(item.Item)));
 
+    /// <summary>Whether a project's own file references FusionModules only under a condition: which ones hold is MSBuild's to say.</summary>
+    public static bool HasFusionModulesOnCondition(string projectFile) =>
+        Document(projectFile)?.Descendants().Where(NamesFusionModules).ToList() is { Count: > 0 } items && items.TrueForAll(item => item.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null));
+
     /// <summary>Whether a project's own file references FusionModules.</summary>
     public static bool HasFusionModulesItself(string projectFile) => Document(projectFile)?.Descendants().Any(NamesFusionModules) == true;
 
     private static bool NamesFusionModules(XElement item) =>
         item.Name.LocalName is "PackageReference" or "GlobalPackageReference" or "Reference" or "ProjectReference" &&
-        Includes(item).Select(include => item.Name.LocalName == "ProjectReference" ? Path.GetFileNameWithoutExtension(include.Replace('\\', '/')) : include.Split(',')[0].Trim())
-            .Any(name => name.Equals("FusionModules", StringComparison.OrdinalIgnoreCase) || name.Equals("FusionModules.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
+        Includes(item).Any(include => IsFusionModules(item.Name.LocalName, include));
+
+    /// <summary>Whether an item is FusionModules or its package for EF Core, which brings it: the package, the project or the assembly.</summary>
+    public static bool IsFusionModules(string type, string include) =>
+        (type == "ProjectReference" ? Path.GetFileNameWithoutExtension(include.Replace('\\', '/')) : include.Split(',')[0].Trim()) is var name &&
+        (name.Equals("FusionModules", StringComparison.OrdinalIgnoreCase) || name.Equals("FusionModules.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
 
     private static IEnumerable<string> Includes(XElement item) =>
         ((string?)item.Attribute("Include") ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -78,7 +86,31 @@ internal static partial class ProjectReferences
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(projectFile))!;
         return [.. project.Descendants().Where(element => element.Name.LocalName == "ProjectReference")
-            .SelectMany(Includes).Select(include => Path.GetFullPath(Path.Combine(directory, include.Replace('\\', '/'))))];
+            .SelectMany(Includes).SelectMany(include => Matched(directory, InFull(include, projectFile)))];
+    }
+
+    /// <summary>The pattern a project's own file references another by — `..\BuildingBlocks\src\**\*.csproj` —; null where it names it.</summary>
+    public static string? PatternOf(string projectFile, string referenced) =>
+        Document(projectFile)?.Descendants().Where(element => element.Name.LocalName == "ProjectReference").SelectMany(Includes)
+            .FirstOrDefault(include => include.IndexOfAny(Wildcards) >= 0 && Matched(Path.GetDirectoryName(Path.GetFullPath(projectFile))!, include).Contains(Path.GetFullPath(referenced), StringComparer.OrdinalIgnoreCase));
+
+    private static readonly char[] Wildcards = ['*', '?'];
+
+    /// <summary>The projects an Include stands for: the one it names, or those its pattern matches, as MSBuild reads *, ? and **.</summary>
+    private static IEnumerable<string> Matched(string directory, string include)
+    {
+        include = include.Replace('\\', '/');
+        var wildcard = include.IndexOfAny(Wildcards);
+        if (wildcard < 0)
+        {
+            return [Path.GetFullPath(Path.Combine(directory, include))];
+        }
+
+        var fixedPart = include[..(include.LastIndexOf('/', wildcard) + 1)];
+        var from = Path.GetFullPath(Path.Combine(directory, fixedPart));
+        var pattern = new Regex("^" + Regex.Escape(include[fixedPart.Length..]).Replace(@"\*\*/", "(?:.*/)?", StringComparison.Ordinal)
+            .Replace(@"\*", "[^/]*", StringComparison.Ordinal).Replace(@"\?", "[^/]", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase);
+        return SourceTree.Files(from, "*.*proj").Where(file => pattern.IsMatch(Path.GetRelativePath(from, file).Replace('\\', '/')));
     }
 
     /// <summary>
@@ -91,14 +123,18 @@ internal static partial class ProjectReferences
     {
         foreach (var (file, item) in FromAbove(projectFile, project, BuildImports).Where(item => item.Item.Name.LocalName == "ProjectReference"))
         {
-            var directory = Path.GetDirectoryName(file)! + Path.DirectorySeparatorChar;
-            foreach (var include in Includes(item).Select(include => include.Replace("$(MSBuildThisFileDirectory)", directory, StringComparison.OrdinalIgnoreCase).Replace('\\', '/'))
-                         .Where(include => !include.Contains("$(", StringComparison.Ordinal)))
+            // As MSBuild has it: a relative path of an imported file is the project's, not the file's.
+            foreach (var reference in Includes(item).Select(include => InFull(include, file)).Where(include => !include.Contains("$(", StringComparison.Ordinal))
+                         .SelectMany(include => Matched(Path.GetDirectoryName(Path.GetFullPath(projectFile))!, include)))
             {
-                yield return Path.GetFullPath(Path.Combine(directory, include));
+                yield return reference;
             }
         }
     }
+
+    /// <summary>An Include with the directory of the file it is written in, where it says $(MSBuildThisFileDirectory).</summary>
+    private static string InFull(string include, string file) =>
+        include.Replace("$(MSBuildThisFileDirectory)", Path.GetDirectoryName(Path.GetFullPath(file))! + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The items the nearest files of these names above a project add to it: those whose condition —

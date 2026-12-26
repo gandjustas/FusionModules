@@ -69,8 +69,8 @@ internal sealed partial class SolutionCode(string root)
         return files[file] = (text, [.. TypeDeclaration().Matches(text).Select(match => match.Groups["name"].Value)], MayExtend().IsMatch(text) ? ExtensionMethod.In(file, text) : []);
     }
 
-    /// <summary>A text worth parsing for extension methods: a `this` parameter, or C# 14's extension block.</summary>
-    [GeneratedRegex(@"\bthis\s+[\w(]|\bextension\s*[<(]")]
+    /// <summary>A text worth parsing for extension methods: a `this` that is no member access, or the word of C# 14's extension block. What it is, the parser says.</summary>
+    [GeneratedRegex(@"\bthis\b(?!\s*[.;,)\]])|\bextension\b")]
     private static partial Regex MayExtend();
 
     [GeneratedRegex(@"\b(?:class|record|struct|interface|enum)\s+(?:struct\s+|class\s+)?(?<name>\w+)")]

@@ -68,6 +68,105 @@ internal sealed partial class Joiner
         return identifiers.Overlaps(own) && !identifiers.Overlaps(locals) && !identifiers.Contains(parts.App);
     }
 
+    /// <summary>
+    /// A statement as it builds in the module, whose builder is an IHostApplicationBuilder: its environment, passed for an
+    /// IWebHostEnvironment, is cast — it is one —; its configuration, passed to a method of the solution's for a ConfigurationManager,
+    /// is an IConfigurationManager, and that is what the method takes from now on (eShopOnWeb's AddDatabaseContexts(builder.Environment,
+    /// builder.Configuration): "cannot convert", at five places). A body that needs the class does not build, and join says so.
+    /// </summary>
+    private StatementSyntax AsTheModuleHasIt(StatementSyntax statement, string builder, IReadOnlyList<string> reach)
+    {
+        var casts = new HashSet<ExpressionSyntax>();
+        var types = new Dictionary<string, SortedDictionary<int, TypeSyntax>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (argument, parameter, method) in Passed(statement, reach))
+        {
+            if (argument is not MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: var receiver }, Name.Identifier.ValueText: var member } || receiver != builder)
+            {
+                continue;
+            }
+
+            switch (member, ExtensionMethod.Bare(parameter.Type))
+            {
+                case ("Environment", "IWebHostEnvironment"):
+                    casts.Add(argument);
+                    break;
+                case ("Configuration", "ConfigurationManager"):
+                    TakesTheInterface(method, parameter, reach, types);
+                    break;
+            }
+        }
+
+        foreach (var (file, places) in types)
+        {
+            var text = Files.ReadAllText(file);
+            foreach (var type in places.Values.Reverse())
+            {
+                text = text.Insert(type.Span.End - (type is NullableTypeSyntax ? 1 : 0) - "ConfigurationManager".Length, "I");
+            }
+
+            Files.Write(file, text);
+            report.Steps.Add($"{Relative(file)}: {(places.Count == 1 ? "a parameter that was a ConfigurationManager is" : "parameters that were a ConfigurationManager are")} an IConfigurationManager, what a module's builder has");
+        }
+
+        return casts.Count == 0
+            ? statement
+            : statement.ReplaceNodes(casts, (argument, _) => SyntaxFactory.ParseExpression($"(Microsoft.AspNetCore.Hosting.IWebHostEnvironment){argument.WithoutTrivia()}").WithTriviaFrom(argument));
+    }
+
+    /// <summary>A ConfigurationManager parameter to be written as the interface, with those its method hands it on to.</summary>
+    private void TakesTheInterface(ExtensionMethod method, ParameterSyntax parameter, IReadOnlyList<string> reach, Dictionary<string, SortedDictionary<int, TypeSyntax>> types)
+    {
+        if (!(types.TryGetValue(method.File, out var places) ? places : types[method.File] = []).TryAdd(parameter.Type!.SpanStart, parameter.Type))
+        {
+            return;
+        }
+
+        foreach (var (argument, next, called) in Passed((SyntaxNode?)method.Method.Body ?? method.Method.ExpressionBody, reach))
+        {
+            if (argument is IdentifierNameSyntax name && name.Identifier.ValueText == parameter.Identifier.ValueText && ExtensionMethod.Bare(next.Type) == "ConfigurationManager")
+            {
+                TakesTheInterface(called, next, reach, types);
+            }
+        }
+    }
+
+    /// <summary>What the calls of the solution's own extension methods below a node pass: each argument with the parameter it is for.</summary>
+    private IEnumerable<(ExpressionSyntax Argument, ParameterSyntax Parameter, ExtensionMethod Method)> Passed(SyntaxNode? node, IReadOnlyList<string> reach)
+    {
+        foreach (var call in node?.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>() ?? [])
+        {
+            if (call.Expression is not MemberAccessExpressionSyntax access)
+            {
+                continue;
+            }
+
+            var arguments = call.ArgumentList.Arguments;
+            foreach (var method in Code.Reached(access.Name.Identifier.ValueText, reach).Where(method => arguments.Count <= method.MostArguments))
+            {
+                for (var index = 0; index < arguments.Count; index++)
+                {
+                    var parameter = arguments[index].NameColon is { Name.Identifier.ValueText: var named }
+                        ? method.Parameters.FirstOrDefault(candidate => candidate.Identifier.ValueText == named)
+                        : method.Parameters.ElementAtOrDefault(index);
+                    if (parameter is not null)
+                    {
+                        yield return (arguments[index].Expression, parameter, method);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The service's own method a statement calls on the builder's configuration: it adds a source, and the module's configuration takes
+    /// none — the host's is built by then (eShopOnWeb's builder.Configuration.AddConfigurationFile("appsettings.test.json")).
+    /// </summary>
+    private static string? AddsSource(StatementSyntax statement, string builder) =>
+        statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: var called, Expression: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver, Name.Identifier.ValueText: "Configuration" } } } } &&
+        receiver.Identifier.ValueText == builder
+            ? called
+            : null;
+
     /// <summary>The statements of the module's ConfigureServices(IHostApplicationBuilder builder), each with its line; none where it has none.</summary>
     private static (string File, List<(string Text, int Line)> Statements) ModuleRegistrations(string directory)
     {

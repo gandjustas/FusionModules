@@ -322,6 +322,62 @@ public class EntityConfigurationTests
         await test.RunAsync(CancellationToken.None);
     }
 
+    /// <summary>evolutionary-architecture: `using Core;` in namespace Fitnet.Contracts.Infrastructure is Fitnet.Contracts.Core, and CS0246 at the top of the new file.</summary>
+    [Test]
+    public async Task AUsingInsideTheNamespace_IsWrittenInFull()
+    {
+        const string Model = "namespace Shop.Core { public class Ticket { public int Id { get; set; } } }";
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add("""
+            namespace Shop.Data;
+
+            using Core;
+            using Microsoft.EntityFrameworkCore;
+
+            internal sealed class ShopContext : DbContext
+            {
+                protected override void {|MOD0016:OnModelCreating|}(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.Entity<Ticket>(t => t.HasKey(x => x.Id));
+                }
+            }
+            """);
+        test.TestState.Sources.Add(Model);
+
+        test.FixedState.Sources.Add("""
+            namespace Shop.Data;
+
+            using Microsoft.EntityFrameworkCore;
+
+            internal sealed class ShopContext : DbContext
+            {
+                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.ApplyConfiguration(new TicketConfiguration());
+                }
+            }
+            """);
+        test.FixedState.Sources.Add(Model);
+        test.FixedState.Sources.Add(("/0/TicketConfiguration.cs", """
+            using Microsoft.EntityFrameworkCore;
+            using Microsoft.EntityFrameworkCore.Metadata.Builders;
+            using Shop.Core;
+
+            namespace Shop.Data;
+
+            internal sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
+            {
+                public void Configure(EntityTypeBuilder<Ticket> t)
+                {
+                    t.HasKey(x => x.Id);
+                }
+            }
+
+            """));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
     [Test]
     public async Task TheMessageSaysWhatMoves_AndWhatStaysAndWhy()
     {

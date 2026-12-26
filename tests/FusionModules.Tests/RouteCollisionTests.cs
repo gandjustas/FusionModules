@@ -61,6 +61,34 @@ public class RouteCollisionTests
             message.Contains("not read: runtime topology checks are off", StringComparison.Ordinal));
     }
 
+    /// <summary>A route for any method beside one that names its own: the matcher takes the second, and no request finds both.</summary>
+    [Test]
+    public async Task ARouteForAnyMethod_BesideOneForGet_IsNoCollision_AndIsAnswered()
+    {
+        var result = await StartAsync(new MappingModule("/orders", null, CoreLib()), new MappingModule("/orders", "GET", UriAssembly()));
+        await Assert.That(Warning(result)).IsNull();
+
+        await using var app = WebApplication.CreateBuilder().Build();
+        app.Urls.Add("http://127.0.0.1:0");
+#pragma warning disable ASP0022 // Two handlers of one route: what the matcher does with them is what is asked here.
+        app.Map("/orders", () => "any");
+        app.MapGet("/orders", () => "get");
+#pragma warning restore ASP0022
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        await Assert.That(await client.GetStringAsync("/orders")).IsEqualTo("get");
+        using var posted = await client.PostAsync("/orders", null);
+        await Assert.That(await posted.Content.ReadAsStringAsync()).IsEqualTo("any");
+    }
+
+    [Test]
+    public async Task TwoRoutesForAnyMethod_AreReported()
+    {
+        var result = await StartAsync(new MappingModule("/orders", null, CoreLib()), new MappingModule("/orders", null, UriAssembly()));
+
+        await Assert.That(Warning(result)).Contains("* /orders (System.Private.CoreLib, System.Private.Uri)");
+    }
+
     [Test]
     public async Task ParameterNames_DoNotMakeTwoRoutes()
     {
@@ -70,16 +98,6 @@ public class RouteCollisionTests
             new MappingModule("/Orders/{orderId}", "GET", UriAssembly()));
 
         await Assert.That(Warning(result)).Contains("GET /Orders/{orderId} (System.Private.CoreLib, System.Private.Uri)");
-    }
-
-    [Test]
-    public async Task AnyMethod_OverlapsEveryMethod()
-    {
-        var result = await StartAsync(
-            new MappingModule("/orders", null, CoreLib()),
-            new MappingModule("/orders", "POST", UriAssembly()));
-
-        await Assert.That(Warning(result)).Contains("POST /orders");
     }
 
     [Test]

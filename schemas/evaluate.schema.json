@@ -1640,6 +1640,9 @@
             "byDesign": {
               "type": "integer"
             },
+            "loaded": {
+              "type": "integer"
+            },
             "noVisibleTypes": {
               "type": "integer"
             }
@@ -1673,6 +1676,9 @@
               "type": "integer"
             },
             "byDesign": {
+              "type": "integer"
+            },
+            "loaded": {
               "type": "integer"
             },
             "noVisibleTypes": {
@@ -2001,6 +2007,9 @@
             "byDesign": {
               "type": "integer"
             },
+            "loaded": {
+              "type": "integer"
+            },
             "noVisibleTypes": {
               "type": "integer"
             }
@@ -2034,6 +2043,12 @@
               },
               "status": {
                 "type": "string"
+              },
+              "pattern": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "usedTypes": {
                 "type": [

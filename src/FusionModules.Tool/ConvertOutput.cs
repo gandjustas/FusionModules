@@ -26,6 +26,7 @@ internal sealed partial class Converter
         var hosts = inventory.Hosts.ToDictionary(host => host.Service, StringComparer.OrdinalIgnoreCase);
         var lines = new List<string>();
         var collisions = inventory.Collisions;
+        var solution = Collisions.SolutionAssemblies(inventory);
 
         // By its place in the code as convert writes it, where it gives one; else as the inventory read it.
         string StatementOf(string service, Func<ProbeStatement, ProbeOutput, bool> adds)
@@ -52,8 +53,9 @@ internal sealed partial class Converter
             var serviceType = collision.ServiceType.Split(" [")[0];
             // simple-store D7: MassTransit's IAgentRegistration, each program's — "to reconcile", though the
             // package registers its own in each module and the startup check lets it be (rule 11).
-            var packages = !collision.ByModules && collision.ServiceAssembly is { Length: > 0 } declaring &&
-                           collision.Sites.All(site => site.Implementations.All(implementation => ImplementationAssembly(implementation) is { } assembly &&
+            // Not by the first word of the name alone: Pitstop.Infrastructure.Messaging is a package to the services, and Pitstop.VehicleManagementAPI is one of them.
+            var packages = !collision.ByModules && collision.ServiceAssembly is { Length: > 0 } declaring && !solution.Contains(declaring) &&
+                           collision.Sites.All(site => site.Implementations.All(implementation => ImplementationAssembly(implementation) is { } assembly && !solution.Contains(assembly) &&
                                                                                                    assembly.Split('.')[0] == declaring.Split('.')[0]));
             // As join says it (round 6, 3.2): convert's "to reconcile" for Carter.ICarterModule, join's "no collision".
             var why = !collision.ByModules && Joiner.OncePerHostTypes.TryGetValue(serviceType, out var registrar) && ProgramParts.OncePerHost.Contains(registrar)
@@ -105,11 +107,13 @@ internal sealed partial class Converter
         }
 
         var relative = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetFullPath(path));
-        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? path : relative.Replace('\\', '/');
+        return ProcessFacts.IsOutside(relative) ? path : relative.Replace('\\', '/');
     }
 
     private static string Headline(ConvertReport report) => report.Failures.Count > 0
         ? $"Not converted: {FromHere(report.Solution)} (nothing written)."
+        : Converter.NothingTaken(report)
+        ? $"Nothing to convert in {FromHere(report.Solution)}: {(report.Services.Count == 1 ? "its one service cannot be a module" : $"none of its {report.Services.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} services can be a module")} (nothing written)."
         : $"Converted {FromHere(report.Solution)}{(report.Written ? string.Empty : " (nothing written)")}.";
 
     /// <summary>What came of the run, what is left to the user, what was verified: what the console shows without --details.</summary>
@@ -134,8 +138,9 @@ internal sealed partial class Converter
 
         await ReportText.ListAsync(writer, "Not written, because:", report.Failures, whole: true);
         await ReportText.ListAsync(writer, "What the changed services compose otherwise:", report.Services.SelectMany(service => service.Differences.Select(difference => $"{service.Name}: {difference}")));
-        await ReportText.ListAsync(writer, $"Left to you before join, {ReportText.Count(report.Markers.Count, "edit")}. A MODULE-JOIN comment at each place {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run convert again.",
+        await ReportText.ListAsync(writer, $"Left to you before join, {ReportText.Count(report.Markers.Count, "edit")}. A MODULE-JOIN comment at each place {(report.Written || report.Changed.Count == 0 ? "says" : "would say")} what to do: do it, delete the comment, run convert again.",
             report.Markers.Select(marker => marker.OneLine));
+        await ReportText.ListAsync(writer, "dotnet build stops here, though all of it compiles. Fix each; a rule of your own analyzers can be turned off for the file in .editorconfig:", report.RuleErrors);
         await ReportText.ListAsync(writer, "convert settled for one host:", report.Settled);
         await ReportText.ListAsync(writer, "Will differ in one host:", report.Behaviour);
         await ReportText.ListAsync(writer, "Worth knowing:", report.Notes);
@@ -149,7 +154,7 @@ internal sealed partial class Converter
 
     private static async Task NextAsync(ConvertReport report, TextWriter writer)
     {
-        if (report.Written && report.Failures.Count == 0 && report.Markers.Count == 0 && report.Services.Count > 1)
+        if (report.Written && report.Failures.Count == 0 && report.Markers.Count == 0 && report.RuleErrors.Count == 0 && report.Services.Count > 1)
         {
             await writer.WriteLineAsync($"Next: dotnet modules join {FromHere(report.Solution)} --host <new folder> composes the modules in one host, made there; dotnet modules baseline create {FromHere(report.Solution)} --level modules records what they use of each other, for dotnet modules check in CI");
         }
@@ -216,6 +221,10 @@ internal sealed partial class Converter
         if (report.Built is true)
         {
             await writer.WriteLineAsync("The changed projects compile.");
+            foreach (var error in report.RuleErrors)
+            {
+                await writer.WriteLineAsync($"dotnet build stops at: {error}");
+            }
         }
 
         if (report.Same is { } same)

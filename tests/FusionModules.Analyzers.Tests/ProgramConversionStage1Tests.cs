@@ -51,6 +51,104 @@ public class ProgramConversionStage1Tests
         await Assert.That(module).DoesNotContain("AddTraced");
     }
 
+    /// <summary>A connection string that a call which stays takes too is declared in both; what is no plain read of the configuration keeps its users in the program.</summary>
+    [Test]
+    [Arguments("var connectionString = builder.Configuration.GetConnectionString(\"Orders\");", true)]
+    [Arguments("string connectionString = builder.Configuration[\"Orders\"] ?? throw new InvalidOperationException(\"none\");", true)]
+    [Arguments("var connectionString = builder.Configuration.GetSection(\"Orders\")[\"Main\"]!;", true)]
+    [Arguments("var connectionString = builder.Configuration.GetConnectionString(\"Orders\"); connectionString += \";x\";", false)]
+    [Arguments("var connectionString = Secrets.Next(builder.Configuration);", false)]
+    public async Task ALocalAStatementThatStaysUsesToo_IsDeclaredInBoth_WhereItOnlyReadsTheConfiguration(string declaration, bool moves)
+    {
+        var after = await (await FixtureSolution.CreateAsync(
+            OtherProgram(),
+            new("Svc", true, [],
+                ("Program.cs", $$"""
+                    using Svc;
+
+                    var builder = WebApplication.CreateBuilder(args);
+                    {{declaration}}
+                    builder.Services.AddSingleton<IOrders>(_ => new Orders(connectionString));
+                    builder.Services.AddScoped<Always>();
+                    Console.WriteLine(connectionString);
+                    var app = builder.Build();
+                    app.Run();
+                    """),
+                ("Types.cs", """
+                    namespace Svc;
+
+                    public interface IOrders { }
+
+                    public class Orders(string? connectionString) : IOrders { public string? ConnectionString => connectionString; }
+
+                    public class Always { }
+
+                    public static class Secrets { public static string Next(IConfiguration configuration) => Guid.NewGuid().ToString(); }
+                    """)))).FixAsync("Svc");
+
+        var program = Flat(await after.TextAsync("Svc", "Program.cs"));
+        var module = Flat(await after.TextAsync("Svc", "Module.cs"));
+        await Assert.That(module).Contains("AddScoped<Always>()");
+        await Assert.That(program).Contains("connectionString=");
+        await Assert.That(program).Contains("Console.WriteLine(connectionString);");
+        await Assert.That(module.Contains("new Orders(connectionString)", StringComparison.Ordinal)).IsEqualTo(moves);
+        await Assert.That(module.Contains("connectionString=builder.Configuration", StringComparison.Ordinal)).IsEqualTo(moves);
+        await Assert.That(program.Contains("new Orders(connectionString)", StringComparison.Ordinal)).IsEqualTo(!moves);
+    }
+
+    /// <summary>
+    /// What reads the configuration after the program adds a source to it stays; <c>builder.Host.UseSerilog(…)</c>, the first line of many
+    /// programs, adds none: pitstop's contexts stayed in their programs for it.
+    /// </summary>
+    [Test]
+    [Arguments("builder.Host.UseSerilog((context, logging) => { });", true)]
+    [Arguments("builder.WebHost.ConfigureKestrel(options => { });", true)]
+    [Arguments("builder.Host.ConfigureAppConfiguration(configuration => { });", false)]
+    [Arguments("builder.Host.UseSerilog((context, logging) => { }).ConfigureAppConfiguration(configuration => { });", false)]
+    [Arguments("builder.Host.UseSomethingElse();", false)]
+    public async Task WhatReadsTheConfigurationAfterTheHostIsSetUp_Moves_UnlessThatMayAddASource(string setUp, bool moves)
+    {
+        var after = await (await FixtureSolution.CreateAsync(
+            OtherProgram(),
+            new("Svc", true, [],
+                ("Program.cs", $$"""
+                    using Svc;
+
+                    var builder = WebApplication.CreateBuilder(args);
+                    {{setUp}}
+                    var connectionString = builder.Configuration.GetConnectionString("Orders");
+                    builder.Services.AddSingleton<IOrders>(_ => new Orders(connectionString));
+                    builder.Services.AddScoped<Always>();
+                    var app = builder.Build();
+                    app.Run();
+                    """),
+                ("Types.cs", """
+                    namespace Svc;
+
+                    public interface IOrders { }
+
+                    public class Orders(string? connectionString) : IOrders { public string? ConnectionString => connectionString; }
+
+                    public class Always { }
+
+                    public static class HostExtensions
+                    {
+                        public static IHostBuilder UseSerilog(this IHostBuilder builder, Action<HostBuilderContext, object> configure) => builder;
+
+                        public static IHostBuilder UseSomethingElse(this IHostBuilder builder) => builder;
+
+                        public static IHostBuilder ConfigureAppConfiguration(this IHostBuilder builder, Action<object> configure) => builder;
+
+                        public static Microsoft.AspNetCore.Hosting.IWebHostBuilder ConfigureKestrel(this Microsoft.AspNetCore.Hosting.IWebHostBuilder builder, Action<object> configure) => builder;
+                    }
+                    """)))).FixAsync("Svc");
+
+        var module = Flat(await after.TextAsync("Svc", "Module.cs"));
+        await Assert.That(module).Contains("AddScoped<Always>()");
+        await Assert.That(module.Contains("AddSingleton<IOrders>(", StringComparison.Ordinal)).IsEqualTo(moves);
+        await Assert.That(module.Contains("GetConnectionString(\"Orders\")", StringComparison.Ordinal)).IsEqualTo(moves);
+    }
+
     /// <summary>R1.18. The project has a ModuleBase of its own in the module's namespace: the module names FusionModules' in full.</summary>
     [Test]
     public async Task AModuleBaseOfTheProjectsOwn_TheModuleNamesFusionModulesInFull()

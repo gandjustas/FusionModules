@@ -10,6 +10,44 @@ namespace FusionModules.CodeFixes;
 /// </summary>
 internal static class SyntaxEditing
 {
+    /// <summary>Where the comments directly above a statement or a declaration begin, its documentation among them: those with no blank line between.</summary>
+    public static int CommentsStart(SyntaxNode node)
+    {
+        var start = node.SpanStart;
+        var trivia = node.GetLeadingTrivia();
+        var commented = true;
+        for (var i = trivia.Count - 1; i >= 0; i--)
+        {
+            var current = trivia[i];
+            if (current.IsKind(SyntaxKind.WhitespaceTrivia))
+            {
+                continue;
+            }
+
+            if (current.IsKind(SyntaxKind.EndOfLineTrivia))
+            {
+                if (!commented)
+                {
+                    break;
+                }
+
+                commented = false;
+            }
+            else if (current.IsKind(SyntaxKind.SingleLineCommentTrivia) || current.IsKind(SyntaxKind.MultiLineCommentTrivia) ||
+                     current.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia) || current.IsKind(SyntaxKind.MultiLineDocumentationCommentTrivia))
+            {
+                start = current.FullSpan.Start;
+                commented = true;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return start;
+    }
+
     /// <summary>
     /// Adds <c>[assembly: <paramref name="attribute"/>]</c> after the usings, before everything
     /// else, which is where a reader expects it.

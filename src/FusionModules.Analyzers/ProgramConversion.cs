@@ -163,6 +163,17 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
     private static readonly string[] OrderSensitivePrefixes = ["Replace", "Remove"];
 
     /// <summary>
+    /// Calls on <c>builder.Host</c> and <c>builder.WebHost</c> that add no configuration source. Any other may, and what reads the
+    /// configuration after it stays. <c>builder.Host.UseSerilog(…)</c> comes first in many programs: every context whose connection
+    /// string was read after it stayed in the program (pitstop, 0.24's check).
+    /// </summary>
+    private static readonly ImmutableHashSet<string> LeaveConfiguration = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "UseSerilog", "UseNLog", "UseLog4Net", "ConfigureLogging", "ConfigureServices", "ConfigureContainer", "UseServiceProviderFactory", "UseDefaultServiceProvider",
+        "ConfigureKestrel", "UseKestrel", "UseIIS", "UseIISIntegration", "UseHttpSys", "UseQuic", "UseSockets", "UseStaticWebAssets",
+        "UseSentry", "UseWolverine", "UseOrleans", "UseNServiceBus");
+
+    /// <summary>
     /// Receivers of calls that configure the host as a whole — logging, metrics, configuration
     /// sources, the host and web host builders. An own method that makes such a call is not the
     /// project's alone, whatever else it registers.
@@ -224,6 +235,7 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
     /// when not known. Given, a method of a shared project may be retyped for the startup work when
     /// every caller can take it — dotnet modules convert's, which sees the whole solution.
     /// </param>
+    /// <param name="stays">The statements that stay whatever they are: moved, they changed what the application composes.</param>
     public static ConversionPlan? Analyze(
         SemanticModel model,
         CompilationUnitSyntax root,
@@ -235,10 +247,11 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
         Func<IAssemblySymbol, bool>? isEditable = null,
         Func<SyntaxNode, bool?>? facts = null,
         Func<IMethodSymbol, IReadOnlyList<(SyntaxNode Node, SemanticModel Model)>?>? callers = null,
-        bool solutionWide = false)
+        bool solutionWide = false,
+        Func<SyntaxNode, bool>? stays = null)
     {
         // The fix gives the solution's sources; the analyzer only counts what would move.
-        var analysis = new Analysis(model, root, types, isOwn, cancellationToken) { Sources = sources, IsSolution = isSolution ?? isOwn, IsEditable = isEditable ?? isOwn, WritesCode = sources is not null, Facts = facts, Callers = callers, SolutionWide = solutionWide };
+        var analysis = new Analysis(model, root, types, isOwn, cancellationToken) { Sources = sources, IsSolution = isSolution ?? isOwn, IsEditable = isEditable ?? isOwn, WritesCode = sources is not null, Facts = facts, Callers = callers, SolutionWide = solutionWide, Stays = stays };
 
         var globals = root.Members.OfType<GlobalStatementSyntax>().ToList();
         if (globals.Count > 0)
@@ -392,6 +405,12 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
 
         public OrderRule Order { get; init; }
 
+        /// <summary>A local that reads the same in the module as in the program: it can be declared in both.</summary>
+        public bool Repeatable { get; init; }
+
+        /// <summary>A repeatable local that a statement which stays uses too: written in the module, and left in the program.</summary>
+        public bool StaysToo { get; set; }
+
         /// <summary>The service a <see cref="OrderRule.AfterItsRegistration"/> candidate decorates.</summary>
         public ITypeSymbol? Decorates { get; init; }
 
@@ -467,6 +486,9 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
 
         /// <summary>See the <c>facts</c> of <see cref="Analyze"/>.</summary>
         public Func<SyntaxNode, bool?>? Facts { get; init; }
+
+        /// <summary>The statements that stay whatever they are: moved, they changed what the application composes (dotnet modules convert's second try).</summary>
+        public Func<SyntaxNode, bool>? Stays { get; init; }
 
         /// <summary>See the <c>callers</c> of <see cref="Analyze"/>.</summary>
         public Func<IMethodSymbol, IReadOnlyList<(SyntaxNode Node, SemanticModel Model)>?>? Callers { get; init; }
@@ -590,8 +612,10 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
 
                 if (SymbolEqualityComparer.Default.Equals(body[i].StartSymbol, scope.Builder) &&
                     calls.Count > 0 &&
-                    calls[0].Access.Name.Identifier.Text is "Configuration" or "Host" or "WebHost" &&
-                    calls.Any(call => call.Invocation is not null))
+                    calls[0].Access.Name.Identifier.Text is var part &&
+                    (part == "Configuration"
+                        ? calls.Any(call => call.Invocation is not null)
+                        : part is "Host" or "WebHost" && calls.Any(call => call.Invocation is not null && !LeaveConfiguration.Contains(call.Access.Name.Identifier.Text))))
                 {
                     lastConfigurationChange = i;
                 }
@@ -619,6 +643,7 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
             {
                 if (body[i] != appDeclaration &&
                     Portable(body[i].Statement) &&
+                    Stays?.Invoke(body[i].Statement) != true &&
                     CandidateFor(body[i], scope) is { } candidate &&
                     !(i > lastConfigurationChange && lastConfigurationChange >= 0 && ReadsConfigurationEagerly(candidate)))
                 {
@@ -714,7 +739,7 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
             }
 
             Track(entries, scope);
-            var candidates = entries.Where(entry => Portable(entry.Statement)).Select(entry => CandidateFor(entry, scope)).OfType<Candidate>().ToList();
+            var candidates = entries.Where(entry => Portable(entry.Statement) && Stays?.Invoke(entry.Statement) != true).Select(entry => CandidateFor(entry, scope)).OfType<Candidate>().ToList();
             Add(SettleInOrder(candidates, entries, scope, builderIndex: -1));
         }
 
@@ -823,6 +848,8 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
         /// </summary>
         private List<Candidate> SettleInOrder(List<Candidate> candidates, List<Entry> body, Scope scope, int builderIndex)
         {
+            // A plain read of the configuration registers nothing, wherever it is.
+            var reads = new HashSet<SyntaxNode>(candidates.Where(candidate => candidate.Repeatable).Select(candidate => candidate.Node));
             while (true)
             {
                 var moved = Settle(candidates, body);
@@ -831,7 +858,7 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
                 {
                     OrderRule.NothingBeforeStays => body.Skip(builderIndex + 1)
                         .TakeWhile(entry => entry.Statement.SpanStart < candidate.Node.SpanStart)
-                        .Any(entry => !movedNodes.Contains(entry.Statement) && Registers(entry, scope) && MayRegister(entry, candidate.Contracts)),
+                        .Any(entry => !movedNodes.Contains(entry.Statement) && !reads.Contains(entry.Statement) && Registers(entry, scope) && MayRegister(entry, candidate.Contracts)),
                     OrderRule.AfterItsRegistration => !moved.Any(other =>
                         other.Node.SpanStart < candidate.Node.SpanStart && SymbolEqualityComparer.Default.Equals(other.Registers, candidate.Decorates)),
                     _ => false,
@@ -854,9 +881,9 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
                 SymbolEqualityComparer.Default.Equals(symbol, scope.Services) ||
                 (symbol is ILocalSymbol local && scope.Aliases.ContainsKey(local)));
 
-        /// <summary>The statements that move whole: not a chain cut in two, which stays in the program.</summary>
+        /// <summary>The statements that move whole: not a chain cut in two, nor a local declared in both, which stay in the program.</summary>
         private static HashSet<SyntaxNode> MovedNodes(IEnumerable<Candidate> moved) =>
-            [.. moved.Where(candidate => candidate.Pieces.IsEmpty).Select(candidate => candidate.Node)];
+            [.. moved.Where(candidate => candidate.Pieces.IsEmpty && !candidate.StaysToo).Select(candidate => candidate.Node)];
 
         /// <summary>
         /// The mappings in the <c>UseEndpoints</c> a startup class's <c>Configure</c> ends with. Only
@@ -929,6 +956,14 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
             foreach (var candidate in moved)
             {
                 Give(candidate);
+                foreach (var (tree, node, text) in _configurationParameters.Where(pair => pair.Key.SyntaxTree == candidate.Node.SyntaxTree && candidate.Node.Span.Contains(pair.Key.Span)).SelectMany(pair => pair.Value))
+                {
+                    if (Plan.EditOf(tree) is var edit && !edit.Replaced.Any(replaced => replaced.Key == node))
+                    {
+                        edit.Replaced.Add(new KeyValuePair<SyntaxNode, string>(node, text));
+                    }
+                }
+
                 if (!candidate.Pieces.IsEmpty)
                 {
                     Plan.Registrations.AddRange(candidate.Pieces);
@@ -937,7 +972,10 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
                 }
 
                 (candidate.IsMapping ? Plan.Mappings : Plan.Registrations).Add(new MovedStatement(candidate.Node, candidate.Rewrites));
-                Plan.Removed.Add(candidate.Entry!.Removable);
+                if (!candidate.StaysToo)
+                {
+                    Plan.Removed.Add(candidate.Entry!.Removable);
+                }
             }
         }
 
@@ -1592,9 +1630,62 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
             var rewrites = new Dictionary<SyntaxNode, ModuleRewrite>();
             var locals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
             return Check(entry.Statement, start: null, scope, registration: true, rewrites, locals)
-                ? new Candidate(entry, entry.Statement, isMapping: false, local, ImmutableArray.CreateRange(rewrites), locals)
+                ? new Candidate(entry, entry.Statement, isMapping: false, local, ImmutableArray.CreateRange(rewrites), locals) { Repeatable = IsRepeatable(entry, local) }
                 : null;
         }
+
+        /// <summary>
+        /// A string or a value the configuration has under a constant key, never assigned again: a connection string that the context and
+        /// <c>AddHealthChecks()</c> both take (pitstop). Declared in the module and in the program, it is the same value.
+        /// </summary>
+        private bool IsRepeatable(Entry entry, ILocalSymbol local) =>
+            types.Configuration is not null &&
+            (local.Type.SpecialType == SpecialType.System_String || local.Type.IsValueType) &&
+            entry.Statement is LocalDeclarationStatementSyntax { Declaration.Variables: { Count: 1 } variables } &&
+            variables[0].Initializer is { } initializer &&
+            ReadsConfiguration(initializer.Value) &&
+            !root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.Text == local.Name && Writes(name));
+
+        /// <summary>Whether a name stands where something is assigned to it, or may be.</summary>
+        private static bool Writes(IdentifierNameSyntax name) => name.Parent switch
+        {
+            AssignmentExpressionSyntax assignment => assignment.Left == name,
+            ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) || argument.Parent is TupleExpressionSyntax { Parent: AssignmentExpressionSyntax deconstruction } tuple && deconstruction.Left == tuple,
+            PrefixUnaryExpressionSyntax prefix => !prefix.IsKind(SyntaxKind.LogicalNotExpression) && !prefix.IsKind(SyntaxKind.UnaryMinusExpression),
+            PostfixUnaryExpressionSyntax postfix => !postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression),
+            RefExpressionSyntax => true,
+            _ => false,
+        };
+
+        private bool ReadsConfiguration(ExpressionSyntax value) => value switch
+        {
+            ParenthesizedExpressionSyntax parenthesized => ReadsConfiguration(parenthesized.Expression),
+            PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression) => ReadsConfiguration(postfix.Operand),
+            BinaryExpressionSyntax coalesce when coalesce.IsKind(SyntaxKind.CoalesceExpression) =>
+                ReadsConfiguration(coalesce.Left) && (coalesce.Right is ThrowExpressionSyntax || IsConstant(coalesce.Right) || ReadsConfiguration(coalesce.Right)),
+            ElementAccessExpressionSyntax element => IsConfiguration(element.Expression) && element.ArgumentList.Arguments.All(argument => IsConstant(argument.Expression)),
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } invocation => OfConfiguration(invocation) && IsConfiguration(access.Expression),
+            MemberAccessExpressionSyntax { Name.Identifier.Text: "Value" } section => IsConfiguration(section.Expression),
+            _ => false,
+        };
+
+        /// <summary>The configuration itself, or a section of it under a constant key.</summary>
+        private bool IsConfiguration(ExpressionSyntax expression) =>
+            model.GetTypeInfo(expression, cancellationToken).Type is { } type && IsOrImplements(type, types.Configuration) && expression switch
+            {
+                IdentifierNameSyntax => true,
+                MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax or ThisExpressionSyntax } => true,
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } section => OfConfiguration(section) && IsConfiguration(access.Expression),
+                _ => false,
+            };
+
+        /// <summary>A method of .NET's configuration — GetConnectionString, GetValue, GetSection — given constants.</summary>
+        private bool OfConfiguration(InvocationExpressionSyntax invocation) =>
+            model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { ContainingType.ContainingNamespace: { } space } &&
+            space.ToDisplayString() == "Microsoft.Extensions.Configuration" &&
+            invocation.ArgumentList.Arguments.All(argument => IsConstant(argument.Expression));
+
+        private bool IsConstant(ExpressionSyntax expression) => model.GetConstantValue(expression, cancellationToken).HasValue;
 
         /// <summary>
         /// A handler written in the project: a lambda or an anonymous method in place, or a method
@@ -1751,6 +1842,11 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
                                 return false;
                             }
 
+                            if (alias.Rewrite == ModuleRewrite.BuilderConfiguration && !TakenAsInterface(identifier))
+                            {
+                                return false;
+                            }
+
                             rewrites[identifier] = alias.Rewrite == ModuleRewrite.BuilderEnvironment && NeedsWebEnvironment(identifier) ? ModuleRewrite.WebEnvironment : alias.Rewrite;
                             continue;
                         }
@@ -1766,6 +1862,10 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
                                 {
                                     rewrites[builderAccess] = ModuleRewrite.WebEnvironment;
                                     handled.Add(builderAccess.Name);
+                                }
+                                else if (builderAccess.Name.Identifier.Text == "Configuration" && !TakenAsInterface(builderAccess))
+                                {
+                                    return false;
                                 }
                                 else
                                 {
@@ -1957,10 +2057,15 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
 
         /// <summary>
         /// The candidates that move: each with the locals it uses, a local only when nothing that
-        /// stays uses it too.
+        /// stays uses it too, or when it can be declared in both.
         /// </summary>
         private static List<Candidate> Settle(List<Candidate> candidates, List<Entry> body)
         {
+            foreach (var candidate in candidates)
+            {
+                candidate.StaysToo = false;
+            }
+
             var moved = new List<Candidate>(candidates.Where(candidate => candidate.Declares is null));
             var available = candidates.Where(candidate => candidate.Declares is not null)
                 .ToDictionary(candidate => candidate.Declares!, candidate => candidate, SymbolEqualityComparer.Default);
@@ -2004,11 +2109,17 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
                         continue;
                     }
 
-                    if (Users(local, body).Any(user => !movedStatements.Contains(user.Statement)))
+                    if (!movedLocals[local].StaysToo && Users(local, body).Any(user => !movedStatements.Contains(user.Statement)))
                     {
+                        changed = true;
+                        if (movedLocals[local].Repeatable)
+                        {
+                            movedLocals[local].StaysToo = true;
+                            continue;
+                        }
+
                         movedLocals.Remove(local);
                         Drop(local);
-                        changed = true;
                     }
                 }
             }

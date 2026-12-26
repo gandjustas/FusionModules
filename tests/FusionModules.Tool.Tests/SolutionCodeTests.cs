@@ -31,6 +31,38 @@ public class SolutionCodeTests
     }
 
     [Test]
+    public async Task ACommentAfterThis_DoesNotHideAnExtensionMethod()
+    {
+        using var fixture = new Fixture(("Extensions.cs", "public static class E { public static void Configure(this /* host */ WebApplication app) { } }"), ("Plain.cs", "class A { void B() => this.C(this); }"));
+
+        await Assert.That(new SolutionCode(fixture.Root).Extensions.SelectMany(named => named).Select(method => method.Name)).IsEquivalentTo(["Configure"]);
+    }
+
+    /// <summary>MSBuild reads a relative path of an imported file from the project's folder, and $(MSBuildThisFileDirectory) is the file's.</summary>
+    [Test]
+    public async Task AReferenceOfABuildFileAbove_IsRelativeToTheProject()
+    {
+        using var fixture = new Fixture(
+            ("Directory.Build.targets", """<Project><ItemGroup><ProjectReference Include="Shared/Shared.csproj" /><ProjectReference Include="$(MSBuildThisFileDirectory)Common/*.csproj" /></ItemGroup></Project>"""),
+            ("Api/Api.csproj", "<Project />"), ("Api/Shared/Shared.csproj", "<Project />"), ("Shared/Shared.csproj", "<Project />"), ("Common/Common.csproj", "<Project />"));
+
+        await Assert.That(ProjectReferences.Direct(fixture["Api/Api.csproj"])).IsEquivalentTo([fixture["Api/Shared/Shared.csproj"], fixture["Common/Common.csproj"]]);
+    }
+
+    [Test]
+    public async Task ProjectReferencesOfAPattern_AreTheProjectsItMatches()
+    {
+        using var fixture = new Fixture(
+            ("Blocks/src/Core/Core.csproj", "<Project />"), ("Blocks/src/Data/Sql/Sql.csproj", "<Project />"), ("Blocks/src/Core/Core.cs", ""), ("Blocks/tests/T.csproj", "<Project />"),
+            ("Api/Named/Named.csproj", "<Project />"),
+            ("Api/Api.csproj", """<Project><ItemGroup><ProjectReference Include="..\Blocks\src\**\*.csproj" /><ProjectReference Include="Named\Named.csproj" /></ItemGroup></Project>"""));
+
+        await Assert.That(ProjectReferences.Own(fixture["Api/Api.csproj"]).Select(file => Path.GetFileName(file)!)).IsEquivalentTo(["Core.csproj", "Sql.csproj", "Named.csproj"]);
+        await Assert.That(ProjectReferences.PatternOf(fixture["Api/Api.csproj"], fixture["Blocks/src/Data/Sql/Sql.csproj"])).IsEqualTo(@"..\Blocks\src\**\*.csproj");
+        await Assert.That(ProjectReferences.PatternOf(fixture["Api/Api.csproj"], fixture["Api/Named/Named.csproj"])).IsNull();
+    }
+
+    [Test]
     public async Task WhatTheRunWrites_IsReadAgain()
     {
         using var fixture = new Fixture(("Shop/Extensions.cs", "static class Extensions { static void First(this string text) { } }"));

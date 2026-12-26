@@ -338,10 +338,14 @@ public class ConvertTests
         var failures = Converter.NotStarted([
             Probed("catalog", "failed", new ProbeError { Stage = "build", Type = "MassTransit.ConfigurationException", Message = "Call AddEntityFrameworkOutbox<TBus, CatalogDbContext>() when configuring the entity framework outbox on bus type ICatalogBus.\nat …" }),
             Probed("cart", "started"),
+            Probed("orders", "failed", new ProbeError { Stage = "build", Type = "System.Exception", Message = "No queue" }),
+            Probed("payment", "failed", new ProbeError { Stage = "build", Type = "System.Exception", Message = "No queue" }),
         ]);
 
-        await Assert.That(failures.Count).IsEqualTo(1);
-        await Assert.That(failures[0]).StartsWith("catalog does not start as it is, before convert: MassTransit.ConfigurationException: Call AddEntityFrameworkOutbox<TBus, CatalogDbContext>()").And.Contains("then run convert again");
+        await Assert.That(failures.Count).IsEqualTo(3);
+        await Assert.That(failures[1]).IsEqualTo("orders and payment do not start as they are, before convert: System.Exception: No queue");
+        await Assert.That(failures[2]).Contains("then run convert again").And.Contains("--env <service>:NAME=VALUE");
+        await Assert.That(failures[0]).StartsWith("catalog does not start as it is, before convert: MassTransit.ConfigurationException: Call AddEntityFrameworkOutbox<TBus, CatalogDbContext>()");
         await Assert.That(failures[0]).DoesNotContain("at …");
     }
 
@@ -678,6 +682,16 @@ public class ConvertTests
 
         await Assert.That(lines).Contains(line => line.StartsWith("service MassTransit.IAgentRegistration (programs: the package's — MassTransit registers its own in each module of one host, and the startup check lets it be: rule 11, nothing to do)", StringComparison.Ordinal));
         await Assert.That(lines).Contains(line => line.StartsWith("service Shop.IClock (programs: to reconcile", StringComparison.Ordinal));
+
+        // pitstop: Pitstop.Infrastructure.Messaging is a package to its services, and they begin with the same word; what they register is theirs.
+        inventory.Projects.Add(new ProjectInfo { Name = "Shop.Orders", Path = "Orders/Shop.Orders.csproj" });
+        inventory.Collisions.Services.Add(new ServiceCollision
+        {
+            ServiceType = "Shop.Messaging.IOutboxStore",
+            ServiceAssembly = "Shop.Messaging",
+            Sites = [new ServiceSite { Service = "catalog", Implementations = ["Shop.Orders.OutboxStore (Shop.Orders)"] }, new ServiceSite { Service = "order", Implementations = ["Shop.Orders.OtherStore (Shop.Orders)"] }],
+        });
+        await Assert.That(Converter.CollisionPlaces(inventory)).Contains(line => line.StartsWith("service Shop.Messaging.IOutboxStore (programs: to reconcile", StringComparison.Ordinal));
 
         // round 6, 3.2: convert's "to reconcile" for Carter.ICarterModule, where join says "no collision" — now as join says it.
         inventory.Collisions.Services.Add(new ServiceCollision

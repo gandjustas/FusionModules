@@ -464,6 +464,7 @@ internal static class EvaluateWriter
             $"Of the {t.References} references between projects with code, the dependent names a median of {(t.MedianShare is { } median ? Format.Percent(median) : "–")} of the types of the dependency that it can see " +
             $"(public ones, and internal ones where the dependency lets it see them); {t.Below} are under {Format.Percent(t.Threshold)} (`--underused-below`), {t.Unused} name no type and are needed for nothing else, " +
             $"{t.TransitiveOnly} name none and are there for what they bring in, {t.ByDesign} are a program's reference to a module it composes (never named, MOD0004; left out of the counts)" +
+            $"{(t.Loaded > 0 ? $", {t.Loaded} name none and put a project beside a program that finds it at run time (its controllers, or a walk through the assemblies): they stay" : "")}" +
             $"{(t.NoVisibleTypes > 0 ? $", {t.NoVisibleTypes} are to a project that shows no type" : "")}. " +
             "What the walk does not read counts as not named: a type found by reflection or by scanning an assembly, one that only `var` carries, and the types of packages.");
         writer.WriteLine();
@@ -472,7 +473,7 @@ internal static class EvaluateWriter
         var limit = Rows(detail);
         foreach (var row in usage.References.Take(limit))
         {
-            var remark = row.Status switch { "unused" => "no type named", "transitive" => "needed only for what it brings in", "module" => "by design", _ => row.Share is { } s && s < t.Threshold ? "thin" : "" };
+            var remark = row.Status switch { "unused" => "no type named", "transitive" => "needed only for what it brings in", "module" => "by design", "loaded" => "found at run time", _ => row.Share is { } s && s < t.Threshold ? "thin" : "" };
             writer.WriteLine($"| {Format.Cell(row.From)} | {Format.Cell(row.To)} | {row.Used} | {row.Visible} | {Format.OptionalPercent(row.Share)} | {remark} |");
         }
 

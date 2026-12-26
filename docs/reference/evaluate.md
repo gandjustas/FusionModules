@@ -170,6 +170,8 @@ Besides:
 - minimal API handlers: a lambda passed to `MapX` is a node of its own, apart from the method that
   maps it — `Main` is wiring, the lambda is a feature;
 - controller actions, hub methods, Razor page handlers, gRPC services, routable components;
+- the handler of a FastEndpoints endpoint; a method with Wolverine's `[WolverineGet]` and the like, and its
+  message handlers (`…Handler`, `…Consumer`); a Quartz job; a method with CAP's `[CapSubscribe]`;
 - hosted services, and event handlers: MediatR's notifications, MassTransit's consumers,
   NServiceBus' handlers, and `I…EventHandler<T>`;
 - middleware, filters, authentication and exception handlers, HTTP message handlers.
@@ -431,9 +433,13 @@ types, not members: a project that calls one method of a type of fifty methods u
 reference is then one of
 
 - *used* — A names at least one type of B;
-- *unused* — A names none, and needs the reference for nothing else: the code of A does not need B at all;
-- *transitive* — A names none, but names a project that it reaches through this reference alone
-  (the build flows B's references to A): the reference is there for what it brings in;
+- *unused* — A names none, and nothing else needs the reference: A, and every project above it, compiles
+  without it and without the other unused ones (the usings left over aside);
+- *transitive* — A names none, but A, or a project that references A, uses what it reaches through this reference
+  alone: another project or a package of B's (the build flows both on). The reference is there for what it brings in;
+- *found at run time* — A names none, and without the reference B would not be beside a program that finds it
+  there: B has controllers or other entries, or the program goes through its assemblies (`GetAssemblies()`, `*.dll`).
+  A modular monolith loads its modules this way: the reference stays;
 - *by design* — a program's reference to a module it composes (the module is a FusionModules one,
   the program is not): it never names the module's types, and it should not (MOD0004). Left out
   of the counts below.

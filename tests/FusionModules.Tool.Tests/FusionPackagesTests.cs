@@ -14,7 +14,7 @@ public class FusionPackagesTests
     {
         var overlay = new Overlay();
         Files.Overlay = overlay;
-        var packages = await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, (_, _, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
+        var packages = await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, "Debug", (_, _, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
         await Assert.That(overlay.Changed()).IsEmpty();
         await Assert.That(Files.Overlay).IsSameReferenceAs(overlay);
         return packages;
@@ -67,6 +67,37 @@ public class FusionPackagesTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Directory.Build.props"])).Contains("<FusionVersion>0.14.0</FusionVersion>");
     }
 
+    /// <summary>join --dry-run takes minutes: a package the user added meanwhile was gone with the version put back.</summary>
+    [Test]
+    public async Task AFileTheUserChangedMeanwhile_StaysAsTheyHaveIt_TheOthersArePutBack()
+    {
+        var item = WithPackage("<PackageReference Include=\"FusionModules\" Version=\"0.15.0\" />");
+        using var fixture = new Fixture(("Shop/Shop.csproj", item), ("Basket/Basket.csproj", item));
+        var packages = await BringAsync(fixture, projects: ["Shop/Shop.csproj", "Basket/Basket.csproj"]);
+        var edited = (await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).Replace("</ItemGroup>", "  <PackageReference Include=\"Marten\" Version=\"7.0.0\" />\n  </ItemGroup>", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture["Shop/Shop.csproj"], edited);
+
+        packages.Undo();
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(edited);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Basket/Basket.csproj"])).IsEqualTo(item);
+    }
+
+    [Test]
+    [Arguments("Debug", 0)]
+    [Arguments("Release", 1)]
+    public async Task AReferenceOnACondition_CountsWhereItHolds(string on, int added)
+    {
+        using var fixture = new Fixture(
+            ("Orders/Orders.csproj", WithPackage("<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />").Replace("<ItemGroup>", $"<ItemGroup Condition=\"'$(Configuration)' == '{on}'\">", StringComparison.Ordinal)), ("Orders/Program.cs", "\n"),
+            ("Client/Client.csproj", Web), ("Client/Program.cs", "\n"));
+
+        var packages = await BringAsync(fixture, projects: ["Orders/Orders.csproj", "Client/Client.csproj"]);
+
+        await Assert.That(packages.Changed.Count).IsEqualTo(added);
+        await Assert.That(packages.Notes.Exists(note => note.StartsWith("Orders/Orders.csproj: references FusionModules on a condition", StringComparison.Ordinal))).IsEqualTo(added == 1);
+    }
+
     [Test]
     public async Task AVersionNoSourceHas_IsAnInputError_AndNothingIsChanged()
     {
@@ -90,7 +121,7 @@ public class FusionPackagesTests
             ("Data/Data.csproj", WithPackage("<PackageReference Include=\"FusionModules.EntityFrameworkCore\" Version=\"0.15.0\" />")));
         var restored = new List<string>();
 
-        var packages = await FusionPackages.BringAsync(fixture.Root, [fixture["Shop/Shop.csproj"], fixture["Basket/Basket.csproj"], fixture["Data/Data.csproj"]], null, "0.17.0", (project, fresh, _) =>
+        var packages = await FusionPackages.BringAsync(fixture.Root, [fixture["Shop/Shop.csproj"], fixture["Basket/Basket.csproj"], fixture["Data/Data.csproj"]], null, "0.17.0", "Debug", (project, fresh, _) =>
         {
             restored.Add($"{Path.GetFileNameWithoutExtension(project)} {fresh}");
             return Task.FromResult(fresh ? string.Empty : Missing);
@@ -139,5 +170,65 @@ public class FusionPackagesTests
 
         await Assert.That(await File.ReadAllTextAsync(fixture["Orders/Orders.csproj"])).Contains("<PackageReference Include=\"FusionModules\" />");
         await Assert.That((await File.ReadAllTextAsync(fixture["Directory.Packages.props"])).Split("<PackageVersion Include=\"FusionModules\" Version=\"0.17.0\" />").Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task UnderCentralVersions_ThatEachProjectTurnsOnItself_TheAddedReferenceHasNone()
+    {
+        // pitstop: ManagePackageVersionsCentrally in every project, a Directory.Packages.props without it — a Version there is NU1008.
+        using var fixture = new Fixture(
+            (".git/HEAD", "ref\n"),
+            ("Directory.Packages.props", "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"Marten\" Version=\"6.4.1\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Orders/Orders.csproj", Web.Replace("<TargetFramework>", "<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>\n    <TargetFramework>", StringComparison.Ordinal)), ("Orders/Program.cs", "\n"));
+
+        await BringAsync(fixture, projects: "Orders/Orders.csproj");
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Orders/Orders.csproj"])).Contains("<PackageReference Include=\"FusionModules\" />");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Directory.Packages.props"])).Contains("<PackageVersion Include=\"FusionModules\" Version=\"0.17.0\" />");
+    }
+
+    [Test]
+    [Arguments("net6.0", 0)]
+    [Arguments("net9.0", 1)]
+    public async Task AFrameworkReadFromAProperty_InAFileTheBuildFileImports_IsReadThere(string framework, int changed)
+    {
+        using var fixture = new Fixture(
+            (".git/HEAD", "ref\n"),
+            ("Directory.Build.props", "<Project>\n  <Import Project=\".\\common.props\" />\n</Project>\n"),
+            ("common.props", $"<Project>\n  <PropertyGroup>\n    <DefaultTargetFramework>{framework}</DefaultTargetFramework>\n  </PropertyGroup>\n</Project>\n"),
+            ("Orders/Orders.csproj", Web.Replace("net8.0", "$(DefaultTargetFramework)", StringComparison.Ordinal)), ("Orders/Program.cs", "\n"));
+
+        await Assert.That((await BringAsync(fixture, projects: "Orders/Orders.csproj")).Changed.Count).IsEqualTo(changed);
+    }
+
+    /// <summary>A reference added to a project written `Include="A"/>` was a diff of 40 lines: every tag was written anew.</summary>
+    [Test]
+    [Arguments("\n")]
+    [Arguments("\r\n")]
+    public async Task AReferenceAdded_IsOneLineOfTheProject_HoweverTheRestIsWritten(string newLine)
+    {
+        const string Written = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup Condition='&apos;$(A)&apos; != &quot;b&quot;'>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <InternalsVisibleTo Include=\"Host.Tests\"/>\n  </ItemGroup>\n" +
+            "  <ItemGroup>\n    <!-- <PackageReference Include=\"Old\"/> -->\n    <PackageReference Include=\"Serilog\"\n                      Version=\"4.0.0\"/>\n  </ItemGroup>\n</Project>\n";
+        using var fixture = new Fixture(("Orders.csproj", Written.ReplaceLineEndings(newLine)));
+
+        var edit = ProjectFile.Load(fixture["Orders.csproj"]);
+        edit.AddItem("PackageReference", "FusionModules", ("Version", "1.0.0"));
+        edit.Save();
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Orders.csproj"])).IsEqualTo(
+            Written.Replace("Version=\"4.0.0\"/>\n", "Version=\"4.0.0\"/>\n    <PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />\n", StringComparison.Ordinal).ReplaceLineEndings(newLine));
+    }
+
+    [Test]
+    [Arguments("net6.0", 0)]
+    [Arguments("net9.0", 1)]
+    public async Task AFrameworkReadFromAProperty_IsReadWhereItIsSet(string framework, int changed)
+    {
+        using var fixture = new Fixture(
+            (".git/HEAD", "ref\n"),
+            ("Directory.Build.props", $"<Project>\n  <PropertyGroup>\n    <DefaultTargetFramework>{framework}</DefaultTargetFramework>\n  </PropertyGroup>\n</Project>\n"),
+            ("Orders/Orders.csproj", Web.Replace("net8.0", "$(DefaultTargetFramework)", StringComparison.Ordinal)), ("Orders/Program.cs", "\n"));
+
+        await Assert.That((await BringAsync(fixture, projects: "Orders/Orders.csproj")).Changed.Count).IsEqualTo(changed);
     }
 }

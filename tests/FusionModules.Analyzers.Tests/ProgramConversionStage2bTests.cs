@@ -109,6 +109,75 @@ public class ProgramConversionStage2bTests
         }
     }
 
+    /// <summary>
+    /// EcommerceDDD: a method that takes the builder's configuration as the class it is, and an async one that returns the application it was
+    /// given. The module's configuration is an IConfigurationManager, and its application an IHost: eight modules did not compile.
+    /// </summary>
+    [Test]
+    [Arguments("configuration.GetConnectionString(\"Shop\")", true)]
+    [Arguments("((IConfigurationRoot)configuration).ToString()", false)]
+    public async Task AMethodThatTakesAConfigurationManager_TakesItsInterface_WhereThatIsEnough(string read, bool moves)
+    {
+        ProgramToModule.SolutionWide.Value = true;
+        try
+        {
+            var after = await (await FixtureSolution.CreateAsync(
+                new("Shared", false, [], ("Store.cs", $$"""
+                    namespace Shared.Hosting;
+
+                    public static class Store
+                    {
+                        public static void AddStore<T>(this IServiceCollection services, ConfigurationManager configuration) where T : class
+                        {
+                            if (configuration == null) { throw new ArgumentNullException(nameof(configuration)); }
+                            var text = {{read}} + configuration["Shop:Name"];
+                            services.AddSingleton<T>();
+                        }
+                    }
+                    """)),
+                Program("Other.API", "using Shared.Hosting;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddStore<Version>(builder.Configuration);\nvar app = builder.Build();\napp.Run();\n", "Shared"),
+                new("Svc", true, ["Shared"],
+                    ("Program.cs", """
+                        using Shared.Hosting;
+                        using Svc;
+
+                        var builder = WebApplication.CreateBuilder(args);
+                        builder.Services.AddScoped<IThing, Thing>();
+                        builder.Services.AddStore<Thing>(builder.Configuration);
+                        var app = builder.Build();
+                        await app.SeedAsync();
+                        app.Run();
+                        """),
+                    ("Types.cs", """
+                        namespace Svc;
+
+                        public interface IThing { }
+
+                        public class Thing : IThing { }
+
+                        public static class Seeding
+                        {
+                            public static async Task<IApplicationBuilder> SeedAsync(this IApplicationBuilder app)
+                            {
+                                using var scope = app.ApplicationServices.CreateScope();
+                                await Task.Yield();
+                                return app;
+                            }
+                        }
+                        """)))).FixAsync("Svc");
+            var program = Flat(await after.TextAsync("Svc", "Program.cs"));
+
+            await Assert.That(Flat(await after.TextAsync("Svc", "Types.cs"))).Contains("async Task<IHost>SeedAsync(this IHost app)");
+            await Assert.That(program).DoesNotContain("SeedAsync");
+            await Assert.That(Flat(await after.TextAsync("Shared", "Store.cs"))).Contains(moves ? "IConfigurationManager configuration" : ",ConfigurationManager configuration");
+            await Assert.That(program.Contains("AddStore", StringComparison.Ordinal)).IsEqualTo(!moves).Because(program);
+        }
+        finally
+        {
+            ProgramToModule.SolutionWide.Value = false;
+        }
+    }
+
     /// <summary>Decision 3 for the IDE: without convert's view of the solution, the shared method is not the fix's to edit.</summary>
     [Test]
     public async Task ASharedStartupMethod_StaysForTheIde()

@@ -503,9 +503,16 @@ internal sealed partial class Joiner
         var restore = new List<string> { "restore", scoped, "-nologo", "-v:q" };
         restore.AddRange(workspace.GlobalProperties.Select(property => $"-p:{property}"));
         var restored = await ProcessRunner.RunAsync("dotnet", restore, copy, TimeSpan.FromMinutes(20), cancellationToken: cancellationToken);
+        if (!restored.Succeeded && FusionPackages.Missing(restored.Output))
+        {
+            // A package join itself references (FusionModules.Testing for the tests), right after a release: NuGet's cache does not know its version yet.
+            restored = await ProcessRunner.RunAsync("dotnet", [.. restore, .. FusionPackages.Fresh], copy, TimeSpan.FromMinutes(20), cancellationToken: cancellationToken);
+        }
+
         if (!restored.Succeeded)
         {
-            Problem("fix", Relative(solution), $"the joined solution does not restore: {ProcessRunner.Tail(restored.Output, 4).Replace(copy, root, StringComparison.OrdinalIgnoreCase)}", "restore", 1,
+            var errors = HostBuilder.FirstErrors(restored.Output);
+            Problem("fix", Relative(solution), $"the joined solution does not restore: {(errors.Count > 0 ? string.Join("\n", errors) : ProcessRunner.Tail(restored.Output, 4)).Replace(copy, root, StringComparison.OrdinalIgnoreCase)}", "restore", 1,
                 doing: "Make the solution restore with the services as libraries; then run join again.");
             return false;
         }

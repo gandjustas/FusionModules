@@ -49,7 +49,14 @@ internal sealed class ConvertOptions
     /// when join does not hold, nothing (progcoder 19: convert's 30 files on disk after join's 2).
     /// </summary>
     public Overlay? Into { get; set; }
+
+    /// <summary>What stays in a service's program, by service: moved, it changed what the service composes, in this command's try before.</summary>
+    public Dictionary<string, KeptBack> KeptBack { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
+
+/// <summary>What stays in a service's program for what it registers; everything, when <paramref name="Services"/> is null.</summary>
+/// <param name="Difference">What the service composed otherwise with it moved: the first of the differences.</param>
+internal sealed record KeptBack(IReadOnlySet<string>? Services, string Difference);
 
 /// <summary>What convert did with one service, and what it left, statement by statement.</summary>
 internal sealed class ServiceConversion
@@ -66,6 +73,9 @@ internal sealed class ServiceConversion
     public string Outcome { get; set; } = "";
 
     public string? Reason { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public KeptBack? KeptBack { get; set; }
 
     /// <summary>What the fix moved: registrations, mappings and startup statements.</summary>
     public int Moved { get; set; }
@@ -144,7 +154,14 @@ internal sealed class ConvertReport
     /// <summary>The changed projects compiled in the tool's process.</summary>
     public bool? Built { get; set; }
 
+    /// <summary>What stops <c>dotnet build</c> though the compiler takes what convert wrote: errors of the solution's own analyzers, and a program that uses the types of a module (MOD0004).</summary>
+    public List<string> RuleErrors { get; set; } = [];
+
     public bool? Same { get; set; }
+
+    /// <summary>A service cannot start alone as a module, for the others whose types it uses: leaving more in its program does not help.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsOthers { get; set; }
 
     public List<ServiceConversion> Services { get; set; } = [];
 
@@ -245,6 +262,60 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// </summary>
     public async Task<(ConvertReport Report, int ExitCode)> RunAsync(CancellationToken cancellationToken = default)
     {
+        while (true)
+        {
+            var (report, exitCode) = await TryAsync(cancellationToken);
+            if (exitCode != 2 || report.Same != false || report.NeedsOthers || report.Failures.Count != 1 || !KeepBack(report))
+            {
+                // What stays for it, before all else worth knowing: one service's order used to be the whole solution's "not converted".
+                report.Notes.InsertRange(0, report.Services.Where(service => service is { KeptBack: not null, Outcome: not "not taken" }).Select(service => service.KeptBack!.Services is null
+                    ? $"{service.Name}: everything stays in its program. With what convert moves, {(service.KeptBack.Difference == Comparison.NothingRead ? "it could not be checked" : "it composed something else")}: {service.KeptBack.Difference}"
+                    : $"{service.Name}: what registers {string.Join(", ", service.KeptBack.Services.Order(StringComparer.Ordinal).Take(3))} stays in its program. Moved, it came in another order: {service.KeptBack.Difference}"));
+                return (report, exitCode);
+            }
+
+            log($"{string.Join(", ", report.Services.Where(service => service.Differences.Count > 0).Select(service => service.Name))}: composes something else with what convert moves — once more with that left in the program");
+            foreach (var service in report.Services)
+            {
+                foreach (var difference in service.Differences)
+                {
+                    log($"  {service.Name}: {difference}");
+                }
+            }
+
+            options.Into?.Clear();
+        }
+    }
+
+    /// <summary>
+    /// What to leave in the programs of the services that compose something else: the statements that register what differs, or — where that is
+    /// not known, or did not help — everything. False when there is nothing more to leave.
+    /// </summary>
+    private bool KeepBack(ConvertReport report)
+    {
+        var more = false;
+        foreach (var service in report.Services.Where(service => service.Differences.Count > 0))
+        {
+            var known = options.KeptBack.GetValueOrDefault(service.Name);
+            if (service.Moved == 0 || known is { Services: null })
+            {
+                return false;
+            }
+
+            var before = inventoryBefore?.Hosts.FirstOrDefault(host => host.Service == service.Service)?.Runtime;
+            var after = InventoryAfter?.Hosts.FirstOrDefault(host => host.Service == service.Service)?.Runtime;
+            var services = known is null && before is { Statements.Count: > 0, StatementsNote: null } && after is not null ? Comparison.RegisteredOtherwise(before, after) : null;
+            options.KeptBack[service.Name] = new KeptBack(services is { Count: > 0 } ? services : null, known?.Difference ?? string.Join("; ", service.Differences.Take(5)));
+            more = true;
+        }
+
+        return more;
+    }
+
+    private InventoryDocument? inventoryBefore;
+
+    private async Task<(ConvertReport Report, int ExitCode)> TryAsync(CancellationToken cancellationToken)
+    {
         clock.Restart();
         var overlay = options.Into ?? new Overlay();
         Files.Overlay = overlay;
@@ -265,10 +336,11 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             {
                 var input = InputResolver.Resolve(options.Inventory.Path);
                 IReadOnlyList<string> projects = input.Solution is { } solution ? await SolutionReader.ProjectsAsync(solution, cancellationToken) : [input.Project!];
-                packages = await FusionPackages.BringAsync(input.Root, projects, null, Program.Version, FusionPackages.RestoreAsync, log, cancellationToken);
+                packages = await FusionPackages.BringAsync(input.Root, projects, null, Program.Version, options.Inventory.Configuration, FusionPackages.RestoreAsync, log, cancellationToken);
             }
 
             var (before, report) = await InventoryBeforeAsync(cancellationToken);
+            inventoryBefore = before;
             done = report;
             Joiner.Fault("convert");
             report.Root = before.Root;
@@ -308,10 +380,9 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 report.Notes.AddRange(OutsideFilter(before, leftOut.Value, [.. services.Where(host => Outside(host) && host.Runtime is { Status: "failed" }).Select(host => host.Service)]));
             }
 
-            foreach (var line in NotStarted(services.Where(host => !Takes(before, host) && !Outside(host))))
+            foreach (var host in services.Where(host => !Takes(before, host) && !Outside(host) && host.Runtime is { Status: "failed" }))
             {
-                report.Notes.Add(line.Split(". Make it start", 2)[0].Replace("does not start as it is, before convert", "does not start under the probe", StringComparison.Ordinal) +
-                                 " — not taken by convert (" + WhyNotTaken(before, services.First(host => line.StartsWith(host.Service + " ", StringComparison.Ordinal))) + "), so not a failure");
+                report.Notes.Add($"{host.Service} does not start under the probe{WhyNotStarted(host)} — not taken by convert ({WhyNotTaken(before, host)}), so not a failure");
             }
 
             // simple-store 3 (round 4, 3.3): Checkout.API left out of the .slnx's Debug build — convert took it
@@ -338,6 +409,11 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             }
 
             var settling = EditsAndMarkers(before, plan.ProcessWide, report);
+            if (!NothingTaken(report))
+            {
+                KeepAdvice(before.Root, report);
+            }
+
             await VerifyAsync(before, plan, overlay, settling, report, cancellationToken);
             report.Markers = [.. Markers.Read(before.Root).Where(marker => Markers.IsConverts(marker.Kind))];
             report.Changed = [.. overlay.Changed().Select(change => ProcessFacts.Relative(before.Root, change.Path))];
@@ -361,14 +437,22 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             {
                 var compared = report.Same is not null;
                 report.Verification = Verification.Of(
-                    new VerifiedStages(report.Built, compared ? true : null, compared ? true : null),
+                    new VerifiedStages(report.Built, compared ? true : null, compared ? true : null, RuleErrors: report.RuleErrors.Count),
                     report.Services.SelectMany(service => service.Differences),
                     command,
                     differencesFail: true,
                     inPart: report.InPart);
             }
 
-            if (report.Failures.Count == 0 && !options.DryRun && options.Into is null)
+            // No service to take: the reference added to look is taken back, and nothing is said of it ("nothing written", "1 file written").
+            var nothing = options.Into is null && NothingTaken(report);
+            if (nothing)
+            {
+                report.Changed.Clear();
+                report.Notes.RemoveAll(note => packages?.Notes.Contains(note) == true);
+            }
+
+            if (report.Failures.Count == 0 && !options.DryRun && options.Into is null && !nothing)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
@@ -387,7 +471,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 }
             }
 
-            report.Changed = [.. report.Changed.Union((packages?.Changed ?? []).Select(file => ProcessFacts.Relative(before.Root, file)), StringComparer.OrdinalIgnoreCase)];
+            report.Changed = nothing ? [] : [.. report.Changed.Union((packages?.Changed ?? []).Select(file => ProcessFacts.Relative(before.Root, file)), StringComparer.OrdinalIgnoreCase)];
             if (leftOut is not null && report.Failures.Count == 0 && UsersOutside(before.Root, leftOut.Value, report.Changed) is { } users)
             {
                 report.Notes.Insert(0, users);
@@ -421,18 +505,24 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         }
     }
 
-    /// <summary>2 when a step did not hold, nothing written; else 1 where markers are left, 0 where none is.</summary>
-    private static int ExitCode(ConvertReport report) => report.Failures.Count > 0 ? 2 : report.Markers.Count > 0 ? 1 : 0;
+    /// <summary>Whether there are services and convert can take none: their framework, most often ("Converted Confab.sln", exit 0, was said of three on net5.0).</summary>
+    internal static bool NothingTaken(ConvertReport report) => report.Services.Count > 0 && report.Services.TrueForAll(service => service.Outcome == "not taken");
+
+    /// <summary>2 when a step did not hold, or there was no service to take, nothing written; else 1 where markers are left, 0 where none is.</summary>
+    private int ExitCode(ConvertReport report) => report.Failures.Count > 0 || (options.Into is null && NothingTaken(report)) ? 2 : report.Markers.Count > 0 || report.RuleErrors.Count > 0 ? 1 : 0;
 
     /// <summary>
     /// The services that did not build before convert — their own projects or what they reference,
     /// restore included; a test project of the solution that does not is not theirs.
     /// </summary>
     private List<string> NotBuilt(InventoryDocument before) =>
-        [.. Services(before).Where(host => host.BuildError is not null)
+        [.. Services(before).Where(host => host.BuildError is not null).GroupBy(host => host.BuildError!.Split('\n')[0], host => host.Service, StringComparer.Ordinal)
             // As the tree is now, edits after convert's last run included: eShop's CS9113 came of convert's own content-root
             // marker done to the letter, and "before convert" read as the solution's own fault (round 6, 1.11).
-            .Select(host => $"{host.Service} does not build as the tree is now — before this run of convert, with what was edited since its last (a marker done, say): {host.BuildError!.Split('\n')[0]}")];
+            // What fails for every service alike is one reason: food-delivery's nine told one package's error nine times.
+            .Select(same => $"{Listed([.. same])} {(same.Count() == 1 ? "does" : "do")} not build as the tree is now — before this run of convert, with what was edited since its last (a marker done, say): {same.Key}")];
+
+    private static string Listed(List<string> names) => names.Count == 1 ? names[0] : $"{string.Join(", ", names[..^1])} and {names[^1]}";
 
     /// <summary>
     /// The services that reference FusionModules where the restore failed and resolved no version of it: without the package
@@ -561,13 +651,26 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// <summary>
     /// The services the probe could not start before convert: what convert compares them by is
     /// their failure, which the conversion cannot be proved against — and join leaves such a module
-    /// uncompared. Each with the exception's first line and the probe's hint.
+    /// uncompared. Each reason once, with the exception's first line and the probe's hint, and the services
+    /// it is of; then, once, what to do (eShopOnAbp's eight each told it, 0.24's check).
     /// </summary>
-    internal static List<string> NotStarted(IEnumerable<HostInfo> services) =>
-        [.. services.Where(host => host.Runtime is { Status: "failed" })
-            .Select(host => Inventory.FirstError(host.Runtime!) is { } error
-                ? $"{host.Service} does not start as it is, before convert: {(error.Type is null ? "" : error.Type + ": ")}{error.Message.Split('\n')[0].Trim()}{(error.Hint is null ? "" : " — " + error.Hint)}. Make it start on its own under the probe — what it needs at its start reachable or optional —, then run convert again; convert proves a conversion by what each service composes when it starts."
-                : $"{host.Service} does not start as it is, before convert. Make it start on its own under the probe, then run convert again.")];
+    internal static List<string> NotStarted(IEnumerable<HostInfo> services)
+    {
+        var failed = services.Where(host => host.Runtime is { Status: "failed" }).ToList();
+        List<string> lines = [.. failed.GroupBy(WhyNotStarted, host => host.Service, StringComparer.Ordinal)
+            .Select(same => $"{Listed([.. same])} {(same.Count() == 1 ? "does not start as it is" : "do not start as they are")}, before convert{same.Key}")];
+        if (lines.Count > 0)
+        {
+            lines.Add($"convert proves a conversion by what each service composes when it starts. Make {(failed.Count == 1 ? "it" : "them")} start under the probe, then run convert again: " +
+                      $"a setting a service lacks is given with --env {(failed.Count == 1 ? failed[0].Service : "<service>")}:NAME=VALUE (Jwt__Key=…), a server it waits for is started or made optional.");
+        }
+
+        return lines;
+    }
+
+    private static string WhyNotStarted(HostInfo host) => Inventory.FirstError(host.Runtime!) is { } error
+        ? $": {(error.Type is null ? "" : error.Type + ": ")}{error.Message.Split('\n')[0].Trim()}{(error.Hint is null ? "" : " — " + error.Hint)}"
+        : "";
 
     /// <summary>
     /// The inventory of the solution as it is, taken now — its hosts built in place — or read from
@@ -639,6 +742,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 Project = info.Path,
                 Service = before.Hosts.FirstOrDefault(host => host.Project == info.Path)?.Service,
             };
+            conversion.KeptBack = options.KeptBack.GetValueOrDefault(conversion.Name);
             report.Services.Add(conversion);
             solution = await ConvertProjectAsync(solution, info, before, conversion, cancellationToken);
 
@@ -658,11 +762,15 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         // Modules or programs, as convert writes them: what a converted service's program keeps — a
         // package's call such as AddCarter() — registers for the program, not for its module, and
         // the startup check does not compare it. The inventory before counted it as the future
-        // module's; a run over this result reads it as the program's, and says the same.
-        var kept = report.Services.Where(conversion => conversion.Outcome == "converted" && conversion.Service is not null)
+        // module's; a run over this result reads it as the program's, and says the same. Nothing moved,
+        // and everything is the program's: SaaStack's one call registers it all and builds the application,
+        // no statement on its own, and the markers "each module registers its own" were gone with the second run. One an earlier run
+        // converted is no different: a worker's empty module is loaded by no web host, and its program's registrations read as the module's
+        // (ClassifiedAds.Migrator: three markers with the second run).
+        var kept = report.Services.Where(conversion => conversion.Outcome is "converted" or "unchanged" && conversion.Service is not null)
             .ToDictionary(conversion => conversion.Service!, StringComparer.OrdinalIgnoreCase);
         before.Collisions.Services = Collisions.Services(before.Hosts, (host, index) =>
-            kept.TryGetValue(host.Service, out var conversion) && conversion.KeptRegistrations.ContainsKey(index));
+            IsPrograms(kept.GetValueOrDefault(host.Service), index));
         SplitPackageServices(before);
         report.Collisions = CollisionPlaces(before, (service, index) =>
             kept.TryGetValue(service, out var conversion) && conversion.KeptRegistrations.TryGetValue(index, out var place)
@@ -689,6 +797,10 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         report.EntityConfigurationFiles = [.. (await ChangesAsync(withModules, solution, cancellationToken)).Select(change => ProcessFacts.Relative(before.Root, change.Path))];
         return new ConvertPlan(original, solution, processWide);
     }
+
+    /// <summary>Whether a registration, by its index in the host's services, stays the program's as convert writes the service.</summary>
+    internal static bool IsPrograms(ServiceConversion? conversion, int registration) =>
+        conversion is not null && (conversion.Moved == 0 || conversion.KeptRegistrations.ContainsKey(registration));
 
     private static Project? ProjectOf(Solution solution, string root, ProjectInfo info) =>
         System.IO.Path.GetFullPath(System.IO.Path.Combine(root, info.Path)) is var full
@@ -748,6 +860,35 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
         /// <summary>The files the cards' places are in, as they were when the cards were written.</summary>
         public Dictionary<string, string[]> Found { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// An .editorconfig that raises every analyzer diagnostic to an error makes one of the advice convert leaves (a context it does not split, a
+    /// statement that can move later), and the converted solution would not build: the two rules are set back to what they are, below that line.
+    /// </summary>
+    private static void KeepAdvice(string root, ConvertReport report)
+    {
+        string[] rules = ["MOD0015", "MOD0016"];
+        foreach (var name in new[] { ".editorconfig", ".globalconfig" })
+        {
+            var path = System.IO.Path.Combine(root, name);
+            if (!Files.Exists(path))
+            {
+                continue;
+            }
+
+            var text = Files.ReadAllText(path);
+            var missing = rules.Where(rule => !text.Contains($"dotnet_diagnostic.{rule}.severity", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (missing.Count == 0 || Modularize.Repository.RaisedLines(text).FirstOrDefault() is not { } raised)
+            {
+                continue;
+            }
+
+            var newLine = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var at = text.IndexOf(raised, StringComparison.Ordinal) + raised.Length;
+            Markers.Write(path, text.Insert(at, string.Concat(missing.Select(rule => $"{newLine}dotnet_diagnostic.{rule}.severity = suggestion"))));
+            report.Settled.Add($"severity: {name} raises every analyzer diagnostic to an error, and {string.Join(" and ", missing)} are advice on what can move into a module: they stay suggestions there");
+        }
     }
 
     /// <summary>
@@ -845,6 +986,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         report.Settled.AddRange(settling.Applied.Select(item => Settle.Line(item.Card) + Settle.EditedAt(item.Card)));
         report.SchemesRenamed = settling.Applied.Any(item => item.Card.Kind == "auth-scheme");
         report.KeyedTypes.UnionWith(settling.Applied.Where(item => item.Card.Kind == "service-collision").Select(item => item.Card.Key["service-collision|".Length..]));
+        report.RuleErrors = await emitter.BrokenRulesAsync(cancellationToken);
         Phase(report, "compile");
 
         // A card whose first place is no C# — eShop's route-collision of two `@page "/"`, Home.razor:1 first — stands at its
@@ -871,7 +1013,10 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
         report.Built = true;
         report.Same = Compare(before, after, report);
-        if (report.Same == false)
+        var needy = options.Into is null ? NeedsModules(before, after) : [];
+        report.Failures.AddRange(needy);
+        report.NeedsOthers = needy.Count > 0;
+        if (report.Same == false && needy.Count == 0)
         {
             report.Failures.Add("a host composes something else than before: see each service's 'differs'");
         }
@@ -1102,6 +1247,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         }
 
         var allowed = AllowedCollisions(converted);
+        var solution = Collisions.SolutionAssemblies(before);
         foreach (var (collision, sites) in unplaced)
         {
             var type = collision.ServiceType.Split(" [")[0];
@@ -1114,7 +1260,8 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 continue;
             }
 
-            if (once.FirstOrDefault(card => card.Key["one-per-process|".Length..].StartsWith(package + ".", StringComparison.Ordinal) && sites.All(site => card.Services.Contains(site.Service))) is { } bus)
+            // A package's own type only: the names of a solution's projects begin alike (Pitstop.Infrastructure.Messaging, Pitstop.VehicleManagementAPI).
+            if (!(collision.ServiceAssembly is { Length: > 0 } declaring && solution.Contains(declaring)) && once.FirstOrDefault(card => card.Key["one-per-process|".Length..].StartsWith(package + ".", StringComparison.Ordinal) && sites.All(site => card.Services.Contains(site.Service))) is { } bus)
             {
                 bus.StopsStart = true;
                 bus.Why += $" The startup check stops one host's start on {type}, which {package} registers for each of them.";

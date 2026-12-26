@@ -59,11 +59,12 @@ internal sealed record Problem(string Stage, string? File, int? Line, int? Colum
 {
     /// <summary>
     /// <c>file(line,column): join stage: message Do: instruction</c> — what, where, why, and the one
-    /// thing to do; the place relative to the solution.
+    /// thing to do; the place relative to the solution. One line whatever of the code it quotes: ClassifiedAds'
+    /// builder is a chain of calls over nine.
     /// </summary>
-    public string OneLine => (File is null
+    public string OneLine => string.Join(' ', ((File is null
         ? $"join {Stage}: {Message}"
-        : $"{File}({(Line ?? 1).ToString(CultureInfo.InvariantCulture)},{(Column ?? 1).ToString(CultureInfo.InvariantCulture)}): join {Stage}: {Message}") + $" Do: {Do}";
+        : $"{File}({(Line ?? 1).ToString(CultureInfo.InvariantCulture)},{(Column ?? 1).ToString(CultureInfo.InvariantCulture)}): join {Stage}: {Message}") + $" Do: {Do}").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 }
 
 /// <summary>What join did, or why it did not: the JSON of --report, and what the output says.</summary>
@@ -274,7 +275,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         root = input.Root;
         // The host goes into the filter's solution too, and join proves its result in a copy of the folder.
         var whole = SolutionReader.FilteredSolution(solution) ?? solution;
-        if (Path.GetRelativePath(root, whole).StartsWith("..", StringComparison.Ordinal))
+        if (ProcessFacts.IsOutside(Path.GetRelativePath(root, whole)))
         {
             throw new InventoryInputException($"{Path.GetFileName(solution)} filters {Path.GetRelativePath(root, whole).Replace('\\', '/')}, outside its own folder: put the filter beside its solution, or give join the solution.");
         }
@@ -288,7 +289,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         hostMade = !hostExists;
 
         // 0. FusionModules at this tool's version: what convert and join write needs it.
-        fusionPackages = await FusionPackages.BringAsync(root, await SolutionReader.ProjectsAsync(solution, cancellationToken), hostPath, Program.Version, FusionPackages.RestoreAsync, log, cancellationToken);
+        fusionPackages = await FusionPackages.BringAsync(root, await SolutionReader.ProjectsAsync(solution, cancellationToken), hostPath, Program.Version, options.Inventory.Configuration, FusionPackages.RestoreAsync, log, cancellationToken);
         report.Notes.AddRange(fusionPackages.Notes);
         overlay.ReadFromNow();
 
@@ -338,7 +339,9 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             }
 
             report.Notes.Add(convertCode == 1
-                ? "convert left MODULE-JOIN markers: do what each says, delete it, and run join again"
+                ? converted.Markers.Count == 0
+                    ? "dotnet build stops at what convert wrote, as its report says above: fix it, and run join again"
+                    : "convert left MODULE-JOIN markers: do what each says, delete it, and run join again"
                 : "convert did not convert: nothing of join's was done");
             return convertCode;
         }
@@ -836,7 +839,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         var directory = given.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(given)! : given;
         var name = given.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(given) : Path.GetFileName(directory.TrimEnd('/', '\\'));
         return SourceCopy.Relative(root, directory) is null
-            ? throw new InventoryInputException($"--host {options.Host} is outside the solution's directory: the host is made beside its modules.")
+            ? throw new InventoryInputException($"--host {options.Host} is outside the solution's directory: the host is made beside its modules, in {Converter.FromHere(root)}.")
             : (Path.Combine(directory, name + ".csproj"), false);
     }
 
@@ -976,7 +979,6 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     /// <summary>A host given: each module it does not reference yet, referenced under the alias.</summary>
     private void ReferenceModules(string project, List<(HostInfo Host, ProjectInfo Project)> modules)
     {
-        var text = Files.ReadAllText(project);
         var directory = Path.GetDirectoryName(project)!;
         var referenced = ProjectReferences.Own(project).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = modules.Where(module => !referenced.Contains(Path.GetFullPath(Path.Combine(root, module.Project.Path)))).ToList();
@@ -988,17 +990,17 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return;
         }
 
-        var newLine = Markers.NewLineOf(text);
-        var group = string.Concat(missing.Select(module =>
-            $"""    <ProjectReference Include="{Path.GetRelativePath(directory, Path.Combine(root, module.Project.Path)).Replace('\\', '/')}" Aliases="{Alias}" />{newLine}"""));
+        var items = missing.Select(module =>
+            $"""<ProjectReference Include="{Path.GetRelativePath(directory, Path.Combine(root, module.Project.Path)).Replace('\\', '/')}" Aliases="{Alias}" />""").ToList();
         if (!fusion)
         {
-            group = FusionModulesReference(directory, modules).Reference.ReplaceLineEndings(newLine) + newLine + group;
+            items.Insert(0, FusionModulesReference(directory, modules).Reference);
             report.Steps.Add($"{Relative(project)} references FusionModules now, as its modules do");
         }
 
-        var end = text.LastIndexOf("</Project>", StringComparison.Ordinal);
-        Files.Write(project, string.Concat(text.AsSpan(0, end), $"  <ItemGroup>{newLine}{group}  </ItemGroup>{newLine}{newLine}", text.AsSpan(end)));
+        var edit = ProjectFile.Load(project);
+        edit.AddItems(items);
+        edit.Save();
         if (missing.Count > 0)
         {
             report.Steps.Add($"{Relative(project)} references {string.Join(", ", missing.Select(module => module.Host.Service))} now, aliased '{Alias}'");
@@ -1104,8 +1106,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
     internal const string BuildPassesVariable = "FUSION_MODULES_JOIN_BUILD_PASSES";
 
+    /// <summary>A code of the compiler's or of FusionModules' own analyzers: any other is of the solution's.</summary>
+    [GeneratedRegex(@"^(?:CS|MOD)\d+$")]
+    private static partial Regex CompilerOrModuleRule { get; }
+
     /// <summary>A failed build's errors, each a problem at its place, in the solution's own paths when the build was of a copy.</summary>
-    private void ReportBuildErrors(List<string> errors, ProcessResult result, string target, string directory, string? copyOf, string stage)
+    internal void ReportBuildErrors(List<string> errors, ProcessResult result, string target, string directory, string? copyOf, string stage)
     {
         foreach (var line in errors)
         {
@@ -1139,6 +1145,10 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                         // join's own line (UseModuleRouting): not a service's statement to move (ms-sample's "into ,").
                         ? (Why: $" (written by {origin.Origin}: the host does not compile it — it needs FusionModules, referenced and imported)",
                            Do: "Make the host's program compile with FusionModules, referenced and imported; then run join again.")
+                        : !CompilerOrModuleRule.IsMatch(match.Groups["code"].Value)
+                            // An analyzer of the solution's own on the text join wrote: it compiles, and no other place is right for it.
+                            ? (Why: $" (moved from {origin.Origin}: it compiles, and {match.Groups["code"].Value} is an analyzer's rule, not the compiler's)",
+                               Do: $"Turn {match.Groups["code"].Value} off for the host's program in .editorconfig — [**/{Path.GetFileName(Path.GetDirectoryName(match.Groups["file"].Value))}/Program.cs] with dotnet_diagnostic.{match.Groups["code"].Value}.severity = none —; then run join again.")
                         : (Why: $" (moved from {origin.Origin}: the host does not compile it — it names the module's own code, which the host does not see)",
                            Do: MoveDo(origin.Origin, origin.Into))
                     : match.Groups["code"].Value is "CS0122" or "CS0281"
@@ -1520,7 +1530,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         await ReportText.ListAsync(writer, "To fix, then run join again:", report.Problems.Select(problem => problem.OneLine), whole: true);
-        await ReportText.ListAsync(writer, $"Left to you, {ReportText.Count(report.Markers.Count, "place")}. A MODULE-JOIN comment at each {(report.Written ? "says" : "would say")} what to do: do it, delete the comment, run join again. What is so on purpose, once you have read it: --accept [join-<kind>] [--subject <glob>] --why <text>",
+        await ReportText.ListAsync(writer, $"Left to you, {ReportText.Count(report.Markers.Count, "place")}. A MODULE-JOIN comment at each {(report.Written || report.Changed.Count == 0 ? "says" : "would say")} what to do: do it, delete the comment, run join again. What is so on purpose, once you have read it: --accept [join-<kind>] [--subject <glob>] --why <text>",
             report.Markers.Select(marker => marker.OneLine));
         // Before the rest: the host's first run fails on these.
         bool Asks(string note) => note.Contains(" — points at ", StringComparison.Ordinal) && report.HostFolders.Any(folder => note.StartsWith(folder, StringComparison.OrdinalIgnoreCase));

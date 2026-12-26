@@ -138,7 +138,7 @@ internal sealed record TopologyReport(List<string> Hosts, List<string> WithoutRu
             Collisions.Services.Where(collision => !collision.ByModules), collision => collision.ServiceType,
             collision => collision.Sites.Select(site => $"{site.Service}: {string.Join(", ", site.Implementations)}"));
         Section(writer, "Logged at startup: one route in two services",
-            "A request it matches gets a 500 (AmbiguousMatchException): move one under a prefix (MapGroup, a controller route), or tell them apart by method or host.",
+            "A request it matches gets a 500 (AmbiguousMatchException), or, where only one of them names its methods, that one's answer instead of its own service's: move one under a prefix (MapGroup, a controller route), or tell them apart by method or host.",
             Collisions.Routes.Where(route => !route.SharedHandler), route => route.Route,
             route => route.Sites.Select(site => $"{site.Service}: {string.Join(",", site.Methods ?? ["*"])} {site.Route} ({site.Handler})"));
         Section(writer, "One shared handler in several services",

@@ -19,7 +19,7 @@ internal sealed class Declarations
 
     private Declarations(Analysis analysis)
     {
-        solutionAssemblies = analysis.Sources.Select(s => s.AssemblyName).ToHashSet(StringComparer.Ordinal);
+        solutionAssemblies = analysis.Sources.Select(s => s.Compilation.AssemblyName ?? s.AssemblyName).ToHashSet(StringComparer.Ordinal);
         sources = analysis.Sources;
         foreach (var project in analysis.Sources)
         {
@@ -593,7 +593,7 @@ internal sealed class PackageAssets
     /// The assemblies of an installed shared framework, by name: what a project has without a package — any project NETCore.App's, a
     /// project on the Web SDK (a module) AspNetCore.App's too. Read beside the runtime the tool runs on.
     /// </summary>
-    private static HashSet<string> FrameworkAssemblies(string framework) => Frameworks.GetOrAdd(framework, name =>
+    internal static HashSet<string> FrameworkAssemblies(string framework) => Frameworks.GetOrAdd(framework, name =>
     {
         var runtime = System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location);
         var shared = runtime is null ? null : System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(runtime));

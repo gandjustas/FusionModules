@@ -11,6 +11,128 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+What the tools met on 41 open solutions, and the last promises of 1.0 checked.
+
+### Changed
+
+- evaluate, `--no-inventory`: the handlers of FastEndpoints, Wolverine, Quartz and CAP are entries. Where the
+  entries of the source lead to less than half of the code, that is the first thing the report says.
+- evaluate: a reference that names no type, and puts a module beside a program that finds it at run time, is
+  *found at run time* (`loaded` in the JSON). It was called unused, and the first step was to remove it: a
+  modular monolith that looks for its modules among the loaded assemblies would have lost them.
+- convert: where none of the services can be a module, on net6.0 for one, it says "Nothing to convert" with exit 2.
+  It said "Converted" with exit 0.
+
+### Fixed
+
+- evaluate, modularize, baseline, check: projects that share a name (`Application`, `Domain` in each service)
+  were read as one, and nothing said so; modularize stopped with an error of its own. Such a project is
+  named with its directories, `Orders.Application`, and so is a host that shares its name.
+- A missing SDK: when `global.json` asks for one that is not installed, every command says so once, with the
+  SDKs there are. For a `.slnx` the answer was "the solution's projects are all tests".
+- evaluate, inventory: a project NuGet cannot read, such as Visual Studio's `docker-compose.dcproj`, no longer
+  stops the restore of the whole solution.
+- join: when the joined solution does not restore, the message names the package that is missing. It
+  used to show a side line of NuGet's error. A package of a release minutes old is asked for again without
+  NuGet's cache.
+- convert under central package versions that each project turns on itself: the reference it added had a
+  version, and the solution did not restore (NU1008).
+- convert added FusionModules to a project whose framework, set by a property in `Directory.Build.props`, is
+  older than net8.0.
+- convert where `.editorconfig` raises every analyzer diagnostic to an error: MOD0015 and MOD0016, advice on
+  what can move into a module, stopped the build convert starts with. They stay suggestions there: convert
+  adds the two lines.
+- convert refused a service whose consumer is registered by its own `AddScoped` and by MassTransit's `AddConsumer`:
+  the second no longer adds it, and nothing else changes.
+- convert: a service that uses types of other services' projects cannot start alone as a module. That is
+  the reason given now, with their names. It was "a host composes something else than before".
+- evaluate: "remove the reference" is said only where the solution's source compiles without it: the project
+  itself and every project above it, with the packages the reference brings taken away too. The use of a
+  reference by EF Core's migrations and by generated code counts.
+- convert, join, `--dry-run` too: a project file or a Directory.Packages.props you edit while the tool works stays as you have
+  it. The version the tool had raised in it was put back over your edit. What the tool writes is compared with what it read
+  by content, so a file deleted, made or copied over meanwhile stops the writing as well.
+- evaluate, convert, join: a relative project reference in Directory.Build.targets or Directory.Build.props is read from
+  the project's folder, as MSBuild does.
+- convert, join: a reference to FusionModules on a condition counts where MSBuild says it holds; the framework of a project
+  that does not spell it out is MSBuild's answer too.
+- join: a project file without an end tag, `<Project Sdk="…" />`, or with a comment after it, did not take the references.
+- convert, join: a project file keeps its XML declaration, the comments around the Project element, and both kinds of line
+  ending where it has both. A property set only for one configuration gets its value in every one.
+- FusionModules.EntityFrameworkCore: on EF Core 9 and later, a module whose configurations have no public constructor was
+  skipped, though EF Core applies them. Configurations it cannot create reach EF Core's own warning.
+- The startup warning of two modules on one route no longer names a route for any method beside one for `GET`:
+  such a request is answered, not a 500.
+- `AllowInternalControllers()` keeps the application's own subclass of `ControllerFeatureProvider`; it was removed.
+- join: `this /* comment */ WebApplication app` hides no extension method, and a folder named `..generated` is inside
+  its solution.
+- markers: a large file written anew took gigabytes to follow its lines.
+- convert, join: a reference added to a project file is one line of its diff. Every tag was written anew, with its own
+  spacing and quotes, and every line with the line ending of the machine.
+- convert, MOD0016: a `using` inside the namespace, `using Core;`, is written in full in the new file. The converted project did
+  not compile (CS0246).
+- convert leaves the `DbContext` of a test project as it is.
+- convert: with "Nothing to convert" the FusionModules reference it had added is taken back. A framework set in a file that
+  `Directory.Build.props` imports is seen.
+- evaluate, convert, join: project references written as a pattern (`..\BuildingBlocks\**\*.csproj`). evaluate asked to remove
+  a reference that has no line of its own; it says to write the projects used in the pattern's place. convert and
+  join did not see the projects such a pattern brings.
+- evaluate, modularize: a project named as tests (`Orders.Tests`, `OrderingTests`) is one, without a test
+  package of its own too. It was a service.
+- convert, MOD0015: `builder.Host.UseSerilog(…)` and the like add no configuration, so what reads a connection
+  string after them moves into the module. Each such `AddDbContext` stayed in `Program.cs`.
+- convert: a collision of a type from the solution's own library is not taken for a package's because their names
+  begin with the same word. The second run dropped its marker.
+- evaluate, modularize: where MSBuild reads no project, its reason is shown, and git submodules not
+  fetched are named. The answer was "the solution's projects are all tests".
+- The failure of a build task is shown with its exception, not with lines of its stack.
+- convert said "builds" of a solution whose own analyzers then stopped `dotnet build`. It runs them over what it
+  wrote, lists their errors and exits with 1. The same for a program beside the service that uses the types of what
+  is a module now (MOD0004), such as a migration service that takes the web project's `DbContext`.
+- The analyzers' package keeps CA1812, "an internal class that is apparently never instantiated", from a module,
+  its controllers and its entity configurations: the framework makes them.
+- convert, MOD0015: a connection string read once and used by a health check too kept every `AddDbContext` in
+  `Program.cs`. It is declared in both places now.
+- convert, MOD0015: a name that means something else in the module's namespace is written in full. The converted
+  project did not compile (CS0118).
+- convert refused two more kinds of service with "a host composes something else than before": one with Wolverine,
+  which copies each startup filter, and one on EF Core's in-memory provider, where a table has no name.
+- convert: the markers of a service that keeps all its registrations in `Program.cs` were gone with the second run.
+- A service that does not start: where its program catches the exception itself, that exception is shown. The advice
+  names `--env <service>:NAME=VALUE`.
+- convert: one service that composed something else after what convert moved left the whole solution not converted. The
+  statements that register what differs stay in that service's `Program.cs` now, or all of them do where that is not enough;
+  convert checks again and says so in the report.
+- inventory, convert, join: an application that reads a file by a path relative to its working directory, such as a
+  gateway's `Configuration/Ocelot`, did not start under the probe. It gets a copy of that file or folder.
+- convert, join, compare: seed data with a value made anew at each start (Identity's `ConcurrencyStamp`, a password's hash,
+  `DateTime.Now`) and a table named as EF Core names it anyway were differences. The first is a note, the second is nothing.
+- convert names a reason that stops several services once, with the services, and what to do once. A failure of a package's
+  build task is shown by its error, not by the last line of its stack.
+- convert, join: a file that is not UTF-8 stays in its encoding. A UTF-16 file was written back as UTF-8.
+- convert moves in one run what took two: a method that had a mapping taken out, and is startup work with the rest, goes with it.
+- convert: a project that calls a changed method of a library is compiled again for the check. Its old assembly failed with
+  `MissingMethodException`, and the solution was not converted.
+- convert: a method of the solution that takes the builder's `ConfigurationManager` takes `IConfigurationManager`, as
+  a module's builder has it, where its body allows. Startup work that returns `Task<IApplicationBuilder>` returns
+  `Task<IHost>`. Neither compiled in the module.
+- convert: a service that stopped at its migrations before, and now starts with its routing written out, composes the
+  same. It was a difference.
+- join: a statement of a program that goes into the module takes what the module's builder has: the web environment is cast,
+  and a `ConfigurationManager` parameter of the solution's method becomes `IConfigurationManager`. A service's own
+  method that adds a configuration source is a problem that says where it goes. They were compiler errors.
+- join: where the tests use `WebApplicationFactory<Program>` itself, the advice can be followed: a class of their own.
+  A problem is one line, whatever code it quotes.
+- join: a rule of your own analyzers at a statement in the host's program is said to be that, with the lines for
+  .editorconfig; it was "the module's own code, which the host does not see". A blank line follows a block there.
+- convert: in a solution with one program its libraries are its own, and what they register moves. It stayed, "shared
+  with another program".
+- convert: what each module registers is read the same way in the first run and in the next ones. The next one added
+  `service-collision` markers for what a program keeps. Services that start only after convert are named: their routes
+  are compared in the next run.
+- MOD0002 is not reported for an `IHostingStartup` that a program keeps in its own assembly, as the Identity
+  templates do.
+
 ## 0.23.0 — 2026-12-25
 
 What a user meets when something goes wrong, and how long the analysis takes.

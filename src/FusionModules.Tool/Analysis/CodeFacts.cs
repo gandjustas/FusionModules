@@ -76,6 +76,11 @@ internal static class CodeFacts
             return "function";
         }
 
+        if (ByWolverine(method) is { } wolverine)
+        {
+            return wolverine;
+        }
+
         if (method.IsStatic)
         {
             return null;
@@ -83,6 +88,12 @@ internal static class CodeFacts
 
         var isPublic = method.DeclaredAccessibility == Accessibility.Public;
         if (isPublic && IsController(type) && !method.GetAttributes().Any(a => a.AttributeClass?.Name == "NonActionAttribute"))
+        {
+            return "endpoint";
+        }
+
+        // FastEndpoints calls the handler of the endpoint's class; what it maps is in Configure, not in a Map call.
+        if (method.IsOverride && method.Name is "HandleAsync" or "ExecuteAsync" && DerivesFrom(type, "FastEndpoints.BaseEndpoint"))
         {
             return "endpoint";
         }
@@ -108,12 +119,43 @@ internal static class CodeFacts
             return "hosted";
         }
 
+        // Quartz calls a job by its schedule.
+        if (method.Name == "Execute" && Implements(type, "Quartz.IJob"))
+        {
+            return "hosted";
+        }
+
         if (method.Name is "Handle" or "HandleAsync" or "Consume" or "ConsumeAsync" && type.AllInterfaces.Any(IsEventHandler))
         {
             return "event";
         }
 
+        // CAP finds a subscriber by its attribute.
+        if (method.GetAttributes().Any(a => a.AttributeClass?.Name == "CapSubscribeAttribute"))
+        {
+            return "event";
+        }
+
         return null;
+    }
+
+    /// <summary>
+    /// What Wolverine finds with no interface: a method with its [WolverineGet] and the like, and a public Handle or Consume,
+    /// static or not, of a public class named …Handler or …Consumer in an assembly that references it.
+    /// </summary>
+    private static string? ByWolverine(IMethodSymbol method)
+    {
+        if (method.GetAttributes().Any(a => a.AttributeClass is { } attribute && attribute.Name.StartsWith("Wolverine", StringComparison.Ordinal) && DerivesFrom(attribute, "Wolverine.Http.WolverineHttpMethodAttribute")))
+        {
+            return "endpoint";
+        }
+
+        return method is { DeclaredAccessibility: Accessibility.Public, Parameters.Length: > 0, Name: "Handle" or "HandleAsync" or "Handles" or "HandlesAsync" or "Consume" or "ConsumeAsync" or "Consumes" or "ConsumesAsync" }
+            && (method.ContainingType.Name.EndsWith("Handler", StringComparison.Ordinal) || method.ContainingType.Name.EndsWith("Consumer", StringComparison.Ordinal))
+            && method.ContainingType is { DeclaredAccessibility: Accessibility.Public, IsAbstract: false } or { DeclaredAccessibility: Accessibility.Public, IsStatic: true }
+            && method.ContainingModule.ReferencedAssemblies.Any(a => a.Name == "Wolverine")
+            ? "event"
+            : null;
     }
 
     /// <summary>A method of the Functions SDKs' <c>[Function]</c> (isolated worker) or <c>[FunctionName]</c> (in-process).</summary>

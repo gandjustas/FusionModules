@@ -472,7 +472,9 @@ internal static class ProjectEvaluator
 
         project.IsTestProject = Flag("IsTestProject")
                                 || project.PackageReferences.Any(p => TestPackagePrefixes.Any(prefix => p.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
-                                || (project.Sdk?.StartsWith("MSTest.Sdk", StringComparison.OrdinalIgnoreCase) ?? false);
+                                || (project.Sdk?.StartsWith("MSTest.Sdk", StringComparison.OrdinalIgnoreCase) ?? false)
+                                // Its test framework may come through a project of helpers it references: three of Divstack's were services of the solution.
+                                || TestCode.IsTestsProjectName(project.Name);
         var executable = project.OutputType is { } outputType
                          && (outputType.Equals("Exe", StringComparison.OrdinalIgnoreCase) || outputType.Equals("WinExe", StringComparison.OrdinalIgnoreCase));
 

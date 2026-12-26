@@ -185,8 +185,9 @@ internal static partial class Collisions
         service.ServiceAssembly != FusionModulesAssembly;
 
     /// <summary>
-    /// One route in two services with overlapping methods (an endpoint without methods overlaps every
-    /// method): the startup check logs it, and a request it matches gets a 500.
+    /// One route in two services with overlapping methods: the startup check logs it, and a request it matches gets a 500.
+    /// An endpoint without methods overlaps every method here: the matcher prefers the one that names them, so in one host
+    /// the first service's request gets the second one's answer — no error, and not what it got before.
     /// </summary>
     private static List<RouteCollision> Routes(IReadOnlyList<HostInfo> hosts)
     {

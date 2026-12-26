@@ -27,6 +27,10 @@ internal sealed class SourceProject
 
     public required string AssemblyName { get; init; }
 
+    /// <summary>The projects it references directly, by their paths.</summary>
+    public IReadOnlyList<string> ReferencePaths { get; init; } = [];
+
+    /// <summary>Its source, compiled. The assembly is <see cref="AssemblyName"/>, or <see cref="Name"/> where several projects' outputs have one name.</summary>
     public required CSharpCompilation Compilation { get; init; }
 
     public required Dictionary<SyntaxTree, SourceFile> Files { get; init; }
@@ -81,6 +85,10 @@ internal static class SourceLoader
         var metadata = new ConcurrentDictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
 #pragma warning disable VSTHRD003 // The tasks awaited are started here, and there is no context to come back to: a project's work begins when that of those it names is done.
         var started = new List<(Arguments Arguments, Parsed Parsed, Task<(SourceProject Project, List<string> Errors)> Task)>();
+
+        // Projects whose outputs are called the same (each service's Application.dll) are assemblies of their own names here: what is in them is told apart by the assembly.
+        var parsedOf = read.Where(arguments => arguments.Error is null).ToDictionary(arguments => arguments.Project.FullPath, Parsed.Of, StringComparer.OrdinalIgnoreCase);
+        var shared = parsedOf.Values.GroupBy(parsed => parsed.AssemblyName, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var project in InDependencyOrder(projects))
         {
             var arguments = byPath[project.FullPath];
@@ -91,7 +99,7 @@ internal static class SourceLoader
             }
 
             // Each as soon as those it names are done: its project references, and the ones its compiler is given the output of.
-            var parsed = Parsed.Of(arguments);
+            var parsed = parsedOf[project.FullPath];
             var needs = started.Where(s => parsed.Names.Contains(s.Parsed.AssemblyName) || project.ProjectReferencePaths.Contains(s.Arguments.Project.FullPath, StringComparer.OrdinalIgnoreCase))
                 .Select(s => s.Task);
             started.Add((arguments, parsed, CompileAsync(arguments, parsed, Task.WhenAll(needs))));
@@ -106,7 +114,7 @@ internal static class SourceLoader
                 return await Task.Run(() =>
                 {
                     var errorsOfProject = new List<string>();
-                    return (Compile(arguments, parsed, before.ToDictionary(p => p.Project.Path, p => p.Project, StringComparer.OrdinalIgnoreCase), metadata, errorsOfProject, emitGeneratorsInto, cancellationToken), errorsOfProject);
+                    return (Compile(arguments, parsed, before.ToDictionary(p => p.Project.Path, p => p.Project, StringComparer.OrdinalIgnoreCase), metadata, errorsOfProject, emitGeneratorsInto, shared.Contains(parsed.AssemblyName), cancellationToken), errorsOfProject);
                 }, cancellationToken);
             }
             finally
@@ -284,14 +292,36 @@ internal static class SourceLoader
         }
     }
 
+    /// <summary>The paths of the projects a project references, itself and through those already read.</summary>
+    private static HashSet<string> Reached(ProjectInfo project, Dictionary<string, SourceProject> loaded)
+    {
+        var reached = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var next = new Queue<string>(project.ProjectReferencePaths);
+        while (next.TryDequeue(out var path))
+        {
+            if (reached.Add(path) && loaded.TryGetValue(path, out var referenced))
+            {
+                foreach (var further in referenced.ReferencePaths)
+                {
+                    next.Enqueue(further);
+                }
+            }
+        }
+
+        return reached;
+    }
+
     private static SourceProject Compile(
-        Arguments arguments, Parsed command, Dictionary<string, SourceProject> loaded, ConcurrentDictionary<string, MetadataReference> metadata, List<string> errors, string? emitGeneratorsInto, CancellationToken cancellationToken)
+        Arguments arguments, Parsed command, Dictionary<string, SourceProject> loaded, ConcurrentDictionary<string, MetadataReference> metadata, List<string> errors, string? emitGeneratorsInto, bool sharesName, CancellationToken cancellationToken)
     {
         var project = arguments.Project;
         var unloaded = new List<(string Generator, string Why)>();
         var directory = Path.GetDirectoryName(project.FullPath)!;
         var parsed = command.Csc;
-        var byAssembly = loaded.Values.GroupBy(p => p.AssemblyName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var reached = Reached(project, loaded);
+        // Of several with one assembly name, the one the project references, itself or through others.
+        var byAssembly = loaded.Values.GroupBy(p => p.AssemblyName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.FirstOrDefault(p => reached.Contains(p.Path)) ?? g.First(), StringComparer.OrdinalIgnoreCase);
 
         var files = new Dictionary<SyntaxTree, SourceFile>();
         foreach (var source in parsed.SourceFiles)
@@ -344,7 +374,7 @@ internal static class SourceLoader
         }
 
         var assemblyName = command.AssemblyName;
-        var compilation = CSharpCompilation.Create(assemblyName, files.Keys, references, parsed.CompilationOptions);
+        var compilation = CSharpCompilation.Create(sharesName ? project.Name : assemblyName, files.Keys, references, parsed.CompilationOptions);
         try
         {
             if (emitGeneratorsInto is not null)
@@ -373,6 +403,7 @@ internal static class SourceLoader
             Path = project.FullPath,
             Directory = directory,
             AssemblyName = assemblyName,
+            ReferencePaths = project.ProjectReferencePaths,
             Compilation = compilation,
             Files = files,
             References = [.. projectReferences.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
@@ -389,13 +420,13 @@ internal static class SourceLoader
     internal static SourceFile Describe(string path, string directory, IReadOnlyDictionary<string, string> links, string? intermediate, SyntaxTree tree, CancellationToken cancellationToken)
     {
         // What the build writes is <project>/obj/<file> wherever its directory is, so that the same project is the same in both of the tool's modes.
-        if (intermediate is not null && System.IO.Path.GetRelativePath(intermediate, path).Replace('\\', '/') is var inside && !inside.StartsWith("../", StringComparison.Ordinal) && !System.IO.Path.IsPathRooted(inside))
+        if (intermediate is not null && System.IO.Path.GetRelativePath(intermediate, path).Replace('\\', '/') is var inside && !ProcessFacts.IsOutside(inside))
         {
             return new SourceFile(GeneratedPlace("obj/" + inside), true);
         }
 
         var relative = System.IO.Path.GetRelativePath(directory, path).Replace('\\', '/');
-        var outside = relative.StartsWith("../", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative);
+        var outside = ProcessFacts.IsOutside(relative);
         var generated = IsGenerated(path, tree, cancellationToken);
         if (!outside)
         {
@@ -471,7 +502,7 @@ internal static class SourceLoader
             }
 
             var relative = System.IO.Path.GetRelativePath(directory, named).Replace('\\', '/');
-            return relative.StartsWith("../", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative) ? null : relative;
+            return ProcessFacts.IsOutside(relative) ? null : relative;
         }
 
         return null;

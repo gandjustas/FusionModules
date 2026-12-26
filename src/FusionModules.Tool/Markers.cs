@@ -318,38 +318,67 @@ internal static partial class Markers
     /// </summary>
     internal static int[] LineMap(string[] then, string[] now)
     {
+        // A number for each line's text: numbers are compared faster.
+        var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
+        int[] Numbered(string[] lines) => [.. lines.Select(line => numbers.TryGetValue(line, out var known) ? known : numbers[line] = numbers.Count)];
+
         var map = Enumerable.Repeat(-1, then.Length).ToArray();
-        var start = 0;
-        while (start < then.Length && start < now.Length && then[start] == now[start])
+        Match(Numbered(then), 0, then.Length, Numbered(now), 0, now.Length, map);
+        return map;
+    }
+
+    /// <summary>The cells one table may have, 4 MB; what changed in a file is far below it, a file written anew is not.</summary>
+    private const long Cells = 1 << 20;
+
+    /// <summary>
+    /// The longest common sequence of two ranges of lines, into the map. A table of rows by columns for what fits;
+    /// else halved where a longest sequence passes (Hirschberg), which takes memory for two rows.
+    /// </summary>
+    private static void Match(int[] then, int start, int endThen, int[] now, int startNow, int endNow, int[] map)
+    {
+        while (start < endThen && startNow < endNow && then[start] == now[startNow])
         {
-            map[start] = start;
-            start++;
+            map[start++] = startNow++;
         }
 
-        var endThen = then.Length;
-        var endNow = now.Length;
-        while (endThen > start && endNow > start && then[endThen - 1] == now[endNow - 1])
+        while (endThen > start && endNow > startNow && then[endThen - 1] == now[endNow - 1])
         {
             map[--endThen] = --endNow;
         }
 
         // The middle: what changed, small next to the file.
         var rows = endThen - start;
-        var columns = endNow - start;
+        var columns = endNow - startNow;
+        if (rows == 0 || columns == 0)
+        {
+            return;
+        }
+
+        if (rows > 1 && (long)rows * columns > Cells)
+        {
+            var middle = start + rows / 2;
+            var above = Lengths(then, start, middle, now, startNow, columns, forward: true);
+            var below = Lengths(then, middle, endThen, now, startNow, columns, forward: false);
+            var split = Enumerable.Range(0, columns + 1).MaxBy(column => above[column] + below[column]);
+            Match(then, start, middle, now, startNow, startNow + split, map);
+            Match(then, middle, endThen, now, startNow + split, endNow, map);
+            return;
+        }
+
         var length = new int[rows + 1, columns + 1];
         for (var i = rows - 1; i >= 0; i--)
         {
             for (var j = columns - 1; j >= 0; j--)
             {
-                length[i, j] = then[start + i] == now[start + j] ? length[i + 1, j + 1] + 1 : Math.Max(length[i + 1, j], length[i, j + 1]);
+                length[i, j] = then[start + i] == now[startNow + j] ? length[i + 1, j + 1] + 1 : Math.Max(length[i + 1, j], length[i, j + 1]);
             }
         }
 
         for (int i = 0, j = 0; i < rows && j < columns;)
         {
-            if (then[start + i] == now[start + j])
+            if (then[start + i] == now[startNow + j])
             {
-                map[start + i] = start + j;
+                map[start + i] = startNow + j;
                 i++;
                 j++;
             }
@@ -362,8 +391,35 @@ internal static partial class Markers
                 j++;
             }
         }
+    }
 
-        return map;
+    /// <summary>The longest common sequence of the rows with the columns up to each one, or, backward, from each one on.</summary>
+    private static int[] Lengths(int[] then, int from, int to, int[] now, int startNow, int columns, bool forward)
+    {
+        var previous = new int[columns + 1];
+        var current = new int[columns + 1];
+        for (var i = 0; i < to - from; i++)
+        {
+            var line = forward ? then[from + i] : then[to - 1 - i];
+            if (forward)
+            {
+                for (var j = 1; j <= columns; j++)
+                {
+                    current[j] = line == now[startNow + j - 1] ? previous[j - 1] + 1 : Math.Max(previous[j], current[j - 1]);
+                }
+            }
+            else
+            {
+                for (var j = columns - 1; j >= 0; j--)
+                {
+                    current[j] = line == now[startNow + j] ? previous[j + 1] + 1 : Math.Max(previous[j], current[j + 1]);
+                }
+            }
+
+            (previous, current) = (current, previous);
+        }
+
+        return previous;
     }
 
     /// <summary>The markers on disk, in the solution.</summary>
@@ -424,18 +480,11 @@ internal static partial class Markers
     /// <summary>The line break a file's text uses: CRLF where it has one, else LF.</summary>
     internal static string NewLineOf(string text) => text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
-    /// <summary>A file written back as UTF-8, with the byte order mark where it had one.</summary>
+    /// <summary>A file written back in the encoding it was in, with the byte order mark where it had one; in UTF-8 where that encoding has not all of the text's characters.</summary>
     internal static void Write(string path, string text)
     {
-        var bom = false;
-        if (File.Exists(path))
-        {
-            using var stream = File.OpenRead(path);
-            Span<byte> head = stackalloc byte[3];
-            bom = stream.ReadAtLeast(head, 3, throwOnEndOfStream: false) == 3 && head is [0xEF, 0xBB, 0xBF];
-        }
-
-        File.WriteAllText(path, text, new UTF8Encoding(bom));
+        var encoding = File.Exists(path) ? Files.EncodingOf(File.ReadAllBytes(path)) : new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        File.WriteAllText(path, text, encoding.GetString(encoding.GetBytes(text)) == text ? encoding : Encoding.UTF8);
     }
 
     [GeneratedRegex("TODO", RegexOptions.IgnoreCase)]

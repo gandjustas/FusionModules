@@ -30,7 +30,48 @@ internal static class Files
 
     internal static void Changed() => Interlocked.Increment(ref version);
 
-    public static string ReadAllText(string path) => Overlay?.Text(path) ?? (Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllText(path));
+    public static string ReadAllText(string path) => Overlay?.Text(path) ?? (Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : Text(OnDisk(path)));
+
+    /// <summary>What is on disk, whatever the run holds, in the file's own encoding.</summary>
+    public static string FromDisk(string path) => Text(File.ReadAllBytes(path));
+
+    /// <summary>A file's bytes on the disk, which the run's overlay notes: what is written over it later was made of these.</summary>
+    private static byte[] OnDisk(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        Overlay?.HasRead(path, bytes);
+        return bytes;
+    }
+
+    private static string Text(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes), EncodingOf(bytes), detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// The encoding a file is in, as the compiler reads it, with its byte order mark or none: UTF-16 and UTF-32 by their mark, UTF-8 where it is
+    /// valid, else the machine's code page. A file convert edits stays in it: dev-store's MessageBusConfig.cs, UTF-16, became UTF-8, a diff git
+    /// shows as binary (0.24's check).
+    /// </summary>
+    public static Encoding EncodingOf(byte[] bytes)
+    {
+        foreach (var marked in new Encoding[] { Encoding.UTF8, Encoding.UTF32, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            if (bytes.AsSpan().StartsWith(marked.Preamble))
+            {
+                return marked;
+            }
+        }
+
+        if (System.Text.Unicode.Utf8.IsValid(bytes))
+        {
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+
+        var page = CodePagesEncodingProvider.Instance.GetEncoding(0);
+        return page is null or UTF8Encoding ? Encoding.Latin1 : page;
+    }
 
     /// <summary>A file the run deletes: not there for its readers, though still on disk.</summary>
     private static bool Deleted(string path) => Overlay?.IsDeleted(path) == true;
@@ -40,7 +81,7 @@ internal static class Files
     {
         if (Overlay?.Text(path) is not { } text)
         {
-            return Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllLines(path);
+            return Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllLines(path, EncodingOf(OnDisk(path)));
         }
 
         var lines = new List<string>();
@@ -53,7 +94,7 @@ internal static class Files
         return [.. lines];
     }
 
-    public static byte[] ReadAllBytes(string path) => Overlay?.Text(path) is { } text ? Encoding.UTF8.GetBytes(text) : Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : File.ReadAllBytes(path);
+    public static byte[] ReadAllBytes(string path) => Overlay?.Text(path) is { } text ? Encoding.UTF8.GetBytes(text) : Deleted(path) ? throw new FileNotFoundException("Deleted in this run.", path) : OnDisk(path);
 
     public static bool Exists(string path) => Overlay?.Text(path) is not null || (!Deleted(path) && File.Exists(path));
 
@@ -87,7 +128,48 @@ internal sealed class Overlay
     private DateTime readSince = DateTime.UtcNow;
 
     /// <summary>The run's own edits on the disk (the packages' versions) and its builds are made: what is read is read from now on.</summary>
-    public void ReadFromNow() => readSince = DateTime.UtcNow;
+    public void ReadFromNow()
+    {
+        lock (texts)
+        {
+            readSince = DateTime.UtcNow;
+            // What the run has a new text for was read before: that stands.
+            foreach (var path in read.Keys.Where(path => !texts.ContainsKey(path) && !deleted.Contains(path)).ToList())
+            {
+                read.Remove(path);
+            }
+        }
+    }
+
+    /// <summary>Each file as the run read it first, or found it when it first had a new text for it: the hash of its bytes, null for none.</summary>
+    private readonly Dictionary<string, string?> read = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What the run read of a file on the disk; the first time counts.</summary>
+    public void HasRead(string path, byte[]? bytes)
+    {
+        var full = Path.GetFullPath(path);
+        lock (texts)
+        {
+            if (!read.ContainsKey(full))
+            {
+                read[full] = HashOf(bytes);
+            }
+        }
+    }
+
+    private void Found(string full)
+    {
+        if (!read.ContainsKey(full))
+        {
+            read[full] = HashOf(FileChanges.Read(full));
+        }
+    }
+
+    private static string? HashOf(byte[]? bytes) => bytes is null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+
+    /// <summary>Whether someone changed, deleted or made a file since the run read it. Its time alone is not enough: a deleted file has none, and a copied one may keep the old.</summary>
+    private bool IsEdited(string path) =>
+        (File.Exists(path) && File.GetLastWriteTimeUtc(path) > readSince) || (read.TryGetValue(path, out var known) && known != HashOf(FileChanges.Read(path)));
 
     /// <summary>A file deleted: gone for the run's readers, and from the disk when the overlay is written.</summary>
     public void Delete(string path)
@@ -95,6 +177,7 @@ internal sealed class Overlay
         lock (texts)
         {
             var full = Path.GetFullPath(path);
+            Found(full);
             texts.Remove(full);
             deleted.Add(full);
             Files.Changed();
@@ -118,6 +201,17 @@ internal sealed class Overlay
         }
     }
 
+    /// <summary>Empty again: what a run put into it is not kept.</summary>
+    public void Clear()
+    {
+        lock (texts)
+        {
+            texts.Clear();
+            deleted.Clear();
+            Files.Changed();
+        }
+    }
+
     public string? Text(string path)
     {
         lock (texts)
@@ -131,6 +225,7 @@ internal sealed class Overlay
         lock (texts)
         {
             var full = Path.GetFullPath(path);
+            Found(full);
             texts[full] = text;
             deleted.Remove(full);
             Files.Changed();
@@ -157,7 +252,7 @@ internal sealed class Overlay
 
     /// <summary>The files whose text differs from the disk's: what writing the overlay changes.</summary>
     public IReadOnlyList<(string Path, string Text)> Changed() =>
-        [.. All().Where(pair => !File.Exists(pair.Path) || File.ReadAllText(pair.Path) != pair.Text)];
+        [.. All().Where(pair => !File.Exists(pair.Path) || Files.FromDisk(pair.Path) != pair.Text)];
 
     /// <summary>
     /// The files of a solution copied with the overlay over them: its changed files as the overlay
@@ -194,96 +289,68 @@ internal sealed class Overlay
         var removed = Removed();
         var changed = Changed();
         List<string> all = [.. removed, .. changed.Select(change => change.Path)];
-        if (all.FirstOrDefault(path => File.Exists(path) && File.GetLastWriteTimeUtc(path) > readSince) is { } edited)
+        if (all.Find(IsEdited) is { } edited)
         {
-            throw new NotWrittenException(edited, "was changed while the tool worked, and what it would write does not have that change. Nothing was written: run it again.");
+            throw Edited(edited);
         }
 
-        var done = new List<(string Path, byte[]? Before)>();
-        var folders = new List<string>();
+        var changes = new FileChanges();
         var current = string.Empty;
         try
         {
             foreach (var path in all)
             {
                 current = path;
-                var before = File.Exists(path) ? File.ReadAllBytes(path) : null;
-                for (var folder = Path.GetDirectoryName(path)!; !Directory.Exists(folder); folder = Path.GetDirectoryName(folder)!)
+                // Again, right before it: the files before this one took their time.
+                if (IsEdited(path))
                 {
-                    folders.Add(folder);
+                    throw Edited(path);
                 }
 
-                // Before the change, not after: a write that fails halfway leaves half a file.
-                done.Add((path, before));
-                if (done.Count <= removed.Count)
+                if (changes.Paths.Count < removed.Count)
                 {
-                    File.Delete(path);
+                    changes.Make(path, () => File.Delete(path));
                     continue;
                 }
 
-                var text = changed[done.Count - 1 - removed.Count].Text;
-                if (before is not null)
+                var text = changed[changes.Paths.Count - removed.Count].Text;
+                changes.Make(path, () =>
                 {
-                    Markers.Write(path, text);
-                }
-                else
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: MarkedBeside(path)));
-                }
+                    if (File.Exists(path))
+                    {
+                        Markers.Write(path, text);
+                    }
+                    else
+                    {
+                        File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: MarkedBeside(path)));
+                    }
+                });
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotWrittenException)
         {
-            var left = PutBack(done, folders);
-            throw new NotWrittenException(current, left.Count == 0
-                ? $"could not be written: {exception.Message} Nothing was changed: what had been written before it is as it was. Close what holds the file, or make it writable, and run again."
-                : $"could not be written: {exception.Message} These files could not be put back, take them from git: {string.Join(", ", left)}.");
+            changes.PutBack(out var since, out var failed);
+            var left = (failed.Count > 0 ? $" These files could not be put back, take them from git: {string.Join(", ", failed.Select(file => file.Path))}." : string.Empty) +
+                       (since.Count > 0 ? $" Changed since by someone else, and left as they are now: {string.Join(", ", since)}." : string.Empty);
+            if (exception is NotWrittenException)
+            {
+                if (left.Length == 0)
+                {
+                    throw;
+                }
+
+                throw new NotWrittenException(current, "was changed while the tool worked." + left);
+            }
+
+            throw new NotWrittenException(current, $"could not be written: {exception.Message}" + (left.Length > 0 ? left
+                : " Nothing was changed: what had been written before it is as it was. Close what holds the file, or make it writable, and run again."));
         }
 
         return all;
     }
 
-    /// <summary>Every file as it was, the folders made for new ones gone; the files that could not be put back.</summary>
-    private static List<string> PutBack(List<(string Path, byte[]? Before)> done, List<string> folders)
-    {
-        var left = new List<string>();
-        foreach (var (path, before) in done.AsEnumerable().Reverse())
-        {
-            try
-            {
-                if (before is null)
-                {
-                    if (File.Exists(path))
-                    {
-                        File.Delete(path);
-                    }
-                }
-                else if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(before))
-                {
-                    File.WriteAllBytes(path, before);
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                left.Add(path);
-            }
-        }
-
-        foreach (var folder in folders.OrderByDescending(folder => folder.Length).Where(Directory.Exists))
-        {
-            try
-            {
-                Directory.Delete(folder);
-            }
-            catch (IOException)
-            {
-                // Something else is in it by now.
-            }
-        }
-
-        return left;
-    }
+    private static NotWrittenException Edited(string path) =>
+        new(path, "was changed while the tool worked, and what it would write does not have that change. Nothing was written: run it again.");
 
     /// <summary>Whether the C# beside a new file starts with a byte order mark: the program it was split from first.</summary>
     private static bool MarkedBeside(string path)

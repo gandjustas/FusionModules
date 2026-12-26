@@ -145,6 +145,22 @@ public class ModuleAnalyzerTests
             class NotAModule { }
             """);
 
+    /// <summary>The Identity template's IdentityHostingStartup: ASP.NET Core runs it, and a program is no module.</summary>
+    [Test]
+    public Task AProgramsOwnHostingStartup_IsFine() =>
+        AnalyzerTest.VerifyHostReferencingModuleAsync<ModuleAnalyzer>(projectKind: null, """
+            using Microsoft.AspNetCore.Hosting;
+
+            [assembly: HostingStartup(typeof(IdentityHostingStartup))]
+
+            public class IdentityHostingStartup : IHostingStartup
+            {
+                public void Configure(IWebHostBuilder builder) { }
+            }
+
+            static class Program { static void Main() { } }
+            """);
+
     [Test]
     public Task HostingStartupNamingAModule_IsFine() =>
         AnalyzerTest.VerifyAsync<ModuleAnalyzer>(AnalyzerTest.RegisteredModule);

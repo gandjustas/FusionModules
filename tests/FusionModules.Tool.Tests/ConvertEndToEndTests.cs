@@ -334,7 +334,19 @@ public class ConvertEndToEndTests
     {
         // MultiShop's D1, progcoder's 14: a program with nothing of its own to move — convert made no
         // module, join did not take the service, and the class written by hand lacked HostingStartup.
-        using var fixture = OneService("var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
+        // Wolverine copies every startup filter under a key, the module's own with them: one more registration of the framework's was
+        // "composes something else" and nothing was written (booking-modular-monolith, 0.24's check).
+        using var fixture = OneService("""
+            var builder = WebApplication.CreateBuilder(args);
+            foreach (var filter in builder.Services.Where(service => service.ServiceType == typeof(Microsoft.AspNetCore.Hosting.IStartupFilter) && !service.IsKeyedService).ToList())
+            {
+                builder.Services.AddKeyedSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter>("copy", (_, _) => (Microsoft.AspNetCore.Hosting.IStartupFilter)filter.ImplementationInstance!);
+            }
+
+            var app = builder.Build();
+            app.Run();
+
+            """);
         var workDirectory = WorkDirectory("convert-empty");
 
         var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", workDirectory);
@@ -350,6 +362,86 @@ public class ConvertEndToEndTests
         await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output);
         await Assert.That(again.Output).Contains("(nothing written)");
         await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).IsEqualTo(module);
+    }
+
+    /// <summary>
+    /// booking-modular-monolith: UseFlights maps and seeds, UseIdentity adds middleware and seeds, by one method of the building blocks. The first
+    /// run took the mapping, the second moved the seeding, wrote the shared method for an IHost, and failed: Identity, unchanged, called what was.
+    /// The one program of the solution: its libraries are its own (VerticalSliceArchitecture's stayed "shared with another program").
+    /// The seeding fails, as theirs without a database: the program maps after convert what it did not reach before, and that is no difference.
+    /// </summary>
+    [Test]
+    public async Task Convert_MovesInOneRun_WhatAMappingTakenOutMadeStartupWork_AndTheOtherCallersOfItsMethodStillFindIt()
+    {
+        static string Library(params string[] references) => Fixture.Project(body: $"""
+              <ItemGroup>
+                <FrameworkReference Include="Microsoft.AspNetCore.App" />
+                {string.Concat(references.Select(reference => $"<ProjectReference Include=\"../{reference}/{reference}.csproj\" />"))}
+              </ItemGroup>
+            """);
+        const string Usings = "using Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\n";
+        using var fixture = new Fixture(
+            ("Fx.slnx", Fixture.Solution("Alpha/Alpha.csproj", "Flights/Flights.csproj", "Identity/Identity.csproj", "Blocks/Blocks.csproj")),
+            ("Alpha/Alpha.csproj", Fixture.Executable(body: """
+                  <ItemGroup>
+                    <Reference Include="FusionModules" HintPath="../lib/FusionModules.dll" />
+                    <ProjectReference Include="../Flights/Flights.csproj" />
+                    <ProjectReference Include="../Identity/Identity.csproj" />
+                  </ItemGroup>
+                """)),
+            ("Alpha/Program.cs", "using Flights;\nusing Identity;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddSignalR();\nvar app = builder.Build();\napp.UseFlights();\napp.UseIdentity();\napp.Run();\n"),
+            ("Blocks/Blocks.csproj", Library()),
+            ("Blocks/Seeding.cs", Usings + "namespace Blocks;\n\npublic static class Seeding\n{\n    public static IApplicationBuilder UseSeeding<T>(this IApplicationBuilder app)\n    {\n        using var scope = app.ApplicationServices.CreateScope();\n        scope.ServiceProvider.GetRequiredService<System.Version>();\n        return app;\n    }\n}\n"),
+            ("Flights/Flights.csproj", Library("Blocks")),
+            ("Flights/Use.cs", Usings + "using Blocks;\n\nnamespace Flights;\n\npublic static class Use\n{\n    public static WebApplication UseFlights(this WebApplication app)\n    {\n        app.UseSeeding<string>();\n        app.MapHub<Board>(\"/flights\");\n\n        return app;\n    }\n}\n\npublic class Board : Microsoft.AspNetCore.SignalR.Hub;\n"),
+            ("Identity/Identity.csproj", Library("Blocks")),
+            ("Identity/Use.cs", Usings + "using Blocks;\n\nnamespace Identity;\n\npublic static class Use\n{\n    public static WebApplication UseIdentity(this WebApplication app)\n    {\n        app.UseForwardedHeaders();\n        app.UseSeeding<int>();\n\n        return app;\n    }\n}\n")).WithLibraries();
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("convert-one-run"));
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Blocks/Seeding.cs"])).Contains("UseSeeding<T>(this IHost app)").Because(output);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Program.cs"])).DoesNotContain("UseFlights").And.Contains("app.UseIdentity();");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Contains("app.UseFlights();").And.Contains("MapHub<Board>(\"/flights\")");
+    }
+
+    /// <summary>
+    /// CleanAspire and dev-store: a service's own method registers what a framework's call before it registers with TryAdd, in a way the source
+    /// does not show. Moved before that call, it changed what the service composes, and nothing of the solution was converted.
+    /// </summary>
+    [Test]
+    public async Task Convert_AMethodThatComesBeforeWhatItFollowed_StaysInItsProgram_AndTheRestMoves()
+    {
+        using var fixture = OneService("""
+            using Microsoft.AspNetCore.Mvc.DataAnnotations;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllersWithViews();
+            builder.Services.AddWords();
+            builder.Services.AddSingleton<IClock, Clock>();
+            var app = builder.Build();
+            app.MapGet("/time", (IClock clock) => clock.Now());
+            app.Run();
+
+            internal static class Words
+            {
+                public static void AddWords(this IServiceCollection services)
+                {
+                    var descriptor = new ServiceDescriptor(typeof(IValidationAttributeAdapterProvider), typeof(OwnWords), ServiceLifetime.Singleton);
+                    services.Add(descriptor);
+                }
+            }
+
+            internal sealed class OwnWords : ValidationAttributeAdapterProvider, IValidationAttributeAdapterProvider;
+
+            """);
+
+        var (exitCode, output, error) = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--keep-contexts", "--no-docker", "-q", "--work-dir", WorkDirectory("convert-kept-back"));
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output + error[..Math.Min(error.Length, 3000)]);
+        await Assert.That(output).Contains("Alpha: what registers Microsoft.AspNetCore.Mvc.DataAnnotations.IValidationAttributeAdapterProvider stays in its program");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Program.cs"])).Contains("builder.Services.AddWords();").And.DoesNotContain("AddSingleton<IClock, Clock>");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Module.cs"])).Contains("AddSingleton<IClock, Clock>").And.Contains("/time");
     }
 
     [Test]

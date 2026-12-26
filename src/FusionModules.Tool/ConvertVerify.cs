@@ -50,7 +50,7 @@ internal sealed partial class Converter
         var same = comparison.OnlyBefore.Count == 0 && comparison.OnlyAfter.Count == 0;
         foreach (var host in comparison.Hosts)
         {
-            var differences = Unexpected(host.Differences, report.Services.FirstOrDefault(service => service.Service == host.Service), report.SchemesRenamed, report.KeyedTypes).ToList();
+            var differences = Unexpected(RegisteredOnceNow(host.Differences, after.Hosts.FirstOrDefault(now => now.Service == host.Service)?.Runtime), report.Services.FirstOrDefault(service => service.Service == host.Service), report.SchemesRenamed, report.KeyedTypes, ranOn: host.InPart.Contains("endpoints")).ToList();
 
             // A response the probe did not send on one side, or that timed out there, is not an
             // answer to compare (MultiShop's WebUI pages, waiting on an address nobody listens at,
@@ -95,6 +95,13 @@ internal sealed partial class Converter
                 differences = [];
             }
 
+            // Nothing moved out of its program, and nothing was read of it before: there is nothing convert could have changed.
+            if (serviceConversion is { Moved: 0 } && differences is [Comparison.NothingRead])
+            {
+                report.Notes.Add($"{host.Service}: {Comparison.NothingRead}");
+                differences = [];
+            }
+
             same &= differences.Count == 0;
             if (serviceConversion is not null)
             {
@@ -106,15 +113,39 @@ internal sealed partial class Converter
             }
         }
 
+        // ClassifiedAds' six waited for their databases before convert; their routes met the others' only in a second run.
+        if (comparison.Hosts.Where(host => host.Notes.Any(note => note.Contains("did not start in time before, and started after", StringComparison.Ordinal))).Select(host => host.Service).ToList() is { Count: > 0 } late)
+        {
+            report.Notes.Add($"{string.Join(", ", late)}: run convert once more. Their routes were read only now that they start, and what collides with the other services' is found then");
+        }
+
         return same;
     }
+
+    /// <summary>
+    /// The services that use the types of other services' projects — their DTOs, most often (MicroservicePatterns' TripPlanningService): as
+    /// modules, those must run in the same process, and the service no longer starts alone. FusionModules' check says so when the converted
+    /// service starts; the comparison said "no connection string" of its context, or nothing where the service had not started in time before.
+    /// </summary>
+    internal static List<string> NeedsModules(InventoryDocument before, InventoryDocument after)
+    {
+        static Match? Requires(HostInfo? host) => host?.Runtime?.Errors.Select(error => RequiresModules().Match(error.Message ?? string.Empty)).FirstOrDefault(match => match.Success);
+        return [.. after.Hosts
+            .Where(host => Requires(before.Hosts.FirstOrDefault(was => was.Service == host.Service)) is null)
+            .Select(host => (host.Service, Match: Requires(host)))
+            .Where(host => host.Match is not null)
+            .Select(host => $"{host.Service} uses types of {host.Match!.Groups["names"].Value.Replace("'", string.Empty, StringComparison.Ordinal)}, services too: as modules they must run in one process with it, and it would not start alone — move the types it uses into a library both reference, or remove its reference to those projects, and run convert again")];
+    }
+
+    [GeneratedRegex("\\bModule '[^']+' requires (?<names>'[^']+'(?:, '[^']+')*), which (?:was|were) not activated", RegexOptions.ExplicitCapture)]
+    private static partial Regex RequiresModules();
 
     /// <summary>
     /// What a conversion is expected to change in what a host composes: the module's startup work,
     /// a hosted service of its own, and — the work having moved out of the program, where it failed
     /// without a database under the probe — a host that now starts.
     /// </summary>
-    private static IEnumerable<string> Unexpected(List<string> differences, ServiceConversion? conversion = null, bool schemesRenamed = false, IReadOnlySet<string>? keyed = null)
+    private static IEnumerable<string> Unexpected(List<string> differences, ServiceConversion? conversion = null, bool schemesRenamed = false, IReadOnlySet<string>? keyed = null, bool ranOn = false)
     {
         if (schemesRenamed)
         {
@@ -133,14 +164,16 @@ internal sealed partial class Converter
 
         // A host that now starts — its startup work no longer failing without a database — runs
         // the program past where it stopped: the middleware after it is added too, the rest as it was.
-        var startedNow = startupWork && differences.Contains("- status built") && differences.Contains("+ status started");
+        // So does one whose startup work fails still, as a hosted service's now (booking-modular-monolith without its database): it maps
+        // what it had not reached (ranOn).
+        var startedNow = startupWork && (ranOn || (differences.Contains("- status built") && differences.Contains("+ status started")));
         foreach (var difference in differences)
         {
             // A host whose startup work failed without a database under the probe now starts, and
             // answers requests it never got before: new answers, not changed ones.
             if (difference.Contains(StartupWorkMarker, StringComparison.Ordinal) ||
                 (startupWork && (difference is "- status built" or "+ status started" || difference.StartsWith("+ response ", StringComparison.Ordinal))) ||
-                (startedNow && PipelineGrewOn(difference)))
+                (startedNow && (PipelineGrewOn(difference) || RoutingMadeExplicit(difference, grewOn: true))))
             {
                 continue;
             }
@@ -187,6 +220,31 @@ internal sealed partial class Converter
     }
 
     /// <summary>
+    /// A class registered as itself twice the same way, and once now: MassTransit's AddConsumer adds the consumer only where it is not
+    /// there yet, and the module's own AddScoped of it comes first now (SampleBank). One resolution gives the same class, and nobody asks for all
+    /// the registrations of a class under its own name. What is taken out is said by nothing: nothing changed.
+    /// </summary>
+    internal static List<string> RegisteredOnceNow(List<string> differences, ProbeOutput? after)
+    {
+        var left = new List<string>(differences);
+        foreach (var service in after?.Services ?? [])
+        {
+            if (service.ImplementationType != service.ServiceType || service.Key is not null)
+            {
+                continue;
+            }
+
+            var same = $"{Names.Service(service)} -> {Names.Implementation(service)}";
+            if (left.Remove($"- registration {service.Lifetime} {same}"))
+            {
+                left.Remove($"- winner {same}");
+            }
+        }
+
+        return left;
+    }
+
+    /// <summary>
     /// The differences convert's keyed registration of a type makes: each registration and winner of
     /// it the same but for its key ("T -> I" before, "T [key svc] -> I" after). Each pair taken out;
     /// the rest as they are.
@@ -223,7 +281,8 @@ internal sealed partial class Converter
     /// authorization and antiforgery WebApplication adds there too — the rest unchanged. The
     /// implicit ones stand first in the pipeline, as these do.
     /// </summary>
-    internal static bool RoutingMadeExplicit(string difference)
+    /// <param name="grewOn">The program also ran on past where it stopped: more may follow (booking-modular-monolith: both at once).</param>
+    internal static bool RoutingMadeExplicit(string difference, bool grewOn = false)
     {
         if (!difference.StartsWith("pipeline: ", StringComparison.Ordinal) || difference["pipeline: ".Length..].Split(" -> ") is not [var was, var now])
         {
@@ -240,7 +299,8 @@ internal sealed partial class Converter
         // What leads now that the program did not place itself — WebApplication adds each implicit
         // one only where the program has none — and then the program's pipeline as it was.
         var leading = after.TakeWhile(step => ImplicitMiddleware.Contains(step) && !before.Contains(step)).Count();
-        return after.Skip(leading).SequenceEqual(before, StringComparer.Ordinal);
+        var rest = after.Skip(leading);
+        return (grewOn ? rest.Take(before.Length) : rest).SequenceEqual(before, StringComparer.Ordinal);
     }
 
     /// <summary>The pipeline as it was, and more after it: what a program adds once it runs on past where it stopped.</summary>

@@ -482,6 +482,14 @@ internal sealed partial class Joiner
                     if (section == registrations && IntoModule(WithBuilderMembers(statement, parts), parts, ownNames))
                     {
                         statement = WithBuilderMembers(statement, parts);
+                        if (AddsSource(statement, parts.Builder) is { } source)
+                        {
+                            Problem("program", Relative(program), $"{source}, {service.Service}'s own, adds to the configuration, and a module's builder takes no source: the host's configuration is built by then", "configuration-source", statement.Line(),
+                                doing: $"Call {source} in {service.Service}'s module, in ConfigureAppConfiguration(WebHostBuilderContext context, IConfigurationBuilder configuration), on that configuration — {source} takes an IConfigurationBuilder then —, and take the statement at {origin} out of the program; then run join again.");
+                            held = false;
+                            continue;
+                        }
+
                         text = Renamed(statement, renames);
                         intoModule.Add((statement, new Moved(text, origin, Normalize(text), into)));
                         continue;
@@ -554,7 +562,7 @@ internal sealed partial class Joiner
                     }
                 }
 
-                if (AddToModule(Path.GetDirectoryName(program)!, parts.Builder, [.. intoModule.Select(item => item.Statement)], parts.Root.Usings))
+                if (AddToModule(Path.GetDirectoryName(program)!, parts.Builder, [.. intoModule.Select(item => AsTheModuleHasIt(item.Statement, parts.Builder, reach))], parts.Root.Usings))
                 {
                     report.Steps.Add($"{string.Join(", ", intoModule.Select(item => item.Moved.Origin))}: into {registering} — the service's own code, which the host does not see");
                     intoModuleWritten = intoModule.Count;
@@ -2167,7 +2175,9 @@ internal sealed partial class Joiner
             tail.InsertRange(0, between.Concat(behind));
         }
 
-        string Block(IReadOnlyList<Moved> statements) => string.Concat(statements.Select(statement => statement.Text.ReplaceLineEndings(newLine) + newLine));
+        // A blank line after a block's closing brace, as programs are written and as analyzers ask (StyleCop's SA1513).
+        string Block(IReadOnlyList<Moved> statements) => string.Concat(statements.Select(statement =>
+            statement.Text.ReplaceLineEndings(newLine) + newLine + (statement.Text.TrimEnd().EndsWith('}') ? newLine : string.Empty)));
         var edits = new List<(int Position, string Text)>();
         if (before.Count > 0)
         {

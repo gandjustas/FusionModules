@@ -75,6 +75,18 @@ public class ComparisonTests
         await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).Contains("+ endpoint GET /items (minimal, Catalog; no authorization)");
     }
 
+    /// <summary>EcommerceDDD's product catalog under load: the time ran out before its builder was made, and everything after was "composed otherwise".</summary>
+    [Test]
+    public async Task AHostNothingWasReadOf_IsOneDifference_ThatSaysSo()
+    {
+        var before = Document(Host("catalog", []));
+        before.Hosts[0].Runtime!.Status = "timeout";
+        var after = Document(Host("catalog", []));
+        after.Hosts[0].Runtime!.EnvironmentName = "Development";
+
+        await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).IsEquivalentTo([Comparison.NothingRead]);
+    }
+
     [Test]
     public async Task AHostThatDidNotStartInTimeBefore_AndDoesAfter_IsNoDifference_ButSaid()
     {
@@ -356,10 +368,50 @@ public class ComparisonTests
             .IsEquivalentTo(["- health check IdentityDbContext", "- health check self"]);
     }
 
-    private static HostInfo WithContext(string service, ProbeDbModel? model)
+    /// <summary>MOD0016 writes ToTable for a DbSet's name: a relational provider has it either way, the in-memory one only then, and reads it never.</summary>
+    [Test]
+    public async Task ATablesName_IsNoDifference_WhereTheProviderHasNoTables()
+    {
+        var plain = Model([], ("Shop.Order", ["EntityType: Order", "  Properties:", "    Id (int) Required PK"]));
+        var named = Model([], ("Shop.Order", ["EntityType: Order", "  Properties:", "    Id (int) Required PK", "  Annotations:", "    Relational:TableName: Orders"]));
+        const string InMemory = "Microsoft.EntityFrameworkCore.InMemory";
+
+        await Assert.That(Comparison.Compare(Document(WithContext("shop", plain, InMemory)), Document(WithContext("shop", named, InMemory))).Hosts.Single().Differences).IsEmpty();
+        await Assert.That(Comparison.Compare(Document(WithContext("shop", plain)), Document(WithContext("shop", named))).Hosts.Single().Differences).IsNotEmpty();
+    }
+
+    /// <summary>NarForum: DbSet&lt;ForumSettings&gt; ForumSettings leaves the table's name on the model, and without the DbSet the table is the same.</summary>
+    [Test]
+    [Arguments("EntityType: Settings", "Settings", true)]
+    [Arguments("EntityType: Settings", "AllSettings", false)]
+    [Arguments("EntityType: Settings Base: Order", "Settings", false)]
+    public async Task ATableNamedAsEfNamesItAnyway_IsNoDifference(string heading, string table, bool same)
+    {
+        var named = Model([], ("Shop.Settings", [heading, "  Annotations:", $"    Relational:TableName: {table}"]));
+        var plain = Model([], ("Shop.Settings", [heading]));
+
+        await Assert.That(Comparison.Compare(Document(WithContext("shop", named)), Document(WithContext("shop", plain))).Hosts.Single().Differences.Count == 0).IsEqualTo(same);
+    }
+
+    /// <summary>NarForum seeds its users with IdentityUser's own ConcurrencyStamp: another GUID in each run.</summary>
+    [Test]
+    public async Task ASeedRowWithAValueMadeAnew_IsANote_AndAnotherRowIsADifference()
+    {
+        static HostInfo Seeded(string stamp, string name) => WithContext("shop", Model([], ("Shop.User",
+            ["EntityType: User", $"  Seed: ConcurrencyStamp=\"{stamp}\", Id=\"8e445865-a24d-4543-a6c6-9443d048cdb9\", Name=\"{name}\", Since=12/25/2026 21:54:15"])));
+        const string First = "6b1c61de-d0cb-43c5-a390-df5554fb3813";
+        const string Second = "176abe71-24f5-4432-aa7b-5656455dd869";
+
+        var anew = Comparison.Compare(Document(Seeded(First, "admin")), Document(Seeded(Second, "admin"))).Hosts.Single();
+        await Assert.That(anew.Differences).IsEmpty();
+        await Assert.That(anew.Notes).Contains(note => note.Contains("Shop.User: seed data not compared in part: ConcurrencyStamp —", StringComparison.Ordinal));
+        await Assert.That(Comparison.Compare(Document(Seeded(First, "admin")), Document(Seeded(Second, "root"))).Hosts.Single().Differences).Count().IsEqualTo(2);
+    }
+
+    private static HostInfo WithContext(string service, ProbeDbModel? model, string provider = "Npgsql")
     {
         var host = Host(service, []);
-        host.Runtime!.DbContexts = [new() { Type = "Shop.ShopContext", Provider = "Npgsql", ConnectionString = "Database=shop", Lifetime = "Scoped", Model = model }];
+        host.Runtime!.DbContexts = [new() { Type = "Shop.ShopContext", Provider = provider, ConnectionString = "Database=shop", Lifetime = "Scoped", Model = model }];
         return host;
     }
 

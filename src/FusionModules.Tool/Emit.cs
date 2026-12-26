@@ -39,6 +39,7 @@ internal sealed partial class ProjectEmitter(
     public async Task<List<EmitFailure>> EmitAllAsync(CancellationToken cancellationToken)
     {
         var failures = new List<EmitFailure>();
+        await FindCallersAsync(cancellationToken);
         var order = converted.GetProjectDependencyGraph().GetTopologicallySortedProjects(cancellationToken).Where(Changed.Contains).ToList();
         foreach (var id in order)
         {
@@ -49,6 +50,23 @@ internal sealed partial class ProjectEmitter(
             }
         }
 
+        // Of a project convert did not change, only what it did not say before: one read without a generator of its build has errors as it is.
+        foreach (var id in callers)
+        {
+            var project = converted.GetProject(id)!;
+            if (projects.FirstOrDefault(candidate => string.Equals(candidate.FullPath, project.FilePath, StringComparison.OrdinalIgnoreCase)) is { } info &&
+                (await EmitAsync(id, cancellationToken)).Errors.Count > 0 &&
+                await CompileAsync(project, info, cancellationToken) is { } now &&
+                await CompileAsync(original.GetProject(id)!, info, cancellationToken) is { } was)
+            {
+                var before = Errors(was.Compilation, cancellationToken).Select(Key).ToHashSet(StringComparer.Ordinal);
+                if (Errors(now.Compilation, cancellationToken).Where(error => !before.Contains(Key(error))).ToList() is { Count: > 0 } added)
+                {
+                    failures.Add(new EmitFailure(project.Name, [.. added.Select(error => error.ToString())], Files(added), null));
+                }
+            }
+        }
+
         var built = order.Where(id => emitted[id].NeedsBuild).Select(id => converted.GetProject(id)!).ToList();
         if (failures.Count == 0 && built.Count > 0)
         {
@@ -56,6 +74,101 @@ internal sealed partial class ProjectEmitter(
         }
 
         return failures;
+    }
+
+    private static IEnumerable<Diagnostic> Errors(Compilation compilation, CancellationToken cancellationToken) =>
+        compilation.GetDiagnostics(cancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+
+    /// <summary>
+    /// The projects convert did not change that reference one whose members it did: they compile as they are — a WebApplication is an
+    /// IEndpointRouteBuilder too — but their assemblies call the member that was, and the host failed with MissingMethodException
+    /// (booking-modular-monolith's Identity, calling UseMigration of its building blocks).
+    /// </summary>
+    private readonly HashSet<ProjectId> callers = [];
+
+    private async Task FindCallersAsync(CancellationToken cancellationToken)
+    {
+        var graph = converted.GetProjectDependencyGraph();
+        foreach (var change in converted.GetChanges(original).GetProjectChanges())
+        {
+            var gone = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var id in change.GetChangedDocuments(onlyGetDocumentsWithTextChanges: true))
+            {
+                gone.UnionWith(await MembersAsync(original.GetDocument(id), cancellationToken));
+            }
+
+            if (gone.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var id in change.GetChangedDocuments(onlyGetDocumentsWithTextChanges: true).Concat(change.GetAddedDocuments()))
+            {
+                gone.ExceptWith(await MembersAsync(converted.GetDocument(id), cancellationToken));
+            }
+
+            if (gone.Count > 0)
+            {
+                callers.UnionWith(graph.GetProjectsThatTransitivelyDependOnThisProject(change.ProjectId).Except(Changed));
+            }
+        }
+    }
+
+    /// <summary>The members a file declares that another project may call, as their callers know them: the return type with the rest.</summary>
+    private static async Task<HashSet<string>> MembersAsync(Document? document, CancellationToken cancellationToken)
+    {
+        var members = new HashSet<string>(StringComparer.Ordinal);
+        if (document is not null && await document.GetSyntaxRootAsync(cancellationToken) is { } tree && await document.GetSemanticModelAsync(cancellationToken) is { } model)
+        {
+            foreach (var node in tree.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax>())
+            {
+                if (model.GetDeclaredSymbol(node, cancellationToken) is IMethodSymbol or IPropertySymbol && model.GetDeclaredSymbol(node, cancellationToken) is { DeclaredAccessibility: not Accessibility.Private } symbol)
+                {
+                    members.Add($"{(symbol as IMethodSymbol)?.ReturnType ?? (symbol as IPropertySymbol)?.Type} {symbol.GetDocumentationCommentId()}");
+                }
+            }
+        }
+
+        return members;
+    }
+
+    /// <summary>
+    /// What stops <c>dotnet build</c> though all of it compiles, each with its place under the root: the errors of the solution's own analyzers
+    /// in the changed projects, and a program that uses the types of a service that is a module now (MOD0004).
+    /// </summary>
+    public async Task<List<string>> BrokenRulesAsync(CancellationToken cancellationToken)
+    {
+        var errors = new List<string>();
+        foreach (var id in Changed)
+        {
+            var project = converted.GetProject(id)!;
+            if (projects.FirstOrDefault(candidate => string.Equals(candidate.FullPath, project.FilePath, StringComparison.OrdinalIgnoreCase)) is not { } info ||
+                await CompileAsync(project, info, cancellationToken) is not { } compiled)
+            {
+                continue;
+            }
+
+            var broken = await SolutionRules.BrokenAsync(compiled.Compilation, project, async () =>
+                original.GetProject(id) is { } was && await CompileAsync(was, info, cancellationToken) is { } before ? before.Compilation : null, cancellationToken);
+            errors.AddRange(broken.Select(error => error.Location.SourceTree?.FilePath is { Length: > 0 } file
+                ? $"{ProcessFacts.Relative(root, file)}:{error.Location.GetLineSpan().StartLinePosition.Line + 1} {error.Id}: {error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}"
+                : $"{project.Name} {error.Id}: {error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}"));
+        }
+
+        // DrawTogether.MigrationService takes the DbContext of the web project beside it: a module is not a library, and the build says so there.
+        var graph = converted.GetProjectDependencyGraph();
+        foreach (var id in Changed.SelectMany(graph.GetProjectsThatTransitivelyDependOnThisProject).Distinct())
+        {
+            if (converted.GetProject(id) is { CompilationOptions.OutputKind: OutputKind.ConsoleApplication or OutputKind.WindowsApplication } program &&
+                projects.FirstOrDefault(candidate => string.Equals(candidate.FullPath, program.FilePath, StringComparison.OrdinalIgnoreCase)) is { } info &&
+                await CompileAsync(program, info, cancellationToken) is { } compiled)
+            {
+                errors.AddRange((await SolutionRules.UsedModulesAsync(compiled.Compilation, program.AnalyzerOptions, cancellationToken)).Select(used =>
+                    $"{(used.At is { } at ? $"{ProcessFacts.Relative(root, at.SourceTree!.FilePath)}:{at.GetLineSpan().StartLinePosition.Line + 1}" : program.Name)} MOD0004: {program.Name} uses {used.What}, and that project is a module now. Move it into a library that both reference"));
+            }
+        }
+
+        return errors;
     }
 
     private async Task<EmittedProject> EmitAsync(ProjectId id, CancellationToken cancellationToken)
@@ -123,7 +236,7 @@ internal sealed partial class ProjectEmitter(
     }
 
     /// <summary>An error as it reads wherever it is compiled: its id, its file and its message, not its position.</summary>
-    private static string Key(Diagnostic diagnostic) => $"{diagnostic.Id}|{diagnostic.Location.SourceTree?.FilePath}|{diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}";
+    internal static string Key(Diagnostic diagnostic) => $"{diagnostic.Id}|{diagnostic.Location.SourceTree?.FilePath}|{diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}";
 
     private static HashSet<string> Files(IEnumerable<Diagnostic> errors) =>
         new(errors.Select(error => error.Location.SourceTree?.FilePath).OfType<string>().Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
@@ -195,7 +308,7 @@ internal sealed partial class ProjectEmitter(
         }
 
         var graph = converted.GetProjectDependencyGraph();
-        var mine = graph.GetProjectsThatThisProjectTransitivelyDependsOn(project.Id).Append(project.Id).Where(Changed.Contains).ToList();
+        var mine = graph.GetProjectsThatThisProjectTransitivelyDependsOn(project.Id).Append(project.Id).Where(id => Changed.Contains(id) || callers.Contains(id)).ToList();
         if (mine.Count == 0)
         {
             return null;

@@ -198,6 +198,9 @@ internal static class Code
     public static List<SourceProject> Compile(params Project[] projects)
     {
         var compiled = new Dictionary<string, SourceProject>(StringComparer.Ordinal);
+        // As the SDK passes them on: a project compiles against what its references reference too.
+        IEnumerable<string> Closure(Project project) =>
+            project.References.Concat(project.References.SelectMany(r => Closure(projects.Single(p => p.Name == r)))).Distinct(StringComparer.Ordinal);
         foreach (var project in projects)
         {
             var directory = Path.Combine(Path.GetTempPath(), "code", project.Name);
@@ -218,7 +221,7 @@ internal static class Code
             var compilation = CSharpCompilation.Create(
                 project.Name,
                 files.Keys,
-                [.. References.Value, .. project.References.Select(r => compiled[r].Compilation.ToMetadataReference())],
+                [.. References.Value, .. Closure(project).Select(r => compiled[r].Compilation.ToMetadataReference())],
                 new CSharpCompilationOptions(project.Executable ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: project.Nullable ? NullableContextOptions.Enable : NullableContextOptions.Disable));
             var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
             if (errors.Count > 0)

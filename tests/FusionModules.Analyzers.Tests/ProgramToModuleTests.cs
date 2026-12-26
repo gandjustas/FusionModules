@@ -136,6 +136,66 @@ public class ProgramToModuleTests
         }
         """;
 
+    /// <summary>NarForum: the program registers the class Client, and in the module's namespace Client is a namespace (CS0118 in the converted project).</summary>
+    [Test]
+    public async Task ANameTheModulesNamespaceHides_IsWrittenInFull()
+    {
+        const string Own = """
+            namespace TestProject.Client.Pages
+            {
+                internal sealed class Home { }
+            }
+
+            namespace Forum
+            {
+                internal interface IClient { }
+
+                internal sealed class Client : IClient { }
+            }
+            """;
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add("""
+            using Forum;
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+
+            var builder = WebApplication.CreateBuilder(args);
+            {|MOD0015:builder.Services.AddScoped<IClient, Client>();|}
+            var app = builder.Build();
+            app.Run();
+            """);
+        test.TestState.Sources.Add(Own);
+        test.FixedState.Sources.Add("""
+            using Microsoft.AspNetCore.Builder;
+
+            var builder = WebApplication.CreateBuilder(args);
+            var app = builder.Build();
+            app.Run();
+            """);
+        test.FixedState.Sources.Add(Own);
+        test.FixedState.Sources.Add(("Module.cs", """
+            using Forum;
+            using FusionModules;
+            using Microsoft.AspNetCore.Hosting;
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Hosting;
+
+            [assembly: HostingStartup(typeof(TestProject.Module))]
+
+            namespace TestProject;
+
+            internal sealed class Module : ModuleBase
+            {
+                protected override void ConfigureServices(IHostApplicationBuilder builder)
+                {
+                    builder.Services.AddScoped<IClient, global::Forum.Client>();
+                }
+            }
+
+            """));
+        await test.RunAsync();
+    }
+
     [Test]
     public async Task OnlyTheProjectsOwnRegistrationsAndEndpointsMove()
     {

@@ -62,7 +62,10 @@ internal sealed partial class Joiner
                 {
                     var line = Array.FindIndex(Files.ReadAllLines(file), candidate => candidate.Contains("WebApplicationFactory<Program>", StringComparison.Ordinal)) + 1;
                     Problem("tests", Relative(file), $"the tests start a service that is a module of {hostName} now: {why}", "test-fixture", line,
-                        doing: $"Make the tests here start {hostName} with the module, as FusionModules.Testing's ModularWebApplicationFactory does; then run join again.");
+                        // eShopOnWeb: "make the tests start the host" was no advice, the host is not there until join writes it.
+                        doing: hasFixture
+                            ? $"Give this class a constructor that passes its base nothing: join makes the class start {hostName} with the module; then run join again."
+                            : $"Add a class of the tests' own, public class {referenced[0].Project.Name.Split('.')[^1]}Factory : WebApplicationFactory<Program>;, and use it here in place of WebApplicationFactory<Program>: join makes the class start {hostName} with the module; then run join again.");
                     held = false;
                 }
                 else if (edit.Text is { } edited && edited != text)

@@ -197,7 +197,7 @@ internal static class PhaseOnes
                 continue;
             }
 
-            var host = analysis.Inventory.Hosts.FirstOrDefault(h => string.Equals(System.IO.Path.GetFileNameWithoutExtension(h.Project), program, StringComparison.Ordinal));
+            var host = analysis.Inventory.Hosts.FirstOrDefault(h => string.Equals(Names.ProjectOf(analysis.Inventory, h.Project), program, StringComparison.Ordinal));
             if (host?.Runtime?.Modules is { } loaded)
             {
                 var names = loaded.Select(m => m.Assembly).OfType<string>().ToHashSet(StringComparer.Ordinal);

@@ -51,14 +51,20 @@ internal sealed partial class Converter
         conversion.FactsNote = facts is null ? host?.Runtime?.StatementsNote ?? (host?.Runtime?.Statements is null ? "the inventory did not take the statements" : null) : null;
         ProgramToModule.Facts.Value = facts is null ? null : facts.Decide;
         ProgramToModule.SolutionWide.Value = true;
+        ProgramToModule.Stays.Value = conversion.KeptBack?.Services is { } staying && facts is not null ? node => facts.Registers(node, staying) is not null : null;
         try
         {
-            (solution, project) = await DivideMixedIfsAsync(solution, project, before.Root, conversion, cancellationToken);
+            if (conversion.KeptBack is not { Services: null })
+            {
+                (solution, project) = await DivideMixedIfsAsync(solution, project, before.Root, conversion, cancellationToken);
+            }
+
             solution = await ConvertServiceAsync(solution, project, conversion, facts, cancellationToken);
         }
         finally
         {
             ProgramToModule.Facts.Value = null;
+            ProgramToModule.Stays.Value = null;
             ProgramToModule.SolutionWide.Value = false;
         }
 
@@ -105,7 +111,7 @@ internal sealed partial class Converter
     {
         // convert reads every program of the project itself.
         var converted = false;
-        foreach (var documentId in project.DocumentIds)
+        foreach (var documentId in conversion.KeptBack is { Services: null } ? [] : project.DocumentIds)
         {
             var document = solution.GetDocument(documentId)!;
             if (await document.GetSyntaxRootAsync(cancellationToken) is not CompilationUnitSyntax root || !ProgramConversion.MightApply(root))
@@ -113,23 +119,40 @@ internal sealed partial class Converter
                 continue;
             }
 
-            if (await ProgramToModule.PlanAsync(document, cancellationToken) is not { } plan)
+            // More than once: a method of the service's that a mapping has left may be startup work and nothing else now, and moves whole
+            // (booking-modular-monolith's UseFlightModules: the second run of convert moved what the first had made ready).
+            var tries = 0;
+            for (; tries < 4 && await ProgramToModule.PlanAsync(document, cancellationToken) is { } plan; tries++)
+            {
+                var next = await ProgramToModule.ConvertAsync(document, cancellationToken);
+                if (tries > 0 && !next.GetChanges(solution).GetProjectChanges().Any())
+                {
+                    break;
+                }
+
+                conversion.Moved += plan.Count;
+                conversion.StartupWork += plan.StartupWork.Count;
+                var moved = plan.Registrations.Concat(plan.Mappings).Select(statement => statement.Node).ToList();
+                foreach (var (node, name, ownCode) in plan.Facts.DistinctBy(fact => (fact.Node.SpanStart, fact.Name)))
+                {
+                    var place = $"{System.IO.Path.GetFileName(node.SyntaxTree.FilePath)}:{node.Line()}";
+                    var went = moved.Any(statement => statement.Span.Contains(node.Span));
+                    if (went || tries == 0)
+                    {
+                        conversion.DecidedByFacts.Add($"{name} at {place}: {(ownCode ? "added the service's own" : "added nothing of the service's own")}, {(went ? "moved" : "stays")}");
+                    }
+                }
+
+                solution = next;
+                document = solution.GetDocument(documentId)!;
+            }
+
+            if (tries == 0)
             {
                 continue;
             }
 
-            conversion.Moved += plan.Count;
-            conversion.StartupWork += plan.StartupWork.Count;
-            var moved = plan.Registrations.Concat(plan.Mappings).Select(statement => statement.Node).ToList();
-            foreach (var (node, name, ownCode) in plan.Facts.DistinctBy(fact => (fact.Node.SpanStart, fact.Name)))
-            {
-                var place = $"{System.IO.Path.GetFileName(node.SyntaxTree.FilePath)}:{node.Line()}";
-                var went = moved.Any(statement => statement.Span.Contains(node.Span));
-                conversion.DecidedByFacts.Add($"{name} at {place}: {(ownCode ? "added the service's own" : "added nothing of the service's own")}, {(went ? "moved" : "stays")}");
-            }
-
-            solution = await ProgramToModule.ConvertAsync(document, cancellationToken);
-            await ExplainAsync(solution.GetDocument(document.Id), conversion, facts, cancellationToken);
+            await ExplainAsync(document, conversion, facts, cancellationToken);
             converted = true;
         }
 
@@ -141,7 +164,9 @@ internal sealed partial class Converter
         conversion.Outcome = conversion.Moved > 0 ? "converted" : "unchanged";
         if (conversion.Moved == 0)
         {
-            conversion.Reason = "nothing of the program's is the service's own to move, with the solution in view";
+            conversion.Reason = conversion.KeptBack is null
+                ? "nothing of the program's is the service's own to move, with the solution in view"
+                : "with what convert moves it composes something else, so its program keeps it";
 
             // A module all the same, empty, with its hosting startup: join takes the services that are
             // modules — MultiShop's D1 and progcoder's 14 were not joined, and a class written by hand
@@ -534,6 +559,12 @@ internal sealed partial class Converter
                     break;
                 }
 
+                // A test project's context is its fixture: Common.Tests' was taken apart, and an analyzer of the solution's stopped its build.
+                if (!taken && project.FilePath is { } tests && TestCode.IsProject(tests))
+                {
+                    break;
+                }
+
                 // Taken apart: a project of a service convert took, a library one references, and a project that references FusionModules already.
                 var eligible = taken || compilation.GetTypeByMetadataName("FusionModules.ModuleBase") is not null;
 
@@ -643,7 +674,9 @@ internal sealed partial class Converter
                 conversion.KeptRegistrations.TryAdd(index, (document.FilePath ?? "", line));
             }
 
-            var reason = Reason(statement, model, built, facts, cancellationToken);
+            var reason = conversion.KeptBack?.Services is { } staying && facts?.Registers(statement, staying) is { } registered
+                ? new Why($"registers {registered}, and stays for its place: moved, the service composed something else", OwnKeptBack: facts.Decide(statement) == true)
+                : Reason(statement, model, built, facts, cancellationToken);
             if (BuildsTheApplication(statement, model, cancellationToken))
             {
                 built = true;
@@ -829,6 +862,12 @@ internal sealed partial class Converter
         {
             // join takes it into the module's ConfigureServices, where the service's own code is in reach: the same words in both (run-aspnetcore's AddApiServices).
             return $"{first.Name}: the program's own method — nothing of the service's stays in it once the whole application's calls leave, another program calls it, or it registers someone else's contract after what stays; join moves it into Module.ConfigureServices, unless it uses a local of the program";
+        }
+
+        if (facts?.Decide(statement) == true)
+        {
+            // Pitstop's AddDbContext<VehicleManagementDBContext>: "names nothing of the service's" beside "registrations 4 of its own".
+            return new Why($"{first.Name}: adds the service's own (inventory), and stays for its place: it reads the configuration after the program adds a source to it, uses a local that stays, or comes after a contract that stays", OwnKeptBack: true);
         }
 
         return model.Compilation.References.OfType<CompilationReference>().Any(reference => reference.Compilation.AssemblyName == assembly) ||

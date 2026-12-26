@@ -507,4 +507,55 @@ public class EndToEndTests
         await Assert.That(runtime.EndpointsReadFrom).IsEqualTo("application+startup-filters");
         await Assert.That(runtime.Errors).Contains(e => e.Stage == "startup-filter" && e.Message.StartsWith("Warning:", StringComparison.Ordinal) && e.Message.Contains("Broken filter."));
     }
+
+    /// <summary>TaskoMask's and EcommerceDDD's gateways: the routes read from a folder of the project by a path relative to the working directory.</summary>
+    [Test]
+    public async Task AFileReadByAPathRelativeToTheProject_IsFound_AndTheProjectGetsNothingWritten()
+    {
+        using var fixture = new Fixture(
+            ("Gate/Gate.csproj", Fixture.Executable()),
+            ("Gate/Routes/routes.json", """{ "Route": "/orders" }"""),
+            ("Gate/Program.cs", """
+                var builder = WebApplication.CreateBuilder(args);
+                var route = System.Text.Json.JsonDocument.Parse(File.ReadAllText("Routes/routes.json")).RootElement.GetProperty("Route").GetString()!;
+                File.WriteAllText("written.txt", route);
+                var app = builder.Build();
+                app.MapGet(route, () => "orders");
+                app.Run();
+                """));
+
+        var document = await RunAsync(fixture["Gate/Gate.csproj"], $"relative-{Path.GetFileName(fixture.Root)}");
+
+        await Assert.That(document.Hosts.Single().Runtime!.Status).IsEqualTo("started");
+        await Assert.That(document.Hosts.Single().Runtime!.Endpoints!.Select(e => e.Route!)).IsEquivalentTo(["/orders"]);
+        await Assert.That(File.Exists(fixture["Gate/written.txt"])).IsFalse();
+    }
+
+    /// <summary>ABP's template: the whole program in a try, the exception logged, "return 1". What stopped it is said, not only that it ended.</summary>
+    [Test]
+    public async Task AProgramThatCatchesItsOwnFailure_IsSaidToFailWithIt()
+    {
+        using var fixture = new Fixture(
+            ("Caught/Caught.csproj", Fixture.Executable()),
+            ("Caught/Program.cs", """
+                try
+                {
+                    var builder = WebApplication.CreateBuilder(args);
+                    _ = builder.Configuration["Redis"] ?? throw new InvalidOperationException("Redis is not configured");
+                    builder.Build().Run();
+                    return 0;
+                }
+                catch (Exception exception)
+                {
+                    Console.Error.WriteLine(exception.Message);
+                    return 1;
+                }
+                """));
+
+        var document = await RunAsync(fixture["Caught/Caught.csproj"], $"caught-{Path.GetFileName(fixture.Root)}");
+        var error = document.Hosts.Single().Runtime!.Errors.Single(e => e.Stage == "program");
+
+        await Assert.That(error.Message).IsEqualTo("Redis is not configured");
+        await Assert.That(error.Type).IsEqualTo("System.InvalidOperationException");
+    }
 }

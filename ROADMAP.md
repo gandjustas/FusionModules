@@ -291,6 +291,8 @@ it finds goes into 0.11.x fixes before 1.0.
 | **Feature maturity table** and the public contracts frozen for the stable parts: runtime API (`PublicAPI.Shipped.txt`, already locked), rule IDs and their default severities, CLI commands and exit codes, JSON schema, configuration file format. | Preview parts explicitly listed as outside SemVer |
 | **The eShop case, closed for 1.0**: the redo re-run with the 1.0 packages end to end, start-up time and latency added to memory and threads (from [docs/performance.md](docs/performance.md)'s method), the way back to separate deployments, and what could still not be automated. | Reproducible from the bench workflow alone |
 | **A second case** from another solution `join-regress.sh` runs (a smaller one, e.g. MultiShop or simple-store), so the claims do not rest on one reference application. | [Two passes](docs/experiments/run-aspnetcore-microservices.md) (done): the first with 0.15.0, the second with its findings fixed |
+| **`modularize` for modules that are projects already.** Of 41 open solutions about 14 have a folder of projects for each module and one program that composes them, and no `ModuleBase`. Run after `convert`, `modularize` offers the modules as those projects draw them, beside its own proposals. | On such a solution the variant moves no type, and names the step that makes each project group a module; `join` and `convert` do not run it themselves |
+| **One reading of a project.** What decides an edit — a condition, a framework, an active reference — is MSBuild's answer or Roslyn's; reading the text only finds candidates. The packages' step does so since 0.24; `ProjectReferences`, `CentralPackages` and `SourceCopy` read files convert and join hold in memory, and follow. | No step decides by its own reading of imports or conditions |
 | **Runtime diagnostics endpoint** (optional, off by default): `app.MapModuleDiagnostics()` showing known, active and excluded modules, which endpoints and hosted services belong to which module, and conflicts — built from data the startup report already has, no configuration values or secrets. | — |
 | **Aspire**: a sample (or a tiny separate package) with `.WithModules("Orders", "Catalog")` on a project resource, so a topology is chosen in AppHost. Never a dependency of the runtime. | — |
 | **Versioned documentation**: docs for each release reachable by tag, linked from each package's README. | — |
@@ -300,14 +302,14 @@ it finds goes into 0.11.x fixes before 1.0.
 
 | Measure | Target |
 |---|---:|
-| Time to a running modular app on a clean machine | < 5 min |
-| Time to a useful architecture report on a small solution | < 5 min |
+| Time to a running modular app on a clean machine | < 5 min (13 s in a clean SDK container, 0.24) |
+| Time to a useful architecture report on a small solution | < 5 min (8 s; 50 s on DrawTogether, the packages' download included) |
 | Manual fixes needed for any quickstart or sample command | 0 |
 | Sample and README commands passing in CI | 100 % |
 | Recommendations with an explanation and links to code | 100 % |
 | Analysis possible without changing the source | yes |
 | Manual fixes after `join` on eShop | published each release, never rising |
-| eShop Playwright journeys passing after an automatic migration | 100 % |
+| eShop Playwright journeys passing after `join` and the markers it leaves | 4 of 4 (after nine markers; 2 of 4 right after `join`, published each release) |
 
 ## Open decisions
 

@@ -43,6 +43,27 @@ public class OverlayTests
         await Assert.That(Encoding.UTF8.GetString(bytes).TrimStart('﻿')).IsEqualTo("class Module;\n");
     }
 
+    /// <summary>dev-store's MessageBusConfig.cs is UTF-16; convert wrote it back as UTF-8.</summary>
+    [Test]
+    [Arguments("utf-16")]
+    [Arguments("utf-16BE")]
+    [Arguments("iso-8859-1")]
+    public async Task AFileInAnotherEncoding_StaysInIt(string name)
+    {
+        using var temporary = TemporaryDirectory.Create();
+        var program = Path.Combine(temporary.FullPath.Value, "Program.cs");
+        var encoding = Encoding.GetEncoding(name);
+        byte[] Bytes(string text) => [.. encoding.Preamble, .. encoding.GetBytes(text)];
+        await File.WriteAllBytesAsync(program, Bytes("// é\nvar app = 1;\n"));
+        var overlay = new Overlay();
+        overlay.Set(program, Files.FromDisk(program).Replace("1;", "2;", StringComparison.Ordinal));
+
+        overlay.WriteToDisk();
+
+        await Assert.That(await File.ReadAllBytesAsync(program)).IsEquivalentTo(Bytes("// é\nvar app = 2;\n"));
+        await Assert.That(overlay.Changed()).IsEmpty();
+    }
+
     [Test]
     public async Task OneFileThatCannotBeWritten_LeavesEveryFileAsItWas_AndNamesIt()
     {
@@ -81,6 +102,39 @@ public class OverlayTests
         await Assert.That(exception!.File).IsEqualTo(fixture["B.cs"]);
         await Assert.That(await File.ReadAllTextAsync(fixture["A.cs"])).IsEqualTo("1\n");
         await Assert.That(await File.ReadAllTextAsync(fixture["B.cs"])).IsEqualTo("the user's\n");
+    }
+
+    /// <summary>The time of a file says nothing of one deleted, copied over with its old time, or made where the run makes its own.</summary>
+    [Test]
+    [Arguments("deleted")]
+    [Arguments("copied")]
+    [Arguments("made")]
+    public async Task WhatSomeoneDidToAFileMeanwhile_IsFoundByItsContent(string what)
+    {
+        using var fixture = new Fixture(("A.cs", "1\n"), ("B.cs", "1\n"));
+        var overlay = new Overlay();
+        overlay.Set(fixture["A.cs"], "2\n");
+        overlay.Set(fixture["B.cs"], "2\n");
+        overlay.Set(fixture["New.cs"], "2\n");
+        // The run opens the solution again: what it made its texts of was read before.
+        overlay.ReadFromNow();
+        var file = fixture[what == "made" ? "New.cs" : "B.cs"];
+        var old = File.GetLastWriteTimeUtc(fixture["A.cs"]);
+        if (what == "deleted")
+        {
+            File.Delete(file);
+        }
+        else
+        {
+            await File.WriteAllTextAsync(file, "the user's\n");
+            File.SetLastWriteTimeUtc(file, old);
+        }
+
+        var exception = await Assert.That(overlay.WriteToDisk).Throws<NotWrittenException>();
+
+        await Assert.That(exception!.File).IsEqualTo(file);
+        await Assert.That(File.Exists(file)).IsEqualTo(what != "deleted");
+        await Assert.That(await File.ReadAllTextAsync(fixture["A.cs"])).IsEqualTo("1\n");
     }
 
     /// <summary>A build of the solution that regenerates a source, before the sources are read, is no one else's change.</summary>
