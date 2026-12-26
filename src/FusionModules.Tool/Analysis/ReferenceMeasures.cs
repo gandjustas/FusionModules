@@ -480,6 +480,7 @@ internal static class ReferenceMeasures
                     Share = visible.Count == 0 && count == 0 ? null : (double)count / Math.Max(visible.Count, count),
                     InternalsVisible = sees,
                     Status = status,
+                    Pattern = status == "unused" ? ProjectReferences.PatternOf(PathOf(from.Name), PathOf(to)) : null,
                     UsedTypes = count is > 0 and <= 3 ? [.. used.Select(t => graph[t].Name).Concat(outsideTheGraph).Order(StringComparer.Ordinal)] : null,
                     Wiring = used.Count > 0 && used.All(t => graph[t].IsStatic) ? true : null,
                 });

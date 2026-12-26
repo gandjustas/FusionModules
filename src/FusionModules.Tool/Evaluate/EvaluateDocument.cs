@@ -516,6 +516,9 @@ internal sealed class ReferenceUse
     /// <summary>used | transitive | loaded | unused | module. Loaded: no type is named, and the reference alone puts the project beside a program that finds it at run time — by its controllers, or by going through its assemblies.</summary>
     public string Status { get; set; } = "used";
 
+    /// <summary>The pattern in the project's file that brings the reference, when no line names it: <c>..\BuildingBlocks\**\*.csproj</c>. Absent otherwise.</summary>
+    public string? Pattern { get; set; }
+
     /// <summary>The types named, when there are three or fewer: what a thin reference is there for. Absent otherwise.</summary>
     public List<string>? UsedTypes { get; set; }
 

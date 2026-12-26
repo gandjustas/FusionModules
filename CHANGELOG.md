@@ -49,6 +49,9 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 - evaluate: "remove the reference" is said only where the solution's source compiles without it: the project
   itself and every project above it, with the packages the reference brings taken away too. The use of a
   reference by EF Core's migrations and by generated code counts.
+- evaluate, convert, join: project references written as a pattern (`..\BuildingBlocks\**\*.csproj`). evaluate asked to remove
+  a reference that has no line of its own; it says to write the projects used in the pattern's place. convert and
+  join did not see the projects such a pattern brings.
 - evaluate, modularize: a project named as tests (`Orders.Tests`, `OrderingTests`) is one, without a test
   package of its own too. It was a service.
 - convert, MOD0015: `builder.Host.UseSerilog(…)` and the like add no configuration, so what reads a connection

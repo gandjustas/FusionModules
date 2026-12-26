@@ -2044,6 +2044,12 @@
               "status": {
                 "type": "string"
               },
+              "pattern": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "usedTypes": {
                 "type": [
                   "array",

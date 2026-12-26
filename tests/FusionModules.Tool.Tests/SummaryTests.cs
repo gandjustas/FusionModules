@@ -27,6 +27,23 @@ public class SummaryTests
         await Assert.That(Markdown(document).IndexOf("## Summary", StringComparison.Ordinal)).IsLessThan(Markdown(document).IndexOf("## Levels", StringComparison.Ordinal));
     }
 
+    /// <summary>booking-microservices: 47 unused references, and no line for any: each project has one, `BuildingBlocks\src\**\*.csproj`.</summary>
+    [Test]
+    public async Task AnUnusedReferenceOfAPattern_IsNotALineToRemove()
+    {
+        var document = Evaluation([
+            Library("L1", [], ("A.cs", "namespace N1; public class A { public static int V() => 1; }")),
+            Library("Core", [], ("Clock.cs", "namespace Core; public static class Clock { public static string Now() => \"now\"; }")),
+            Library("Unused", [], ("U.cs", "namespace U; public class X { } public class Y { }")),
+            App("L1", "Core", "Unused")]);
+        document.Underused!.References.Single(r => r.Status == "unused").Pattern = @"..\Blocks\**\*.csproj";
+
+        var summary = EvaluateSummary.Of(document);
+
+        await Assert.That(summary.Findings[0].Do).EndsWith(@"They come from a pattern in App (..\Blocks\**\*.csproj): write the projects used in its place, by name.");
+        await Assert.That(summary.FirstStep!.Text).StartsWith(@"in App, write the projects it uses by name in place of the pattern ..\Blocks\**\*.csproj");
+    }
+
     [Test]
     public async Task AReferenceUsedForItsStaticWiring_IsNotAThinReference()
     {

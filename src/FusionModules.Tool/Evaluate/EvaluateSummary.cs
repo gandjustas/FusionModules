@@ -75,11 +75,15 @@ internal static class EvaluateSummary
             var unused = usage.References.Where(r => r.Status == "unused").ToList();
             if (unused.Count > 0)
             {
+                // One line of the project brings them all (booking-microservices' BuildingBlocks\src\**\*.csproj, 47): there is none to remove.
+                var patterns = unused.Where(r => r.Pattern is not null).Select(r => (r.From, r.Pattern)).Distinct().ToList();
+                var byPattern = patterns.Count == 0 ? "" : $" {(unused.TrueForAll(r => r.Pattern is not null) ? "They come" : "Some come")} from a pattern in {string.Join(", ", patterns.Take(3).Select(p => p.From))}{(patterns.Count > 3 ? ", …" : "")} ({patterns[0].Pattern}): write the projects used in its place, by name.";
+                unused = [.. unused.OrderBy(r => r.Pattern is null ? 0 : 1)];
                 candidates.Add((1, new Finding
                 {
                     Kind = "unused-reference",
                     Text = $"{Plural(unused.Count, "project reference")} name{(unused.Count == 1 ? "s" : "")} no type of the project referenced and bring{(unused.Count == 1 ? "s" : "")} in nothing else that is used.",
-                    Do = "remove them: each one rebuilds a project for nothing, and makes the change radius wider than the code.",
+                    Do = "remove them: each one rebuilds a project for nothing, and makes the change radius wider than the code." + byPattern,
                     Evidence = [.. unused.Take(5).Select(r => $"{r.From} → {r.To}")],
                 }));
             }
@@ -179,6 +183,7 @@ internal static class EvaluateSummary
                 var subject = finding.Evidence.FirstOrDefault();
                 return kind switch
                 {
+                    "unused-reference" when document.Underused!.References.Find(r => r.Status == "unused" && $"{r.From} → {r.To}" == subject) is { Pattern: { } pattern } first => new FirstStep { Text = $"in {first.From}, write the projects it uses by name in place of the pattern {pattern}, take out the usings left without a reference, build, and run the tests: it is the change that costs least and proves the rest of the report." },
                     "unused-reference" => new FirstStep { Text = $"remove the reference {subject} and the usings left without it, build, and run the tests: it is the change that costs least and proves the rest of the report." },
                     "project-cycle" => new FirstStep { Text = $"take out the lightest link of the cycle between projects, {subject}: a module cannot leave a cycle." },
                     "thin-reference" => new FirstStep { Text = $"decide where the one type of {subject?.Split(':')[0]} belongs; then evaluate again with --compare." },

@@ -78,7 +78,31 @@ internal static partial class ProjectReferences
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(projectFile))!;
         return [.. project.Descendants().Where(element => element.Name.LocalName == "ProjectReference")
-            .SelectMany(Includes).Select(include => Path.GetFullPath(Path.Combine(directory, include.Replace('\\', '/'))))];
+            .SelectMany(Includes).SelectMany(include => Matched(directory, include))];
+    }
+
+    /// <summary>The pattern a project's own file references another by — `..\BuildingBlocks\src\**\*.csproj` —; null where it names it.</summary>
+    public static string? PatternOf(string projectFile, string referenced) =>
+        Document(projectFile)?.Descendants().Where(element => element.Name.LocalName == "ProjectReference").SelectMany(Includes)
+            .FirstOrDefault(include => include.IndexOfAny(Wildcards) >= 0 && Matched(Path.GetDirectoryName(Path.GetFullPath(projectFile))!, include).Contains(Path.GetFullPath(referenced), StringComparer.OrdinalIgnoreCase));
+
+    private static readonly char[] Wildcards = ['*', '?'];
+
+    /// <summary>The projects an Include stands for: the one it names, or those its pattern matches, as MSBuild reads *, ? and **.</summary>
+    private static IEnumerable<string> Matched(string directory, string include)
+    {
+        include = include.Replace('\\', '/');
+        var wildcard = include.IndexOfAny(Wildcards);
+        if (wildcard < 0)
+        {
+            return [Path.GetFullPath(Path.Combine(directory, include))];
+        }
+
+        var fixedPart = include[..(include.LastIndexOf('/', wildcard) + 1)];
+        var from = Path.GetFullPath(Path.Combine(directory, fixedPart));
+        var pattern = new Regex("^" + Regex.Escape(include[fixedPart.Length..]).Replace(@"\*\*/", "(?:.*/)?", StringComparison.Ordinal)
+            .Replace(@"\*", "[^/]*", StringComparison.Ordinal).Replace(@"\?", "[^/]", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase);
+        return SourceTree.Files(from, "*.*proj").Where(file => pattern.IsMatch(Path.GetRelativePath(from, file).Replace('\\', '/')));
     }
 
     /// <summary>

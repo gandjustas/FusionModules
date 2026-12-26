@@ -31,6 +31,19 @@ public class SolutionCodeTests
     }
 
     [Test]
+    public async Task ProjectReferencesOfAPattern_AreTheProjectsItMatches()
+    {
+        using var fixture = new Fixture(
+            ("Blocks/src/Core/Core.csproj", "<Project />"), ("Blocks/src/Data/Sql/Sql.csproj", "<Project />"), ("Blocks/src/Core/Core.cs", ""), ("Blocks/tests/T.csproj", "<Project />"),
+            ("Api/Named/Named.csproj", "<Project />"),
+            ("Api/Api.csproj", """<Project><ItemGroup><ProjectReference Include="..\Blocks\src\**\*.csproj" /><ProjectReference Include="Named\Named.csproj" /></ItemGroup></Project>"""));
+
+        await Assert.That(ProjectReferences.Own(fixture["Api/Api.csproj"]).Select(file => Path.GetFileName(file)!)).IsEquivalentTo(["Core.csproj", "Sql.csproj", "Named.csproj"]);
+        await Assert.That(ProjectReferences.PatternOf(fixture["Api/Api.csproj"], fixture["Blocks/src/Data/Sql/Sql.csproj"])).IsEqualTo(@"..\Blocks\src\**\*.csproj");
+        await Assert.That(ProjectReferences.PatternOf(fixture["Api/Api.csproj"], fixture["Api/Named/Named.csproj"])).IsNull();
+    }
+
+    [Test]
     public async Task WhatTheRunWrites_IsReadAgain()
     {
         using var fixture = new Fixture(("Shop/Extensions.cs", "static class Extensions { static void First(this string text) { } }"));
