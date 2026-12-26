@@ -159,6 +159,36 @@ public class FusionPackagesTests
     [Test]
     [Arguments("net6.0", 0)]
     [Arguments("net9.0", 1)]
+    public async Task AFrameworkReadFromAProperty_InAFileTheBuildFileImports_IsReadThere(string framework, int changed)
+    {
+        using var fixture = new Fixture(
+            (".git/HEAD", "ref\n"),
+            ("Directory.Build.props", "<Project>\n  <Import Project=\".\\common.props\" />\n</Project>\n"),
+            ("common.props", $"<Project>\n  <PropertyGroup>\n    <DefaultTargetFramework>{framework}</DefaultTargetFramework>\n  </PropertyGroup>\n</Project>\n"),
+            ("Orders/Orders.csproj", Web.Replace("net8.0", "$(DefaultTargetFramework)", StringComparison.Ordinal)), ("Orders/Program.cs", "\n"));
+
+        await Assert.That((await BringAsync(fixture, projects: "Orders/Orders.csproj")).Changed.Count).IsEqualTo(changed);
+    }
+
+    /// <summary>A reference added to a project written `Include="A"/>` was a diff of 40 lines: every tag was written anew.</summary>
+    [Test]
+    public async Task AReferenceAdded_IsOneLineOfTheProject_HoweverTheRestIsWritten()
+    {
+        const string Project = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup Condition='&apos;$(A)&apos; != &quot;b&quot;'>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <InternalsVisibleTo Include=\"Host.Tests\"/>\n  </ItemGroup>\n" +
+            "  <ItemGroup>\n    <!-- <PackageReference Include=\"Old\"/> -->\n    <PackageReference Include=\"Serilog\"\n                      Version=\"4.0.0\"/>\n  </ItemGroup>\n</Project>\n";
+        using var fixture = new Fixture(("Orders.csproj", Project));
+
+        var edit = ProjectFile.Load(fixture["Orders.csproj"]);
+        edit.AddItem("PackageReference", "FusionModules", ("Version", "1.0.0"));
+        edit.Save();
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Orders.csproj"])).IsEqualTo(
+            Project.Replace("Version=\"4.0.0\"/>\n", "Version=\"4.0.0\"/>\n    <PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />\n", StringComparison.Ordinal));
+    }
+
+    [Test]
+    [Arguments("net6.0", 0)]
+    [Arguments("net9.0", 1)]
     public async Task AFrameworkReadFromAProperty_IsReadWhereItIsSet(string framework, int changed)
     {
         using var fixture = new Fixture(

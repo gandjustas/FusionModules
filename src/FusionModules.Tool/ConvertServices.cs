@@ -559,6 +559,12 @@ internal sealed partial class Converter
                     break;
                 }
 
+                // A test project's context is its fixture: Common.Tests' was taken apart, and an analyzer of the solution's stopped its build.
+                if (!taken && project.FilePath is { } tests && TestCode.IsProject(tests))
+                {
+                    break;
+                }
+
                 // Taken apart: a project of a service convert took, a library one references, and a project that references FusionModules already.
                 var eligible = taken || compilation.GetTypeByMetadataName("FusionModules.ModuleBase") is not null;
 

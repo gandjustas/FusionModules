@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace FusionModules.Tool;
 
 /// <summary>A project file edited as XML, its layout kept: items and properties added where they belong.</summary>
-internal sealed class ProjectFile
+internal sealed partial class ProjectFile
 {
     private readonly string path;
     private readonly XDocument document;
@@ -22,7 +23,7 @@ internal sealed class ProjectFile
 
     private XElement Root => document.Root!;
 
-    private string NewLine => Markers.NewLineOf(document.ToString());
+    private string NewLine => Markers.NewLineOf(original);
 
     public void SetProperty(string name, string value)
     {
@@ -133,6 +134,7 @@ internal sealed class ProjectFile
             text += NewLine;
         }
 
+        text = AsWritten(text);
         if (text == original)
         {
             return false;
@@ -141,6 +143,26 @@ internal sealed class ProjectFile
         Files.Write(path, text);
         return true;
     }
+
+    /// <summary>
+    /// The text with every tag the edit did not touch as the file has it: XDocument writes `Include="A"/&gt;` with a space before the slash,
+    /// attributes of several lines on one, ' as " — one reference added was a diff of 40 lines.
+    /// </summary>
+    private string AsWritten(string text)
+    {
+        static string Key(string tag) => Spaces().Replace(tag, " ").Replace(" />", "/>", StringComparison.Ordinal).Replace(" >", ">", StringComparison.Ordinal)
+            .Replace("&quot;", "\"", StringComparison.Ordinal).Replace("&apos;", "\"", StringComparison.Ordinal).Replace('\'', '"').Replace("&gt;", ">", StringComparison.Ordinal);
+
+        var tags = Tag().Matches(original).GroupBy(match => Key(match.Value), StringComparer.Ordinal)
+            .ToDictionary(same => same.Key, same => new Queue<string>(same.Select(match => match.Value)), StringComparer.Ordinal);
+        return Tag().Replace(text, match => !tags.TryGetValue(Key(match.Value), out var written) ? match.Value : written.Count > 1 ? written.Dequeue() : written.Peek());
+    }
+
+    [GeneratedRegex("""<[A-Za-z_][\w.:-]*(?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*/?>""")]
+    private static partial Regex Tag();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 
     /// <summary>The SDK the Project element names; null when it imports one otherwise.</summary>
     public string? Sdk => (string?)Root.Attribute("Sdk");

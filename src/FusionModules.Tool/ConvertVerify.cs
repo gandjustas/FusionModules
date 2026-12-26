@@ -137,7 +137,7 @@ internal sealed partial class Converter
             .Select(host => $"{host.Service} uses types of {host.Match!.Groups["names"].Value.Replace("'", string.Empty, StringComparison.Ordinal)}, services too: as modules they must run in one process with it, and it would not start alone — move the types it uses into a library both reference, or remove its reference to those projects, and run convert again")];
     }
 
-    [GeneratedRegex("^Module '[^']+' requires (?<names>'[^']+'(?:, '[^']+')*), which (?:was|were) not activated", RegexOptions.ExplicitCapture)]
+    [GeneratedRegex("\\bModule '[^']+' requires (?<names>'[^']+'(?:, '[^']+')*), which (?:was|were) not activated", RegexOptions.ExplicitCapture)]
     private static partial Regex RequiresModules();
 
     /// <summary>

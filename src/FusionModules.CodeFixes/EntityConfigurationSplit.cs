@@ -326,7 +326,7 @@ internal static class EntityConfigurationSplit
         }
 
         // The statements a class of the project already has room for.
-        var wanted = Usings(root, plan, contextNamespace, place.Namespace);
+        var wanted = Usings(root, (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!, plan, contextNamespace, place.Namespace);
         var appendedTo = new HashSet<DocumentId>();
         foreach (var target in targets.Where(target => target.Existing is not null && target.Body.Length > 0))
         {
@@ -738,10 +738,10 @@ internal static class EntityConfigurationSplit
     /// The usings the moved code was written under: the context file's, those of the namespaces
     /// around the context — which the code saw without a using — and EF Core's two for the class itself.
     /// </summary>
-    private static List<string> Usings(CompilationUnitSyntax root, EntityConfigurations.Plan plan, string contextNamespace, string targetNamespace)
+    private static List<string> Usings(CompilationUnitSyntax root, SemanticModel model, EntityConfigurations.Plan plan, string contextNamespace, string targetNamespace)
     {
         var directives = root.Usings
-            .Concat(plan.Type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(ns => ns.Usings))
+            .Concat(plan.Type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(ns => ns.Usings).Select(directive => InFull(directive, model)))
             .Where(directive => directive.GlobalKeyword.RawKind == 0)
             .Select(directive => directive.WithoutTrivia().ToString())
             .ToList();
@@ -767,6 +767,12 @@ internal static class EntityConfigurationSplit
             .ThenBy(directive => directive.StartsWith("using System", System.StringComparison.Ordinal) ? 0 : 1)
             .ThenBy(directive => directive.TrimEnd(';'), System.StringComparer.Ordinal)];
     }
+
+    /// <summary>A using inside a namespace with its name in full: `using Core;` in Shop.Contracts.Data is Shop.Contracts.Core, and at the top of a file it is nothing.</summary>
+    private static UsingDirectiveSyntax InFull(UsingDirectiveSyntax directive, SemanticModel model) =>
+        directive.Name is { } name && model.GetSymbolInfo(name).Symbol is INamespaceOrTypeSymbol symbol
+            ? directive.WithName(SyntaxFactory.ParseName(symbol.ToDisplayString()).WithTriviaFrom(name))
+            : directive;
 
     /// <summary>Whether code in <paramref name="inner"/> sees the members of <paramref name="outer"/> without a using.</summary>
     internal static bool Encloses(string outer, string inner) =>
@@ -878,6 +884,13 @@ internal static class EntityConfigurationSplit
         var result = root.TrackNodes(directives);
         foreach (var directive in directives)
         {
+            // The first inside a namespace: the blank line before it is the namespace's, and the next one's now.
+            var now = result.GetCurrentNode(directive)!;
+            if (now.Parent is BaseNamespaceDeclarationSyntax { Usings: { Count: > 1 } usings } && usings[0] == now && plain.Contains(directive))
+            {
+                result = result.ReplaceNode(usings[1], usings[1].WithLeadingTrivia(now.GetLeadingTrivia().AddRange(usings[1].GetLeadingTrivia())));
+            }
+
             result = result.RemoveNode(
                 result.GetCurrentNode(directive)!,
                 plain.Contains(directive) ? SyntaxRemoveOptions.KeepNoTrivia : SyntaxRemoveOptions.KeepLeadingTrivia)!;

@@ -45,6 +45,8 @@ public class ConvertRefusalTests
 
         var failure = Converter.NeedsModules(WithError("Connection refused"), after).Single();
         await Assert.That(failure).Contains("trips uses types of Hotels, Tickets, services too");
+        // Its endpoints collected all the same: the check's words after the probe's own.
+        await Assert.That(Converter.NeedsModules(WithError("Connection refused"), WithError("Warning: the startup filter Trips.Module threw. Module 'Trips' requires 'Hotels', which was not activated."))).Count().IsEqualTo(1);
         // It was so before convert: not convert's doing.
         await Assert.That(Converter.NeedsModules(after, after)).IsEmpty();
     }

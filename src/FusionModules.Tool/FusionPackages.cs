@@ -289,7 +289,7 @@ internal sealed partial class FusionPackages
         // $(DefaultTargetFramework), set in a Directory.Build.props: what it says there.
         if (frameworks is not null && FrameworkProperty().Match(frameworks) is { Success: true } property)
         {
-            var value = Above(project).Prepend(project).Select(file => Regex.Match(File.ReadAllText(file), $@"<{property.Groups["name"].Value}\b[^>]*>(?<value>[^<]*)<")).FirstOrDefault(match => match.Success)?.Groups["value"].Value;
+            var value = Above(project).Prepend(project).SelectMany(Imported).Select(file => Regex.Match(File.ReadAllText(file), $@"<{property.Groups["name"].Value}\b[^>]*>(?<value>[^<]*)<")).FirstOrDefault(match => match.Success)?.Groups["value"].Value;
             frameworks = value ?? frameworks;
         }
 
@@ -301,6 +301,11 @@ internal sealed partial class FusionPackages
         var program = Path.Combine(Path.GetDirectoryName(project)!, "Program.cs");
         return File.Exists(program) && !File.ReadAllText(program).Contains("UseModuleRouting", StringComparison.Ordinal);
     }
+
+    /// <summary>A file and those it imports by a path it spells out: MicroserviceDemo's Directory.Build.props has its framework in .\common.props.</summary>
+    private static IEnumerable<string> Imported(string file) =>
+        Import().Matches(File.ReadAllText(file)).Select(match => match.Groups["path"].Value.Replace("$(MSBuildThisFileDirectory)", string.Empty, StringComparison.OrdinalIgnoreCase).Replace('\\', '/'))
+            .Where(path => !path.Contains("$(", StringComparison.Ordinal)).Select(path => Path.Combine(Path.GetDirectoryName(file)!, path)).Where(File.Exists).Prepend(file);
 
     /// <summary>Whether a project's own file names one of the packages.</summary>
     private static bool Names(string project) => Ids.Any(id => Names(project, id));
@@ -337,6 +342,9 @@ internal sealed partial class FusionPackages
 
     [GeneratedRegex(@"^\s*\$\((?<name>\w+)\)\s*$")]
     private static partial Regex Property();
+
+    [GeneratedRegex(@"<Import\b[^>]*?\bProject\s*=\s*""(?<path>[^""]+)""", RegexOptions.ExplicitCapture)]
+    private static partial Regex Import();
 
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex Comment();

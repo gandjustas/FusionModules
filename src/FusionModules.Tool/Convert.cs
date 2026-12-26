@@ -159,6 +159,10 @@ internal sealed class ConvertReport
 
     public bool? Same { get; set; }
 
+    /// <summary>A service cannot start alone as a module, for the others whose types it uses: leaving more in its program does not help.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsOthers { get; set; }
+
     public List<ServiceConversion> Services { get; set; } = [];
 
     public List<string> EntityConfigurations { get; set; } = [];
@@ -261,7 +265,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         while (true)
         {
             var (report, exitCode) = await TryAsync(cancellationToken);
-            if (exitCode != 2 || report.Same != false || report.Failures.Count != 1 || !KeepBack(report))
+            if (exitCode != 2 || report.Same != false || report.NeedsOthers || report.Failures.Count != 1 || !KeepBack(report))
             {
                 // What stays for it, before all else worth knowing: one service's order used to be the whole solution's "not converted".
                 report.Notes.InsertRange(0, report.Services.Where(service => service is { KeptBack: not null, Outcome: not "not taken" }).Select(service => service.KeptBack!.Services is null
@@ -440,7 +444,15 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                     inPart: report.InPart);
             }
 
-            if (report.Failures.Count == 0 && !options.DryRun && options.Into is null)
+            // No service to take: the reference added to look is taken back, and nothing is said of it ("nothing written", "1 file written").
+            var nothing = options.Into is null && NothingTaken(report);
+            if (nothing)
+            {
+                report.Changed.Clear();
+                report.Notes.RemoveAll(note => packages?.Notes.Contains(note) == true);
+            }
+
+            if (report.Failures.Count == 0 && !options.DryRun && options.Into is null && !nothing)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
@@ -459,7 +471,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 }
             }
 
-            report.Changed = [.. report.Changed.Union((packages?.Changed ?? []).Select(file => ProcessFacts.Relative(before.Root, file)), StringComparer.OrdinalIgnoreCase)];
+            report.Changed = nothing ? [] : [.. report.Changed.Union((packages?.Changed ?? []).Select(file => ProcessFacts.Relative(before.Root, file)), StringComparer.OrdinalIgnoreCase)];
             if (leftOut is not null && report.Failures.Count == 0 && UsersOutside(before.Root, leftOut.Value, report.Changed) is { } users)
             {
                 report.Notes.Insert(0, users);
@@ -1003,6 +1015,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         report.Same = Compare(before, after, report);
         var needy = options.Into is null ? NeedsModules(before, after) : [];
         report.Failures.AddRange(needy);
+        report.NeedsOthers = needy.Count > 0;
         if (report.Same == false && needy.Count == 0)
         {
             report.Failures.Add("a host composes something else than before: see each service's 'differs'");
