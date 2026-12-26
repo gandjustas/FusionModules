@@ -11,6 +11,10 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.25.0 — 2026-12-26
+
+The modules a solution's projects draw already.
+
 ### Added
 
 - modularize: `project-modules`, the modules a solution's projects draw already: a group of projects for each
