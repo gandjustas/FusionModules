@@ -300,8 +300,8 @@ it finds goes into 0.11.x fixes before 1.0.
 
 | Measure | Target |
 |---|---:|
-| Time to a running modular app on a clean machine | < 5 min |
-| Time to a useful architecture report on a small solution | < 5 min |
+| Time to a running modular app on a clean machine | < 5 min (13 s in a clean SDK container, 0.24) |
+| Time to a useful architecture report on a small solution | < 5 min (8 s; 50 s on DrawTogether, the packages' download included) |
 | Manual fixes needed for any quickstart or sample command | 0 |
 | Sample and README commands passing in CI | 100 % |
 | Recommendations with an explanation and links to code | 100 % |
