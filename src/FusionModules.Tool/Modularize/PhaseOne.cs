@@ -65,13 +65,16 @@ internal static class PhaseOnes
             .Select(p => (Program: p, Host: programs.FirstOrDefault(h => h != p && withEntries.Contains(h) && reached[p].All(x => x == p || reached[h].Contains(x)))))
             .Where(x => x.Host is not null).ToList();
         var hosts = programs.Where(p => partOf.All(x => x.Program != p)).ToList();
-        var loads = hosts.ToDictionary(p => p, p => string.Join(",", reached[p].Where(moduleSet.Contains).Order(StringComparer.Ordinal)), StringComparer.Ordinal);
+        // The modules the projects draw count as the modules they are to be: a modular monolith with a service taken out of it is a
+        // host and a program beside it, not two services to join (found on Confab).
+        var drawn = analysis.Drawn is { } composition ? composition.Modules.Where(m => !graph.Mains.ContainsKey(m)).Union(moduleSet, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal) : moduleSet;
+        var loads = hosts.ToDictionary(p => p, p => string.Join(",", reached[p].Where(drawn.Contains).Order(StringComparer.Ordinal)), StringComparer.Ordinal);
         // One host with modules and programs that load none: the services are joined already, and what is beside them is an application
         // of its own (found on the joined eShop: its WebhookClient made the host and its seven modules "2 services, none a module yet").
         var modular = hosts.Where(p => loads[p].Length > 0).ToList();
         List<string> apart = modular.Count == 1 && !moduleSet.Contains(modular[0]) ? [.. hosts.Where(p => p != modular[0])] : [];
         var kind = programs.Count == 0 ? "libraries"
-            : apart.Count > 0 ? "one-host-with-modules"
+            : apart.Count > 0 ? modules.Count > 0 ? "one-host-with-modules" : "one-host-without-modules"
             : loads.Values.Distinct(StringComparer.Ordinal).Count() > 1 || (hosts.Count > 1 && loads.Values.All(l => l.Length == 0))
                 ? hosts.All(moduleSet.Contains) ? "converted-services" : "services"
             : modules.Count > 0 ? "one-host-with-modules" : "one-host-without-modules";

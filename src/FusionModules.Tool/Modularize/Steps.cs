@@ -45,6 +45,7 @@ internal static class Steps
         // the steps on MyWarehouse, where the second run proposed the introduction once more).
         var withoutPackage = hosts.Where(h => !ReferencesFusionModules(facts.Analysis, h)).ToList();
         var withoutValidation = hosts.Where(h => facts.Analysis.Sources.FirstOrDefault(s => s.Name == h) is not { } source || !PhaseOnes.Calls(source, "ValidateModules")).ToList();
+        bool NoWebHost(string host) => facts.Analysis.Inventory.Projects.FirstOrDefault(p => p.Name == host) is { } program && Analyzer.KindOf(facts.Analysis.Inventory, program) != "web";
         if (phase.Kind is "one-host-without-modules" or "one-host-with-modules" && withoutPackage.Count + withoutValidation.Count > 0)
         {
             steps.Add(new Step
@@ -57,6 +58,14 @@ internal static class Steps
                 [
                     .. withoutPackage.Select(h => FusionModulesPackage(h, central)),
                     .. withoutValidation.Select(h => new StepEdit { Do = "validate", Project = h, Text = "builder.ValidateModules() on the host's builder, before Build(): WebApplication.CreateBuilder(args).ValidateModules() — an extension on the builder, not on the app; FusionModules generates it into Microsoft.Extensions.Hosting, so no using", Rule = "MOD0012" }),
+                    // Found on ClassifiedAds: its worker and its migrator register the modules on a generic host, which loads none.
+                    .. withoutPackage.Where(NoWebHost).Select(h => new StepEdit
+                    {
+                        Do = "web-host",
+                        Project = h,
+                        Text = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">, and WebApplication.CreateBuilder(args) in place of the generic host's builder",
+                        Why = "a module is a hosting startup, and only a web host loads those: a program on a generic host starts without the modules it references. One that is to stay as it is keeps calling the registrations it needs itself, from a library of the module's",
+                    }),
                     // Found on fitnet chapter 2: its .editorconfig raises every analyzer diagnostic to error, and MOD0015 and MOD0016 failed the build.
                     .. repository.RaisedToError.Count > 0
                         ? [new StepEdit
@@ -218,6 +227,9 @@ internal static class Steps
         // What every module's step reads the same: the calls the hosts make with what they import, the simple names of two namespaces.
         var importedCalls = hosts.SelectMany(h => SourceScans.ImportedCalls(facts.Analysis, h).Select(c => (Host: h, Call: c))).ToList();
         var simpleNames = SimpleNames(facts);
+        var ownModules = declarations.OwnModules();
+        var markers = declarations.Markers();
+        var programUses = declarations.ProgramUses();
         foreach (var m in modules)
         {
             var module = variant.Modules[m];
@@ -273,9 +285,14 @@ internal static class Steps
                     Text = $"[assembly: Microsoft.AspNetCore.Hosting.HostingStartup(typeof({moduleSpace}.Module))] before the namespace, fully qualified; internal sealed class Module : FusionModules.ModuleBase — ConfigureServices(IHostApplicationBuilder builder): the registration calls this step moves here (Add…, Register…, Configure…) and its scans; Configure(IApplicationBuilder app): the mapping calls it moves here (Map…, Use…) inside app.UseEndpoints(…); ConfigureAppConfiguration(WebHostBuilderContext context, IConfigurationBuilder configuration): the configuration sources it moves here. A module's Configure runs after the host's pipeline: UseRouting, UseAuthentication and UseAuthorization stay in the host",
                     Rule = "MOD0015",
                 });
-                foreach (var host in hosts)
+                foreach (var host in hosts.Where(h => variant.Id != Construction.ProjectModules || PhaseOnes.Reached(graph, h).Contains(project)))
                 {
-                    edits.Add(new StepEdit { Do = "host-reference", Project = host, To = project, Rule = "MOD0004", Why = "the reference copies the module next to the host; the host names none of its types" });
+                    // A host that puts the solution's projects together references them already.
+                    if (!graph.Projects[host].References.Contains(project, StringComparer.Ordinal))
+                    {
+                        edits.Add(new StepEdit { Do = "host-reference", Project = host, To = project, Rule = "MOD0004", Why = "the reference copies the module next to the host; the host names none of its types" });
+                    }
+
                     edits.Add(new StepEdit { Do = "activate", Project = host, Text = assembly, Items = Activations(facts, host), Rule = "MOD0012", Why = "a module not in HOSTINGSTARTUPASSEMBLIES is not loaded: the build is green and its endpoints are gone — add the name, ';'-separated, in each place listed" });
                 }
             }
@@ -349,6 +366,35 @@ internal static class Steps
             var arrivingFiles = moveList.Select(t => (graph[t].Project, File: graph[t].File.Replace('\\', '/'))).Concat(companions.Select(c => (c.Project, c.File))).ToHashSet();
             var moved = registrations.Where(c => isModule && arriving.Contains(c.Target) && c.Project != project && !homes.Contains(c.Project) && !arrivingFiles.Contains((c.Project, c.File))).ToList();
             edits.AddRange(moved.Select(call => Registration(call, project)));
+            // The host's own registrations of what the module holds: services.AddScoped<IStock, Stock>().
+            var byHost = programUses.Where(u => isModule && u.Registration is not null && arriving.Contains(u.Target) && u.Project != project && !homes.Contains(u.Project)
+                && !arrivingFiles.Contains((u.Project, u.Registration.File)) && !moved.Any(c => c.File == u.Registration.File && c.Line == u.Registration.Line)).Select(u => u.Registration!);
+            edits.AddRange(byHost.DistinctBy(c => (c.Project, c.File, c.Line)).Select(call => Registration(call, project)));
+            if (isModule && !homeIsModule)
+            {
+                edits.AddRange(ownModules.Where(o => homes.Contains(o.Project)).Select(own => new StepEdit
+                {
+                    Do = "own-module",
+                    Project = own.Project,
+                    File = own.File,
+                    Lines = own.Lines,
+                    Type = own.Name,
+                    To = project,
+                    Text = $"{own.Name} is a module by the solution's own {own.Interface}: the bodies of {string.Join(", ", own.Members)} go into the Module's ConfigureServices and Configure, and the class goes with them",
+                    Why = $"the solution's loader finds every {own.Interface}: left there, it registers the module a second time; what else the loader reads of it (a name, policies, a path) the host needs from elsewhere, and the loader itself goes with the last of them",
+                }));
+                edits.AddRange(markers.Where(k => projectOfId.TryGetValue(k.Target, out var of) && homes.Contains(of) && k.Project != project).GroupBy(k => (k.Project, k.File)).Select(places => new StepEdit
+                {
+                    Do = "marker",
+                    Project = places.Key.Project,
+                    File = places.Key.File,
+                    Lines = [.. places.Select(k => k.Line).Distinct().Order()],
+                    To = project,
+                    Items = [.. places.Select(k => k.Type).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                    Rule = "MOD0004",
+                    Why = "the host names these types only to give the module's assembly away, and the lines go: a scan of it is the module's own now, in its ConfigureServices; the solution's loader finds nothing there; and a source generator that reads the referenced assemblies sees no internal type, so it runs in the module's project",
+                }));
+            }
 
             if (isModule)
             {
@@ -459,7 +505,8 @@ internal static class Steps
 
             edits.AddRange(BaseVisibility(facts, declarations, moving, types, isModule));
             edits.AddRange(Scans(facts, declarations, moving, companions, project));
-            if (isModule && moving.Any(t => declarations.Kinds(graph[t]).Contains("controllers")))
+            // The controllers that were in the project before it became a module are internal with it, and are found no better.
+            if (isModule && moving.Concat(homeIsModule ? [] : types.Where(t => graph[t].Project == home)).Any(t => declarations.Kinds(graph[t]).Contains("controllers")))
             {
                 edits.Add(new StepEdit { Do = "mvc", Project = project, Text = "builder.Services.AddControllers().AddApplicationPart(typeof(Module).Assembly).AllowInternalControllers() in Module.ConfigureServices, with using FusionModules; — AllowInternalControllers is FusionModules' extension (CS1061 without it)", Rule = "MOD0011", Why = "MVC finds controllers in the application's assemblies only, and public ones only" });
             }
@@ -479,6 +526,7 @@ internal static class Steps
                 Kind = isModule ? "module" : "library",
                 Title = isHeld
                     ? $"{name}: {(home is null ? "a new project" : home)}, {moving.Count} type(s) moved in, stays a library — not made a module until the decision below"
+                    : variant.Id == Construction.ProjectModules && moving.Count == 0 ? $"{name}: the project as it is, made a module"
                     : $"{name}: {(home is null ? "a new project" : home)}, {moving.Count} type(s) moved in{(isModule && !homeIsModule ? ", made a module" : "")}",
                 Why = isHeld
                     ? $"{module.Kind} {module.Name} of variant {variant.Id}: others name what cannot be a contract, so it stays a library they reference"
@@ -799,7 +847,7 @@ internal static class Steps
     {
         if (steps.FirstOrDefault(s => s.Kind == "module" && placed.TryGetValue(s, out var p) && p.MadeModule) is { } first)
         {
-            var at = first.Edits.FindIndex(e => e.Do == "host-reference");
+            var at = first.Edits.FindIndex(e => e.Do is "host-reference" or "activate");
             first.Edits.InsertRange(at < 0 ? first.Edits.Count : at, hosts.SelectMany(h => SourceScans.NamespaceNameofs(facts.Analysis, h)).Select(n => new StepEdit
             {
                 Do = "nameof",
@@ -1024,8 +1072,8 @@ internal static class Steps
     }
 
     /// <summary>The module of the solution's most of a vertical's types are in: it has a name; null when none has more than half.</summary>
-    private static string? ComposedName(ConstructionFacts facts, VariantModule module, IReadOnlyCollection<int> types) =>
-        module.Kind == "vertical" && types.GroupBy(t => facts.ModuleOf(facts.Graph[t].Project), StringComparer.Ordinal).Where(g => g.Key is not null).MaxBy(g => g.Count()) is { } most && most.Count() * 2 > types.Count
+    private static string? ComposedName(ConstructionFacts facts, ModuleComposition? composition, VariantModule module, IReadOnlyCollection<int> types) =>
+        module.Kind == "vertical" && types.GroupBy(t => (composition ?? facts.Analysis.Composition)?.ModuleOf(facts.Graph[t].Project), StringComparer.Ordinal).Where(g => g.Key is not null).MaxBy(g => g.Count()) is { } most && most.Count() * 2 > types.Count
             ? most.Key
             : null;
 
@@ -1033,7 +1081,7 @@ internal static class Steps
     {
         var typesOf = facts.Tops.Where(variant.Of.ContainsKey).GroupBy(t => variant.Of[t]).ToDictionary(g => g.Key, g => g.ToList());
         var names = Enumerable.Range(0, variant.Modules.Count).ToDictionary(m => m, m => variant.Modules[m].Kind == "host" ? variant.Modules[m].Name
-            : DeclaredName(facts, typesOf.GetValueOrDefault(m) ?? []) ?? ComposedName(facts, variant.Modules[m], typesOf.GetValueOrDefault(m) ?? []) ?? ProposedName(facts, typesOf.GetValueOrDefault(m) ?? [], variant.Modules[m]));
+            : DeclaredName(facts, typesOf.GetValueOrDefault(m) ?? []) ?? ComposedName(facts, variant.Composition, variant.Modules[m], typesOf.GetValueOrDefault(m) ?? []) ?? ProposedName(facts, typesOf.GetValueOrDefault(m) ?? [], variant.Modules[m]));
         foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
         {
             foreach (var (m, name) in same)
@@ -1549,7 +1597,7 @@ internal static class Steps
             var users = new SortedDictionary<int, SortedSet<string>>();
             void Use(int to, string by) => (users.TryGetValue(to, out var set) ? set : users[to] = new SortedSet<string>(StringComparer.Ordinal)).Add(by);
 
-            foreach (var (project, name, _, id) in declarations.TopLevel())
+            foreach (var (project, name, _, id) in declarations.TopLevel().Where(d => !declarations.IsGeneratedInProgram(d.Project, d.Name) && !declarations.IsStatements(d.Project, d.Name)))
             {
                 string by;
                 if (graph.Find(id) is { } node && variant.Of.TryGetValue(graph[node].Top, out var other))
@@ -1576,6 +1624,14 @@ internal static class Steps
                 foreach (var to in declarations.Named(project, name, registrations: false).Select(graph.Find).OfType<int>().Select(n => graph[n].Top).Where(own.Contains))
                 {
                     Use(to, by);
+                }
+            }
+
+            foreach (var use in declarations.ProgramUses().Where(u => u.Registration is null && !home.Contains(u.Project)))
+            {
+                if (graph.Find(use.Target) is { } node && own.Contains(graph[node].Top))
+                {
+                    Use(graph[node].Top, $"the program of {use.Project}");
                 }
             }
 
