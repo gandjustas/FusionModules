@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.24.0 — 2026-12-26
+
 What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 
 ### Changed
