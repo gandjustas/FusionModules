@@ -268,6 +268,54 @@ public class JoinLibraryTests
         await Assert.That(overlay.Text(fixture["Basket/.editorconfig"])!).Contains("Marten generates the store of AddMartenStore<T> at run time");
     }
 
+    /// <summary>Aspire's shop: AddToCart.razor has a parameter of CatalogItem, MOD0001's fix made that internal, and the host's build stopped at CS0053.</summary>
+    [Test]
+    public async Task WhatAComponentShows_StaysPublic_AndItsCodeBehindToo()
+    {
+        using var fixture = new Fixture(
+            ("Web/Web.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Web/Models.cs", "public record CatalogItem(int Id);\npublic record Price(decimal Value);\npublic class CatalogClient { }\npublic record Line(int Id);\npublic interface IBadge { }\npublic class ShopComponent<T> { }\npublic record Kind(int Id);\npublic record Hidden(int Id);\n"),
+            ("Web/AddToCart.razor", """
+                @inherits ShopComponent<Kind>
+                @implements IBadge
+                @inject CatalogClient Client
+
+                <button>@Item.Id</button>
+
+                @code {
+                    [Parameter, EditorRequired]
+                    public required CatalogItem Item { get; set; }
+
+                    [Parameter]
+                    public EventCallback<List<Line>> Changed { get; set; }
+
+                    private RenderFragment Row(Hidden hidden) => @<b>@hidden.Id }</b>;
+
+                    [CascadingParameter]
+                    public Price? Price { get; set; }
+
+                    private Hidden? hidden;
+                }
+                """),
+            ("Web/Counter.razor", "<p>@Count</p>\n"),
+            ("Web/Counter.razor.cs", "public partial class Counter\n{\n    public int Count { get; set; }\n}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        HashSet<string> kept;
+        try
+        {
+            kept = joiner.Wave(Path.Combine(fixture.Root, "Web/Web.csproj"), new InventoryDocument { Projects = [Service("Web")] });
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(kept).IsEquivalentTo(["CatalogItem", "Counter", "IBadge", "Kind", "Line", "Price", "ShopComponent"]);
+        await Assert.That(overlay.Text(fixture["Web/.editorconfig"])!).Contains("# shown by the component AddToCart, which is public: CatalogItem, IBadge, Kind, Line, Price, ShopComponent");
+    }
+
     [Test]
     public async Task TheWave_LetsTestsAndTheirMocksIn_MakesProtobufInternal_ScansInternalValidators_AndKeepsWhatReflectionFindsPublic()
     {

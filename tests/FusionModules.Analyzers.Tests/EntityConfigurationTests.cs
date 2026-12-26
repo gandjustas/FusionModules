@@ -359,11 +359,143 @@ public class EntityConfigurationTests
             """);
         test.FixedState.Sources.Add(Model);
         test.FixedState.Sources.Add(("/0/TicketConfiguration.cs", """
+            namespace Shop.Data;
+
             using Microsoft.EntityFrameworkCore;
             using Microsoft.EntityFrameworkCore.Metadata.Builders;
             using Shop.Core;
 
-            namespace Shop.Data;
+            internal sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
+            {
+                public void Configure(EntityTypeBuilder<Ticket> t)
+                {
+                    t.HasKey(x => x.Id);
+                }
+            }
+
+            """));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    /// <summary>evolutionary-architecture keeps its usings inside the namespace, and IDE0065 is an error there: the files MOD0016 writes stopped the build.</summary>
+    [Test]
+    public async Task UsingsInsideTheNamespace_AreInsideInTheNewFilesToo()
+    {
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add("""
+            namespace Shop.Data
+            {
+                using Microsoft.EntityFrameworkCore;
+
+                public sealed class ShopContext : DbContext
+                {
+                    public DbSet<Order> Orders { get; set; }
+
+                    protected override void {|MOD0016:OnModelCreating|}(ModelBuilder modelBuilder)
+                    {
+                        modelBuilder.Entity<Order>(e => e.HasKey(o => o.Id));
+                    }
+                }
+
+                public class Order { public int Id { get; set; } }
+            }
+            """);
+
+        test.FixedState.Sources.Add("""
+            namespace Shop.Data
+            {
+                using Microsoft.EntityFrameworkCore;
+
+                public sealed class ShopContext : DbContext
+                {
+                    protected override void OnModelCreating(ModelBuilder modelBuilder)
+                    {
+                        modelBuilder.ApplyConfiguration(new OrderConfiguration());
+                    }
+                }
+
+                public class Order { public int Id { get; set; } }
+            }
+            """);
+        test.FixedState.Sources.Add(("/0/OrderConfiguration.cs", """
+            namespace Shop.Data
+            {
+                using Microsoft.EntityFrameworkCore;
+                using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+                internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
+                {
+                    public void Configure(EntityTypeBuilder<Order> e)
+                    {
+                        e.ToTable("Orders");
+                        e.HasKey(o => o.Id);
+                    }
+                }
+            }
+
+            """));
+        test.FixedState.Sources.Add(("/0/ShopContextExtensions.cs", """
+            namespace Shop.Data
+            {
+                using Microsoft.EntityFrameworkCore;
+
+                public static class ShopContextExtensions
+                {
+                    extension(DbContext context)
+                    {
+                        public DbSet<Order> Orders => context.Set<Order>();
+                    }
+                }
+            }
+
+            """));
+
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    /// <summary>In Acme.Shop.Data the name Acme.Core is Acme.Shop.Acme's: a using that the namespace hides goes to the top, and the others with it.</summary>
+    [Test]
+    public async Task AUsingThatTheNamespaceHides_IsAtTheTop()
+    {
+        const string Model = "namespace Acme.Core { public class Ticket { public int Id { get; set; } } } namespace Acme.Shop.Acme { public class Other { } }";
+        var test = await FixTestAsync();
+        test.TestState.Sources.Add("""
+            namespace Acme.Shop.Data;
+
+            using global::Acme.Core;
+            using Microsoft.EntityFrameworkCore;
+
+            internal sealed class ShopContext : DbContext
+            {
+                protected override void {|MOD0016:OnModelCreating|}(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.Entity<Ticket>(t => t.HasKey(x => x.Id));
+                }
+            }
+            """);
+        test.TestState.Sources.Add(Model);
+
+        test.FixedState.Sources.Add("""
+            namespace Acme.Shop.Data;
+
+            using Microsoft.EntityFrameworkCore;
+
+            internal sealed class ShopContext : DbContext
+            {
+                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                {
+                    modelBuilder.ApplyConfiguration(new TicketConfiguration());
+                }
+            }
+            """);
+        test.FixedState.Sources.Add(Model);
+        test.FixedState.Sources.Add(("/0/TicketConfiguration.cs", """
+            using Acme.Core;
+            using Microsoft.EntityFrameworkCore;
+            using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+            namespace Acme.Shop.Data;
 
             internal sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
             {

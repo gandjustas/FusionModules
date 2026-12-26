@@ -983,7 +983,12 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         report.Settled.AddRange(settling.Applied.Select(item => Settle.Line(item.Card) + Settle.EditedAt(item.Card)));
         report.SchemesRenamed = settling.Applied.Any(item => item.Card.Kind == "auth-scheme");
         report.KeyedTypes.UnionWith(settling.Applied.Where(item => item.Card.Kind == "service-collision").Select(item => item.Card.Key["service-collision|".Length..]));
-        report.RuleErrors = await emitter.BrokenRulesAsync(cancellationToken);
+        (report.RuleErrors, var notRun) = await emitter.BrokenRulesAsync(cancellationToken);
+        if (notRun.Count > 0)
+        {
+            report.Notes.Add($"run dotnet build: it may stop at a rule convert did not check. The analyzers {string.Join(", ", notRun)} need a newer compiler than convert has, and warnings are errors here");
+        }
+
         Phase(report, "compile");
 
         // A card whose first place is no C# — eShop's route-collision of two `@page "/"`, Home.razor:1 first — stands at its

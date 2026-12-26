@@ -32,6 +32,35 @@ public class JoinHostReferencesTests
         await Assert.That(References(given.Changed().Single().Text!)).IsEquivalentTo(["FusionModules -", "../R&D/R&D.csproj modules"]);
     }
 
+    /// <summary>fullstackhero's starter kit: the host's Program class, written by join, was CA1515 and S1118 of the solution's analyzers. ASP.NET Core 10 generates it.</summary>
+    [Test]
+    [Arguments("net9.0", true)]
+    [Arguments("net10.0", false)]
+    public async Task TheHostsProgramClass_IsWrittenOnlyWhereTheFrameworkDoesNotGenerateIt(string framework, bool written)
+    {
+        using var fixture = new Fixture(("Orders/Orders.csproj", Service));
+        var module = JoinProgramsTests.Module("Orders");
+        module.Item2.TargetFrameworks = [framework];
+        var made = JoinProgramsTests.Run(fixture, joiner =>
+        {
+            joiner.MakeHost(fixture["Host/Host.csproj"], [module], programs: 0);
+            return true;
+        }).Overlay;
+        var program = made.Changed().Single(file => file.Path.EndsWith("Program.cs", StringComparison.Ordinal)).Text!;
+        await Assert.That(program.Contains("public partial class Program;", StringComparison.Ordinal)).IsEqualTo(written);
+        await Assert.That(program).EndsWith(written ? "Program;\n" : "await app.RunAsync();\n");
+    }
+
+    /// <summary>Eight solutions of the field run lie in src/, and `--host MonolithHost` was said from the repository's root: the refusal names the path that works.</summary>
+    [Test]
+    public async Task AHostOutsideTheSolutionsDirectory_IsRefused_WithThePathToSay()
+    {
+        using var fixture = new Fixture(("src/Orders/Orders.csproj", Service));
+        var joiner = Joiner.Over(fixture["src"], new JoinOptions { Host = fixture["MonolithHost"] });
+        await Assert.That(() => joiner.HostPath()).Throws<InventoryInputException>()
+            .WithMessageContaining($"Say --host {fixture["src/MonolithHost"].Replace('\\', '/')}", StringComparison.Ordinal);
+    }
+
     /// <summary>The review of 0.25: a module referenced in Debug only was one referenced, and the Release build of the host had no module.</summary>
     [Test]
     [Arguments("<ProjectReference Include=\"../Orders/Orders.csproj\" Condition=\"'$(Configuration)' == 'Debug'\" />", new[] { "../Orders/Orders.csproj - on a condition", "../Orders/Orders.csproj -" })]

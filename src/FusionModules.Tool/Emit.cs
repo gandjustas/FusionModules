@@ -134,11 +134,12 @@ internal sealed partial class ProjectEmitter(
 
     /// <summary>
     /// What stops <c>dotnet build</c> though all of it compiles, each with its place under the root: the errors of the solution's own analyzers
-    /// in the changed projects, and a program that uses the types of a service that is a module now (MOD0004).
+    /// in the changed projects, and a program that uses the types of a service that is a module now (MOD0004). And the analyzers not run.
     /// </summary>
-    public async Task<List<string>> BrokenRulesAsync(CancellationToken cancellationToken)
+    public async Task<(List<string> Errors, List<string> NotRun)> BrokenRulesAsync(CancellationToken cancellationToken)
     {
         var errors = new List<string>();
+        var notRun = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var id in Changed)
         {
             var project = converted.GetProject(id)!;
@@ -148,6 +149,7 @@ internal sealed partial class ProjectEmitter(
                 continue;
             }
 
+            notRun.UnionWith(SolutionRules.NotRun(compiled.Compilation, project));
             var broken = await SolutionRules.BrokenAsync(compiled.Compilation, project, async () =>
                 original.GetProject(id) is { } was && await CompileAsync(was, info, cancellationToken) is { } before ? before.Compilation : null, cancellationToken);
             errors.AddRange(broken.Select(error => error.Location.SourceTree?.FilePath is { Length: > 0 } file
@@ -168,7 +170,7 @@ internal sealed partial class ProjectEmitter(
             }
         }
 
-        return errors;
+        return (errors, [.. notRun]);
     }
 
     private async Task<EmittedProject> EmitAsync(ProjectId id, CancellationToken cancellationToken)

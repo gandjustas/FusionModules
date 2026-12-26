@@ -57,6 +57,16 @@ public class SolutionRulesTests
         await Assert.That(await BrokenAsync(ReportDiagnostic.Default, "class Old { }", "class New { }")).IsEmpty();
     }
 
+    /// <summary>evolutionary-architecture: the SDK's style rules need the SDK's own compiler, convert's is older, and "builds" was said of a build that IDE0065 stops.</summary>
+    [Test]
+    public async Task AnAnalyzerOfANewerCompiler_IsNamed_WhereWarningsAreErrors()
+    {
+        var analyzers = typeof(FusionModules.Analyzers.HostAnalyzer).Assembly.Location;
+        await Assert.That(SolutionRules.NeedsNewer(analyzers, new Version(1, 0))).IsTrue();
+        await Assert.That(SolutionRules.NeedsNewer(analyzers, typeof(Compilation).Assembly.GetName().Version!)).IsFalse();
+        await Assert.That(SolutionRules.NeedsNewer(Path.Combine(AppContext.BaseDirectory, "none.dll"), new Version(1, 0))).IsFalse();
+    }
+
     /// <summary>DrawTogether: a migration service takes the DbContext of the web project beside it, which convert makes a module — MOD0004, seen only by the next build.</summary>
     [Test]
     public async Task AProgramThatUsesAModulesTypes_IsNamed_WithTheTypes()

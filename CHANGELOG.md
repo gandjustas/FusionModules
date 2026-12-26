@@ -29,6 +29,17 @@ Project files read as the XML they are.
 - join: a host whose path is the end of another project's (`Host/Host.csproj` and `src/Host/Host.csproj`) is added
   to the solution.
 - modularize: `OrdersWebApi` is a layer of `Orders`, as `Orders.WebApi` is. It was one of `OrdersWeb`.
+- join: the type of a `.razor` component's parameter stays public, as do the other types the component's public
+  members show. It became internal, and the host's build stopped at CS0053.
+- join: the program of a new .NET 10 host has no `public partial class Program;`, which ASP.NET Core generates there.
+  Under strict analyzers the line stopped the build (CA1515, S1118).
+- convert, MOD0016: where the context's file keeps its usings inside the namespace, the new files do too. They were at
+  the top, and IDE0065 stopped the build of a solution that makes it an error.
+- convert: where warnings are errors and an analyzer needs a newer compiler than the tool has (the SDK's style rules),
+  the report says to run `dotnet build`. It said only that the solution builds.
+- convert: a service that stopped before it mapped its endpoints, and maps them after the conversion, is named with "run
+  convert once more", as one that did not start in time is. Its routes are compared with the others' only then.
+- join: `--host` outside the solution's directory is refused with the path to give instead.
 
 ## 0.26.0 — 2026-12-26
 

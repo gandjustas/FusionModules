@@ -798,7 +798,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             .Select(pair => (pair.Host, pair.Project!))];
 
     /// <summary>The host project: --host as a project file, or a directory holding one, or where to make it.</summary>
-    private (string Path, bool Exists) HostPath()
+    internal (string Path, bool Exists) HostPath()
     {
         if (string.IsNullOrWhiteSpace(options.Host))
         {
@@ -839,7 +839,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         var directory = given.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(given)! : given;
         var name = given.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(given) : Path.GetFileName(directory.TrimEnd('/', '\\'));
         return SourceCopy.Relative(root, directory) is null
-            ? throw new InventoryInputException($"--host {options.Host} is outside the solution's directory: the host is made beside its modules, in {Converter.FromHere(root)}.")
+            ? throw new InventoryInputException($"--host {options.Host} is outside the solution's directory: the host is made beside its modules. Say --host {Converter.FromHere(Path.Combine(root, name)).Replace('\\', '/')}")
             : (Path.Combine(directory, name + ".csproj"), false);
     }
 
@@ -892,6 +892,9 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         // ValidateModules is generated from the host's references by FusionModules' analyzers: only where they reach the host.
         var validate = generator ? ".ValidateModules()" : string.Empty;
+
+        // ASP.NET Core 10 generates it; written, it is a rule's error under strict analyzers (fullstackhero's starter kit: CA1515, S1118).
+        var entry = Frameworks.VersionOf(framework).Major >= 10 ? string.Empty : "\n// Integration tests need a handle on the entry point.\npublic partial class Program;\n";
         Files.Write(Path.Combine(directory, "Program.cs"), $$"""
             using FusionModules;
 
@@ -903,10 +906,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             app.UseModuleRouting();
 
             await app.RunAsync();
-
-            // Integration tests need a handle on the entry point.
-            public partial class Program;
-
+            {{entry}}
             """);
         report.HostCreated = true;
         report.Notes.Add($"made {Relative(project)}: a web host of {modules.Count} modules, {framework}{(generator ? string.Empty : "; without ValidateModules — FusionModules' analyzers do not reach it, the generator that writes it")}");

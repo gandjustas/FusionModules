@@ -113,14 +113,20 @@ internal sealed partial class Converter
             }
         }
 
-        // ClassifiedAds' six waited for their databases before convert; their routes met the others' only in a second run.
-        if (comparison.Hosts.Where(host => host.Notes.Any(note => note.Contains("did not start in time before, and started after", StringComparison.Ordinal))).Select(host => host.Service).ToList() is { Count: > 0 } late)
+        if (ReadLate(comparison) is { Count: > 0 } late)
         {
             report.Notes.Add($"{string.Join(", ", late)}: run convert once more. Their routes were read only now that they start, and what collides with the other services' is found then");
         }
 
         return same;
     }
+
+    /// <summary>
+    /// The services whose routes were read only after convert. ClassifiedAds' six waited for their databases before it, SampleBank's three
+    /// stopped before they mapped their endpoints: their routes met the others' only in a second run.
+    /// </summary>
+    internal static List<string> ReadLate(ComparisonResult comparison) =>
+        [.. comparison.Hosts.Where(host => host.Unseen.Count > 0 || host.Notes.Any(note => note.Contains("did not start in time before, and started after", StringComparison.Ordinal))).Select(host => host.Service)];
 
     /// <summary>
     /// The services that use the types of other services' projects — their DTOs, most often (MicroservicePatterns' TripPlanningService): as

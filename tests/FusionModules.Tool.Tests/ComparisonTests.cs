@@ -63,6 +63,10 @@ public class ComparisonTests
         await Assert.That(host.InPart).IsEquivalentTo(["endpoints", "middleware order"]);
         await Assert.That(host.Notes).Contains(note => note.StartsWith("1 endpoint(s) not compared (GET /items): catalog stopped before mapping them, before (no database)", StringComparison.Ordinal));
 
+        // SampleBank: what these routes collide with, only another run of convert sees.
+        await Assert.That(Converter.ReadLate(Comparison.Compare(before, after))).IsEquivalentTo(["catalog"]);
+        await Assert.That(Converter.ReadLate(Comparison.Compare(after, after))).IsEmpty();
+
         // One it had mapped, with another authorization now, is a difference both ways: convert pairs the two by the scheme it renamed.
         after.Hosts[0].Runtime!.Endpoints = [new() { Route = "/health", Methods = ["GET"], Kind = "minimal", Assembly = "Catalog", Authorization = ["Bearer"] }, Get("/items")];
         await Assert.That(Comparison.Compare(before, after).Hosts.Single().Differences).IsEquivalentTo(

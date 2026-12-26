@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using FusionModules.Analyzers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -37,6 +39,34 @@ internal static class SolutionRules
         }
 
         return [.. now.Where(error => !had.Contains(ProjectEmitter.Key(error))).DistinctBy(ProjectEmitter.Key, StringComparer.Ordinal).OrderBy(ProjectEmitter.Key, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The project's analyzers that need a newer compiler than this process has, where a warning is an error: their rules are not run
+    /// here, and dotnet build runs them. The SDK's style rules (EnforceCodeStyleInBuild) are of the SDK's own compiler: IDE0065 stopped
+    /// evolutionary-architecture's build, and convert had said that it builds.
+    /// </summary>
+    public static List<string> NotRun(Compilation compilation, Project project) =>
+        compilation.Options.GeneralDiagnosticOption != ReportDiagnostic.Error
+            ? []
+            : [.. project.AnalyzerReferences.OfType<AnalyzerFileReference>().Select(reference => reference.FullPath)
+                .Where(path => NeedsNewer(path, typeof(Compilation).Assembly.GetName().Version!)).Select(path => Path.GetFileNameWithoutExtension(path))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+    /// <summary>Whether an assembly references a compiler newer than the version.</summary>
+    internal static bool NeedsNewer(string path, Version compiler)
+    {
+        try
+        {
+            using var file = new PEReader(File.OpenRead(path));
+            var reader = file.GetMetadataReader();
+            return reader.AssemblyReferences.Select(reader.GetAssemblyReference)
+                .Any(reference => reader.GetString(reference.Name) == "Microsoft.CodeAnalysis" && reference.Version > compiler);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Where a program uses the types of a module it references: the module, the first types and the first place.</summary>
