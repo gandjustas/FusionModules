@@ -167,12 +167,8 @@ internal sealed partial class Joiner
     /// <summary>FusionModules.Testing as the modules reference FusionModules: the package at its version, the project beside it, the assembly beside it.</summary>
     private void TestingReference(ProjectFile project, string testDirectory, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
     {
-        var reference = FusionModulesReference(testDirectory, [.. modules]).Reference.Trim();
-        if (System.Xml.Linq.XElement.Parse(reference) is not { } element)
-        {
-            return;
-        }
-
+        // The library's, first of what the modules reference: its analyzers' may be beside it.
+        var element = FusionModulesReference(testDirectory, [.. modules]).References.Find(IsLibrary)!;
         switch (element.Name.LocalName)
         {
             case "PackageReference":
@@ -183,7 +179,7 @@ internal sealed partial class Joiner
                 }
 
                 break;
-            case "ProjectReference" when Path.GetFileNameWithoutExtension((string?)element.Attribute("Include") ?? "") == "FusionModules":
+            case "ProjectReference":
                 var library = (string)element.Attribute("Include")!;
                 var testing = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(library)!)!, "FusionModules.Testing", "FusionModules.Testing.csproj").Replace('\\', '/');
                 project.AddItem("ProjectReference", testing);

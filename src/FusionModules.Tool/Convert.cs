@@ -606,7 +606,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     {
         var notes = new List<string>();
         if (before.Projects.All(project => !project.InSolution || project.Kind != "aspire-host") &&
-            leftOut.Projects.Where(IsAppHost).Select(project => ProcessFacts.Relative(before.Root, project)).ToList() is { Count: > 0 } appHosts)
+            leftOut.Projects.Where(project => Joiner.IsAppHost(Files.ReadAllText(project))).Select(project => ProcessFacts.Relative(before.Root, project)).ToList() is { Count: > 0 } appHosts)
         {
             notes.Add($"{string.Join(", ", appHosts)}: an Aspire AppHost of {Path.GetFileName(leftOut.Solution)} the filter leaves out — the services are probed without the environment it gives them; add it to the filter where they do not start or start otherwise");
         }
@@ -635,9 +635,6 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             ? null
             : $"{users.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} project(s) outside the filter reference what convert changed: {string.Join(", ", users)} — neither edited nor compiled by this run; build {ProcessFacts.Relative(root, leftOut.Solution)}, and where one does not build, add it to the filter and run convert again from the sources as they were";
     }
-
-    private static bool IsAppHost(string project) =>
-        Files.ReadAllText(project) is var text && (text.Contains("Aspire.AppHost.Sdk", StringComparison.OrdinalIgnoreCase) || text.Contains("<IsAspireHost>true", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The executable projects whose program calls UseModuleRouting: a host of modules, join's.</summary>
     internal static List<string> HostsOfModules(InventoryDocument before) =>

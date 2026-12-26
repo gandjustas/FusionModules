@@ -61,7 +61,7 @@ public class JoinContextsTests
         try
         {
             const string Provider = "Microsoft.EntityFrameworkCore.Sqlite";
-            await Assert.That(Joiner.ProviderReference(Provider, "10.0.14", host, root))
+            await Assert.That(Joiner.ProviderReference(Provider, "10.0.14", host, root).ToString())
                 .IsEqualTo("""<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />""");
 
             await File.WriteAllTextAsync(Path.Combine(root, "Directory.Packages.props"), """
@@ -74,11 +74,11 @@ public class JoinContextsTests
                   </ItemGroup>
                 </Project>
                 """);
-            await Assert.That(Joiner.ProviderReference(Provider, "10.0.14", host, root))
+            await Assert.That(Joiner.ProviderReference(Provider, "10.0.14", host, root).ToString())
                 .IsEqualTo("""<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />""");
 
             // No version of the provider in it: the reference keeps one, and NU1008 says so as before.
-            await Assert.That(Joiner.ProviderReference("Npgsql.EntityFrameworkCore.PostgreSQL", "10.0.0", host, root))
+            await Assert.That(Joiner.ProviderReference("Npgsql.EntityFrameworkCore.PostgreSQL", "10.0.0", host, root).ToString())
                 .IsEqualTo("""<PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />""");
         }
         finally

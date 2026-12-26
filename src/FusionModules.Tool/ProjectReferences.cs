@@ -12,12 +12,36 @@ internal static partial class ProjectReferences
 {
     private static readonly string[] BuildImports = ["Directory.Build.props", "Directory.Build.targets"];
 
-    /// <summary>The projects a project's own file references, as full paths; none for a file that is not there or is not XML.</summary>
-    public static List<string> Own(string projectFile) => Document(projectFile) is { } project ? Own(projectFile, project) : [];
+    /// <summary>The projects a project's own file references, on a condition or not, as full paths; none for a file that is not there or is not XML.</summary>
+    public static List<string> Own(string projectFile) =>
+        Document(projectFile) is { } project ? Referenced(projectFile, OwnItems(projectFile, project), new Conditions(projectFile, project)) : [];
 
-    /// <summary>The projects a project references: its own file's, and those the files above it add.</summary>
-    public static List<string> Direct(string projectFile) =>
-        Document(projectFile) is { } project ? [.. Own(projectFile, project), .. Implicit(projectFile, project)] : [];
+    /// <summary>The projects a project's own file references whatever the build: no condition is on them.</summary>
+    public static List<string> Always(string projectFile) =>
+        Document(projectFile) is { } project ? Referenced(projectFile, OwnItems(projectFile, project).Where(item => item.Item.Attribute("Include") is null || !IsOnCondition(item.Item)), new Conditions(projectFile, project)) : [];
+
+    /// <summary>The names a project's own file references another by, on a condition or not: its Aliases; null for none.</summary>
+    public static string? AliasesOf(string projectFile, string referenced) =>
+        Document(projectFile) is { } project && OwnItems(projectFile, project).Select(item => item.Item)
+            .FirstOrDefault(item => Referenced(projectFile, [(projectFile, item)], new Conditions(projectFile, project)).Contains(Path.GetFullPath(referenced), StringComparer.OrdinalIgnoreCase)) is { } found
+            ? ProjectXml.Metadata(found, "Aliases").Select(ProjectXml.ValueOf).FirstOrDefault() : null;
+
+    /// <summary>
+    /// The projects a project references: its own file's, and those the files above it add: a Directory.Build.props may give
+    /// each service a shared project by `&lt;ProjectReference Include="$(MSBuildThisFileDirectory)shared\…" /&gt;` on a property the
+    /// service sets. Unseen, the services' calls into it were not one call, and stood twice in the host's program.
+    /// </summary>
+    public static List<string> Direct(string projectFile)
+    {
+        if (Document(projectFile) is not { } project)
+        {
+            return [];
+        }
+
+        // In MSBuild's order: Directory.Build.props, the project, Directory.Build.targets. A Remove takes what is before it.
+        var above = FromAbove(projectFile, project, BuildImports).Where(item => item.Item.Name.LocalName == "ProjectReference").ToLookup(item => item.File.EndsWith(".props", StringComparison.OrdinalIgnoreCase));
+        return Referenced(projectFile, [.. above[true], .. OwnItems(projectFile, project), .. above[false]], new Conditions(projectFile, project));
+    }
 
     /// <summary>The directories a project's code reaches: its own and its project references', transitively.</summary>
     public static List<string> Reach(string projectFile)
@@ -52,7 +76,9 @@ internal static partial class ProjectReferences
 
     /// <summary>Whether a project's own file references FusionModules only under a condition: which ones hold is MSBuild's to say.</summary>
     public static bool HasFusionModulesOnCondition(string projectFile) =>
-        Document(projectFile)?.Descendants().Where(NamesFusionModules).ToList() is { Count: > 0 } items && items.TrueForAll(item => item.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null));
+        Document(projectFile)?.Descendants().Where(NamesFusionModules).ToList() is { Count: > 0 } items && items.TrueForAll(IsOnCondition);
+
+    private static bool IsOnCondition(XElement item) => item.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null);
 
     /// <summary>Whether a project's own file references FusionModules.</summary>
     public static bool HasFusionModulesItself(string projectFile) => Document(projectFile)?.Descendants().Any(NamesFusionModules) == true;
@@ -66,27 +92,45 @@ internal static partial class ProjectReferences
         (type == "ProjectReference" ? Path.GetFileNameWithoutExtension(include.Replace('\\', '/')) : include.Split(',')[0].Trim()) is var name &&
         (name.Equals("FusionModules", StringComparison.OrdinalIgnoreCase) || name.Equals("FusionModules.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
 
-    private static IEnumerable<string> Includes(XElement item) =>
-        ((string?)item.Attribute("Include") ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    private static string[] Includes(XElement item) => ProjectXml.Names(item, "Include");
 
-    private static XDocument? Document(string file)
-    {
-        try
-        {
-            return Files.Exists(file) ? XDocument.Parse(Files.ReadAllText(file)) : null;
-        }
-        catch (System.Xml.XmlException)
-        {
-            // The build says what is wrong with it; what it adds is not known here.
-            return null;
-        }
-    }
+    private static XDocument? Document(string file) => Files.Exists(file) ? ProjectXml.Parse(Files.ReadAllText(file)) : null;
 
-    private static List<string> Own(string projectFile, XDocument project)
+    private static IEnumerable<(string File, XElement Item)> OwnItems(string projectFile, XDocument project) =>
+        ProjectXml.Items(project, "ProjectReference").Select(item => (projectFile, item));
+
+    /// <summary>
+    /// What ProjectReference items, in their order, come to: each Include less its Exclude, and less a Remove after it. The project's own
+    /// first. A pattern that covers the project itself gives no reference to it: MSBuild would refuse one.
+    /// </summary>
+    private static List<string> Referenced(string projectFile, IEnumerable<(string File, XElement Item)> items, Conditions conditions)
     {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(projectFile))!;
-        return [.. project.Descendants().Where(element => element.Name.LocalName == "ProjectReference")
-            .SelectMany(Includes).SelectMany(include => Matched(directory, InFull(include, projectFile)))];
+        var self = Path.GetFullPath(projectFile);
+        var directory = Path.GetDirectoryName(self)!;
+        var found = new List<(string Project, bool Own)>();
+
+        // As MSBuild has it: a relative path of an imported file is the project's, not the file's.
+        IEnumerable<string> Projects(XElement item, string attribute, string file) =>
+            ProjectXml.Names(item, attribute).Select(value => InFull(value, file)).Where(value => !value.Contains("$(", StringComparison.Ordinal) && !value.Contains("@(", StringComparison.Ordinal))
+                .SelectMany(value => Matched(directory, value));
+
+        foreach (var (file, item) in items)
+        {
+            if (item.Attribute("Remove") is { } remove)
+            {
+                if (conditions.Hold(item) == true)
+                {
+                    var removed = Projects(item, "Remove", file).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    found.RemoveAll(reference => remove.Value.Trim() == "@(ProjectReference)" || removed.Contains(reference.Project));
+                }
+
+                continue;
+            }
+
+            found.AddRange(Projects(item, "Include", file).Except(Projects(item, "Exclude", file).Append(self), StringComparer.OrdinalIgnoreCase).Select(project => (project, file == projectFile)));
+        }
+
+        return [.. found.Where(reference => reference.Own).Concat(found.Where(reference => !reference.Own)).Select(reference => reference.Project)];
     }
 
     /// <summary>The pattern a project's own file references another by — `..\BuildingBlocks\src\**\*.csproj` —; null where it names it.</summary>
@@ -113,25 +157,6 @@ internal static partial class ProjectReferences
         return SourceTree.Files(from, "*.*proj").Where(file => pattern.IsMatch(Path.GetRelativePath(from, file).Replace('\\', '/')));
     }
 
-    /// <summary>
-    /// The project references the files above a project add to it: mgms' services reach shared/utils by
-    /// `&lt;ProjectReference Include="$(MSBuildThisFileDirectory)shared\utils\…" /&gt;` under
-    /// `Condition="'$(MinigmzService)' == 'true'"` — admin's statements, unseen there, were not dice's, and the
-    /// builder's body stood twice in the host's program (round 5, 1.7).
-    /// </summary>
-    private static IEnumerable<string> Implicit(string projectFile, XDocument project)
-    {
-        foreach (var (file, item) in FromAbove(projectFile, project, BuildImports).Where(item => item.Item.Name.LocalName == "ProjectReference"))
-        {
-            // As MSBuild has it: a relative path of an imported file is the project's, not the file's.
-            foreach (var reference in Includes(item).Select(include => InFull(include, file)).Where(include => !include.Contains("$(", StringComparison.Ordinal))
-                         .SelectMany(include => Matched(Path.GetDirectoryName(Path.GetFullPath(projectFile))!, include)))
-            {
-                yield return reference;
-            }
-        }
-    }
-
     /// <summary>An Include with the directory of the file it is written in, where it says $(MSBuildThisFileDirectory).</summary>
     private static string InFull(string include, string file) =>
         include.Replace("$(MSBuildThisFileDirectory)", Path.GetDirectoryName(Path.GetFullPath(file))! + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
@@ -142,21 +167,40 @@ internal static partial class ProjectReferences
     /// </summary>
     private static List<(string File, XElement Item)> FromAbove(string projectFile, XDocument project, IEnumerable<string> names)
     {
-        var documents = names.Select(name => Nearest(Path.GetDirectoryName(projectFile)!, name)).OfType<string>()
-            .Select(file => (File: file, Document: Document(file))).Where(pair => pair.Document is not null).ToList();
+        var documents = DocumentsAbove(projectFile, names);
+        var conditions = new Conditions(projectFile, project, [.. documents.Select(pair => pair.Document)]);
+        return [.. documents.SelectMany(pair => pair.Document.Descendants()
+            .Where(element => element.Parent?.Name.LocalName == "ItemGroup" && conditions.Hold(element) != false).Select(element => (pair.File, element)))];
+    }
 
-        string? Property(string name) =>
-            documents.Select(pair => pair.Document!).Prepend(project)
-                .SelectMany(document => document.Descendants().Where(element => element.Name.LocalName == name && element.Parent?.Name.LocalName == "PropertyGroup"))
-                .Select(element => element.Value.Trim()).FirstOrDefault();
+    private static List<(string File, XDocument Document)> DocumentsAbove(string projectFile, IEnumerable<string> names) =>
+        [.. names.Select(name => Nearest(Path.GetDirectoryName(projectFile)!, name)).OfType<string>()
+            .Select(file => (File: file, Document: Document(file))).Where(pair => pair.Document is not null).Select(pair => (pair.File, pair.Document!))];
 
-        bool Holds(XElement element) =>
-            element.AncestorsAndSelf().Select(item => (string?)item.Attribute("Condition")).OfType<string>().All(condition =>
-                PropertyCondition().Match(condition) is not { Success: true } match ||
-                string.Equals(Property(match.Groups["name"].Value) ?? string.Empty, match.Groups["value"].Value, StringComparison.OrdinalIgnoreCase) == (match.Groups["op"].Value == "=="));
+    /// <summary>What can be told of a condition without MSBuild: `'$(Name)' == 'value'`, by the property the project or a file above it sets.</summary>
+    private sealed class Conditions(string projectFile, XDocument project, List<XDocument>? above = null)
+    {
+        /// <summary>What the build itself is given or finds out: not empty because no file here sets it.</summary>
+        private static readonly HashSet<string> OfTheBuild = new(StringComparer.OrdinalIgnoreCase) { "Configuration", "Platform", "TargetFramework", "RuntimeIdentifier", "OS", "SolutionName", "SolutionDir" };
 
-        return [.. documents.SelectMany(pair => pair.Document!.Descendants()
-            .Where(element => element.Parent?.Name.LocalName == "ItemGroup" && Holds(element)).Select(element => (pair.File, element)))];
+        private readonly Lazy<List<XDocument>> documents = new(() => [project, .. above ?? [.. DocumentsAbove(projectFile, BuildImports).Select(pair => pair.Document)]]);
+
+        /// <summary>Whether the conditions on an item hold; null where they cannot be told here.</summary>
+        public bool? Hold(XElement item)
+        {
+            var each = item.AncestorsAndSelf().Select(element => (string?)element.Attribute("Condition")).OfType<string>().Select(Holds).ToList();
+            return each.Contains(false) ? false : each.Contains(null) ? null : true;
+        }
+
+        private bool? Holds(string condition) =>
+            PropertyCondition().Match(condition) is { Success: true } match && Property(match.Groups["name"].Value) is { } value
+                ? string.Equals(value, match.Groups["value"].Value, StringComparison.OrdinalIgnoreCase) == (match.Groups["op"].Value == "==")
+                : null;
+
+        private string? Property(string name) =>
+            name.Equals("MSBuildProjectName", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(projectFile)
+            : documents.Value.SelectMany(document => ProjectXml.Properties(document, name)).Select(element => element.Value.Trim()).FirstOrDefault()
+              ?? (OfTheBuild.Contains(name) || name.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase) ? null : string.Empty);
     }
 
     /// <summary>The nearest file of a name in a directory or above it, as MSBuild imports Directory.Build.props.</summary>

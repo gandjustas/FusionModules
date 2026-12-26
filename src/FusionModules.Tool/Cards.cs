@@ -762,8 +762,8 @@ internal static partial class Cards
             return "?";
         }
 
-        var match = AssemblyNameElement.Match(Files.ReadAllText(project));
-        return match.Success ? match.Groups[1].Value : Path.GetFileNameWithoutExtension(project);
+        return ProjectXml.Parse(Files.ReadAllText(project)) is { } document && ProjectXml.Properties(document, "AssemblyName").Select(property => property.Value.Trim()).FirstOrDefault(name => name.Length > 0) is { } name
+            ? name : Path.GetFileNameWithoutExtension(project);
     }
 
     /// <summary>
@@ -854,9 +854,6 @@ internal static partial class Cards
 
     [GeneratedRegex(@"AddSingleton<IHostedService>\(")]
     private static partial Regex HostedServiceRegistration { get; }
-
-    [GeneratedRegex(@"<AssemblyName>([^<]+)</AssemblyName>")]
-    private static partial Regex AssemblyNameElement { get; }
 
     [GeneratedRegex(@"^\s*(await\s+)?app\b")]
     private static partial Regex AppStatement { get; }

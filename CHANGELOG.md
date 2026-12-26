@@ -11,6 +11,25 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+Project files read as the XML they are.
+
+### Fixed
+
+- convert, join: `Exclude` and `Remove` of a `ProjectReference` are read. `../**/*.csproj` with an `Exclude` counted the
+  excluded projects as referenced, so join left such a module without a reference.
+- join: a module the host references only on a condition (`'$(Configuration)' == 'Debug'`) gets a reference for every
+  build, beside that one and with its aliases. The Release host had no module.
+- convert, join: two paths or conditions that differ only in spaces (`A  B` and `A B`) are two. Taking one reference
+  away could leave its path in the other.
+- join: a folder with `&` in its name (`R&D`) is written as XML into the host's project and the `.slnx`. The files could
+  not be read afterwards.
+- convert, join: FusionModules' version is raised however the reference is written: in single quotes, or with
+  `<Version>` after other elements. Central versions and the test of what is an AppHost or a test project read
+  both quotes too, and skip comments.
+- join: a host whose path is the end of another project's (`Host/Host.csproj` and `src/Host/Host.csproj`) is added
+  to the solution.
+- modularize: `OrdersWebApi` is a layer of `Orders`, as `Orders.WebApi` is. It was one of `OrdersWeb`.
+
 ## 0.26.0 — 2026-12-26
 
 Settings and package versions: nothing lost, nothing of others changed.

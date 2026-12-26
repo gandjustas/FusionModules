@@ -116,11 +116,11 @@ internal sealed partial class Joiner
     /// The PackageReference of the provider for the host's project when the module's own project file does not have it to copy:
     /// under central package management its version is Directory.Packages.props', and the reference has none (NU1008 otherwise).
     /// </summary>
-    internal static string ProviderReference(string provider, string? version, string hostDirectory, string root)
+    internal static XElement ProviderReference(string provider, string? version, string hostDirectory, string root)
     {
         var packages = CentralPackages.For(hostDirectory, root);
         var central = packages.On && packages.Versions.ContainsKey(provider);
-        return central ? $"""<PackageReference Include="{provider}" />""" : $"""<PackageReference Include="{provider}" Version="{version}" />""";
+        return new XElement("PackageReference", new XAttribute("Include", provider), central ? null : new XAttribute("Version", version ?? string.Empty));
     }
 
     /// <summary>
@@ -730,13 +730,13 @@ internal sealed partial class Joiner
         bool Has(string include) => document.Descendants().Any(element => element.Name.LocalName is "PackageReference" or "Reference" or "ProjectReference" &&
             Path.GetFileNameWithoutExtension(((string?)element.Attribute("Include") ?? string.Empty).Replace('\\', '/')) == include || (string?)element.Attribute("Include") == include);
 
-        var lines = new List<string>();
+        var items = new List<XElement>();
         var providerPackage = members[0].Project.PackageReferences.First(package => package.Id == provider);
         if (!Has(provider))
         {
             var element = XDocument.Parse(Files.ReadAllText(Path.Combine(root, members[0].Project.Path))).Descendants()
                 .FirstOrDefault(item => item.Name.LocalName == "PackageReference" && (string?)item.Attribute("Include") == provider);
-            lines.Add("    " + (element is null ? ProviderReference(provider, providerPackage.Requested, directory, root) : element.ToString(SaveOptions.DisableFormatting)));
+            items.Add(element ?? ProviderReference(provider, providerPackage.Requested, directory, root));
         }
 
         if (!Has("FusionModules.EntityFrameworkCore"))
@@ -748,21 +748,21 @@ internal sealed partial class Joiner
                 return null;
             }
 
-            lines.Add("    " + reference);
+            items.Add(reference);
         }
 
-        if (lines.Count == 0)
+        if (items.Count == 0)
         {
             return text;
         }
 
         var edit = ProjectFile.Of(hostPath, text);
-        edit.AddItems(lines);
+        edit.AddItems(items);
         return edit.Text();
     }
 
     /// <summary>FusionModules.EntityFrameworkCore, referenced as the module projects reference FusionModules: the same package, the project or the assembly beside it.</summary>
-    private string? EntityFrameworkReference(List<ContextSite> members, string hostDirectory)
+    private XElement? EntityFrameworkReference(List<ContextSite> members, string hostDirectory)
     {
         foreach (var member in members)
         {
@@ -773,7 +773,7 @@ internal sealed partial class Joiner
                 var include = ((string?)item.Attribute("Include") ?? string.Empty).Replace('\\', '/');
                 if (item.Name.LocalName == "PackageReference" && include == "FusionModules.EntityFrameworkCore")
                 {
-                    return item.ToString(SaveOptions.DisableFormatting);
+                    return item;
                 }
             }
 
@@ -785,13 +785,13 @@ internal sealed partial class Joiner
                 {
                     case "PackageReference" when include == "FusionModules":
                         copy.SetAttributeValue("Include", "FusionModules.EntityFrameworkCore");
-                        return copy.ToString(SaveOptions.DisableFormatting);
+                        return copy;
                     case "ProjectReference" when Path.GetFileNameWithoutExtension(include) == "FusionModules":
                         var sibling = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, include, "..", "..", "FusionModules.EntityFrameworkCore", "FusionModules.EntityFrameworkCore.csproj"));
                         if (File.Exists(sibling))
                         {
                             copy.SetAttributeValue("Include", Path.GetRelativePath(hostDirectory, sibling).Replace('\\', '/'));
-                            return copy.ToString(SaveOptions.DisableFormatting);
+                            return copy;
                         }
 
                         break;
@@ -802,7 +802,7 @@ internal sealed partial class Joiner
                             var assembly = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, hint.Replace('\\', '/'), "..", "FusionModules.EntityFrameworkCore.dll"));
                             if (File.Exists(assembly))
                             {
-                                return $"""<Reference Include="FusionModules.EntityFrameworkCore" HintPath="{Path.GetRelativePath(hostDirectory, assembly).Replace('\\', '/')}" />""";
+                                return new XElement("Reference", new XAttribute("Include", "FusionModules.EntityFrameworkCore"), new XAttribute("HintPath", Path.GetRelativePath(hostDirectory, assembly).Replace('\\', '/')));
                             }
                         }
 

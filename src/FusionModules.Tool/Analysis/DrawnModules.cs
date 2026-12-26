@@ -12,10 +12,13 @@ internal static class DrawnModules
     /// <summary>What a project's name ends in when the project is a layer or a part of a module and not one of its own.</summary>
     private static readonly string[] Layers =
     [
-        "Api", "API", "WebApi", "Web", "Endpoints", "Presentation", "Controllers", "Application", "UseCases", "Features", "Core", "Domain", "Model", "Models",
+        "Api", "API", "WebApi", "WebAPI", "Web", "Endpoints", "Presentation", "Controllers", "Application", "UseCases", "Features", "Core", "Domain", "Model", "Models",
         "Infrastructure", "Infra", "DataAccess", "Data", "Persistence", "Persistance", "Repository", "Repositories", "EntityFrameworkCore", "Migrations",
         "Contracts", "Contract", "Abstractions", "Interfaces", "Shared", "Module", "IntegrationEvents", "IntegrationsEvents", "Events", "Messages",
     ];
+
+    /// <summary>The longest first: OrdersWebApi ends in WebApi, though in Api too.</summary>
+    private static readonly string[] Suffixes = [.. Layers.OrderByDescending(l => l.Length)];
 
     /// <summary>The layers a module has for the others to reference: a reference to one is no use of the module itself.</summary>
     private static readonly string[] Public = ["Contracts", "Contract", "IntegrationEvents", "IntegrationsEvents", "Events", "Messages"];
@@ -66,10 +69,13 @@ internal static class DrawnModules
         {
             var behind = reached[composer].Where(p => p != composer && !graph.Mains.ContainsKey(p) && !clients.Contains(p)).ToList();
             var groups = behind.GroupBy(StemOf, StringComparer.Ordinal).Where(g => g.Key.Length > 0 && g.Any(p => kinds.ContainsKey(p) || graph.Projects[p].IsModule)).Select(g => (Stem: g.Key, Projects: g.ToList())).ToList();
+            // What the composer reaches without one project, asked for a project once and not for each pair of groups.
+            var around = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            HashSet<string> Around(string p) => around.TryGetValue(p, out var known) ? known : around[p] = Reached(composer, p);
             var found = groups.Select(g => (g.Stem, g.Projects, Root: RootOf(g.Projects, reached, graph)))
                 // One reached only through another group is part of that group's module: a feature of it, however it is called. Through a
                 // project of no group it is a module still: the migrations' project of starter-kit is all that references Notifications.
-                .Where(g => !groups.Where(o => o.Stem != g.Stem).SelectMany(o => o.Projects).Any(p => reached[p].Contains(g.Root) && !Reached(composer, p).Contains(g.Root))).ToList();
+                .Where(g => !groups.Where(o => o.Stem != g.Stem).SelectMany(o => o.Projects).Any(p => reached[p].Contains(g.Root) && !Around(p).Contains(g.Root))).ToList();
             // What every other group references is what they share, though it has a worker or an error page of its own; and what another
             // references past its contracts is a module only when requests come to it.
             var modules = found.Where(g => found.Where(o => o.Stem != g.Stem).ToList() is var others
@@ -111,7 +117,7 @@ internal static class DrawnModules
             parts.RemoveAt(parts.Count - 1);
         }
 
-        if (parts.Count > 0 && Layers.FirstOrDefault(l => parts[^1].Length > l.Length && parts[^1].EndsWith(l, StringComparison.Ordinal) && char.IsLower(parts[^1][^(l.Length + 1)])) is { } layer)
+        if (parts.Count > 0 && Suffixes.FirstOrDefault(l => parts[^1].Length > l.Length && parts[^1].EndsWith(l, StringComparison.Ordinal) && char.IsLower(parts[^1][^(l.Length + 1)])) is { } layer)
         {
             parts[^1] = parts[^1][..^layer.Length];
         }

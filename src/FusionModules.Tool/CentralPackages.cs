@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace FusionModules.Tool;
 
 /// <summary>
@@ -7,7 +5,7 @@ namespace FusionModules.Tool;
 /// versions when ManagePackageVersionsCentrally is true there in a Directory.Build.props on the way, or in the project itself. One reader for modularize, its
 /// phase 1 and join: modularize looked only at the solution's folder and took any Directory.Packages.props for management on.
 /// </summary>
-internal sealed partial record CentralPackages
+internal sealed record CentralPackages
 {
     /// <summary>The Directory.Packages.props that governs the folder, or null.</summary>
     public string? File { get; init; }
@@ -26,7 +24,7 @@ internal sealed partial record CentralPackages
 
     /// <summary>What governs a project that exists: its own ManagePackageVersionsCentrally counts too (pitstop has it in every project, and none above).</summary>
     public static CentralPackages ForProject(string project) =>
-        For(Path.GetDirectoryName(Path.GetFullPath(project))!, root: null, flagged: ManagesCentrally().IsMatch(Files.ReadAllText(project)));
+        For(Path.GetDirectoryName(Path.GetFullPath(project))!, root: null, flagged: Manages(ProjectXml.Parse(Files.ReadAllText(project))));
 
     private static CentralPackages For(string directory, string? root, bool flagged)
     {
@@ -38,29 +36,31 @@ internal sealed partial record CentralPackages
             }
 
             var build = Path.Combine(current, "Directory.Build.props");
-            flagged |= Files.Exists(build) && ManagesCentrally().IsMatch(Files.ReadAllText(build));
+            flagged |= !flagged && Files.Exists(build) && Manages(ProjectXml.Parse(Files.ReadAllText(build)));
             var props = Path.Combine(current, "Directory.Packages.props");
             if (!Files.Exists(props))
             {
                 continue;
             }
 
-            var text = Files.ReadAllText(props);
+            var document = ProjectXml.Parse(Files.ReadAllText(props));
             var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (Match match in PackageVersion().Matches(text))
+            foreach (var item in document is null ? [] : ProjectXml.Items(document, "PackageVersion"))
             {
-                versions.TryAdd(match.Groups["id"].Value, match.Groups["version"].Value);
+                if (ProjectXml.Metadata(item, "Version").Select(ProjectXml.ValueOf).FirstOrDefault(version => version.Length > 0) is { } version)
+                {
+                    foreach (var id in ProjectXml.Names(item, "Include"))
+                    {
+                        versions.TryAdd(id, version);
+                    }
+                }
             }
 
-            return new CentralPackages { File = props, On = flagged || ManagesCentrally().IsMatch(text), Versions = versions };
+            return new CentralPackages { File = props, On = flagged || Manages(document), Versions = versions };
         }
 
         return new CentralPackages();
     }
 
-    [GeneratedRegex("""<PackageVersion\s+Include\s*=\s*"(?<id>[^"]+)"\s+Version\s*=\s*"(?<version>[^"]+)"[^>]*>""", RegexOptions.IgnoreCase)]
-    private static partial Regex PackageVersion();
-
-    [GeneratedRegex(@"<ManagePackageVersionsCentrally>\s*true\s*</ManagePackageVersionsCentrally>", RegexOptions.IgnoreCase)]
-    private static partial Regex ManagesCentrally();
+    private static bool Manages(System.Xml.Linq.XDocument? document) => document is not null && ProjectXml.IsTrue(document, "ManagePackageVersionsCentrally");
 }

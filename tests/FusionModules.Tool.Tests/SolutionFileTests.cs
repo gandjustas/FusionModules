@@ -3,6 +3,20 @@ namespace FusionModules.Tool.Tests;
 /// <summary>The host join makes, added to the solution's text: a .slnx line, or a .sln block built in each configuration.</summary>
 public class SolutionFileTests
 {
+    /// <summary>A folder may be called R&amp;D: written as it is, the solution was no XML any more.</summary>
+    [Test]
+    public async Task APathWithAnAmpersand_IsWrittenAsXml_AndFoundThere_AndOneThatEndsAlikeIsNotIt()
+    {
+        var root = Path.GetFullPath("R&D");
+        var solution = Path.Combine(root, "Fx.slnx");
+        var host = Path.Combine(root, "R&D Host", "Host.csproj");
+        var text = SolutionFile.WithProject("<Solution>\n  <Project Path=\"src/R&amp;D Host/Host.csproj\">\n    <Build\n      Solution='Debug|*' Project='false' />\n  </Project>\n</Solution>\n", solution, host);
+
+        await Assert.That(System.Xml.Linq.XDocument.Parse(text).Root!.Elements().Select(project => (string)project.Attribute("Path")!)).IsEquivalentTo(["src/R&D Host/Host.csproj", "R&D Host/Host.csproj"]);
+        await Assert.That(SolutionFile.WithProject(text, solution, host)).IsEqualTo(text);
+        await Assert.That(SolutionFile.NotBuilt(text, solution)).IsEquivalentTo([(Path.Combine(root, "src", "R&D Host", "Host.csproj"), 3, "Debug|*")]);
+    }
+
     private const string Sln = """
         Microsoft Visual Studio Solution File, Format Version 12.00
         Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Alpha", "Services\Alpha\Alpha.csproj", "{11111111-1111-1111-1111-111111111111}"

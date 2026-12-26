@@ -33,22 +33,11 @@ internal static partial class SolutionFile
         var lines = text.Split('\n');
         if (solutionPath.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
         {
-            string? project = null;
-            for (var index = 0; index < lines.Length; index++)
+            foreach (var build in ProjectXml.Parse(text)?.Descendants("Build").Where(build => (string?)build.Attribute("Project") == "false") ?? [])
             {
-                if (SlnxProject().Match(lines[index]) is { Success: true } opened)
+                if ((string?)build.Parent?.Attribute("Path") is { } project)
                 {
-                    project = opened.Groups["self"].Success ? null : opened.Groups["path"].Value;
-                    continue;
-                }
-
-                if (lines[index].Contains("</Project>", StringComparison.Ordinal))
-                {
-                    project = null;
-                }
-                else if (project is not null && SlnxNotBuilt().Match(lines[index]) is { Success: true } build)
-                {
-                    found.Add((Path.GetFullPath(Path.Combine(directory, project.Replace('\\', '/'))), index + 1, build.Groups["solution"].Success ? build.Groups["solution"].Value : "every configuration"));
+                    found.Add((Path.GetFullPath(Path.Combine(directory, project.Replace('\\', '/'))), ((System.Xml.IXmlLineInfo)build).LineNumber, (string?)build.Attribute("Solution") ?? "every configuration"));
                 }
             }
 
@@ -77,12 +66,6 @@ internal static partial class SolutionFile
 
         return found;
     }
-
-    [GeneratedRegex(@"<Project\s+Path=""(?<path>[^""]+)""[^>]*?(?<self>/)?>")]
-    private static partial Regex SlnxProject();
-
-    [GeneratedRegex(@"<Build\b(?=[^>]*\bProject=""false"")(?:[^>]*\bSolution=""(?<solution>[^""]+)"")?[^>]*/?>")]
-    private static partial Regex SlnxNotBuilt();
 
     [GeneratedRegex(@"^Project\(""\{[^}]+\}""\)\s*=\s*""[^""]*"",\s*""(?<path>[^""]+)"",\s*""(?<id>\{[^}]+\})""")]
     private static partial Regex SlnProject();
@@ -153,17 +136,22 @@ internal static partial class SolutionFile
     {
         var relative = Path.GetRelativePath(Path.GetDirectoryName(solutionPath)!, projectPath);
         var newLine = Markers.NewLineOf(text);
-        if (text.Replace('\\', '/').Contains(relative.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
-        {
-            return text;
-        }
-
         if (solutionPath.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
         {
+            if (ProjectXml.Parse(text)?.Descendants("Project").Any(project => string.Equals(((string?)project.Attribute("Path"))?.Replace('\\', '/'), relative.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                return text;
+            }
+
             var end = text.LastIndexOf("</Solution>", StringComparison.Ordinal);
             return end < 0
                 ? throw new InventoryInputException($"{Path.GetFileName(solutionPath)} has no </Solution>: the host cannot be added to it.")
-                : string.Concat(text.AsSpan(0, end), $"  <Project Path=\"{relative.Replace('\\', '/')}\" />{newLine}", text.AsSpan(end));
+                : string.Concat(text.AsSpan(0, end), $"  {new System.Xml.Linq.XElement("Project", new System.Xml.Linq.XAttribute("Path", relative.Replace('\\', '/')))}{newLine}", text.AsSpan(end));
+        }
+
+        if (text.Replace('\\', '/').Contains($"\"{relative.Replace('\\', '/')}\"", StringComparison.OrdinalIgnoreCase))
+        {
+            return text;
         }
 
         // A .sln: the project's block before Global, and a build of it in each configuration the solution has.

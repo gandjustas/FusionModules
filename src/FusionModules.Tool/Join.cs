@@ -854,21 +854,20 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     /// A host made, in the overlay: Sdk.Web, the modules' highest framework, FusionModules as they
     /// reference it, each module referenced under an alias, its program and launch settings.
     /// </summary>
-    private void MakeHost(string project, List<(HostInfo Host, ProjectInfo Project)> modules, int programs)
+    internal void MakeHost(string project, List<(HostInfo Host, ProjectInfo Project)> modules, int programs)
     {
         var directory = Path.GetDirectoryName(project)!;
         var framework = modules.SelectMany(module => module.Project.TargetFrameworks)
             .Where(tfm => Frameworks.VersionOf(tfm).Major >= 8)
             .OrderByDescending(Frameworks.VersionOf).FirstOrDefault() ?? "net8.0";
-        var (reference, generator) = FusionModulesReference(directory, modules);
+        var (fusion, generator) = FusionModulesReference(directory, modules);
         // Web programs referenced by a web program each bring the SDK's own static assets — its hot
         // reload module among them — and the host's build refuses them twice. Until the services are
         // libraries, the host takes no static web assets.
         var assets = programs > 0
             ? "\n    <!-- The modules are web programs still: the SDK's static assets of each would be the host's twice. -->\n    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>"
             : string.Empty;
-        var references = string.Join("\n", modules.Select(module =>
-            $"""    <ProjectReference Include="{Path.GetRelativePath(directory, Path.Combine(root, module.Project.Path)).Replace('\\', '/')}" Aliases="{Alias}" />"""));
+        static string Lines(IEnumerable<XElement> items) => string.Join("\n", items.Select(item => "    " + item.ToString(SaveOptions.DisableFormatting)));
         Files.Write(project, $"""
             <Project Sdk="Microsoft.NET.Sdk.Web">
 
@@ -879,12 +878,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
               </PropertyGroup>
 
               <ItemGroup>
-            {reference}
+            {Lines(fusion)}
               </ItemGroup>
 
               <!-- The modules this host runs, named by HOSTINGSTARTUPASSEMBLIES. Aliased: the host names none of their types. -->
               <ItemGroup>
-            {references}
+            {Lines(modules.Select(module => ModuleReference(directory, module.Project)))}
               </ItemGroup>
 
             </Project>
@@ -918,7 +917,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     /// reference to a project or an assembly with its path made the host's; and whether its analyzers
     /// — the generator of ValidateModules — come with it.
     /// </summary>
-    private (string Reference, bool Generator) FusionModulesReference(string hostDirectory, List<(HostInfo Host, ProjectInfo Project)> modules)
+    private (List<XElement> References, bool Generator) FusionModulesReference(string hostDirectory, List<(HostInfo Host, ProjectInfo Project)> modules)
     {
         foreach (var (_, project) in modules)
         {
@@ -927,15 +926,15 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             var items = document.Descendants().Where(element => element.Name.LocalName is "PackageReference" or "ProjectReference" or "Reference").ToList();
             if (items.FirstOrDefault(item => item.Name.LocalName == "PackageReference" && (string?)item.Attribute("Include") == "FusionModules") is { } package)
             {
-                return ("    " + package.ToString(SaveOptions.DisableFormatting), true);
+                return ([ProjectFile.InNamespace(package, XNamespace.None)], true);
             }
 
-            var own = new List<string>();
+            var own = new List<XElement>();
             var analyzers = false;
             foreach (var item in items.Where(item => item.Name.LocalName is "ProjectReference" or "Reference"))
             {
                 var include = (string?)item.Attribute("Include") ?? "";
-                var isLibrary = item.Name.LocalName == "Reference" ? include == "FusionModules" : Path.GetFileNameWithoutExtension(include) == "FusionModules";
+                var isLibrary = IsLibrary(item);
                 var isAnalyzers = item.Name.LocalName == "ProjectReference" && Path.GetFileNameWithoutExtension(include) is "FusionModules.Analyzers";
                 if (!isLibrary && !isAnalyzers)
                 {
@@ -943,7 +942,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 }
 
                 // A project's path is its Include; an assembly's, its HintPath, an attribute or an element.
-                var copy = new XElement(item);
+                var copy = ProjectFile.InNamespace(item, XNamespace.None);
                 if (copy.Name.LocalName == "ProjectReference")
                 {
                     copy.SetAttributeValue("Include", Rebase(path, hostDirectory, include));
@@ -952,23 +951,31 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 {
                     hintAttribute.Value = Rebase(path, hostDirectory, hintAttribute.Value);
                 }
-                else if (copy.Element(copy.Name.Namespace + "HintPath") is { } hintElement)
+                else if (copy.Element("HintPath") is { } hintElement)
                 {
                     hintElement.Value = Rebase(path, hostDirectory, hintElement.Value);
                 }
 
                 analyzers |= isAnalyzers;
-                own.Add("    " + copy.ToString(SaveOptions.DisableFormatting));
+                own.Add(copy);
             }
 
             if (own.Count > 0)
             {
-                return (string.Join("\n", own), analyzers);
+                return (own, analyzers);
             }
         }
 
         throw new InventoryInputException("No module project references FusionModules as a package, a project or an assembly: the host could not reference it as they do.");
     }
+
+    /// <summary>Whether an item is FusionModules itself: the package, its project, its assembly.</summary>
+    private static bool IsLibrary(XElement item) =>
+        (string?)item.Attribute("Include") is { } include && (item.Name.LocalName == "ProjectReference" ? Path.GetFileNameWithoutExtension(include.Replace('\\', '/')) : include) == "FusionModules";
+
+    /// <summary>A module's project as the host references it: under an alias, for the host names none of its types.</summary>
+    private XElement ModuleReference(string hostDirectory, ProjectInfo module, string? aliases = Alias) =>
+        new("ProjectReference", new XAttribute("Include", Path.GetRelativePath(hostDirectory, Path.Combine(root, module.Path)).Replace('\\', '/')), aliases is null ? null : new XAttribute("Aliases", aliases));
 
     /// <summary>A path written in one project file, as another project file in <paramref name="toDirectory"/> writes it.</summary>
     private static string Rebase(string fromProject, string toDirectory, string path) =>
@@ -976,12 +983,18 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             ? path
             : Path.GetRelativePath(toDirectory, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(fromProject)!, path))).Replace('\\', '/');
 
-    /// <summary>A host given: each module it does not reference yet, referenced under the alias.</summary>
-    private void ReferenceModules(string project, List<(HostInfo Host, ProjectInfo Project)> modules)
+    /// <summary>
+    /// A host given: each module it does not reference yet, referenced under the alias. One it references on a condition it does not
+    /// reference in every build, and a build without it has no module: it gets one of its own beside it, by the names that one has. Of the
+    /// two the compiler takes the last one's, and the host's code names the module's types where it was written to.
+    /// </summary>
+    internal void ReferenceModules(string project, List<(HostInfo Host, ProjectInfo Project)> modules)
     {
         var directory = Path.GetDirectoryName(project)!;
-        var referenced = ProjectReferences.Own(project).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var referenced = ProjectReferences.Always(project).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = modules.Where(module => !referenced.Contains(Path.GetFullPath(Path.Combine(root, module.Project.Path)))).ToList();
+        var onCondition = ProjectReferences.Own(project).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string? Aliases(ProjectInfo module) => Path.Combine(root, module.Path) is var path && onCondition.Contains(Path.GetFullPath(path)) ? ProjectReferences.AliasesOf(project, path) : Alias;
 
         // A host of its own without FusionModules (ms-sample's ModulesHost): its program calls UseModuleRouting.
         var fusion = ProjectReferences.HasFusionModules(project);
@@ -990,11 +1003,10 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return;
         }
 
-        var items = missing.Select(module =>
-            $"""<ProjectReference Include="{Path.GetRelativePath(directory, Path.Combine(root, module.Project.Path)).Replace('\\', '/')}" Aliases="{Alias}" />""").ToList();
+        var items = missing.Select(module => ModuleReference(directory, module.Project, Aliases(module.Project))).ToList();
         if (!fusion)
         {
-            items.Insert(0, FusionModulesReference(directory, modules).Reference);
+            items.InsertRange(0, FusionModulesReference(directory, modules).References);
             report.Steps.Add($"{Relative(project)} references FusionModules now, as its modules do");
         }
 

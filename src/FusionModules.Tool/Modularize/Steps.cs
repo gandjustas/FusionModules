@@ -1323,13 +1323,11 @@ internal static class Steps
                 continue;
             }
 
-            var text = File.ReadAllText(node.Path);
-            foreach (var property in new[] { "ImplicitUsings", "Nullable" })
+            if (ProjectXml.Parse(File.ReadAllText(node.Path)) is { } document)
             {
-                var match = System.Text.RegularExpressions.Regex.Match(text, $"<{property}>\\s*([^<\\s]+)\\s*</{property}>", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
-                if (match.Success)
+                foreach (var property in ProjectXml.Properties(document, "ImplicitUsings").Concat(ProjectXml.Properties(document, "Nullable")).Where(property => property.Value.Trim().Length > 0))
                 {
-                    found.TryAdd(property, match.Groups[1].Value);
+                    found.TryAdd(property.Name.LocalName, property.Value.Trim());
                 }
             }
         }

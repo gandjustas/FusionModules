@@ -5,6 +5,21 @@ namespace FusionModules.Tool.Tests;
 /// <summary>Central package management as MSBuild finds it: modularize, its phase 1 and join read it one way.</summary>
 public class CentralPackagesTests
 {
+    /// <summary>The review of 0.25, in the other reader: an item is one however its attributes are written, and one in a comment is none.</summary>
+    [Test]
+    [Arguments("<PackageVersion Include='AutoMapper' Version='12.0.1' />", "12.0.1")]
+    [Arguments("<PackageVersion Version=\"12.0.1\" Include=\"AutoMapper\" />", "12.0.1")]
+    [Arguments("<PackageVersion Include=\"AutoMapper\" Condition=\"'$(A)' != ''\"><Version>12.0.1</Version></PackageVersion>", "12.0.1")]
+    [Arguments("<!-- <PackageVersion Include=\"AutoMapper\" Version=\"12.0.1\" /> -->", null)]
+    public async Task AVersion_IsReadHoweverItIsWritten(string item, string? version)
+    {
+        using var fixture = new Fixture(("Directory.Packages.props", $"<Project>\n  <!-- <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally> -->\n  <ItemGroup>\n    {item}\n  </ItemGroup>\n</Project>\n"));
+
+        var central = CentralPackages.For(fixture.Root);
+        await Assert.That(central.Versions.GetValueOrDefault("AutoMapper")).IsEqualTo(version);
+        await Assert.That(central.On).IsFalse();
+    }
+
     private const string Managed = """
         <Project>
           <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>

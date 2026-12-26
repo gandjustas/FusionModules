@@ -24,6 +24,11 @@ public class FusionPackagesTests
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.5.0-join.c8\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Version=\"0.15.0\" Include=\"FusionModules.Testing\" />", "<PackageReference Version=\"0.17.0\" Include=\"FusionModules.Testing\" />")]
     [Arguments("<PackageReference Include=\"FusionModules.EntityFrameworkCore\">\n      <Version>0.15.0</Version>\n    </PackageReference>", "<PackageReference Include=\"FusionModules.EntityFrameworkCore\">\n      <Version>0.17.0</Version>\n    </PackageReference>")]
+    // The review of 0.25: single quotes, and a Version that is not the first element, were not read.
+    [Arguments("<PackageReference Include='FusionModules' Version='0.15.0' />", "<PackageReference Include='FusionModules' Version='0.17.0' />")]
+    [Arguments("<PackageReference Include=\"FusionModules\"\n      Condition=\"'$(A)' > '1'\" Version = \"0.15.0\" />", "<PackageReference Include=\"FusionModules\"\n      Condition=\"'$(A)' > '1'\" Version = \"0.17.0\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\">\n      <PrivateAssets>all</PrivateAssets>\n      <Version><!-- was 0.1 --> 0.15.0 </Version>\n    </PackageReference>", "<PackageReference Include=\"FusionModules\">\n      <PrivateAssets>all</PrivateAssets>\n      <Version><!-- was 0.1 -->0.17.0</Version>\n    </PackageReference>")]
+    [Arguments("<PackageReference Include=\"FusionModules; FusionModules.Testing\" Version=\"0.15.0\" />", "<PackageReference Include=\"FusionModules; FusionModules.Testing\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.*\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.17.0-preview.0.3\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />", null)]
