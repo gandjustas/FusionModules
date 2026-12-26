@@ -128,7 +128,8 @@ internal sealed partial class ProjectFile
     /// <summary>The project's text as edited, into the run's overlay when it differs; true when it changed.</summary>
     public bool Save()
     {
-        var text = document.Declaration is null ? Root.ToString(SaveOptions.DisableFormatting) : document.ToString(SaveOptions.DisableFormatting);
+        // The writer ends every line as the machine does, whatever the file has.
+        var text = (document.Declaration is null ? Root.ToString(SaveOptions.DisableFormatting) : document.ToString(SaveOptions.DisableFormatting)).ReplaceLineEndings(NewLine);
         if (original.EndsWith('\n') && !text.EndsWith('\n'))
         {
             text += NewLine;

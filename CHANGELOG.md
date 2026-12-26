@@ -50,7 +50,7 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
   itself and every project above it, with the packages the reference brings taken away too. The use of a
   reference by EF Core's migrations and by generated code counts.
 - convert, join: a reference added to a project file is one line of its diff. Every tag was written anew, with its own
-  spacing and quotes.
+  spacing and quotes, and every line with the line ending of the machine.
 - convert, MOD0016: a `using` inside the namespace, `using Core;`, is written in full in the new file. The converted project did
   not compile (CS0246).
 - convert leaves the `DbContext` of a test project as it is.

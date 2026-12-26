@@ -172,18 +172,20 @@ public class FusionPackagesTests
 
     /// <summary>A reference added to a project written `Include="A"/>` was a diff of 40 lines: every tag was written anew.</summary>
     [Test]
-    public async Task AReferenceAdded_IsOneLineOfTheProject_HoweverTheRestIsWritten()
+    [Arguments("\n")]
+    [Arguments("\r\n")]
+    public async Task AReferenceAdded_IsOneLineOfTheProject_HoweverTheRestIsWritten(string newLine)
     {
-        const string Project = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup Condition='&apos;$(A)&apos; != &quot;b&quot;'>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <InternalsVisibleTo Include=\"Host.Tests\"/>\n  </ItemGroup>\n" +
+        const string Written = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup Condition='&apos;$(A)&apos; != &quot;b&quot;'>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <InternalsVisibleTo Include=\"Host.Tests\"/>\n  </ItemGroup>\n" +
             "  <ItemGroup>\n    <!-- <PackageReference Include=\"Old\"/> -->\n    <PackageReference Include=\"Serilog\"\n                      Version=\"4.0.0\"/>\n  </ItemGroup>\n</Project>\n";
-        using var fixture = new Fixture(("Orders.csproj", Project));
+        using var fixture = new Fixture(("Orders.csproj", Written.ReplaceLineEndings(newLine)));
 
         var edit = ProjectFile.Load(fixture["Orders.csproj"]);
         edit.AddItem("PackageReference", "FusionModules", ("Version", "1.0.0"));
         edit.Save();
 
         await Assert.That(await File.ReadAllTextAsync(fixture["Orders.csproj"])).IsEqualTo(
-            Project.Replace("Version=\"4.0.0\"/>\n", "Version=\"4.0.0\"/>\n    <PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />\n", StringComparison.Ordinal));
+            Written.Replace("Version=\"4.0.0\"/>\n", "Version=\"4.0.0\"/>\n    <PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />\n", StringComparison.Ordinal).ReplaceLineEndings(newLine));
     }
 
     [Test]
