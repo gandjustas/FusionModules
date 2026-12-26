@@ -152,6 +152,6 @@ internal static class SourceCopy
     public static string? Relative(string root, string path)
     {
         var relative = Path.GetRelativePath(root, Path.GetFullPath(path));
-        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? null : relative;
+        return ProcessFacts.IsOutside(relative) ? null : relative;
     }
 }

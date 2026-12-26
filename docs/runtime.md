@@ -300,8 +300,8 @@ them apart by HTTP method, host, content type or Order.
 What counts as the same route is what the matcher uses: the template with parameter names ignored
 (`/orders/{id}` and `/orders/{orderId}` are one route) but constraints, optional parameters and
 catch-alls kept; a conventional route's required values (`{controller}/{action}` for `Home` and for
-`Orders` are two routes); overlapping HTTP methods (an endpoint without methods overlaps every
-method); and the same host, accepted content types and `Order`. Whose an endpoint is comes from what
+`Orders` are two routes); overlapping HTTP methods (an endpoint for any method beside one that names
+`GET` is no collision: the matcher takes the second for a `GET`); and the same host, accepted content types and `Order`. Whose an endpoint is comes from what
 serves it, written as the startup report writes it — `host` for the host's own: the
 controller's assembly for an action — wherever the action is declared, so actions inherited from a base
 controller in a shared library count for the module whose controller inherits them — the assembly a

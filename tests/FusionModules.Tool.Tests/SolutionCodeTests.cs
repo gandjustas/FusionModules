@@ -31,6 +31,25 @@ public class SolutionCodeTests
     }
 
     [Test]
+    public async Task ACommentAfterThis_DoesNotHideAnExtensionMethod()
+    {
+        using var fixture = new Fixture(("Extensions.cs", "public static class E { public static void Configure(this /* host */ WebApplication app) { } }"), ("Plain.cs", "class A { void B() => this.C(this); }"));
+
+        await Assert.That(new SolutionCode(fixture.Root).Extensions.SelectMany(named => named).Select(method => method.Name)).IsEquivalentTo(["Configure"]);
+    }
+
+    /// <summary>MSBuild reads a relative path of an imported file from the project's folder, and $(MSBuildThisFileDirectory) is the file's.</summary>
+    [Test]
+    public async Task AReferenceOfABuildFileAbove_IsRelativeToTheProject()
+    {
+        using var fixture = new Fixture(
+            ("Directory.Build.targets", """<Project><ItemGroup><ProjectReference Include="Shared/Shared.csproj" /><ProjectReference Include="$(MSBuildThisFileDirectory)Common/*.csproj" /></ItemGroup></Project>"""),
+            ("Api/Api.csproj", "<Project />"), ("Api/Shared/Shared.csproj", "<Project />"), ("Shared/Shared.csproj", "<Project />"), ("Common/Common.csproj", "<Project />"));
+
+        await Assert.That(ProjectReferences.Direct(fixture["Api/Api.csproj"])).IsEquivalentTo([fixture["Api/Shared/Shared.csproj"], fixture["Common/Common.csproj"]]);
+    }
+
+    [Test]
     public async Task ProjectReferencesOfAPattern_AreTheProjectsItMatches()
     {
         using var fixture = new Fixture(

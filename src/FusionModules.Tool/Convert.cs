@@ -336,7 +336,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             {
                 var input = InputResolver.Resolve(options.Inventory.Path);
                 IReadOnlyList<string> projects = input.Solution is { } solution ? await SolutionReader.ProjectsAsync(solution, cancellationToken) : [input.Project!];
-                packages = await FusionPackages.BringAsync(input.Root, projects, null, Program.Version, FusionPackages.RestoreAsync, log, cancellationToken);
+                packages = await FusionPackages.BringAsync(input.Root, projects, null, Program.Version, options.Inventory.Configuration, FusionPackages.RestoreAsync, log, cancellationToken);
             }
 
             var (before, report) = await InventoryBeforeAsync(cancellationToken);

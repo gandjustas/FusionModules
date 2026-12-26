@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using NuGet.Versioning;
 
@@ -7,14 +8,14 @@ namespace FusionModules.Tool;
 /// FusionModules' packages of a solution at this tool's version, before convert and join read it: what they write needs
 /// that version — a solution of FusionModules 0.5 got a <c>ConfigureRouting</c> no package of it has, CS0115 of join's own
 /// code (0.16's trial solutions). MSBuild loads the projects from disk, so the edit is on disk while the run works;
-/// <see cref="Undo"/> puts every file back, byte for byte, when the run writes nothing.
+/// <see cref="Undo"/> puts every file back, byte for byte, when the run writes nothing — but for one the user changed meanwhile.
 /// </summary>
 internal sealed partial class FusionPackages
 {
     /// <summary>The packages a solution references; released together, at one version.</summary>
     private static readonly string[] Ids = ["FusionModules", "FusionModules.EntityFrameworkCore", "FusionModules.Testing"];
 
-    private readonly Dictionary<string, byte[]> originals = new(StringComparer.OrdinalIgnoreCase);
+    private readonly FileChanges changes = new();
 
     /// <summary>The edits of a run that has not ended: what the process puts back when it is stopped before the run can.</summary>
     private static FusionPackages? pending;
@@ -32,7 +33,7 @@ internal sealed partial class FusionPackages
     private FusionPackages(string root, string version) => (this.root, this.version) = (root, version);
 
     /// <summary>The files changed, full paths.</summary>
-    public IReadOnlyCollection<string> Changed => originals.Keys;
+    public IReadOnlyCollection<string> Changed => changes.Paths;
 
     /// <summary>What was changed and what was left, each a line.</summary>
     public List<string> Notes { get; } = [];
@@ -43,7 +44,7 @@ internal sealed partial class FusionPackages
     /// A higher one stays, a line. With no service that references FusionModules, each web program and worker gets the
     /// reference; where one does, the rest are left out on purpose. <paramref name="leave"/>: the host, which join gives its own.
     /// </summary>
-    public static async Task<FusionPackages> BringAsync(string root, IReadOnlyList<string> projects, string? leave, string version, Func<string, bool, CancellationToken, Task<string>> restore, Action<string> log, CancellationToken cancellationToken)
+    public static async Task<FusionPackages> BringAsync(string root, IReadOnlyList<string> projects, string? leave, string version, string configuration, Func<string, bool, CancellationToken, Task<string>> restore, Action<string> log, CancellationToken cancellationToken)
     {
         var packages = new FusionPackages(Path.GetFullPath(root), version);
         pending = packages;
@@ -60,9 +61,9 @@ internal sealed partial class FusionPackages
         {
             var there = projects.Where(File.Exists).ToList();
             packages.Raise(there);
-            packages.Add(there, leave);
+            await packages.AddAsync(there, leave, configuration, cancellationToken);
             // One project says whether the version can be had: restored alone, in seconds, before the solution is built.
-            if (packages.originals.Count > 0 && there.FirstOrDefault(Names) is { } first)
+            if (packages.Changed.Count > 0 && there.FirstOrDefault(Names) is { } first)
             {
                 var output = await restore(first, false, cancellationToken);
                 if (NotFound().IsMatch(output))
@@ -115,24 +116,21 @@ internal sealed partial class FusionPackages
     /// <summary>Whether a restore failed for one of the packages, which its sources have not, or not yet as NuGet's cache knows them.</summary>
     public static bool Missing(string output) => NotFound().IsMatch(output);
 
-    /// <summary>Every file as it was before the run; one that cannot be written does not keep the others from it, and is said.</summary>
+    /// <summary>
+    /// Every file as it was before the run. One that cannot be written does not keep the others from it, and is said; one the user changed while
+    /// the run worked stays as they have it: join --dry-run took ten minutes, and what was written in Directory.Packages.props meanwhile was gone.
+    /// </summary>
     public void Undo()
     {
-        lock (originals)
+        changes.PutBack(out var edited, out var failed);
+        foreach (var (file, why) in failed)
         {
-            foreach (var (file, bytes) in originals)
-            {
-                try
-                {
-                    File.WriteAllBytes(file, bytes);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    Console.Error.WriteLine($"{Shown(root, file)}: the version of FusionModules raised in it for this run could not be put back ({exception.Message}): git checkout -- {Shown(root, file)}");
-                }
-            }
+            Console.Error.WriteLine($"{Shown(root, file)}: what this run changed in it, FusionModules {version}, could not be put back ({why}): git checkout -- {Shown(root, file)}");
+        }
 
-            originals.Clear();
+        foreach (var file in edited)
+        {
+            Console.Error.WriteLine($"{Shown(root, file)}: changed while the tool worked, and left as it is now. FusionModules {version}, which this run had written in it, is still there: git diff -- {Shown(root, file)}");
         }
 
         Kept();
@@ -229,39 +227,45 @@ internal sealed partial class FusionPackages
             text = string.Concat(text.AsSpan(0, start), version, text.AsSpan(start + length));
         }
 
-        Keep(file);
-        Markers.Write(file, text);
+        changes.Make(file, () => Markers.Write(file, text));
     }
 
-    private void Keep(string file)
+    private async Task AddAsync(List<string> projects, string? leave, string configuration, CancellationToken cancellationToken)
     {
-        if (!originals.ContainsKey(file))
+        projects = [.. projects.Where(project => leave is null || !string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase))];
+        var unmet = new List<string>();
+        foreach (var project in projects.Where(ProjectReferences.HasFusionModules))
         {
-            originals[file] = File.ReadAllBytes(file);
-        }
-    }
+            // A reference under a condition is one where MSBuild, in this configuration, says so.
+            if (!ProjectReferences.HasFusionModulesOnCondition(project) || await EvaluateAsync(project, configuration, cancellationToken) is not { } evaluated || evaluated.HasFusionModules)
+            {
+                return;
+            }
 
-    private void Add(List<string> projects, string? leave)
-    {
-        if (projects.Any(project => ProjectReferences.HasFusionModules(project) && !(leave is not null && string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase))))
-        {
-            return;
+            unmet.Add(project);
+            Notes.Add($"{Shown(root, project)}: references FusionModules on a condition that does not hold in {configuration}: take the condition away for the service to be a module");
         }
 
+        var candidates = projects.Except(unmet, StringComparer.OrdinalIgnoreCase).Where(MayBeService).ToList();
+        var takes = await Task.WhenAll(candidates.Select(project => CanBeModuleAsync(project, configuration, cancellationToken)));
         var added = new List<string>();
-        foreach (var project in projects.Where(project => !(leave is not null && string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase)) && IsService(project)))
+        foreach (var project in candidates.Where((_, index) => takes[index]))
         {
             var central = CentralPackages.ForProject(project);
-            Keep(project);
-            var edit = ProjectFile.Load(project);
-            edit.AddItem("PackageReference", "FusionModules", central.On ? [] : [("Version", version)]);
-            edit.Save();
+            changes.Make(project, () =>
+            {
+                var edit = ProjectFile.Load(project);
+                edit.AddItem("PackageReference", "FusionModules", central.On ? [] : [("Version", version)]);
+                edit.Save();
+            });
             if (central is { On: true, File: { } props } && !central.Versions.ContainsKey("FusionModules"))
             {
-                Keep(props);
-                var versions = ProjectFile.Load(props);
-                versions.AddItem("PackageVersion", "FusionModules", ("Version", version));
-                versions.Save();
+                changes.Make(props, () =>
+                {
+                    var versions = ProjectFile.Load(props);
+                    versions.AddItem("PackageVersion", "FusionModules", ("Version", version));
+                    versions.Save();
+                });
             }
 
             added.Add(Shown(root, project));
@@ -273,27 +277,48 @@ internal sealed partial class FusionPackages
         }
     }
 
+    /// <summary>A project as MSBuild evaluates it.</summary>
+    private sealed record Evaluated(string Frameworks, bool HasFusionModules);
+
+    /// <summary>What MSBuild makes of a project's conditions, imports and properties; null where it cannot read it, which the build says next.</summary>
+    private static async Task<Evaluated?> EvaluateAsync(string project, string configuration, CancellationToken cancellationToken)
+    {
+        await Evaluations.WaitAsync(cancellationToken);
+        try
+        {
+            var result = await MsBuild.RunAsync(
+                ["msbuild", project, "-nologo", $"-p:Configuration={configuration}", "-getProperty:TargetFramework", "-getProperty:TargetFrameworks", "-getItem:PackageReference", "-getItem:ProjectReference", "-getItem:Reference"],
+                Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(3), cancellationToken);
+            if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(json);
+            string Property(string name) => document.RootElement.GetProperty("Properties").GetProperty(name).GetString() ?? string.Empty;
+            return new Evaluated(
+                Property("TargetFrameworks") is { Length: > 0 } several ? several : Property("TargetFramework"),
+                document.RootElement.GetProperty("Items").EnumerateObject()
+                    .SelectMany(items => items.Value.EnumerateArray().Select(item => (Type: items.Name, Include: item.GetProperty("Identity").GetString() ?? string.Empty)))
+                    .Any(item => ProjectReferences.IsFusionModules(item.Type, item.Include)));
+        }
+        finally
+        {
+            Evaluations.Release();
+        }
+    }
+
+    /// <summary>How many `dotnet msbuild` run at once.</summary>
+    private static readonly SemaphoreSlim Evaluations = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 8));
+
     /// <summary>Whether a project file is of the web's or a worker's SDK.</summary>
     internal static bool HasServiceSdk(string projectText) => ServiceSdk().IsMatch(projectText);
 
-    /// <summary>A web program or a worker FusionModules runs on; no library, test, AppHost, or host of modules.</summary>
-    private static bool IsService(string project)
+    /// <summary>A web program or a worker by its file; no library, test, AppHost, or host of modules.</summary>
+    private static bool MayBeService(string project)
     {
         var text = File.ReadAllText(project);
         if (!HasServiceSdk(text) || TestCode.IsProject(project) || Joiner.IsAppHost(text) || ProjectFile.Load(project).Property("OutputType")?.Trim().Equals("Library", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            return false;
-        }
-
-        var frameworks = Above(project).Prepend(project).Select(file => Framework().Match(File.ReadAllText(file))).FirstOrDefault(match => match.Success)?.Groups["value"].Value;
-        // $(DefaultTargetFramework), set in a Directory.Build.props: what it says there.
-        if (frameworks is not null && FrameworkProperty().Match(frameworks) is { Success: true } property)
-        {
-            var value = Above(project).Prepend(project).SelectMany(Imported).Select(file => Regex.Match(File.ReadAllText(file), $@"<{property.Groups["name"].Value}\b[^>]*>(?<value>[^<]*)<")).FirstOrDefault(match => match.Success)?.Groups["value"].Value;
-            frameworks = value ?? frameworks;
-        }
-
-        if (frameworks is not null && !frameworks.Contains("$(", StringComparison.Ordinal) && !Frameworks.CanBeModule(frameworks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
         {
             return false;
         }
@@ -302,10 +327,15 @@ internal sealed partial class FusionPackages
         return File.Exists(program) && !File.ReadAllText(program).Contains("UseModuleRouting", StringComparison.Ordinal);
     }
 
-    /// <summary>A file and those it imports by a path it spells out: MicroserviceDemo's Directory.Build.props has its framework in .\common.props.</summary>
-    private static IEnumerable<string> Imported(string file) =>
-        Import().Matches(File.ReadAllText(file)).Select(match => match.Groups["path"].Value.Replace("$(MSBuildThisFileDirectory)", string.Empty, StringComparison.OrdinalIgnoreCase).Replace('\\', '/'))
-            .Where(path => !path.Contains("$(", StringComparison.Ordinal)).Select(path => Path.Combine(Path.GetDirectoryName(file)!, path)).Where(File.Exists).Prepend(file);
+    /// <summary>Whether FusionModules runs on a project's framework: the one its file spells out, else — a property's, a Directory.Build.props' — what MSBuild says.</summary>
+    private static async Task<bool> CanBeModuleAsync(string project, string configuration, CancellationToken cancellationToken)
+    {
+        var written = Framework().Matches(await File.ReadAllTextAsync(project, cancellationToken));
+        var frameworks = written.Count == 1 && !written[0].Groups["value"].Value.Contains("$(", StringComparison.Ordinal)
+            ? written[0].Groups["value"].Value
+            : (await EvaluateAsync(project, configuration, cancellationToken))?.Frameworks;
+        return string.IsNullOrEmpty(frameworks) || Frameworks.CanBeModule(frameworks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    }
 
     /// <summary>Whether a project's own file names one of the packages.</summary>
     private static bool Names(string project) => Ids.Any(id => Names(project, id));
@@ -343,9 +373,6 @@ internal sealed partial class FusionPackages
     [GeneratedRegex(@"^\s*\$\((?<name>\w+)\)\s*$")]
     private static partial Regex Property();
 
-    [GeneratedRegex(@"<Import\b[^>]*?\bProject\s*=\s*""(?<path>[^""]+)""", RegexOptions.ExplicitCapture)]
-    private static partial Regex Import();
-
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex Comment();
 
@@ -355,8 +382,6 @@ internal sealed partial class FusionPackages
     [GeneratedRegex(@"<TargetFrameworks?>(?<value>[^<]+)<", RegexOptions.ExplicitCapture)]
     private static partial Regex Framework();
 
-    [GeneratedRegex(@"^\s*\$\((?<name>\w+)\)\s*$", RegexOptions.ExplicitCapture)]
-    private static partial Regex FrameworkProperty();
 
     [GeneratedRegex(@"NU110[123]:[^\r\n]*FusionModules[^\r\n]*")]
     private static partial Regex NotFound();

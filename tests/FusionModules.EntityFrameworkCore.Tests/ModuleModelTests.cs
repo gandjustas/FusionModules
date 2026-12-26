@@ -20,6 +20,21 @@ public class ModuleModelTests
 {
     private const string Module = "FusionModules.EntityFrameworkCore.Tests";
 
+    /// <summary>EF Core 9 and later create a configuration by a constructor that is not public too.</summary>
+    private static readonly bool AnyConstructor = typeof(DbContext).Assembly.GetName().Version!.Major >= 9;
+
+    private static readonly string Entities = AnyConstructor ? "Order, Receipt" : "Order";
+
+    /// <summary>The model's line names what EF Core put into the model, whichever version it is.</summary>
+    [Test]
+    public async Task AConfigurationWithAPrivateConstructor_IsInTheModel_WhereEfCoreAppliesIt()
+    {
+        using var context = Create(options => options.UseModules(Module));
+
+        await Assert.That(context.Model.FindEntityType(typeof(Receipt)) is not null).IsEqualTo(AnyConstructor);
+        await Assert.That(context.Model.FindEntityType(typeof(OrderNote))).IsNull();
+    }
+
     [Test]
     public async Task AContextOverAModule_HasItsEntities()
     {
@@ -82,7 +97,7 @@ public class ModuleModelTests
 
         var composition = entries.Select(entry => entry.Message).Where(line => line.StartsWith("Model of LoggedContext:", StringComparison.Ordinal)).ToList();
         await Assert.That(composition).HasSingleItem();
-        await Assert.That(composition[0]).Contains($"configurations from: {Module} (Order)");
+        await Assert.That(composition[0]).Contains($"configurations from: {Module} ({Entities})");
     }
 
     [Test]
@@ -94,7 +109,7 @@ public class ModuleModelTests
         // configuration EF Core skips, without a parameterless constructor, is not named. The parts
         // left out of the line are still fields, so a log store finds the same ones for every model.
         var entry = entries.Single(entry => entry.Message.StartsWith("Model of LabelledContext:", StringComparison.Ordinal));
-        await Assert.That(entry.Message).IsEqualTo($"Model of LabelledContext: configurations from: {Module} (Order)");
+        await Assert.That(entry.Message).IsEqualTo($"Model of LabelledContext: configurations from: {Module} ({Entities})");
         await Assert.That((string)entry.Fields["{OriginalFormat}"]!).IsEqualTo("Model of {Context}: configurations from: {Modules}");
         await Assert.That((string)entry.Fields["Context"]!).IsEqualTo(nameof(LabelledContext));
         await Assert.That((string)entry.Fields["Without"]!).IsEmpty();
@@ -213,6 +228,20 @@ public sealed class Order
 internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
 {
     public void Configure(EntityTypeBuilder<Order> builder) => builder.ToTable("Orders", "Sales");
+}
+
+public sealed class Receipt
+{
+    public int Id { get; set; }
+}
+
+internal sealed class ReceiptConfiguration : IEntityTypeConfiguration<Receipt>
+{
+    private ReceiptConfiguration()
+    {
+    }
+
+    public void Configure(EntityTypeBuilder<Receipt> builder) => builder.ToTable("Receipts");
 }
 
 public sealed class OrderNote

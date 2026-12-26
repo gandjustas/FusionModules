@@ -12,24 +12,33 @@ internal sealed partial class ProjectFile
     private readonly XDocument document;
     private readonly string original;
 
-    private ProjectFile(string path)
+    private ProjectFile(string path, string text)
     {
         this.path = path;
-        original = Files.ReadAllText(path);
+        original = text;
         document = XDocument.Parse(original, LoadOptions.PreserveWhitespace);
     }
 
-    public static ProjectFile Load(string path) => new(path);
+    public static ProjectFile Load(string path) => new(path, Files.ReadAllText(path));
+
+    /// <summary>A project's text as another step has it, not written yet; <see cref="Text"/> is that text edited.</summary>
+    public static ProjectFile Of(string path, string text) => new(path, text);
 
     private XElement Root => document.Root!;
 
     private string NewLine => Markers.NewLineOf(original);
 
+    /// <summary>A property at one value whatever the build: every place that sets it, and one without a condition where none is.</summary>
     public void SetProperty(string name, string value)
     {
-        if (Root.Descendants().FirstOrDefault(element => element.Name.LocalName == name && element.Parent?.Name.LocalName == "PropertyGroup") is { } existing)
+        var existing = Root.Descendants().Where(element => element.Name.LocalName == name && element.Parent?.Name.LocalName == "PropertyGroup").ToList();
+        foreach (var element in existing)
         {
-            existing.Value = value;
+            element.Value = value;
+        }
+
+        if (existing.Exists(element => element.AncestorsAndSelf().All(place => place.Attribute("Condition") is null)))
+        {
             return;
         }
 
@@ -92,6 +101,22 @@ internal sealed partial class ProjectFile
         return true;
     }
 
+    /// <summary>Items as XML, in a group of their own after everything else.</summary>
+    public void AddItems(IEnumerable<string> items)
+    {
+        var group = AddGroup("ItemGroup");
+        foreach (var item in XElement.Parse($"<Items>{string.Concat(items)}</Items>").Elements())
+        {
+            // The items are written without a namespace; an old project file has one.
+            foreach (var element in item.DescendantsAndSelf().Where(element => element.Name.Namespace == XNamespace.None))
+            {
+                element.Name = Root.Name.Namespace + element.Name.LocalName;
+            }
+
+            Append(group, item);
+        }
+    }
+
     /// <summary>Changes the items the SDK includes: an Update with metadata attributes, after every other item.</summary>
     public void AddUpdate(string type, string update, params (string Name, string Value)[] attributes) =>
         Append(AddGroup("ItemGroup"), new XElement(Root.Name.Namespace + type, [new XAttribute("Update", update), .. attributes.Select(attribute => new XAttribute(attribute.Name, attribute.Value))]));
@@ -128,14 +153,7 @@ internal sealed partial class ProjectFile
     /// <summary>The project's text as edited, into the run's overlay when it differs; true when it changed.</summary>
     public bool Save()
     {
-        // The writer ends every line as the machine does, whatever the file has.
-        var text = (document.Declaration is null ? Root.ToString(SaveOptions.DisableFormatting) : document.ToString(SaveOptions.DisableFormatting)).ReplaceLineEndings(NewLine);
-        if (original.EndsWith('\n') && !text.EndsWith('\n'))
-        {
-            text += NewLine;
-        }
-
-        text = AsWritten(text);
+        var text = Text();
         if (text == original)
         {
             return false;
@@ -144,6 +162,42 @@ internal sealed partial class ProjectFile
         Files.Write(path, text);
         return true;
     }
+
+    /// <summary>The project's text as edited: what is before and after the Project element, every tag not edited and every line's ending as the file has them.</summary>
+    public string Text()
+    {
+        var text = AsWritten(Before().Match(original).Value + Root.ToString(SaveOptions.DisableFormatting) + After().Match(original).Value).ReplaceLineEndings("\n");
+        if (!original.Contains("\r\n", StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        // The endings of both kinds in one file: a line keeps its own.
+        var then = original.Split('\n');
+        var now = text.Split('\n');
+        var alone = new bool[now.Length];
+        if (then[..^1].Any(line => !line.EndsWith('\r')))
+        {
+            var map = Markers.LineMap([.. then.Select(line => line.TrimEnd('\r'))], now);
+            for (var i = 0; i < then.Length - 1; i++)
+            {
+                if (map[i] >= 0)
+                {
+                    alone[map[i]] = !then[i].EndsWith('\r');
+                }
+            }
+        }
+
+        return string.Concat(now.Select((line, i) => i == now.Length - 1 ? line : line + (alone[i] ? "\n" : "\r\n")));
+    }
+
+    /// <summary>The declaration and the comments before the Project element.</summary>
+    [GeneratedRegex(@"\A(?:\s|<\?.*?\?>|<!--.*?-->)*", RegexOptions.Singleline)]
+    private static partial Regex Before();
+
+    /// <summary>The comments and the line breaks after it.</summary>
+    [GeneratedRegex(@"(?<=>)(?:\s|<!--(?:(?!-->).)*-->)*\z", RegexOptions.Singleline)]
+    private static partial Regex After();
 
     /// <summary>
     /// The text with every tag the edit did not touch as the file has it: XDocument writes `Include="A"/&gt;` with a space before the slash,

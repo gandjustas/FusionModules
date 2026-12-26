@@ -245,7 +245,7 @@ internal static class EntityConfigurationSplit
                 }
                 else if (node is StatementSyntax statement)
                 {
-                    var comments = AttachedStart(statement);
+                    var comments = SyntaxEditing.CommentsStart(statement);
                     replaced[node] = SyntaxFactory.ParseStatement($"{piece.Item.Builder}.ApplyConfiguration(new {target.ClassName}());")
                         .WithLeadingTrivia(statement.GetLeadingTrivia().Where(trivia => trivia.Span.End <= comments))
                         .WithTrailingTrivia(statement.GetTrailingTrivia());
@@ -567,7 +567,7 @@ internal static class EntityConfigurationSplit
         var statement = piece.Item.Node as StatementSyntax;
         var comments = statement is null
             ? string.Empty
-            : Extract(text, TextSpan.FromBounds(AttachedStart(statement), statement.SpanStart), []);
+            : Extract(text, TextSpan.FromBounds(SyntaxEditing.CommentsStart(statement), statement.SpanStart), []);
         return comments.Length > 0 ? comments + "\n" + code : code;
     }
 
@@ -620,43 +620,6 @@ internal static class EntityConfigurationSplit
         }
 
         return string.Join("\n", lines);
-    }
-
-    /// <summary>Where the comments directly above a statement begin: those with no blank line between.</summary>
-    private static int AttachedStart(StatementSyntax statement)
-    {
-        var start = statement.SpanStart;
-        var trivia = statement.GetLeadingTrivia();
-        var commented = true;
-        for (var i = trivia.Count - 1; i >= 0; i--)
-        {
-            var current = trivia[i];
-            if (current.IsKind(SyntaxKind.WhitespaceTrivia))
-            {
-                continue;
-            }
-
-            if (current.IsKind(SyntaxKind.EndOfLineTrivia))
-            {
-                if (!commented)
-                {
-                    break;
-                }
-
-                commented = false;
-            }
-            else if (current.IsKind(SyntaxKind.SingleLineCommentTrivia) || current.IsKind(SyntaxKind.MultiLineCommentTrivia))
-            {
-                start = current.SpanStart;
-                commented = true;
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        return start;
     }
 
     /// <summary>

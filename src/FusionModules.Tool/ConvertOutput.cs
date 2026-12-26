@@ -107,7 +107,7 @@ internal sealed partial class Converter
         }
 
         var relative = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetFullPath(path));
-        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? path : relative.Replace('\\', '/');
+        return ProcessFacts.IsOutside(relative) ? path : relative.Replace('\\', '/');
     }
 
     private static string Headline(ConvertReport report) => report.Failures.Count > 0

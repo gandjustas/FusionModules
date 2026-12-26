@@ -420,13 +420,13 @@ internal static class SourceLoader
     internal static SourceFile Describe(string path, string directory, IReadOnlyDictionary<string, string> links, string? intermediate, SyntaxTree tree, CancellationToken cancellationToken)
     {
         // What the build writes is <project>/obj/<file> wherever its directory is, so that the same project is the same in both of the tool's modes.
-        if (intermediate is not null && System.IO.Path.GetRelativePath(intermediate, path).Replace('\\', '/') is var inside && !inside.StartsWith("../", StringComparison.Ordinal) && !System.IO.Path.IsPathRooted(inside))
+        if (intermediate is not null && System.IO.Path.GetRelativePath(intermediate, path).Replace('\\', '/') is var inside && !ProcessFacts.IsOutside(inside))
         {
             return new SourceFile(GeneratedPlace("obj/" + inside), true);
         }
 
         var relative = System.IO.Path.GetRelativePath(directory, path).Replace('\\', '/');
-        var outside = relative.StartsWith("../", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative);
+        var outside = ProcessFacts.IsOutside(relative);
         var generated = IsGenerated(path, tree, cancellationToken);
         if (!outside)
         {
@@ -502,7 +502,7 @@ internal static class SourceLoader
             }
 
             var relative = System.IO.Path.GetRelativePath(directory, named).Replace('\\', '/');
-            return relative.StartsWith("../", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative) ? null : relative;
+            return ProcessFacts.IsOutside(relative) ? null : relative;
         }
 
         return null;

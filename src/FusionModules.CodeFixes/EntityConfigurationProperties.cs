@@ -179,7 +179,7 @@ internal static class EntityConfigurationProperties
             }
 
             var text = await home.GetTextAsync(cancellationToken).ConfigureAwait(false);
-            var leading = LeadingStart(declaration);
+            var leading = SyntaxEditing.CommentsStart(declaration);
             Add(declarations, home.Id, TextSpan.FromBounds(text.Lines.GetLineFromPosition(leading).Start, text.Lines.GetLineFromPosition(declaration.Span.End).EndIncludingLineBreak));
             foreach (var use in uses)
             {
@@ -681,44 +681,6 @@ internal static class EntityConfigurationProperties
 
     private static string Indent(IEnumerable<string> lines, string indent) =>
         string.Join("\n", lines.Select(line => line.Length == 0 ? line : indent + line));
-
-    /// <summary>Where a declaration's own comments begin: documentation and plain ones, with no blank line between.</summary>
-    private static int LeadingStart(MemberDeclarationSyntax declaration)
-    {
-        var start = declaration.SpanStart;
-        var trivia = declaration.GetLeadingTrivia();
-        var commented = true;
-        for (var i = trivia.Count - 1; i >= 0; i--)
-        {
-            var current = trivia[i];
-            if (current.IsKind(SyntaxKind.WhitespaceTrivia))
-            {
-                continue;
-            }
-
-            if (current.IsKind(SyntaxKind.EndOfLineTrivia))
-            {
-                if (!commented)
-                {
-                    break;
-                }
-
-                commented = false;
-            }
-            else if (current.IsKind(SyntaxKind.SingleLineCommentTrivia) || current.IsKind(SyntaxKind.MultiLineCommentTrivia) ||
-                     current.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia) || current.IsKind(SyntaxKind.MultiLineDocumentationCommentTrivia))
-            {
-                start = current.FullSpan.Start;
-                commented = true;
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        return start;
-    }
 
     private static string Namespace(INamedTypeSymbol type) =>
         type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : string.Empty;

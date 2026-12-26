@@ -132,6 +132,9 @@ internal static partial class ProcessFacts
     /// <summary>A path relative to a folder, with forward slashes.</summary>
     internal static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
+    /// <summary>Whether a relative path leads out of the folder it is relative to: `..` and what is below it, another drive; not a folder named `..generated`.</summary>
+    internal static bool IsOutside(string relative) => relative is ".." || relative.StartsWith("../", StringComparison.Ordinal) || relative.StartsWith("..\\", StringComparison.Ordinal) || Path.IsPathRooted(relative);
+
     /// <summary>Whether a project's code has a module class: convert made it a module, now or earlier.</summary>
     internal static bool HasModule(string projectPath) => ModuleClass.Below(Path.GetDirectoryName(projectPath)!).Any();
 

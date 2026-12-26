@@ -101,17 +101,15 @@ internal static class RouteCollisions
     private static IReadOnlyList<string> Methods(RouteEndpoint endpoint) =>
         endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? [];
 
-    /// <summary>The methods two endpoints both accept, or null when they share none.</summary>
+    /// <summary>
+    /// The methods two endpoints both accept, or null when a request matches one of them: they share none, or only one
+    /// names its methods — the matcher takes it before the one for any method.
+    /// </summary>
     private static IReadOnlyList<string>? Overlap(IReadOnlyList<string> first, IReadOnlyList<string> second)
     {
-        if (first.Count == 0)
+        if (first.Count == 0 || second.Count == 0)
         {
-            return second;
-        }
-
-        if (second.Count == 0)
-        {
-            return first;
+            return first.Count == second.Count ? first : null;
         }
 
         var shared = first.Intersect(second, StringComparer.OrdinalIgnoreCase).ToList();

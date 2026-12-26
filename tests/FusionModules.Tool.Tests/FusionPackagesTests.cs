@@ -14,7 +14,7 @@ public class FusionPackagesTests
     {
         var overlay = new Overlay();
         Files.Overlay = overlay;
-        var packages = await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, (_, _, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
+        var packages = await FusionPackages.BringAsync(fixture.Root, [.. projects.Select(project => fixture[project])], leave is null ? null : fixture[leave], version, "Debug", (_, _, _) => Task.FromResult(restored), _ => { }, CancellationToken.None);
         await Assert.That(overlay.Changed()).IsEmpty();
         await Assert.That(Files.Overlay).IsSameReferenceAs(overlay);
         return packages;
@@ -67,6 +67,37 @@ public class FusionPackagesTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Directory.Build.props"])).Contains("<FusionVersion>0.14.0</FusionVersion>");
     }
 
+    /// <summary>join --dry-run takes minutes: a package the user added meanwhile was gone with the version put back.</summary>
+    [Test]
+    public async Task AFileTheUserChangedMeanwhile_StaysAsTheyHaveIt_TheOthersArePutBack()
+    {
+        var item = WithPackage("<PackageReference Include=\"FusionModules\" Version=\"0.15.0\" />");
+        using var fixture = new Fixture(("Shop/Shop.csproj", item), ("Basket/Basket.csproj", item));
+        var packages = await BringAsync(fixture, projects: ["Shop/Shop.csproj", "Basket/Basket.csproj"]);
+        var edited = (await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).Replace("</ItemGroup>", "  <PackageReference Include=\"Marten\" Version=\"7.0.0\" />\n  </ItemGroup>", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture["Shop/Shop.csproj"], edited);
+
+        packages.Undo();
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(edited);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Basket/Basket.csproj"])).IsEqualTo(item);
+    }
+
+    [Test]
+    [Arguments("Debug", 0)]
+    [Arguments("Release", 1)]
+    public async Task AReferenceOnACondition_CountsWhereItHolds(string on, int added)
+    {
+        using var fixture = new Fixture(
+            ("Orders/Orders.csproj", WithPackage("<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />").Replace("<ItemGroup>", $"<ItemGroup Condition=\"'$(Configuration)' == '{on}'\">", StringComparison.Ordinal)), ("Orders/Program.cs", "\n"),
+            ("Client/Client.csproj", Web), ("Client/Program.cs", "\n"));
+
+        var packages = await BringAsync(fixture, projects: ["Orders/Orders.csproj", "Client/Client.csproj"]);
+
+        await Assert.That(packages.Changed.Count).IsEqualTo(added);
+        await Assert.That(packages.Notes.Exists(note => note.StartsWith("Orders/Orders.csproj: references FusionModules on a condition", StringComparison.Ordinal))).IsEqualTo(added == 1);
+    }
+
     [Test]
     public async Task AVersionNoSourceHas_IsAnInputError_AndNothingIsChanged()
     {
@@ -90,7 +121,7 @@ public class FusionPackagesTests
             ("Data/Data.csproj", WithPackage("<PackageReference Include=\"FusionModules.EntityFrameworkCore\" Version=\"0.15.0\" />")));
         var restored = new List<string>();
 
-        var packages = await FusionPackages.BringAsync(fixture.Root, [fixture["Shop/Shop.csproj"], fixture["Basket/Basket.csproj"], fixture["Data/Data.csproj"]], null, "0.17.0", (project, fresh, _) =>
+        var packages = await FusionPackages.BringAsync(fixture.Root, [fixture["Shop/Shop.csproj"], fixture["Basket/Basket.csproj"], fixture["Data/Data.csproj"]], null, "0.17.0", "Debug", (project, fresh, _) =>
         {
             restored.Add($"{Path.GetFileNameWithoutExtension(project)} {fresh}");
             return Task.FromResult(fresh ? string.Empty : Missing);

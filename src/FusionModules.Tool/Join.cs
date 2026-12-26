@@ -275,7 +275,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         root = input.Root;
         // The host goes into the filter's solution too, and join proves its result in a copy of the folder.
         var whole = SolutionReader.FilteredSolution(solution) ?? solution;
-        if (Path.GetRelativePath(root, whole).StartsWith("..", StringComparison.Ordinal))
+        if (ProcessFacts.IsOutside(Path.GetRelativePath(root, whole)))
         {
             throw new InventoryInputException($"{Path.GetFileName(solution)} filters {Path.GetRelativePath(root, whole).Replace('\\', '/')}, outside its own folder: put the filter beside its solution, or give join the solution.");
         }
@@ -289,7 +289,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         hostMade = !hostExists;
 
         // 0. FusionModules at this tool's version: what convert and join write needs it.
-        fusionPackages = await FusionPackages.BringAsync(root, await SolutionReader.ProjectsAsync(solution, cancellationToken), hostPath, Program.Version, FusionPackages.RestoreAsync, log, cancellationToken);
+        fusionPackages = await FusionPackages.BringAsync(root, await SolutionReader.ProjectsAsync(solution, cancellationToken), hostPath, Program.Version, options.Inventory.Configuration, FusionPackages.RestoreAsync, log, cancellationToken);
         report.Notes.AddRange(fusionPackages.Notes);
         overlay.ReadFromNow();
 
@@ -979,7 +979,6 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     /// <summary>A host given: each module it does not reference yet, referenced under the alias.</summary>
     private void ReferenceModules(string project, List<(HostInfo Host, ProjectInfo Project)> modules)
     {
-        var text = Files.ReadAllText(project);
         var directory = Path.GetDirectoryName(project)!;
         var referenced = ProjectReferences.Own(project).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = modules.Where(module => !referenced.Contains(Path.GetFullPath(Path.Combine(root, module.Project.Path)))).ToList();
@@ -991,17 +990,17 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return;
         }
 
-        var newLine = Markers.NewLineOf(text);
-        var group = string.Concat(missing.Select(module =>
-            $"""    <ProjectReference Include="{Path.GetRelativePath(directory, Path.Combine(root, module.Project.Path)).Replace('\\', '/')}" Aliases="{Alias}" />{newLine}"""));
+        var items = missing.Select(module =>
+            $"""<ProjectReference Include="{Path.GetRelativePath(directory, Path.Combine(root, module.Project.Path)).Replace('\\', '/')}" Aliases="{Alias}" />""").ToList();
         if (!fusion)
         {
-            group = FusionModulesReference(directory, modules).Reference.ReplaceLineEndings(newLine) + newLine + group;
+            items.Insert(0, FusionModulesReference(directory, modules).Reference);
             report.Steps.Add($"{Relative(project)} references FusionModules now, as its modules do");
         }
 
-        var end = text.LastIndexOf("</Project>", StringComparison.Ordinal);
-        Files.Write(project, string.Concat(text.AsSpan(0, end), $"  <ItemGroup>{newLine}{group}  </ItemGroup>{newLine}{newLine}", text.AsSpan(end)));
+        var edit = ProjectFile.Load(project);
+        edit.AddItems(items);
+        edit.Save();
         if (missing.Count > 0)
         {
             report.Steps.Add($"{Relative(project)} references {string.Join(", ", missing.Select(module => module.Host.Service))} now, aliased '{Alias}'");

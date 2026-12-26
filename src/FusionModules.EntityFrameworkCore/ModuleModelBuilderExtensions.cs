@@ -62,7 +62,7 @@ public static class ModuleModelBuilderExtensions
                 pair.Module.Name,
                 pair.Assembly,
                 pair.Module.Entities,
-                pair.Module.Entities.Count > 0 ? model => model.ApplyConfigurationsFromAssembly(pair.Assembly) : static _ => { }))],
+                pair.Module.HasConfigurations ? model => model.ApplyConfigurationsFromAssembly(pair.Assembly) : static _ => { }))],
             context.GetType().Name,
             record: modules.Checks && context.GetService<IDbContextOptions>().FindExtension<TableOwnersOptionsExtension>() is not null);
 

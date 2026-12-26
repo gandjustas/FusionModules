@@ -49,6 +49,24 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 - evaluate: "remove the reference" is said only where the solution's source compiles without it: the project
   itself and every project above it, with the packages the reference brings taken away too. The use of a
   reference by EF Core's migrations and by generated code counts.
+- convert, join, `--dry-run` too: a project file or a Directory.Packages.props you edit while the tool works stays as you have
+  it. The version the tool had raised in it was put back over your edit. What the tool writes is compared with what it read
+  by content, so a file deleted, made or copied over meanwhile stops the writing as well.
+- evaluate, convert, join: a relative project reference in Directory.Build.targets or Directory.Build.props is read from
+  the project's folder, as MSBuild does.
+- convert, join: a reference to FusionModules on a condition counts where MSBuild says it holds; the framework of a project
+  that does not spell it out is MSBuild's answer too.
+- join: a project file without an end tag, `<Project Sdk="…" />`, or with a comment after it, did not take the references.
+- convert, join: a project file keeps its XML declaration, the comments around the Project element, and both kinds of line
+  ending where it has both. A property set only for one configuration gets its value in every one.
+- FusionModules.EntityFrameworkCore: on EF Core 9 and later, a module whose configurations have no public constructor was
+  skipped, though EF Core applies them. Configurations it cannot create reach EF Core's own warning.
+- The startup warning of two modules on one route no longer names a route for any method beside one for `GET`:
+  such a request is answered, not a 500.
+- `AllowInternalControllers()` keeps the application's own subclass of `ControllerFeatureProvider`; it was removed.
+- join: `this /* comment */ WebApplication app` hides no extension method, and a folder named `..generated` is inside
+  its solution.
+- markers: a large file written anew took gigabytes to follow its lines.
 - convert, join: a reference added to a project file is one line of its diff. Every tag was written anew, with its own
   spacing and quotes, and every line with the line ending of the machine.
 - convert, MOD0016: a `using` inside the namespace, `using Core;`, is written in full in the new file. The converted project did

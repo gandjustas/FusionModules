@@ -32,7 +32,7 @@ internal sealed partial record CentralPackages
     {
         for (var current = Path.GetFullPath(directory); current is not null; current = Path.GetDirectoryName(current))
         {
-            if (root is not null && Path.GetRelativePath(root, current).StartsWith("..", StringComparison.Ordinal))
+            if (root is not null && ProcessFacts.IsOutside(Path.GetRelativePath(root, current)))
             {
                 break;
             }

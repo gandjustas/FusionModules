@@ -96,6 +96,35 @@ public class ModuleControllerDiscoveryTests
         await Assert.That(Populate(services)).IsEmpty();
     }
 
+    /// <summary>The application's own subclass was removed with the stock provider, and the controllers it leaves out came back.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task TheApplicationsOwnProvider_StillDecidesAboutPublicControllers(bool twice)
+    {
+        var controllers = Discover(builder =>
+        {
+            builder.ConfigureApplicationPartManager(manager =>
+            {
+                manager.FeatureProviders.Remove(manager.FeatureProviders.OfType<ControllerFeatureProvider>().Single());
+                manager.FeatureProviders.Add(new NoPublicOrders());
+            });
+            builder.AllowInternalControllers();
+            if (twice)
+            {
+                builder.AllowInternalControllers();
+            }
+        });
+
+        await Assert.That(controllers).DoesNotContain(typeof(PublicOrdersController));
+        await Assert.That(controllers.Count(type => type == typeof(InternalOrdersController))).IsEqualTo(1);
+    }
+
+    private sealed class NoPublicOrders : ControllerFeatureProvider
+    {
+        protected override bool IsController(System.Reflection.TypeInfo typeInfo) => typeInfo.AsType() != typeof(PublicOrdersController) && base.IsController(typeInfo);
+    }
+
     private static IReadOnlyList<Type> Discover(Action<IMvcBuilder> configure)
     {
         var services = new ServiceCollection();

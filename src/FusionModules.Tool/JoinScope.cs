@@ -199,7 +199,7 @@ internal sealed partial class Joiner
     private bool LeaveUnbuilt(IReadOnlyList<string> errors)
     {
         var failing = errors.Select(HostBuilder.ErrorProject).OfType<string>().Select(project => Key(Path.GetFullPath(project))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (failing.Count == 0 || errors.Any(error => HostBuilder.ErrorProject(error) is null) || failing.Any(core.Contains) || failing.Any(project => project.StartsWith("..", StringComparison.Ordinal)))
+        if (failing.Count == 0 || errors.Any(error => HostBuilder.ErrorProject(error) is null) || failing.Any(core.Contains) || failing.Any(ProcessFacts.IsOutside))
         {
             return false;
         }

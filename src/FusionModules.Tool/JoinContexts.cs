@@ -756,9 +756,9 @@ internal sealed partial class Joiner
             return text;
         }
 
-        var newLine = Markers.NewLineOf(text);
-        var end = text.LastIndexOf("</Project>", StringComparison.Ordinal);
-        return string.Concat(text.AsSpan(0, end), $"  <ItemGroup>{newLine}{string.Join(newLine, lines)}{newLine}  </ItemGroup>{newLine}{newLine}", text.AsSpan(end));
+        var edit = ProjectFile.Of(hostPath, text);
+        edit.AddItems(lines);
+        return edit.Text();
     }
 
     /// <summary>FusionModules.EntityFrameworkCore, referenced as the module projects reference FusionModules: the same package, the project or the assembly beside it.</summary>
