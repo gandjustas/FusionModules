@@ -13,6 +13,17 @@ names answer "Unknown command" in the installed tool until the next release.
 
 What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 
+### Added
+
+- modularize: `project-modules`, the modules a solution's projects draw already: a group of projects for each
+  module and a program that puts them together, with no `ModuleBase`. No type moves for it. It is the variant
+  proposed where there are such projects, and its steps make each group a module, one at a time.
+- modularize: a step names the class that is a module by the solution's own interface (`IModule`), whose loader
+  would register the module a second time, and the programs on a generic host, which load no modules.
+- modularize: a step names the lines where a host names a module's types only for their assembly
+  (`typeof(OrdersModule).Assembly`, a `typeof` in a list). Such a type, and one only a source generator names in
+  a program (Mediator's list of handlers), is no contract any more.
+
 ### Changed
 
 - evaluate, `--no-inventory`: the handlers of FastEndpoints, Wolverine, Quartz and CAP are entries. Where the
@@ -25,6 +36,13 @@ What the tools met on 41 open solutions, and the last promises of 1.0 checked.
 
 ### Fixed
 
+- modularize: a registration call in a chain (`services.AddOrders().AddCatalog()`) is named itself, on its own
+  line. Each module's step named the first call of the chain.
+- modularize: what the top-level statements of a program use of a module's is a contract, and the host's own
+  registrations of it (`services.AddScoped<IStock, Stock>()`) go to the module's class. No step named either,
+  and the host did not compile once the type was internal.
+- modularize: a project that becomes a module with controllers in it already gets `AllowInternalControllers()`
+  in its step, as one they move into does.
 - evaluate, modularize, baseline, check: projects that share a name (`Application`, `Domain` in each service)
   were read as one, and nothing said so; modularize stopped with an error of its own. Such a project is
   named with its directories, `Orders.Application`, and so is a host that shares its name.

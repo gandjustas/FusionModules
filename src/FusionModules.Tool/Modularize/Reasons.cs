@@ -151,6 +151,9 @@ internal static class Reasons
             Why = module.Kind switch
             {
                 "vertical" when program => "a program as it is, not a module: it has no ModuleBase",
+                "vertical" when variant.Id == Construction.ProjectModules => facts.Graph.Projects[module.Name].IsModule
+                    ? "a module the solution has: its ModuleBase and the libraries only it uses"
+                    : "a module the projects draw: a program puts it together with the others, and the libraries only it uses are part of it",
                 "vertical" when entries.Count == 0 || variant.Id == Construction.NowModules => "a module the solution has: its ModuleBase and the libraries only it uses",
                 "vertical" => $"its {Count(entries.Count, "entry", "entries")} {(entries.Count == 1 ? "reaches" : "reach")} {Count(own, "type")} no other module's entries reach" + (shared.Count > 0 ? $"; {Count(shared.Count, "type")} of it other modules use too" : ""),
                 "horizontal-module" => $"code the entries of {Count(sharedWith, "other module")} use, kept together by the project it is in",

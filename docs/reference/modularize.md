@@ -96,7 +96,8 @@ is, a module that holds feature entries is a vertical, even when another names i
 **Variants.** The code as it is — by the modules the solution has (`now-modules`: a project with a
 `ModuleBase` and the libraries only it uses, [as evaluate reads them](evaluate.md#the-modules-of-the-solution)),
 by project (`now-projects`), by the projects' first folders
-(`now-folders`), by the cut evaluate chose (`now-cut`) — and the merges: `merge-k` after k merges
+(`now-folders`), by the cut evaluate chose (`now-cut`) — the modules the projects draw
+(`project-modules`, below), and the merges: `merge-k` after k merges
 of two features of one program that share types no other feature reaches; `merge+overlap-k` goes on
 from the last of them by the types they share at all; `merge+floor-k` goes on from it as well,
 joining, again and again, the pair of verticals one of which is under the floor that shares the most
@@ -105,6 +106,23 @@ join would go over the ceiling. No merge goes over the ceiling or across program
 features whose entries are in different modules of the solution. When the merges come back to the
 modules the solution has, the report says that there is nothing to propose. Variants that
 come to one division are one row, under the first's name.
+
+**The modules the projects draw.** `project-modules` is there when a program puts together two groups
+of projects or more that are no modules yet, each with entries of its own. A group is the projects of
+one name less the layer it ends in: `Shop.Orders` of `Shop.Orders.Api`, `Shop.Orders.Infrastructure`
+and `Shop.Orders.Application.Contracts`. Its root, the project no other of the group references, gets
+the `ModuleBase`; the module is the root and the libraries only it uses, as for `now-modules`, so that
+the solution reads the same once the steps are done. Not a module:
+
+- what every other group references past its contracts (a kernel), and what some do unless requests come to it;
+- a group reached only through another group: it is part of that one's module;
+- what services share: another program, one with requests of its own, references it and none of the others, or less than a quarter of the
+  entries are in the groups and the rest in the programs;
+- the layers of one application (`Shop.Infrastructure`, `Shop.Presentation`): they have one name less the layer.
+
+No type moves, except those the others name of a module's own project, which go to the contracts as for
+any variant. It is the variant the steps are for when none is asked, on the front or not. Once each
+root has its `ModuleBase`, it is `now-modules` and the merges are proposed again.
 
 **Axes.** Each variant is measured on five axes:
 
@@ -153,7 +171,8 @@ lie in more than one says so in its reasons.
 ## Steps
 
 Steps are given for one variant (`--variant`, or the first point of the front past the code as it
-is). First come the steps every module needs: a host or module project on a framework FusionModules
+is; `project-modules` when it is there). First come the steps every module needs: a host or module
+project on a framework FusionModules
 does not target moves to `net8.0` (with the test projects that reference it); a host without the
 package or `ValidateModules` gets them; and when anything outside a module names its types, the
 contract library step moves them there (a library a run before made, `*.Contracts` or
@@ -189,7 +208,10 @@ Each step lists its edits; `modularize.json` has every field of each:
 | `create-project`, `add-to-solution` | The new project — named as the solution names its projects, never as one there already or one another step creates (two modules of one name: the second takes its feature's name) — its SDK and framework (the contract library: the oldest of the projects that stay and reference it), its `AssemblyName` where the solution's projects set theirs each in its file, and the `dotnet sln add --include-references false` that puts it in the solution (the SDK otherwise adds its references again and may fail; or the `<Project Path="…" />` to add to a `.slnx` by hand). With a project as the input there is no solution to add to: the step says so. |
 | `package` | FusionModules at the tool's version (a preview build names the release it follows), and the packages the moved code names (from `project.assets.json`: the direct reference that brings each assembly, not the assembly's own package; not what the shared framework has), with its version, or the `PackageVersion` to add where packages are managed centrally (a `Directory.Packages.props` in the project's folder or above it, and `ManagePackageVersionsCentrally` not turned off). A project not restored has no `project.assets.json`: the step says so in its `unknown`. |
 | `module-class` | `Module.cs`, beside the project file: `[assembly: Microsoft.AspNetCore.Hosting.HostingStartup(typeof(<namespace>.Module))]` before the namespace, `ConfigureServices(IHostApplicationBuilder)`, `Configure(IApplicationBuilder)` with `app.UseEndpoints(…)` ([MOD0015](../rules/MOD0015.md)), `ConfigureAppConfiguration` for configuration sources. Each module's class has a namespace of its own. A module's `Configure` runs after the host's pipeline: `UseRouting`, `UseAuthentication` and `UseAuthorization` stay in the host. |
-| `registration` | A call outside the module to an `Add…`, `Use…`, `Map…`, `Register…` or `Configure…` method of a type that arrives in it, made on the services, the configuration or the app: where it is, and where it goes by what it is made on — `ConfigureServices` (`builder.Services`), `ConfigureAppConfiguration` (the configuration) or `Configure`. It is deleted where it was. A method that calls the host's pipeline (`UseAuthentication`, `UseAuthorization`, …) leaves those calls in its place; one that extends `WebApplication` is made to extend `IApplicationBuilder`, one that extends `WebApplicationBuilder`, `HostApplicationBuilder`, `IHostBuilder` or `IWebHostBuilder` to work on the module's `IHostApplicationBuilder`; an argument internal to the host is replaced by its value. |
+| `registration` | A call outside the module to an `Add…`, `Use…`, `Map…`, `Register…` or `Configure…` method of a type that arrives in it, or a registration of such a type that the top-level statements of a program make (`services.AddScoped<IStock, Stock>()`), made on the services, the configuration or the app: where it is, and where it goes by what it is made on — `ConfigureServices` (`builder.Services`), `ConfigureAppConfiguration` (the configuration) or `Configure`. It is deleted where it was. A method that calls the host's pipeline (`UseAuthentication`, `UseAuthorization`, …) leaves those calls in its place; one that extends `WebApplication` is made to extend `IApplicationBuilder`, one that extends `WebApplicationBuilder`, `HostApplicationBuilder`, `IHostBuilder` or `IWebHostBuilder` to work on the module's `IHostApplicationBuilder`; an argument internal to the host is replaced by its value. |
+| `own-module` | A class that is a module by the solution's own interface (`IModule`, `ISubdomainModule`), which a loader finds by reflection: its bodies go into the module class, and it goes with them, or the module is registered twice. |
+| `marker` | The lines where a host names a module's types only for their assembly: `typeof(X).Assembly`, a `typeof` in a list, the solution's own module class. They go; the scan they are for is the module's now. A type a host names this way alone is no contract. |
+| `web-host` | A program on a generic host that references modules: it loads none until it is a web program. |
 | `nameof` | `nameof(<namespace>)` in a host: the compiler counts every assembly with a type under it as used, and each module would fail MOD0004 there; the string is the same value. |
 | `host-reference`, `activate` | The host's reference ([MOD0004](../rules/MOD0004.md): it names none of the module's types) and every place that sets `ASPNETCORE_HOSTINGSTARTUPASSEMBLIES`: launch settings, the deployment, `UseSetting`. |
 | `move` | A file that moves whole, or a declaration that moves by its lines. Code no entry reaches (a validator, a migration, a registration class) moves with the module when every type of the solution it names is the module's, and so does such code of the same project only the moved code names; the other files of a partial type (a migration's Designer) go with it. A file moves once: whole when what moves of it is all it holds. A moved file keeps its path in the new project; two of one path from two projects each go under a folder named as its project (`path`). |

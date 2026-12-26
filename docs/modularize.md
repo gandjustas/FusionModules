@@ -32,6 +32,12 @@ says, stop and look.
 If the solution is still several services, the plan starts with putting them into one host, with
 [`convert`](convert.md) and [`join`](join.md).
 
+If your projects are laid out as modules already (`Orders.Api` with its `Orders.Core`, `Catalog.Api`
+with its own, and one program that puts them together), the proposed variant is `project-modules`: those
+modules, as they are. No type moves for it. Each step makes one of them a FusionModules module, and says
+which calls of the program go into its class. Run it after [`convert`](convert.md), or without it when
+there is one program. The other variants are measured beside it: ask for one with `--variant`.
+
 If the solution has modules already, the first variant is the code as it is, `now-modules`. The plan
 proposes something else only where that is better, and does not move a type between the libraries of one
 module or ask you to remove shared libraries.
@@ -53,6 +59,8 @@ Exit code 0: the plan is written. 4: nothing is written, and the message says wh
 - It sees calls, not intentions. If a part must stay separate for another reason, such as its owner
   or its deployment, [write the boundary down](boundaries.md).
 - The names of modules and contracts are suggestions.
+- `project-modules` goes by references and names. A project it takes for shared code, or for a module by
+  mistake, is yours to correct: the steps are separate, one module each.
 
 ## More
 

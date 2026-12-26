@@ -155,7 +155,8 @@ internal static class Measures
         // home of the module whose context the contracts held, and on MyWarehouse, where a run right after the contracts step did not
         // know the library yet).
         var contractLibraries = ContractLibraries(graph).ToHashSet(StringComparer.Ordinal);
-        var asLaidOut = variant.Id is "now-projects" or Construction.NowModules;
+        var asLaidOut = variant.Id is "now-projects" or Construction.NowModules or Construction.ProjectModules;
+        var composition = variant.Composition ?? facts.Analysis.Composition;
         bool MayHold(int m, string project) => !contractLibraries.Contains(project) && (asLaidOut || modules[m].Kind == "host" || !graph.Mains.ContainsKey(project) || facts.Clients.Contains(project)
             || (graph.Projects.TryGetValue(project, out var p) && p.IsModule)
             || (modules[m].Kind == "library" && !named.Keys.Any(k => k.To == m && modules[k.From].Kind != "host")));
@@ -180,7 +181,7 @@ internal static class Measures
             // In a layout by projects or folders each is a module of its own.
             if (IsVertical(byModule.Key) && (variant.Family != "now" || variant.Id == Construction.NowModules))
             {
-                foreach (var whole in byModule.GroupBy(t => facts.ModuleOf(graph[t].Project), StringComparer.Ordinal).Where(g => g.Key is not null && g.Count() * 5 >= types[byModule.Key] * 3))
+                foreach (var whole in byModule.GroupBy(t => composition?.ModuleOf(graph[t].Project), StringComparer.Ordinal).Where(g => g.Key is not null && g.Count() * 5 >= types[byModule.Key] * 3))
                 {
                     candidates.Add((byModule.Key, whole.Key!, whole.Count(), true));
                 }
@@ -204,7 +205,7 @@ internal static class Measures
 
         // A library of a module's that another module of the variant is at home in is that one's.
         var projectsOf = homes.ToDictionary(h => h.Key, h => (IReadOnlySet<string>)(wholes.Contains(h.Key)
-            ? facts.Analysis.Composition!.ProjectsOf(h.Value).Where(p => p == h.Value || !homes.Values.Contains(p, StringComparer.Ordinal)).ToHashSet(StringComparer.Ordinal)
+            ? composition!.ProjectsOf(h.Value).Where(p => p == h.Value || !homes.Values.Contains(p, StringComparer.Ordinal)).ToHashSet(StringComparer.Ordinal)
             : new HashSet<string>([h.Value], StringComparer.Ordinal)));
 
         // The host's code stays where it is: no step moves it, and it was left to move after the last step (fitnet, eShop, VSA).

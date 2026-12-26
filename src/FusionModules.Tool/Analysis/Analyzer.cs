@@ -109,6 +109,9 @@ internal sealed class Analysis
     /// <summary>The modules as the code draws them: each project with a ModuleBase and the libraries only it uses; null with fewer than two.</summary>
     public ModuleComposition? Composition { get; init; }
 
+    /// <summary>The modules the projects draw and the code does not say yet (<see cref="DrawnModules"/>); null when there are none.</summary>
+    public ModuleComposition? Drawn { get; init; }
+
     /// <summary>The projects as the compiler saw them: what the measures that go back to the source read, and the graph does not keep.</summary>
     public IReadOnlyList<SourceProject> Sources { get; init; } = [];
 
@@ -351,6 +354,7 @@ internal static class Analyzer
             Notes = notes,
             Commit = commit,
             Composition = ModuleComposition.Of(graph, inventory),
+            Drawn = DrawnModules.Of(graph, inventory),
             Sources = sources,
             TestSources = testSources ?? [],
         };
