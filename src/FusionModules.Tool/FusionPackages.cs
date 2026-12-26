@@ -139,96 +139,162 @@ internal sealed partial class FusionPackages
     private void Raise(List<string> projects)
     {
         var raised = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        var files = new Dictionary<string, MsBuildText>(StringComparer.OrdinalIgnoreCase);
+        MsBuildText Read(string file) => files.TryGetValue(file, out var known) ? known : files[file] = new MsBuildText(File.ReadAllText(file));
+
+        // Every edit found in the files as they are, then each file written once: a property raised in the file its reader is in was
+        // written over by the reader's own text, read before.
+        var edits = new Dictionary<string, SortedDictionary<int, int>>(StringComparer.OrdinalIgnoreCase);
+        void Edit(string file, Group value)
+        {
+            if (IsLower(file, value.Value))
+            {
+                (edits.TryGetValue(file, out var known) ? known : edits[file] = [])[value.Index] = value.Length;
+                Note(raised, value.Value, file);
+            }
+        }
+
+        var properties = new Dictionary<(string Place, string Name), bool>();
         foreach (var file in projects.SelectMany(project => Above(project).Prepend(project)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
         {
-            var text = File.ReadAllText(file);
-            if (!text.Contains("FusionModules", StringComparison.OrdinalIgnoreCase))
+            foreach (var written in Read(file).Items.Where(item => IsOurs(item.Id)).Select(item => item.Version).Where(version => version.Success))
             {
-                continue;
-            }
-
-            var comments = Comment().Matches(text);
-            var edits = new List<(string File, int Start, int Length)>();
-            foreach (var item in Item().Matches(text).Where(item => Ids.Contains(item.Groups["id"].Value, StringComparer.OrdinalIgnoreCase)
-                                                                    && !comments.Any(comment => comment.Index < item.Index && item.Index < comment.Index + comment.Length)))
-            {
-                var value = item.Groups["version"];
-                if (!value.Success)
+                if (Property().Match(written.Value) is not { Success: true } reference)
                 {
+                    Edit(file, written);
                     continue;
                 }
 
-                if (Property().Match(value.Value) is { Success: true } property)
+                var name = reference.Groups["name"].Value;
+                if (Above(file).Prepend(file).FirstOrDefault(place => Read(place).ValuesOf(name).Count > 0) is not { } place)
                 {
-                    RaiseProperty(file, property.Groups["name"].Value, raised);
+                    Notes.Add($"{Shown(root, file)}: the version of FusionModules is $({name}), which no file here sets: make it {version}, the version of this tool");
+                    continue;
                 }
-                else if (Lower(file, value.Value, raised))
+
+                var key = (place.ToUpperInvariant(), name.ToUpperInvariant());
+                if (!properties.TryGetValue(key, out var shared))
                 {
-                    edits.Add((file, value.Index, value.Length));
+                    var reader = OtherReader(name, projects, Read);
+                    properties[key] = shared = reader is not null && Read(place).ValuesOf(name).Any(value => IsLower(place, value.Value));
+                    if (shared)
+                    {
+                        Notes.Add($"$({name}) in {Shown(root, place)} stays as it is: {reader}. FusionModules' version is written at its own reference");
+                    }
+                    else
+                    {
+                        Read(place).ValuesOf(name).ForEach(value => Edit(place, value));
+                    }
+                }
+
+                if (shared)
+                {
+                    (edits.TryGetValue(file, out var known) ? known : edits[file] = [])[written.Index] = written.Length;
+                    Note(raised, written.Value, file);
                 }
             }
-
-            Replace(file, text, edits);
         }
 
-        foreach (var (was, files) in raised)
+        foreach (var (file, places) in edits)
         {
-            Notes.Add($"FusionModules {was} → {version}, the version of this tool, in {string.Join(", ", files)}");
-        }
-    }
-
-    /// <summary>The version read from a property — $(FusionModulesVersion) —: where the solution sets it.</summary>
-    private void RaiseProperty(string file, string name, SortedDictionary<string, SortedSet<string>> raised)
-    {
-        foreach (var place in Above(file).Prepend(file))
-        {
-            var text = File.ReadAllText(place);
-            var values = Regex.Matches(text, $@"<{Regex.Escape(name)}\b[^>]*>(?<value>[^<]*)</{Regex.Escape(name)}\s*>").Select(match => match.Groups["value"]).ToList();
-            if (values.Count == 0)
+            var text = Read(file).Text;
+            foreach (var (start, length) in places.Reverse())
             {
-                continue;
+                text = string.Concat(text.AsSpan(0, start), version, text.AsSpan(start + length));
             }
 
-            Replace(place, text, [.. values.Where(value => Lower(place, value.Value, raised)).Select(value => (place, value.Index, value.Length))]);
-            return;
+            changes.Make(file, () => Markers.Write(file, text));
         }
 
-        Notes.Add($"{Shown(root, file)}: the version of FusionModules is $({name}), which no file here sets: make it {version}, the version of this tool");
+        foreach (var (was, places) in raised)
+        {
+            Notes.Add($"FusionModules {was} → {version}, the version of this tool, in {string.Join(", ", places)}");
+        }
     }
 
-    /// <summary>Whether a version is to be raised, and the place it is in, noted; a higher one is a line.</summary>
-    private bool Lower(string file, string written, SortedDictionary<string, SortedSet<string>> raised)
+    /// <summary>
+    /// What besides FusionModules' own references reads a property: another package, a condition, the project's own version; null where nothing does.
+    /// Raised with them, it would ask for a version of Marten that does not exist, or change the version the solution is released at.
+    /// </summary>
+    private string? OtherReader(string name, List<string> projects, Func<string, MsBuildText> read)
+    {
+        if (OwnVersions.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return "it is the version of what the solution builds";
+        }
+
+        // The whole solution's files, and those above it: a property is read by a project of another folder, or an imported file.
+        foreach (var file in MsBuildFiles.SelectMany(pattern => SourceTree.Files(root, pattern))
+                     .Concat(projects.SelectMany(project => Above(project).Prepend(project))).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (read(file).OtherReader(name) is { } reader)
+            {
+                return $"{Shown(root, file)} reads it too, for {reader}";
+            }
+        }
+
+        return null;
+    }
+
+    private static readonly string[] MsBuildFiles = ["*.csproj", "*.fsproj", "*.vbproj", "*.props", "*.targets"];
+
+    /// <summary>The properties that are a project's own version, read by the SDK though no file spells it.</summary>
+    private static readonly string[] OwnVersions = ["Version", "VersionPrefix", "PackageVersion", "AssemblyVersion", "FileVersion", "InformationalVersion"];
+
+    /// <summary>Whether a package is one this step raises.</summary>
+    private static bool IsOurs(string id) => Ids.Contains(id, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A project file's or props file's text, with what is read of it: its package items and what sets and reads a property. Comments hold none.</summary>
+    private sealed class MsBuildText(string text)
+    {
+        private readonly List<(int Start, int End)> comments = [.. Comment().Matches(text).Select(comment => (comment.Index, comment.Index + comment.Length))];
+
+        public string Text => text;
+
+        /// <summary>The package items with the version each names, if it does.</summary>
+        public List<(string Id, Group Version)> Items =>
+            items ??= [.. Item().Matches(text).Where(Counts).Select(item => (item.Groups["id"].Value, item.Groups["version"]))];
+
+        private List<(string Id, Group Version)>? items;
+
+        /// <summary>The values a property is set to here, one a condition.</summary>
+        public List<Group> ValuesOf(string name) => [.. Setting(name).Select(match => match.Groups["value"])];
+
+        /// <summary>What reads a property here and is no version of FusionModules': a package's name, or the property itself; null where nothing does.</summary>
+        public string? OtherReader(string name)
+        {
+            var own = Items.Where(item => IsOurs(item.Id) || item.Id.StartsWith("FusionModules.", StringComparison.OrdinalIgnoreCase)).Select(item => item.Version).Where(version => version.Success)
+                .Select(version => (version.Index, End: version.Index + version.Length))
+                // `<X Condition="'$(X)' == ''">`: its own default.
+                .Concat(Setting(name).Select(match => (match.Index, End: match.Groups["value"].Index))).ToList();
+            var read = Regex.Matches(text, $@"\$\(\s*{Regex.Escape(name)}\b", RegexOptions.IgnoreCase).Where(Counts)
+                .FirstOrDefault(match => !own.Exists(range => range.Index <= match.Index && match.Index < range.End));
+            return read is null ? null
+                : Items.Find(item => item.Version.Success && item.Version.Index <= read.Index && read.Index < item.Version.Index + item.Version.Length).Id ?? "another setting";
+        }
+
+        private IEnumerable<Match> Setting(string name) =>
+            Regex.Matches(text, $@"<{Regex.Escape(name)}\b[^>]*>(?<value>[^<]*)</{Regex.Escape(name)}\s*>", RegexOptions.IgnoreCase).Where(Counts);
+
+        private bool Counts(Match match) => !comments.Exists(comment => comment.Start < match.Index && match.Index < comment.End);
+    }
+
+    /// <summary>Whether a version is to be raised; a higher one is a line.</summary>
+    private bool IsLower(string file, string written)
     {
         // [1.2.3] is that version alone; a range or 0.* is none.
         var order = NuGetVersion.TryParse(written.Trim().TrimStart('[').TrimEnd(']'), out var was) ? was.CompareTo(NuGetVersion.Parse(version)) : -1;
-        if (order > 0)
+        var newer = $"{Shown(root, file)}: FusionModules {written.Trim()} is newer than this tool, {version}: dotnet tool update FusionModules.Tool";
+        if (order > 0 && !Notes.Contains(newer))
         {
-            Notes.Add($"{Shown(root, file)}: FusionModules {written.Trim()} is newer than this tool, {version}: dotnet tool update FusionModules.Tool");
+            Notes.Add(newer);
         }
 
-        if (order >= 0)
-        {
-            return false;
-        }
+        return order < 0;
+    }
 
+    private void Note(SortedDictionary<string, SortedSet<string>> raised, string written, string file) =>
         (raised.TryGetValue(written.Trim(), out var files) ? files : raised[written.Trim()] = new SortedSet<string>(StringComparer.Ordinal)).Add(Shown(root, file));
-        return true;
-    }
-
-    private void Replace(string file, string text, List<(string File, int Start, int Length)> edits)
-    {
-        if (edits.Count == 0)
-        {
-            return;
-        }
-
-        foreach (var (_, start, length) in edits.OrderByDescending(edit => edit.Start))
-        {
-            text = string.Concat(text.AsSpan(0, start), version, text.AsSpan(start + length));
-        }
-
-        changes.Make(file, () => Markers.Write(file, text));
-    }
 
     private async Task AddAsync(List<string> projects, string? leave, string configuration, CancellationToken cancellationToken)
     {

@@ -10,14 +10,14 @@ public class JoinProgramsTests
 {
     private const string HostProgram = "using FusionModules;\n\nvar builder = WebApplication.CreateBuilder(args);\n\nvar app = builder.Build();\n\napp.UseModuleRouting();\n\nawait app.RunAsync();\n\npublic partial class Program;\n";
 
-    private static (HostInfo, ProjectInfo) Module(string name) => (new HostInfo { Service = name, Project = $"{name}/{name}.csproj" }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name });
+    internal static (HostInfo, ProjectInfo) Module(string name) => (new HostInfo { Service = name, Project = $"{name}/{name}.csproj" }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name });
 
     /// <summary>A module joined before: its project a library with its assembly name stated.</summary>
     private static (HostInfo, ProjectInfo) Joined(string name) =>
         (new HostInfo { Service = name, Project = $"{name}/{name}.csproj" }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name });
 
     /// <summary>A step run over the fixture in an overlay: what it returned, the overlay, the joiner's report.</summary>
-    private static (bool Held, Overlay Overlay, JoinReport Report) Run(Fixture fixture, Func<Joiner, bool> step, JoinOptions? options = null)
+    internal static (bool Held, Overlay Overlay, JoinReport Report) Run(Fixture fixture, Func<Joiner, bool> step, JoinOptions? options = null)
     {
         var joiner = Joiner.Over(fixture.Root, options);
         var overlay = new Overlay();

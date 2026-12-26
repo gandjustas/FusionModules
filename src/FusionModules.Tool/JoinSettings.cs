@@ -76,7 +76,7 @@ internal sealed partial class Joiner
             var sources = new List<(string Owner, string File, JsonObject Json)>();
             if (Files.Exists(hostFile) && Read(hostFile) is { } hostJson)
             {
-                sources.Add(("the host", hostFile, hostJson));
+                sources.Add(("the host", hostFile, SettingsTree.Nested(hostJson)));
             }
 
             foreach (var (service, project) in modules)
@@ -84,7 +84,7 @@ internal sealed partial class Joiner
                 var file = Path.Combine(root, Path.GetDirectoryName(project.Path) ?? "", name);
                 if (Files.Exists(file) && Read(file) is { } json)
                 {
-                    sources.Add((service.Service, file, json));
+                    sources.Add((service.Service, file, SettingsTree.Nested(json)));
                 }
             }
 
@@ -109,33 +109,35 @@ internal sealed partial class Joiner
                 }
             }
 
-            // --setting: the value given is the host's, and the modules' values of the key are not taken.
+            // --setting: the value given is the one each file that had the key has now, so that they agree on it and nothing beside it changes.
             var into = sources.FirstOrDefault(source => source.Owner == "the host").Json ?? [];
             var given = new List<string>();
             foreach (var (key, value) in options.Settings)
             {
-                var having = sources.Where(source => Leaves(source.Json).ContainsKey(key)).ToList();
+                var having = sources.Select(source => (source.Owner, source.File, source.Json, Had: SettingsTree.TryFind(source.Json, key, out var node, out var spelled), Node: node, Spelled: spelled)).Where(source => source.Had).ToList();
                 if (having.Count == 0)
                 {
                     continue;
                 }
 
-                var sample = having.Select(source => Leaf(source.Json, key)).FirstOrDefault(node => node is not null);
-                var had = string.Join(", ", having.Select(source => $"{source.Owner} had {Shown(key, Leaves(source.Json)[key])}").Distinct(StringComparer.Ordinal));
-                // Spelled as the settings spell it: --setting identity:audience=… is the Identity section's Audience.
-                var spelled = Leaves(having[0].Json).Keys.First(leaf => string.Equals(leaf, key, StringComparison.OrdinalIgnoreCase));
-                foreach (var (_, _, json) in having.Where(source => source.Owner != "the host"))
+                var typed = Typed(key, value, [.. having.Select(source => (source.File, source.Node))]);
+                var had = string.Join(", ", having.Select(source => $"{source.Owner} had {Shown(key, source.Node)}").Distinct(StringComparer.Ordinal));
+                foreach (var (_, _, json, _, _, _) in having)
                 {
-                    RemoveLeaf(json, key);
+                    SettingsTree.Set(json, key, typed?.DeepClone());
                 }
 
-                SetLeaf(into, spelled, Typed(value, sample));
                 settingsGiven.Add(key);
-                given.Add(key);
-                report.Notes.Add($"{Relative(hostFile)}: {spelled} {Shown(key, value)}, given with --setting — {had}");
+                if (having.Exists(source => source.Owner == "the host"))
+                {
+                    given.Add(key);
+                }
+
+                // Spelled as the settings spell it: --setting identity:audience=… is the Identity section's Audience.
+                report.Notes.Add($"{Relative(hostFile)}: {having[0].Spelled} {Shown(key, typed)}, given with --setting — {had}");
             }
 
-            if (!Conflicts(sources.Select(source => (source.Owner, source.File, Leaves(source.Json))).ToList(), SettingsPlace))
+            if (!Conflicts(sources, SettingsPlace))
             {
                 held = false;
                 continue;
@@ -144,7 +146,7 @@ internal sealed partial class Joiner
             var added = new List<string>(given);
             foreach (var (_, _, json) in sources.Where(source => source.Owner != "the host"))
             {
-                Json.Merge(json, into, "", added);
+                SettingsTree.Merge(json, into, added);
             }
 
             if (added.Count > 0)
@@ -160,10 +162,14 @@ internal sealed partial class Joiner
         if (unseen.Count > 0)
         {
             var file = Path.Combine(hostDirectory, "appsettings.json");
-            var json = (Files.Exists(file) ? Read(file) : null) ?? [];
+            var json = SettingsTree.Nested((Files.Exists(file) ? Read(file) : null) ?? []);
             foreach (var key in unseen)
             {
-                SetLeaf(json, key, JsonValue.Create(options.Settings[key]));
+                if (SettingsTree.Set(json, key, JsonValue.Create(options.Settings[key])) is { } why)
+                {
+                    throw new InventoryInputException($"--setting {key}=…: {why} in the host's {Relative(file)}. Name a key the settings can have beside what is there.");
+                }
+
                 report.Notes.Add($"{Relative(file)}: {key} {Shown(key, options.Settings[key])}, given with --setting — no settings file of the modules' or the host's names it");
             }
 
@@ -533,23 +539,26 @@ internal sealed partial class Joiner
     /// One key, each place's value: two values are one problem, at the first place, naming every place and its value —
     /// but under Logging, where the host's level is the one that applies, said in a line.
     /// </summary>
-    private bool Conflicts(List<(string Owner, string File, Dictionary<string, string?> Leaves)> sources, Func<string, string, int> line)
+    private bool Conflicts(List<(string Owner, string File, JsonObject Json)> sources, Func<string, string, int> line)
     {
         var held = true;
-        var keys = sources.SelectMany(source => source.Leaves.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
-        foreach (var key in keys)
+        foreach (var difference in SettingsTree.Differences([.. sources.Select(source => source.Json)]))
         {
-            var having = sources.Where(source => source.Leaves.ContainsKey(key)).Select(source => (source.Owner, source.File, Value: source.Leaves[key])).ToList();
-            if (having.Select(item => item.Value).Distinct(StringComparer.Ordinal).Count() < 2)
+            var key = difference.Key;
+            // Two lists of one length that hold different keys: what each has that another lacks is the difference.
+            var common = difference.Having.Select(item => SettingsTree.LeafKeys(item.Node).ToHashSet(StringComparer.OrdinalIgnoreCase)).Aggregate((all, keys) => { all.IntersectWith(keys); return all; });
+            var sameLength = difference.Having.TrueForAll(item => item.Node is JsonArray) && difference.Having.Select(item => ((JsonArray)item.Node!).Count).Distinct().Count() == 1;
+            var having = difference.Having.Select(item =>
             {
-                continue;
-            }
+                var own = sameLength ? SettingsTree.LeafKeys(item.Node).Except(common, StringComparer.OrdinalIgnoreCase).ToList() : [];
+                return (sources[item.Source].Owner, sources[item.Source].File, Value: Shown(key, item.Node) + (own.Count == 0 ? string.Empty : $" with {string.Join(", ", own.Take(3))}{(own.Count > 3 ? ", …" : string.Empty)}"));
+            }).ToList();
 
-            if (key.StartsWith("Logging:", StringComparison.OrdinalIgnoreCase))
+            if (key.Equals("Logging", StringComparison.OrdinalIgnoreCase) || key.StartsWith("Logging:", StringComparison.OrdinalIgnoreCase))
             {
                 // A key of Logging that is no level — progcoder's Logging:Serilog:ServiceName — was "the host's level
                 // applies", and the host logged as app.job, the first module's (round 5, 3.4).
-                var shown = string.Join(", ", having.Select(item => $"{item.Owner} {Shown(key, item.Value)}"));
+                var shown = string.Join(", ", having.Select(item => $"{item.Owner} {item.Value}"));
                 var applies = having.Any(item => item.Owner == "the host") ? "the host's" : $"{having[0].Owner}'s, the first module's, which join writes in the host's settings,";
                 report.Notes.Add(key.Contains(":LogLevel:", StringComparison.OrdinalIgnoreCase) || key.EndsWith(":LogLevel", StringComparison.OrdinalIgnoreCase)
                     ? $"{key}: the host's level applies in one process ({shown})"
@@ -560,9 +569,9 @@ internal sealed partial class Joiner
             // One problem a key, with every place and its value: eShop's six keys were 23 lines.
             held = false;
             var (owner, file, value) = having[0];
-            var others = string.Join("; ", having.Skip(1).Select(other => $"{Shown(key, other.Value)} in {Relative(other.File)}:{line(other.File, key).ToString(CultureInfo.InvariantCulture)} ({other.Owner})"));
-            Problem("settings", Relative(file), $"{key} is {Shown(key, value)} here ({owner}); {others}. One process has one value of a key", "key-conflict", line(file, key),
-                doing: KeyConflictDo(key));
+            var others = string.Join("; ", having.Skip(1).Select(other => $"{other.Value} in {Relative(other.File)}:{line(other.File, key).ToString(CultureInfo.InvariantCulture)} ({other.Owner})"));
+            Problem("settings", Relative(file), $"{key} is {value} here ({owner}); {others}. One process has one value of a key", "key-conflict", line(file, key),
+                doing: KeyConflictDo(key, difference.OfShape ? "<value as JSON>" : "<value>"));
         }
 
         return held;
@@ -576,7 +585,7 @@ internal sealed partial class Joiner
     /// by the event bus convert made one a process, Identity:Audience by AddDefaultAuthentication —, a
     /// key of each module's own was no edit of the settings at all, and the one value was forbidden.
     /// </summary>
-    private string KeyConflictDo(string key)
+    private string KeyConflictDo(string key, string value)
     {
         var reads = KeyReads(key);
         var own = reads.Where(read => !read.Shared).Select(read => read.Place).ToList();
@@ -603,80 +612,49 @@ internal sealed partial class Joiner
         // which it is join cannot tell, and one value of two databases' would merge them; both, as facts.
         if (reads.Count == 0)
         {
-            return $"Make each module read the value of {key} it needs where its code reads it, or, where a package reads it — one value in one process —, give it one: run join again with --setting {key}=<value>. No line of the solution's code names {key} or a section above it.";
+            return $"Make each module read the value of {key} it needs where its code reads it, or, where a package reads it — one value in one process —, give it one: run join again with --setting {key}={value}. No line of the solution's code names {key} or a section above it.";
         }
 
-        return $"Give {key} one value: run join again with --setting {key}=<value> — the code that reads it or a section above it is the modules' shared code ({string.Join(", ", reads.Select(read => read.Place))}): it reads one value in one process, whichever module runs it.";
+        return $"Give {key} one value: run join again with --setting {key}={value} — the code that reads it or a section above it is the modules' shared code ({string.Join(", ", reads.Select(read => read.Place))}): it reads one value in one process, whichever module runs it.";
     }
 
     /// <summary>The keys of --setting a settings file named, and the host got in its file of that name.</summary>
     private readonly HashSet<string> settingsGiven = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The node at a key ("Identity:Audience"), each part of it in any case; null where there is none.</summary>
-    private static JsonNode? Leaf(JsonObject json, string key)
+    /// <summary>
+    /// The value as the settings had it: a string where they wrote one, else true, false or a number where it is one; a list or a section, as
+    /// JSON, where one of them has one. A value alone for a key that is a list everywhere would take the list away: an input error.
+    /// </summary>
+    private JsonNode? Typed(string key, string value, List<(string File, JsonNode? Node)> having)
     {
-        JsonNode? node = json;
-        foreach (var part in key.Split(':'))
+        JsonNode? parsed;
+        try
         {
-            node = node is JsonObject obj ? obj.FirstOrDefault(pair => string.Equals(pair.Key, part, StringComparison.OrdinalIgnoreCase)).Value : null;
+            parsed = JsonNode.Parse(value);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Then a string, as given.
+            parsed = null;
         }
 
-        return node;
-    }
-
-    /// <summary>The key's leaf out of the object; what held it stays, if empty.</summary>
-    private static void RemoveLeaf(JsonObject json, string key)
-    {
-        var parts = key.Split(':');
-        if ((parts.Length == 1 ? json : Leaf(json, string.Join(':', parts[..^1]))) is JsonObject parent &&
-            parent.FirstOrDefault(pair => string.Equals(pair.Key, parts[^1], StringComparison.OrdinalIgnoreCase)).Key is { } name)
+        if (having.Find(item => item.Node is JsonObject or JsonArray) is { Node: { } container } place)
         {
-            parent.Remove(name);
-        }
-    }
-
-    /// <summary>The key's leaf set, the objects on its way made where they are not.</summary>
-    private static void SetLeaf(JsonObject json, string key, JsonNode? value)
-    {
-        var parts = key.Split(':');
-        var current = json;
-        foreach (var part in parts[..^1])
-        {
-            var existing = current.FirstOrDefault(pair => string.Equals(pair.Key, part, StringComparison.OrdinalIgnoreCase));
-            if (existing.Value is JsonObject child)
+            if (parsed is JsonObject or JsonArray)
             {
-                current = child;
-                continue;
+                return parsed;
             }
 
-            var made = new JsonObject();
-            current[existing.Key ?? part] = made;
-            current = made;
-        }
-
-        var leaf = current.FirstOrDefault(pair => string.Equals(pair.Key, parts[^1], StringComparison.OrdinalIgnoreCase)).Key ?? parts[^1];
-        current[leaf] = value;
-    }
-
-    /// <summary>The value as the settings had it: a string where they wrote one, else true, false or a number where it is one.</summary>
-    private static JsonNode? Typed(string value, JsonNode? sample)
-    {
-        if (sample is JsonValue existing && existing.GetValueKind() != System.Text.Json.JsonValueKind.String)
-        {
-            try
+            if (having.TrueForAll(item => item.Node is JsonObject or JsonArray))
             {
-                if (JsonNode.Parse(value) is JsonValue parsed)
-                {
-                    return parsed;
-                }
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                // Then a string, as given.
+                throw new InventoryInputException(container is JsonArray
+                    ? $"--setting {key}=…: {key} is a list in {Relative(place.File)}. Give the whole of it as JSON, --setting {key}=[…], or one item, --setting {key}:0=…"
+                    : $"--setting {key}=…: {key} is a section in {Relative(place.File)}. Give the whole of it as JSON, --setting {key}={{…}}, or a key in it, --setting {key}:<name>=…");
             }
         }
 
-        return JsonValue.Create(value);
+        var sample = having.Select(item => item.Node).OfType<JsonValue>().FirstOrDefault();
+        return sample is not null && sample.GetValueKind() != System.Text.Json.JsonValueKind.String && parsed is JsonValue ? parsed : JsonValue.Create(value);
     }
 
     /// <summary>The modules whose settings are being joined: whose own code a key's read is in.</summary>
@@ -746,6 +724,14 @@ internal sealed partial class Joiner
 
     /// <summary>The directory of the nearest project file above a file, within the solution; null without one.</summary>
     private string? ProjectDirectory(string file) => Path.GetDirectoryName(ProcessFacts.NearestProject(file, root));
+
+    /// <summary>A key's node as a problem's line shows it: a value as below, a list or a section by what it is.</summary>
+    private static string Shown(string key, JsonNode? node) => node switch
+    {
+        JsonArray list => $"a list of {list.Count.ToString(CultureInfo.InvariantCulture)}",
+        JsonObject => "a section",
+        _ => Shown(key, node?.ToString()),
+    };
 
     /// <summary>
     /// A value as a problem's line shows it: a secret's masked as convert masks it (progcoder's passwords,
@@ -818,10 +804,10 @@ internal sealed partial class Joiner
     private bool LaunchVariables(string hostPath, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
     {
         var hostSettings = Path.Combine(Path.GetDirectoryName(hostPath)!, "Properties", "launchSettings.json");
-        var sources = new List<(string Owner, string File, Dictionary<string, string?> Leaves)>();
+        var sources = new List<(string Owner, string File, JsonObject Variables)>();
         if (Files.Exists(hostSettings) && ProfileVariables(hostSettings) is { } host)
         {
-            sources.Add(("the host", hostSettings, host.Variables.Where(pair => !HostVariables.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)));
+            sources.Add(("the host", hostSettings, Taken(host.Variables)));
         }
 
         foreach (var (service, project) in modules)
@@ -829,7 +815,7 @@ internal sealed partial class Joiner
             var file = Path.Combine(root, Path.GetDirectoryName(project.Path) ?? "", "Properties", "launchSettings.json");
             if (Files.Exists(file) && ProfileVariables(file) is { } variables)
             {
-                sources.Add((service.Service, file, variables.Variables.Where(pair => !HostVariables.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)));
+                sources.Add((service.Service, file, Taken(variables.Variables)));
             }
         }
 
@@ -847,7 +833,7 @@ internal sealed partial class Joiner
         var addresses = AddressPatterns(modules);
         foreach (var (owner, file, variables) in sources.Where(source => source.Owner != "the host"))
         {
-            foreach (var (name, value) in variables.Where(pair => !target.Variables.ContainsKey(pair.Key)))
+            foreach (var (name, value) in variables.Where(pair => !target.Variables.ContainsKey(pair.Key)).Select(pair => (pair.Key, pair.Value?.ToString())))
             {
                 // An address of a service that is a module now is no address in the host: eShop's
                 // Identity__Url=http://localhost:5223, identity-api's port, written for WebApp to call itself there.
@@ -871,6 +857,10 @@ internal sealed partial class Joiner
 
         return true;
     }
+
+    /// <summary>The variables that are not the host's own to say.</summary>
+    private static JsonObject Taken(Dictionary<string, string?> variables) =>
+        new(variables.Where(pair => !HostVariables.Contains(pair.Key)).Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value)));
 
     /// <summary>A launchSettings.json's first profile that runs the project: its variables, and the JSON to add to.</summary>
     private static (JsonObject Root, JsonObject Json, Dictionary<string, string?> Variables)? ProfileVariables(string file)

@@ -20,11 +20,13 @@ all.
 
 ## What a run does
 
-0. **Brings the FusionModules packages** to the tool's own version, wherever the solution keeps it: the
-   project, `Directory.Packages.props`, a property. A newer one stays, and a line says to update the
-   tool. When no project references `FusionModules`, each web service and worker for net8.0 or later
-   gets the reference; when one does, the others are left out on purpose. If the package sources do
-   not have the version, the run ends with exit 4. The files are put back when nothing is written.
+0. **Brings the FusionModules packages** to the tool's own version, wherever the solution keeps it:
+   the project, `Directory.Packages.props`, a property. A property that something else reads too —
+   another package, a condition, the solution's own version — stays, and the version is written at
+   the reference itself. A newer one stays, and a line says to update the tool. When no project
+   references `FusionModules`, each web service and worker for net8.0 or later gets the reference;
+   when one does, the others are left out on purpose. If the package sources do not have the
+   version, the run ends with exit 4. The files are put back when nothing is written.
    Where `.editorconfig` raises every analyzer diagnostic to an error, MOD0015 and MOD0016 are set to
    `suggestion` below that line: they are advice on what can move into a module.
 1. **Builds the hosts in place**, with restore, as `dotnet build` would, into their own `bin/` and

@@ -11,6 +11,20 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Fixed
+
+- join: a list that differs between two services' settings (`Cors:AllowedOrigins` of four and of five) is one problem,
+  with both places. The host silently got the first service's list, so the result depended on the services' order.
+  A key that is a value in one file and a section or a list in another is a problem too.
+- join: `--setting Items:0=3` sets that item and keeps the rest of the list. The list became a section with one key,
+  and the number a string. A list or a section is given whole as JSON (`--setting 'Items=[1,2]'`); a plain value for
+  one is an input error, exit 4.
+- convert, join: a file that has one FusionModules version in a property and another at a reference gets both raised.
+  The property was left at the old version.
+- convert, join: a property that something else reads too (`$(SharedVersion)` of another package, a condition, the
+  solution's own `$(Version)`) stays, and the version is written at FusionModules' own reference, with a line. The
+  other package was changed to FusionModules' version.
+
 ## 0.25.0 — 2026-12-26
 
 The modules a solution's projects draw already.

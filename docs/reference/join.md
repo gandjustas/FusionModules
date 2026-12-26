@@ -33,7 +33,7 @@ dotnet modules join [solution] --host <project> [--verify-command <cmd>] [--sett
 | `--details` | The whole report in the console: every file and every step. Without it, the console gets what is left to you, what to know and what was verified; the whole is in `join-report.txt` in the tool's work folder, whose path is the last line. |
 | `--report <file>` | The report as JSON: modules, files changed and deleted, markers, problems, differences, `steps` (what join did), `notes` (what to know), the verification, convert's report, `phases` (where the time went). |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with join's result before it is written; not exit 0, nothing is written. See [What was verified](#what-was-verified). |
-| `--setting <key>=<value>` | Repeatable. The one value of a key in one process: the host's settings get it, in each file of the name where a module or the host had the key (or `appsettings.json`, where none had it), and the modules' values of it are no conflict. `Identity__Url` is `Identity:Url`; a key the settings hold as `true`, `false` or a number stays one. See [What join does](#what-join-does), step 4. |
+| `--setting <key>=<value>` | Repeatable. The one value of a key in one process: the host's settings get it, in each file of the name where a module or the host had the key (or `appsettings.json`, where none had it), and the modules' values of it are no conflict. `Identity__Url` is `Identity:Url`; a key the settings hold as `true`, `false` or a number stays one. `Items:0` is an item of a list, the others stay; a list or a section is given whole as JSON, `--setting 'Items=[1,2]'`. See [What join does](#what-join-does), step 4. |
 | `--accept [join-<kind>]` | On a solution joined before: what join marks — of this kind, or all of it — is so on purpose. It goes into `.fusionmodules/join-decisions.json` instead of the code. See [Decisions](#decisions). |
 | `--subject <glob>` | With `--accept`: only the markers about what matches, as the report names it (`--subject "*IBasketService*"`; `*` any run of characters, `?` one, whatever the case). |
 | `--why <text>` | With `--accept`, required: the reason, kept with each decision. |
@@ -203,6 +203,9 @@ a problem as for any join; nothing is written until it holds.
      whichever module runs it; read by no line, both: each module reads its own where its code
      reads it, or, where a package reads it, one value. One value is given on the command line,
      `--setting <key>=<value>`, not edited at each place.
+   - A list is compared whole: two of different lengths, or whose items have different keys, are one
+     problem at the list. So is a key that is a value in one place and a section or a
+     list in another. `--setting` settles both, with the value as JSON.
    - A module's `Kestrel` section is not taken — endpoints and protocols are the host's —, and a
      line says so (a gRPC service's `Http2` would make the host HTTP/2 only).
    - A module that served gRPC without TLS (`Protocols: Http2`) while the host has no endpoint with

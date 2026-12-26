@@ -284,7 +284,7 @@ internal sealed partial class ProjectFile
     }
 }
 
-/// <summary>Settings files read and written as JSON, merged key by key.</summary>
+/// <summary>Settings files read and written as JSON; compared and merged by <see cref="SettingsTree"/>.</summary>
 internal static class Json
 {
     /// <summary>How settings files are read: comments and trailing commas are theirs, as .NET's configuration takes them.</summary>
@@ -304,23 +304,4 @@ internal static class Json
 
     public static void Write(string path, JsonNode node) =>
         Files.Write(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
-
-    /// <summary>Copies what <paramref name="into"/> lacks from <paramref name="from"/>; a leaf both have stays as <paramref name="into"/> has it.</summary>
-    public static void Merge(JsonObject from, JsonObject into, string prefix, List<string> added)
-    {
-        foreach (var (key, value) in from)
-        {
-            var path = prefix.Length == 0 ? key : $"{prefix}:{key}";
-            var existing = into.FirstOrDefault(pair => string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase));
-            if (existing.Key is null)
-            {
-                into[key] = value?.DeepClone();
-                added.Add(path);
-            }
-            else if (value is JsonObject child && existing.Value is JsonObject hostChild)
-            {
-                Merge(child, hostChild, path, added);
-            }
-        }
-    }
 }

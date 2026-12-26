@@ -67,6 +67,62 @@ public class FusionPackagesTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Directory.Build.props"])).Contains("<FusionVersion>0.14.0</FusionVersion>");
     }
 
+    private static string WithProperty(string properties, string items) => $"<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    {properties}\n  </PropertyGroup>\n  <ItemGroup>\n    {items}\n  </ItemGroup>\n</Project>\n";
+
+    /// <summary>The review of 0.23: the property was raised, and the file written over from the text read before.</summary>
+    [Test]
+    public async Task APropertyAndALiteralInOneFile_AreBothRaised()
+    {
+        const string Items = "<PackageReference Include=\"FusionModules\" Version=\"$(SharedVersion)\" />\n    <PackageReference Include=\"FusionModules.Testing\" Version=\"0.1.0\" />\n    <PackageReference Include=\"FusionModules.EntityFrameworkCore\" Version=\"$(sharedversion)\" />";
+        using var fixture = new Fixture(("Shop/Shop.csproj", WithProperty("<SharedVersion Condition=\"'$(SharedVersion)' == ''\">0.2.0</SharedVersion>", Items)));
+
+        var packages = await BringAsync(fixture, projects: "Shop/Shop.csproj");
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(WithProperty("<SharedVersion Condition=\"'$(SharedVersion)' == ''\">0.17.0</SharedVersion>", Items.Replace("0.1.0", "0.17.0", StringComparison.Ordinal)));
+        await Assert.That(packages.Notes.Count).IsEqualTo(2);
+
+        packages.Undo();
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).Contains("0.2.0").And.Contains("0.1.0");
+    }
+
+    /// <summary>The review of 0.23: a property another package reads, or the solution's own version, was raised to FusionModules' version.</summary>
+    [Test]
+    [Arguments("SharedVersion", "<PackageReference Include=\"Other\" Version=\"$(SharedVersion)\" />", "Shop/Shop.csproj reads it too, for Other")]
+    [Arguments("SharedVersion", "<Compile Include=\"New.cs\" Condition=\"'$(sharedVersion)' == '0.2.0'\" />", "Shop/Shop.csproj reads it too, for another setting")]
+    [Arguments("Version", "", "the version of what the solution builds")]
+    public async Task APropertyReadByAnother_Stays_AndTheReferenceGetsTheVersion(string property, string other, string reader)
+    {
+        string Text(string version) => WithProperty($"<{property}>0.2.0</{property}>", $"<PackageReference Include=\"FusionModules\" Version=\"{version}\" />{other}");
+        using var fixture = new Fixture(("Shop/Shop.csproj", Text($"$({property})")));
+
+        var packages = await BringAsync(fixture, projects: "Shop/Shop.csproj");
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(Text("0.17.0"));
+        await Assert.That(packages.Notes).Contains(note => note.Contains(reader, StringComparison.Ordinal)).Because(string.Join("\n", packages.Notes));
+    }
+
+    [Test]
+    public async Task APropertyReadInAProjectOfAnotherFolder_Stays_AndOneReadInACommentIsRaised()
+    {
+        (string, string)[] Files(string other) =>
+        [
+            (".git/HEAD", "ref\n"),
+            ("Directory.Build.props", "<Project>\n  <PropertyGroup>\n    <SharedVersion>0.2.0</SharedVersion>\n  </PropertyGroup>\n</Project>\n"),
+            ("Shop/Shop.csproj", WithPackage("<PackageReference Include=\"FusionModules\" Version=\"$(SharedVersion)\" />")),
+            ("Lib/Lib.csproj", WithPackage(other)),
+        ];
+        const string Other = "<PackageReference Include=\"Other\" Version=\"$(SharedVersion)\" />";
+        using var shared = new Fixture(Files(Other));
+        await BringAsync(shared, projects: "Shop/Shop.csproj");
+        await Assert.That(await File.ReadAllTextAsync(shared["Directory.Build.props"])).Contains("0.2.0");
+        await Assert.That(await File.ReadAllTextAsync(shared["Shop/Shop.csproj"])).Contains("Version=\"0.17.0\"");
+
+        using var alone = new Fixture(Files($"<!-- {Other} -->"));
+        await BringAsync(alone, projects: "Shop/Shop.csproj");
+        await Assert.That(await File.ReadAllTextAsync(alone["Directory.Build.props"])).Contains("0.17.0");
+        await Assert.That(await File.ReadAllTextAsync(alone["Shop/Shop.csproj"])).Contains("$(SharedVersion)");
+    }
+
     /// <summary>join --dry-run takes minutes: a package the user added meanwhile was gone with the version put back.</summary>
     [Test]
     public async Task AFileTheUserChangedMeanwhile_StaysAsTheyHaveIt_TheOthersArePutBack()
