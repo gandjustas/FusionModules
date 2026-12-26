@@ -111,7 +111,7 @@ internal sealed record StepEdit
     /// <summary>
     /// create-project | add-to-solution | empty-project | package | framework | module-class | move | stays | namespace | visibility |
     /// internal | internals | reference | registration | scan | flag | mvc | nameof | host-reference | activate | validate | test-host |
-    /// tests | severity | global-usings | ambiguity | invert
+    /// tests | severity | global-usings | ambiguity | invert | own-module | marker | web-host
     /// </summary>
     public required string Do { get; init; }
 
@@ -291,6 +291,7 @@ internal static class Modularizer
         var divisions = new HashSet<string>(StringComparer.Ordinal);
         // The solution's own modules are what the steps lead to: a merge variant that comes to them asks for nothing.
         var asTheModulesAre = variants.FirstOrDefault(v => v.Id == Construction.NowModules) is { } own && variants.RemoveAll(v => v.Family != "now" && Division(v) == Division(own)) > 0;
+        // The modules the projects draw are what the steps are for, whatever layout as it is comes to the same division; a merge variant that does is that one.
         variants.RemoveAll(v => !divisions.Add((v.Family == "now" ? "now " : "") + Division(v)));
         var measures = variants.Select(v => Measures.Of(facts, v)).ToList();
         Measures.MarkFront(measures);
@@ -397,12 +398,13 @@ internal static class Modularizer
     }
 
     /// <summary>
-    /// The variant the steps are for when none is asked: the first point of the front past the code as it is, in the order the Markdown
+    /// The variant the steps are for when none is asked: the modules the projects draw already, when they do, for nothing moves to get
+    /// there and the merges are measured from there on; else the first point of the front past the code as it is, in the order the Markdown
     /// shows them with room for all — merge and merge+floor from large modules to small, then merge+overlap; -1 when none is on it.
     /// </summary>
     internal static int Choose(IReadOnlyList<(string Id, string Family, int Modules, bool OnFront)> variants) =>
-        Enumerable.Range(0, variants.Count).Where(i => variants[i].Family != "now" && variants[i].OnFront)
-            .OrderBy(i => variants[i].Family == "merge+overlap").ThenBy(i => variants[i].Modules).ThenBy(i => variants[i].Id, StringComparer.Ordinal)
+        Enumerable.Range(0, variants.Count).Where(i => variants[i].Family == "projects" || (variants[i].Family != "now" && variants[i].OnFront))
+            .OrderBy(i => variants[i].Family != "projects").ThenBy(i => variants[i].Family == "merge+overlap").ThenBy(i => variants[i].Modules).ThenBy(i => variants[i].Id, StringComparer.Ordinal)
             .DefaultIfEmpty(-1).First();
 
     /// <summary>The division a variant makes, as text: its modules' types, whatever the modules are called.</summary>
@@ -415,7 +417,7 @@ internal static class Modularizer
     /// </summary>
     internal static List<int> Shown(List<Variant> variants, List<VariantMeasures> measures, int count)
     {
-        var now = Enumerable.Range(0, variants.Count).Where(i => variants[i].Family == "now").ToList();
+        var now = Enumerable.Range(0, variants.Count).Where(i => variants[i].Family is "now" or "projects").ToList();
         var front = Enumerable.Range(0, variants.Count).Where(i => variants[i].Family is "merge" or "merge+floor" && measures[i].OnFront)
             .OrderBy(i => variants[i].Modules.Count).ThenBy(i => variants[i].Id, StringComparer.Ordinal).ToList();
         var overlap = Enumerable.Range(0, variants.Count).Where(i => variants[i].Family == "merge+overlap" && measures[i].OnFront)

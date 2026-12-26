@@ -216,7 +216,7 @@ public class StepsTests
             ("Billing/Invoices.cs", "namespace App.Billing; public class Invoices { public string Run() => \"billing\"; }"),
         ]));
 
-        var orders = steps.Single(s => s.Edits.Any(e => e.Do == "move" && e.File == "Orders/OrderService.cs"));
+        var orders = steps.Single(s => s.Edits.Any(e => e.Do == "move" && e.File == "Orders/OrdersSetup.cs"));
         var calls = orders.Edits.Where(e => e.Do == "registration").ToList();
         await Assert.That(calls.Select(c => $"{c.Project} {c.File}:{c.Lines![0]} {c.Text}")).IsEquivalentTo([
             "App Program.cs:3 App.Orders.OrdersSetup.AddOrders(services)",
@@ -231,8 +231,9 @@ public class StepsTests
         // Register… on the app is the pipeline's, and a factory named Register… is no registration (fitnet: app.RegisterPasses, Pass.Register).
         await Assert.That(calls[3].Why!).StartsWith("into Module.Configure —");
         await Assert.That(orders.Edits.Single(e => e.Do == "module-class").Text!).Contains("UseAuthentication and UseAuthorization stay in the host");
-        // A registration call is not a use: the endpoints' class is no contract.
-        await Assert.That(steps.Any(s => s.Kind == "contracts")).IsFalse();
+        // A registration call is not a use: the endpoints' class is no contract. What the program calls besides is one, or it becomes
+        // internal with the host still calling it.
+        await Assert.That(steps.Single(s => s.Kind == "contracts").Edits.Where(e => e.Do == "move").Select(e => e.File!)).IsEquivalentTo(["Orders/OrderService.cs"]);
     }
 
     [Test]

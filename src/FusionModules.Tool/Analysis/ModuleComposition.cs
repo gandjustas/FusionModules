@@ -45,9 +45,10 @@ internal sealed class ModuleComposition
     public required Dictionary<(string Consumer, string Library), List<string>> Through { get; init; }
 
     /// <summary>The composition of a solution with two modules or more; null for any other, whose projects are its modules.</summary>
-    public static ModuleComposition? Of(CodeGraph graph, InventoryDocument inventory)
+    /// <param name="drawn">The projects to take for the modules: those <see cref="DrawnModules"/> finds; the ones with a ModuleBase when not given.</param>
+    public static ModuleComposition? Of(CodeGraph graph, InventoryDocument inventory, List<string>? drawn = null)
     {
-        var roots = graph.Projects.Values.Where(p => p.IsModule).Select(p => p.Name).Order(StringComparer.Ordinal).ToList();
+        var roots = (drawn ?? graph.Projects.Values.Where(p => p.IsModule).Select(p => p.Name)).Order(StringComparer.Ordinal).ToList();
         if (roots.Count < 2)
         {
             return null;

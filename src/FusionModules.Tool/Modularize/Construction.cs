@@ -100,7 +100,7 @@ internal sealed class Variant
 {
     public required string Id { get; init; }
 
-    /// <summary>now | merge | merge+overlap | merge+floor</summary>
+    /// <summary>now | projects | merge | merge+overlap | merge+floor</summary>
     public required string Family { get; init; }
 
     /// <summary>The number of merges; null for a layout as it is now.</summary>
@@ -112,6 +112,9 @@ internal sealed class Variant
     public required Dictionary<int, int> Of { get; init; }
 
     public required List<VariantModule> Modules { get; init; }
+
+    /// <summary>The modules the variant is made of, when they are projects: the solution's own, or those its projects draw.</summary>
+    public ModuleComposition? Composition { get; init; }
 }
 
 /// <summary>
@@ -130,6 +133,9 @@ internal static class Construction
 
     /// <summary>The layout whose modules are the solution's own.</summary>
     public const string NowModules = "now-modules";
+
+    /// <summary>The layout whose modules are those the projects draw already, none of them said in the code yet: no type moves.</summary>
+    public const string ProjectModules = "project-modules";
 
     /// <summary>The key of a module no feature's entry is in: a consumer of another's calls, or endpoints that reach nothing past their file.</summary>
     private const string ModulePrefix = "[module] ";
@@ -173,6 +179,11 @@ internal static class Construction
         var tops = forest.LeafOf.Keys.Order().ToList();
         var placed = tops.ToHashSet();
         var (pairs, testTops) = CutMeasures.Namings(analysis);
+        // How a program puts its modules together is no dependency on what they hold: what a generator writes into it, and the types it
+        // names to give their assemblies away.
+        var declarations = Declarations.Of(analysis);
+        pairs.RemoveWhere(p => graph[p.From] is var from && graph.Mains.ContainsKey(from.Project) && from.Project != graph[p.To].Project
+            && (declarations.IsGeneratedInProgram(from.Project, from.Name) || declarations.OnlyMarked(from.Project, from.Name).Contains(graph[p.To].Id)));
         var clients = analysis.Inventory.Projects.Where(p => Analyzer.KindOf(analysis.Inventory, p) == "client").Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var programOf = Programs(graph, clients);
 
@@ -358,11 +369,24 @@ internal static class Construction
         var variants = new List<Variant>();
         if (facts.Analysis.Composition is { } composition)
         {
-            var modules = ByKey(facts, NowModules, "the modules the solution has: each project with a ModuleBase and the libraries only it uses", top => facts.ModuleOf(graph[top].Project) ?? graph[top].Project);
+            var modules = ByKey(facts, NowModules, "the modules the solution has: each project with a ModuleBase and the libraries only it uses", top => facts.ModuleOf(graph[top].Project) ?? graph[top].Project, composition: composition);
             foreach (var module in modules.Modules)
             {
                 // A module is one whatever it holds, and a shared library is a library though it holds data: neither is work to do.
                 module.Kind = composition.Projects[module.Name].Role switch { ProjectRole.Module => "vertical", ProjectRole.Shared => "library", _ => module.Kind };
+            }
+
+            variants.Add(modules);
+        }
+
+        if (facts.Analysis.Drawn is { } drawn)
+        {
+            var modules = ByKey(facts, ProjectModules, "the modules the projects draw already: each group of projects a program puts together is one",
+                top => drawn.ModuleOf(graph[top].Project) ?? graph[top].Project, "projects", drawn);
+            foreach (var module in modules.Modules)
+            {
+                // A program's own code stays the program's; what several modules use, or none, is a library as it is.
+                module.Kind = drawn.Projects[module.Name].Role == ProjectRole.Module ? "vertical" : graph.Mains.ContainsKey(module.Name) ? "host" : "library";
             }
 
             variants.Add(modules);
@@ -390,7 +414,7 @@ internal static class Construction
         return variants;
     }
 
-    private static Variant ByKey(ConstructionFacts facts, string id, string how, Func<int, string> keyOf)
+    private static Variant ByKey(ConstructionFacts facts, string id, string how, Func<int, string> keyOf, string family = "now", ModuleComposition? composition = null)
     {
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         var modules = new List<VariantModule>();
@@ -407,7 +431,7 @@ internal static class Construction
             of[top] = module;
         }
 
-        return Kinded(facts, new Variant { Id = id, Family = "now", How = how, Of = of, Modules = modules });
+        return Kinded(facts, new Variant { Id = id, Family = family, How = how, Of = of, Modules = modules, Composition = composition });
     }
 
     /// <summary>

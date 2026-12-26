@@ -49,7 +49,10 @@ internal sealed class Declarations
         }
     }
 
-    public static Declarations Of(Analysis analysis) => new(analysis);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Analysis, Declarations> Read = [];
+
+    /// <summary>The declarations of an analysis, read once: the construction asks for them, and the steps.</summary>
+    public static Declarations Of(Analysis analysis) => Read.GetValue(analysis, a => new Declarations(a));
 
     /// <summary>The projects without obj/project.assets.json: not restored, so the packages their code needs are not known.</summary>
     public SortedSet<string> Unrestored { get; } = new(StringComparer.Ordinal);
@@ -146,20 +149,12 @@ internal sealed class Declarations
             var model = found.Project.Compilation.GetSemanticModel(reference.SyntaxTree);
             foreach (var simple in reference.GetSyntax().DescendantNodes().OfType<SimpleNameSyntax>())
             {
-                if (!registrations && RegistrationOf(simple, model) is not null)
+                if (!registrations && (RegistrationOf(simple, model) is not null || IsMarker(simple, model, found.Project)))
                 {
                     continue;
                 }
 
-                var type = model.GetSymbolInfo(simple).Symbol switch
-                {
-                    INamedTypeSymbol t => t,
-                    IMethodSymbol m => (m.ReducedFrom ?? m).ContainingType,
-                    IPropertySymbol p => p.ContainingType,
-                    IFieldSymbol f => f.ContainingType,
-                    _ => null,
-                };
-                type = type is null ? null : Outermost(type);
+                var type = NamedBy(simple, model);
                 if (type is not null && solutionAssemblies.Contains(type.ContainingAssembly?.Name ?? "") && !SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, found.Symbol))
                 {
                     named.Add(CodeFacts.Id(type.OriginalDefinition));
@@ -168,6 +163,123 @@ internal sealed class Declarations
         }
 
         return named;
+    }
+
+    /// <summary>The top-level type a name is of, or whose member it is.</summary>
+    private static INamedTypeSymbol? NamedBy(SimpleNameSyntax simple, SemanticModel model)
+    {
+        var type = model.GetSymbolInfo(simple).Symbol switch
+        {
+            INamedTypeSymbol t => t,
+            IMethodSymbol m => (m.ReducedFrom ?? m).ContainingType,
+            IPropertySymbol p => p.ContainingType,
+            IFieldSymbol f => f.ContainingType,
+            _ => null,
+        };
+        return type is null ? null : Outermost(type);
+    }
+
+    private HashSet<string>? ownModuleNames;
+
+    /// <summary>
+    /// Whether a name is how a program gives a module's assembly away and no use of the type: typeof(X).Assembly, a typeof in a list, or
+    /// a class that is a module by the solution's own interface (found on starter-kit, whose Program lists typeof(BillingModule) for its
+    /// loader and typeof(GetTenantStatusQueryHandler) for Mediator: 252 types behind them were the contracts).
+    /// </summary>
+    private bool IsMarker(SimpleNameSyntax simple, SemanticModel model, SourceProject project)
+    {
+        // Of another project: what the program holds itself may move, and a list of it is a use like any other.
+        if (!IsProgram(project) || model.GetSymbolInfo(simple).Symbol is not INamedTypeSymbol symbol || symbol.ContainingAssembly?.Name is not { } assembly
+            || assembly == project.Compilation.AssemblyName || !solutionAssemblies.Contains(assembly))
+        {
+            return false;
+        }
+
+        if (simple.Ancestors().TakeWhile(a => a is NameSyntax or TypeOfExpressionSyntax).OfType<TypeOfExpressionSyntax>().FirstOrDefault() is { } type
+            && type.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Assembly" } or ExpressionElementSyntax or InitializerExpressionSyntax)
+        {
+            return true;
+        }
+
+        ownModuleNames ??= OwnModules().Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
+        return ownModuleNames.Contains(symbol.OriginalDefinition.ToDisplayString(CodeGraphBuilder.TypeName));
+    }
+
+    private static bool IsProgram(SourceProject project) => project.Compilation.Options.OutputKind is not OutputKind.DynamicallyLinkedLibrary;
+
+    /// <summary>Where a program names a type of another project only to give its assembly away (<see cref="IsMarker"/>): the graph id of the type's top-level type.</summary>
+    internal sealed record Marker(string Project, string File, int Line, string Type, string Target);
+
+    /// <summary>Every such place of the programs' own code.</summary>
+    public List<Marker> Markers()
+    {
+        var found = new List<Marker>();
+        foreach (var project in sources.Where(IsProgram))
+        {
+            foreach (var (tree, file) in project.Files.Where(f => !f.Value.Generated))
+            {
+                var model = project.Compilation.GetSemanticModel(tree);
+                foreach (var simple in tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>())
+                {
+                    if (IsMarker(simple, model, project) && model.GetSymbolInfo(simple).Symbol is INamedTypeSymbol type)
+                    {
+                        found.Add(new Marker(project.Name, file.Display.Replace('\\', '/'), simple.Line(), type.ToDisplayString(CodeGraphBuilder.TypeName), CodeFacts.Id(Outermost(type).OriginalDefinition)));
+                    }
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Whether a declaration of a program is a generator's alone: it names what the generator found in the assemblies the program
+    /// references (Mediator lists every handler), and is written again without them.
+    /// </summary>
+    public bool IsGeneratedInProgram(string project, string name) =>
+        byName.TryGetValue($"{project}|{name}", out var found) && IsProgram(found.Project)
+        // The class of the top-level statements may have a generated part and no other declaration: the statements are the author's.
+        && found.Project.Compilation.GetEntryPoint(default)?.ContainingType is var main && !SymbolEqualityComparer.Default.Equals(main, found.Symbol)
+        && found.Symbol.DeclaringSyntaxReferences is { Length: > 0 } references && references.All(r => found.Project.Files.TryGetValue(r.SyntaxTree, out var file) && file.Generated);
+
+    private readonly Dictionary<string, HashSet<string>> onlyMarked = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The graph ids of the types a declaration of a program names as <see cref="IsMarker"/> says and nowhere else. The top-level
+    /// statements declare no type, and are the program's all the same.
+    /// </summary>
+    public HashSet<string> OnlyMarked(string project, string name)
+    {
+        var key = $"{project}|{name}";
+        if (onlyMarked.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var marked = onlyMarked[key] = new HashSet<string>(StringComparer.Ordinal);
+        if (sources.FirstOrDefault(s => s.Name == project) is not { } source || !IsProgram(source))
+        {
+            return marked;
+        }
+
+        List<SyntaxNode> parts = byName.TryGetValue(key, out var found) ? [.. found.Symbol.DeclaringSyntaxReferences.Select(r => r.GetSyntax())]
+            : name == "Program" ? [.. source.Files.Keys.SelectMany(t => t.GetRoot().ChildNodes().OfType<GlobalStatementSyntax>())]
+            : [];
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in parts)
+        {
+            var model = source.Compilation.GetSemanticModel(part.SyntaxTree);
+            foreach (var simple in part.DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                if (NamedBy(simple, model) is { } type)
+                {
+                    (IsMarker(simple, model, source) ? marked : used).Add(CodeFacts.Id(type.OriginalDefinition));
+                }
+            }
+        }
+
+        marked.ExceptWith(used);
+        return marked;
     }
 
     /// <summary>Method names that register or map what a type holds: the calls a module's class makes instead of its caller.</summary>
@@ -310,8 +422,7 @@ internal sealed class Declarations
 
                     var declared = method.ReducedFrom ?? method;
                     var receiver = Hosting(declared.Parameters.FirstOrDefault()?.Type) ?? "";
-                    calls.Add(new RegistrationCall(project.Name, file.Display.Replace('\\', '/'), invocation.Line(),
-                        invocation.ToString().Split('\n')[0].Trim(), CodeFacts.Id(target), method.Name, receiver)
+                    calls.Add(new RegistrationCall(project.Name, file.Display.Replace('\\', '/'), name.Line(), Written(invocation, name), CodeFacts.Id(target), method.Name, receiver)
                     {
                         FirstType = declared.Parameters.FirstOrDefault()?.Type.Name ?? "",
                         Caller = callerType?.OriginalDefinition.ToDisplayString(CodeGraphBuilder.TypeName) ?? "",
@@ -323,6 +434,135 @@ internal sealed class Declarations
         }
 
         return [.. calls.OrderBy(c => c.Project, StringComparer.Ordinal).ThenBy(c => c.File, StringComparer.Ordinal).ThenBy(c => c.Line)];
+    }
+
+    /// <summary>
+    /// A type of the solution's the top-level statements of a program name: by a registration of the host's own
+    /// (services.AddScoped&lt;IStock, Stock&gt;(), app.MapHub&lt;OrdersHub&gt;(…)), which moves into the module's class, or in code that stays.
+    /// </summary>
+    internal sealed record ProgramUse(string Project, string Target, RegistrationCall? Registration);
+
+    /// <summary>
+    /// What top-level statements name: they declare no type, so that no declaration says it, and a type they use became internal to
+    /// its module with the host still calling it.
+    /// </summary>
+    public List<ProgramUse> ProgramUses() => programUses ??= ReadProgramUses();
+
+    private List<ProgramUse>? programUses;
+
+    private List<ProgramUse> ReadProgramUses()
+    {
+        var uses = new List<ProgramUse>();
+        foreach (var project in sources.Where(IsProgram))
+        {
+            foreach (var (tree, file) in project.Files.Where(f => !f.Value.Generated))
+            {
+                var model = project.Compilation.GetSemanticModel(tree);
+                // With what a partial class Program beside the statements holds: the two are one type.
+                var parts = tree.GetRoot().DescendantNodes().Where(n => n is GlobalStatementSyntax || (n is TypeDeclarationSyntax type && HasStatements(project, model.GetDeclaredSymbol(type) as INamedTypeSymbol)));
+                foreach (var simple in parts.SelectMany(s => s.DescendantNodes()).OfType<SimpleNameSyntax>())
+                {
+                    if (NamedBy(simple, model) is not { } type || !solutionAssemblies.Contains(type.ContainingAssembly?.Name ?? "")
+                        || IsMarker(simple, model, project) || RegistrationOf(simple, model) is not null)
+                    {
+                        continue;
+                    }
+
+                    var target = CodeFacts.Id(type.OriginalDefinition);
+                    if (HostRegistration(simple, model) is not var (call, method, on))
+                    {
+                        uses.Add(new ProgramUse(project.Name, target, null));
+                        continue;
+                    }
+
+                    uses.Add(new ProgramUse(project.Name, target, new RegistrationCall(project.Name, file.Display.Replace('\\', '/'), method.Line(), Written(call, method), target, method.Identifier.ValueText, on)));
+                }
+            }
+        }
+
+        return [.. uses.Distinct().OrderBy(u => u.Project, StringComparer.Ordinal).ThenBy(u => u.Registration?.File, StringComparer.Ordinal).ThenBy(u => u.Registration?.Line)];
+    }
+
+    private static bool HasStatements(SourceProject project, INamedTypeSymbol? type) =>
+        type is not null && project.Compilation.GetEntryPoint(default) is { ContainingType: var main } entry && SymbolEqualityComparer.Default.Equals(main, type)
+        && entry.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is CompilationUnitSyntax);
+
+    /// <summary>Whether the declaration is the class of a program's top-level statements: what it names is in <see cref="ProgramUses"/>.</summary>
+    public bool IsStatements(string project, string name) => byName.TryGetValue($"{project}|{name}", out var found) && IsProgram(found.Project) && HasStatements(found.Project, found.Symbol);
+
+    /// <summary>The calls that only say where the registrations are made: the ones within them are what moves.</summary>
+    private static readonly string[] Places = ["ConfigureServices", "ConfigureAppConfiguration", "ConfigureHostConfiguration", "ConfigureWebHost", "ConfigureWebHostDefaults", "ConfigureContainer", "ConfigureLogging"];
+
+    /// <summary>The nearest call on the host's services or application a name is a type argument or an argument of, and what it is on.</summary>
+    private static (InvocationExpressionSyntax Call, SimpleNameSyntax Method, string On)? HostRegistration(SimpleNameSyntax simple, SemanticModel model)
+    {
+        foreach (var call in simple.Ancestors().OfType<InvocationExpressionSyntax>())
+        {
+            if (call.Expression is MemberAccessExpressionSyntax { Name: var name, Expression: var receiver } && name != simple
+                && (call.ArgumentList.Span.Contains(simple.Span) || name.Span.Contains(simple.Span))
+                && RegistrationPrefixes.Any(prefix => name.Identifier.ValueText.StartsWith(prefix, StringComparison.Ordinal))
+                && !Places.Contains(name.Identifier.ValueText, StringComparer.Ordinal) && Hosting(model.GetTypeInfo(receiver).Type) is { } on)
+            {
+                return (call, name, on);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A call as a step names it: its own method and arguments, on what the chain it is part of begins with. The first line of the
+    /// expression was the first call of the chain, whichever of its calls the step was about (found on ClassifiedAds, where every
+    /// module's step moved AddAuditLogModule).
+    /// </summary>
+    private static string Written(InvocationExpressionSyntax invocation, SimpleNameSyntax name)
+    {
+        var start = invocation.Expression;
+        while (start is MemberAccessExpressionSyntax or InvocationExpressionSyntax)
+        {
+            start = start is MemberAccessExpressionSyntax member ? member.Expression : ((InvocationExpressionSyntax)start).Expression;
+        }
+
+        var chained = invocation.Expression is MemberAccessExpressionSyntax { Expression: var on } && (on is InvocationExpressionSyntax || invocation.Expression.ToString().Contains('\n', StringComparison.Ordinal));
+        var lines = (chained ? $"{start}.{name}{invocation.ArgumentList}" : invocation.ToString()).Split('\n');
+        return lines[0].Trim() + (lines.Length > 1 ? " …" : "");
+    }
+
+    /// <summary>A class through which the solution's own loader registers what a module holds, and the members the loader calls.</summary>
+    internal sealed record OwnModule(string Project, string File, int[] Lines, string Name, string Interface, List<string> Members);
+
+    /// <summary>
+    /// The classes that are modules by the solution's own interface (IModule of Confab and Inflow, ISubdomainModule of SaaStack): it is
+    /// declared in the solution, takes the host's services or application, and classes of two projects or more implement it. A loader
+    /// finds them by reflection, so that no call in the host names them.
+    /// </summary>
+    public List<OwnModule> OwnModules()
+    {
+        static bool Takes(ISymbol member) => member switch
+        {
+            IMethodSymbol { MethodKind: MethodKind.Ordinary } method => method.Parameters.Any(p => Hosting(p.Type) is not null),
+            // Action<ConfigurationManager, IServiceCollection> RegisterServices { get; }
+            IPropertySymbol { Type: INamedTypeSymbol type } => type.TypeArguments.Any(a => Hosting(a) is not null),
+            _ => false,
+        };
+
+        var found = new List<(INamedTypeSymbol Interface, OwnModule Module)>();
+        foreach (var (symbol, project) in byName.Values.Where(t => t.Symbol is { TypeKind: TypeKind.Class, IsAbstract: false }))
+        {
+            foreach (var contract in symbol.AllInterfaces.Where(i => solutionAssemblies.Contains(i.ContainingAssembly?.Name ?? "")))
+            {
+                var members = contract.GetMembers().Where(Takes).Select(m => m.Name).Distinct(StringComparer.Ordinal).ToList();
+                var name = symbol.ToDisplayString(CodeGraphBuilder.TypeName);
+                if (members.Count > 0 && symbol.DeclaringSyntaxReferences.FirstOrDefault()?.SyntaxTree is { } tree && project.Files.TryGetValue(tree, out var file) && !file.Generated)
+                {
+                    found.Add((contract, new OwnModule(project.Name, file.Display.Replace('\\', '/'), Lines(project.Name, name) ?? [], name, contract.Name, members)));
+                }
+            }
+        }
+
+        // The same interface is another symbol in each compilation that references its project: its name says which it is.
+        return [.. found.GroupBy(f => CodeFacts.Id(f.Interface.OriginalDefinition), StringComparer.Ordinal).Where(g => g.Select(f => f.Module.Project).Distinct(StringComparer.Ordinal).Count() > 1)
+            .SelectMany(g => g.Select(f => f.Module)).OrderBy(m => m.Name, StringComparer.Ordinal)];
     }
 
     /// <summary>The checks in a type that read whether a module is enabled: a call to a method named …Enabled…, or a key with :Enabled.</summary>

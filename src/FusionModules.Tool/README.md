@@ -81,7 +81,7 @@ Complete: HOSTINGSTARTUPASSEMBLIES=Catalog;Orders
 ```
 
 **See what modules a monolith could have.** `dotnet modules modularize MySolution.slnx` proposes ways to
-divide it, with what each costs, and the steps to one.
+divide it, with what each costs, and the steps to one. Projects laid out as modules already are taken as they are.
 
 **Move services to one application.** Commit first. Choose the host, the project all of them will run in:
 
