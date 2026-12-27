@@ -1,9 +1,10 @@
+using FusionModules.Tool.Evaluator;
+
 namespace FusionModules.Tool;
 
 /// <summary>
-/// Central package management as MSBuild finds it for a folder: the nearest Directory.Packages.props at or above it, which manages the
-/// versions when ManagePackageVersionsCentrally is true there in a Directory.Build.props on the way, or in the project itself. One reader for modularize, its
-/// phase 1 and join: modularize looked only at the solution's folder and took any Directory.Packages.props for management on.
+/// Central package management as MSBuild evaluates it for a project: whether it is on, wherever that is set, the Directory.Packages.props, and
+/// the versions of it and of what it imports. One reader for modularize, its phase 1 and join.
 /// </summary>
 internal sealed record CentralPackages
 {
@@ -13,54 +14,45 @@ internal sealed record CentralPackages
     /// <summary>Whether it manages the versions: then a PackageReference has no Version (NU1008), and needs a PackageVersion (NU1010).</summary>
     public bool On { get; init; }
 
-    /// <summary>Its PackageVersion items: id → version.</summary>
+    /// <summary>The PackageVersion items: id → version, of the build's first, then of those on a condition that does not hold.</summary>
     public Dictionary<string, string> Versions { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The same as the files have them, a property not replaced: a version written beside one follows it.</summary>
+    public Dictionary<string, string> WrittenVersions { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
-    /// What governs <paramref name="directory"/>: the first Directory.Packages.props up from it, no further than <paramref name="root"/>
-    /// when one is given (join keeps to its copy of the sources), else up to the file system's root, as MSBuild looks.
+    /// What governs a project made in <paramref name="directory"/>. With a <paramref name="root"/>, a Directory.Packages.props above it is
+    /// none: join keeps to its copy of the sources.
     /// </summary>
-    public static CentralPackages For(string directory, string? root = null) => For(directory, root, flagged: false);
+    public static CentralPackages For(string directory, string? root = null) =>
+        Of(MsBuildProjects.ReadNew(directory)) is var packages && root is not null && packages.File is { } file && ProcessFacts.IsOutside(Path.GetRelativePath(root, file)) ? new CentralPackages() : packages;
 
     /// <summary>What governs a project that exists: its own ManagePackageVersionsCentrally counts too (pitstop has it in every project, and none above).</summary>
-    public static CentralPackages ForProject(string project) =>
-        For(Path.GetDirectoryName(Path.GetFullPath(project))!, root: null, flagged: Manages(ProjectXml.Parse(Files.ReadAllText(project))));
+    public static CentralPackages ForProject(string project) => Of(MsBuildProjects.Read(project));
 
-    private static CentralPackages For(string directory, string? root, bool flagged)
+    private static CentralPackages Of(Evaluated project)
     {
-        for (var current = Path.GetFullPath(directory); current is not null; current = Path.GetDirectoryName(current))
+        if (project.Builds.FirstOrDefault() is not { } build || build.Properties.GetValueOrDefault("DirectoryPackagesPropsPath") is not { Length: > 0 } props || !Files.Exists(props))
         {
-            if (root is not null && ProcessFacts.IsOutside(Path.GetRelativePath(root, current)))
-            {
-                break;
-            }
-
-            var build = Path.Combine(current, "Directory.Build.props");
-            flagged |= !flagged && Files.Exists(build) && Manages(ProjectXml.Parse(Files.ReadAllText(build)));
-            var props = Path.Combine(current, "Directory.Packages.props");
-            if (!Files.Exists(props))
-            {
-                continue;
-            }
-
-            var document = ProjectXml.Parse(Files.ReadAllText(props));
-            var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in document is null ? [] : ProjectXml.Items(document, "PackageVersion"))
-            {
-                if (ProjectXml.Metadata(item, "Version").Select(ProjectXml.ValueOf).FirstOrDefault(version => version.Length > 0) is { } version)
-                {
-                    foreach (var id in ProjectXml.Names(item, "Include"))
-                    {
-                        versions.TryAdd(id, version);
-                    }
-                }
-            }
-
-            return new CentralPackages { File = props, On = flagged || Manages(document), Versions = versions };
+            return new CentralPackages();
         }
 
-        return new CentralPackages();
-    }
+        var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var written = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in project.Builds.SelectMany(each => each.Items).Where(item => item.Type == "PackageVersion").OrderBy(item => item.Active ? 0 : 1))
+        {
+            if (item.Metadata.GetValueOrDefault("Version") is { } version && versions.TryAdd(item.Include, version))
+            {
+                written[item.Include] = item.WrittenVersion ?? version;
+            }
+        }
 
-    private static bool Manages(System.Xml.Linq.XDocument? document) => document is not null && ProjectXml.IsTrue(document, "ManagePackageVersionsCentrally");
+        return new CentralPackages
+        {
+            File = Path.GetFullPath(props),
+            On = string.Equals(build.Properties.GetValueOrDefault("ManagePackageVersionsCentrally")?.Trim(), "true", StringComparison.OrdinalIgnoreCase),
+            Versions = versions,
+            WrittenVersions = written,
+        };
+    }
 }

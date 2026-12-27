@@ -54,6 +54,7 @@
   <ItemGroup>
     <Compile Include="../FusionModules.Tool.Probe/ProbeModel.cs" Link="Probe/ProbeModel.cs" />
     <Compile Include="../FusionModules.Tool.Probe/Secrets.cs" Link="Probe/Secrets.cs" />
+    <Compile Include="../FusionModules.Tool.Evaluator/Questions.cs" Link="Evaluation/Questions.cs" />
     <InternalsVisibleTo Include="FusionModules.Tool.Tests" />
   </ItemGroup>
 
@@ -77,6 +78,10 @@
     <ProjectReference Include="../FusionModules.Tool.Probe/FusionModules.Tool.Probe.csproj"
                       ReferenceOutputAssembly="false"
                       Private="false" />
+    <!-- As the probe, beside the tool in evaluation/: MSBuild loads it, never the tool. -->
+    <ProjectReference Include="../FusionModules.Tool.Evaluator/FusionModules.Tool.Evaluator.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false" />
   </ItemGroup>
 
   <Target Name="_FusionModulesIncludeProbe" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
@@ -90,6 +95,20 @@
       <_FusionModulesProbeFile Include="@(_FusionModulesProbeAssembly->'%(RootDir)%(Directory)%(Filename).pdb')" Condition="Exists('%(RootDir)%(Directory)%(Filename).pdb')" />
       <None Include="@(_FusionModulesProbeFile)"
             Link="probe/%(Filename)%(Extension)"
+            CopyToOutputDirectory="PreserveNewest"
+            CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <MSBuild Projects="..\FusionModules.Tool.Evaluator\FusionModules.Tool.Evaluator.csproj"
+             Targets="GetTargetPath"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained">
+      <Output TaskParameter="TargetOutputs" ItemName="_FusionModulesEvaluationAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <_FusionModulesEvaluationFile Include="@(_FusionModulesEvaluationAssembly)" />
+      <_FusionModulesEvaluationFile Include="@(_FusionModulesEvaluationAssembly->'%(RootDir)%(Directory)%(Filename).pdb')" Condition="Exists('%(RootDir)%(Directory)%(Filename).pdb')" />
+      <_FusionModulesEvaluationFile Include="../FusionModules.Tool.Evaluator/read.proj" />
+      <None Include="@(_FusionModulesEvaluationFile)"
+            Link="evaluation/%(Filename)%(Extension)"
             CopyToOutputDirectory="PreserveNewest"
             CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>

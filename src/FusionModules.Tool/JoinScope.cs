@@ -45,7 +45,7 @@ internal sealed partial class Joiner
     {
         var projects = await SolutionReader.ProjectsAsync(solution, cancellationToken);
         solutionProjects = [.. projects.Select(Key).Append(Key(Path.GetFullPath(hostPath))).Distinct(StringComparer.OrdinalIgnoreCase)];
-        var references = projects.ToDictionary(project => project, ProjectReferences.Direct, StringComparer.OrdinalIgnoreCase);
+        var references = projects.Zip(ProjectReferences.Direct(projects)).ToDictionary(pair => pair.First, pair => pair.Second, StringComparer.OrdinalIgnoreCase);
         referencedBy.Clear();
         foreach (var (project, referenced) in references)
         {
@@ -55,9 +55,11 @@ internal sealed partial class Joiner
             }
         }
 
+        MsBuildProjects.ReadEvery(projects);
+
         // FusionModules from a Directory.Build.props is every project's below it: those that can be services are.
-        bool IsService(string project) => ProjectReferences.HasFusionModulesItself(project) ||
-            (ProjectReferences.HasFusionModules(project) && (ProcessFacts.HasModule(project) || FusionPackages.HasServiceSdk(Files.ReadAllText(project))));
+        bool IsService(string project) => ProjectReferences.NamesFusionModules(project) ||
+            (ProjectReferences.HasFusionModules(project) && (ProcessFacts.HasModule(project) || FusionPackages.HasServiceSdk(project)));
         var services = projects.Where(project => IsService(project) || string.Equals(project, Path.GetFullPath(hostPath), StringComparison.OrdinalIgnoreCase))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         core.UnionWith(services.Select(Key));

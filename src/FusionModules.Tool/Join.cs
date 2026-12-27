@@ -171,6 +171,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
     public async Task<JoinReport> RunAsync(CancellationToken cancellationToken = default)
     {
+        MsBuildProjects.For(options.Inventory.Configuration, InputResolver.Resolve(options.Inventory.Path).Root);
         var overlay = new Overlay();
         var directory = BuildLeftovers.DirectoryOf(options.Inventory.Path);
         var changedBefore = await BuildLeftovers.ChangedAsync(directory, cancellationToken);
@@ -1125,7 +1126,8 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     /// <summary>A failed build's errors, each a problem at its place, in the solution's own paths when the build was of a copy.</summary>
     internal void ReportBuildErrors(List<string> errors, ProcessResult result, string target, string directory, string? copyOf, string stage)
     {
-        foreach (var line in errors)
+        // The projects build at once and end in any order: by file, the compiler's order kept in each, so that two runs list the same.
+        foreach (var line in errors.OrderBy(line => ErrorLine.Match(line).Groups["file"].Value.Trim(), StringComparer.Ordinal))
         {
             var shown = copyOf is null ? line : line.Replace(directory, copyOf, StringComparison.OrdinalIgnoreCase);
             var match = ErrorLine.Match(shown);

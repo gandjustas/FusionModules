@@ -181,7 +181,7 @@ internal sealed partial class Joiner
     internal void HostServesBlazor(string hostPath, IReadOnlyList<ProjectInfo> modules)
     {
         var edit = ProjectFile.Load(hostPath);
-        var host = edit.Property("AssemblyName") is { Length: > 0 } named && !named.Contains('$', StringComparison.Ordinal) ? named : Path.GetFileNameWithoutExtension(hostPath);
+        var host = MsBuildProjects.PropertyOf(hostPath, "AssemblyName") ?? Path.GetFileNameWithoutExtension(hostPath);
         var components = false;
         foreach (var module in modules)
         {
@@ -200,7 +200,7 @@ internal sealed partial class Joiner
             }
         }
 
-        if (components && !SourceTree.Files(Path.GetDirectoryName(hostPath)!, "*.razor").Any() && edit.Property("RequiresAspNetWebAssets") is null)
+        if (components && !SourceTree.Files(Path.GetDirectoryName(hostPath)!, "*.razor").Any() && MsBuildProjects.PropertyOf(hostPath, "RequiresAspNetWebAssets") is null)
         {
             edit.SetProperty("RequiresAspNetWebAssets", "true");
             edit.Save();

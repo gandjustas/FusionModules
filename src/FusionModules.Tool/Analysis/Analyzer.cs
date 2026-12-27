@@ -150,6 +150,7 @@ internal static class Analyzer
         var boundaries = await FusionModules.Tool.Boundaries.ReadAsync(options.Boundaries, options.Inventory.Path);
         var inventory = await InventoryAsync(options, log, cancellationToken);
         var root = inventory.Root;
+        MsBuildProjects.For(options.Inventory.Configuration, root);
         foreach (var project in inventory.Projects.Where(p => p.FullPath.Length == 0))
         {
             // Read from a file: the paths the document does not carry.

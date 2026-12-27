@@ -64,7 +64,7 @@ public class JoinContextsTests
             await Assert.That(Joiner.ProviderReference(Provider, "10.0.14", host, root).ToString())
                 .IsEqualTo("""<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />""");
 
-            await File.WriteAllTextAsync(Path.Combine(root, "Directory.Packages.props"), """
+            Files.Write(Path.Combine(root, "Directory.Packages.props"), """
                 <Project>
                   <PropertyGroup>
                     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>

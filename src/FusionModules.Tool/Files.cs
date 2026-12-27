@@ -108,6 +108,7 @@ internal static class Files
         else
         {
             Markers.Write(path, text);
+            MsBuildProjects.HasMade(path);
             Changed();
         }
     }
@@ -180,6 +181,7 @@ internal sealed class Overlay
             Found(full);
             texts.Remove(full);
             deleted.Add(full);
+            projects = HeldProjects.Is(full) ? null : projects;
             Files.Changed();
         }
     }
@@ -201,6 +203,17 @@ internal sealed class Overlay
         }
     }
 
+    private HeldProjects? projects;
+
+    /// <summary>What it holds of the files MSBuild reads, one object until one of them changes.</summary>
+    public HeldProjects MsBuilds()
+    {
+        lock (texts)
+        {
+            return projects ??= new HeldProjects(texts.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)).Concat(deleted.Select(path => new KeyValuePair<string, string?>(path, null))).Where(file => HeldProjects.Is(file.Key)));
+        }
+    }
+
     /// <summary>Empty again: what a run put into it is not kept.</summary>
     public void Clear()
     {
@@ -208,6 +221,7 @@ internal sealed class Overlay
         {
             texts.Clear();
             deleted.Clear();
+            projects = null;
             Files.Changed();
         }
     }
@@ -227,6 +241,7 @@ internal sealed class Overlay
             var full = Path.GetFullPath(path);
             Found(full);
             texts[full] = text;
+            projects = HeldProjects.Is(full) ? null : projects;
             deleted.Remove(full);
             Files.Changed();
         }

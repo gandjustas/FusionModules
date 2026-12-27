@@ -6,6 +6,7 @@
     <Project Path="src/FusionModules.EntityFrameworkCore/FusionModules.EntityFrameworkCore.csproj" />
     <Project Path="src/FusionModules.Testing/FusionModules.Testing.csproj" />
     <Project Path="src/FusionModules.Tool/FusionModules.Tool.csproj" />
+    <Project Path="src/FusionModules.Tool.Evaluator/FusionModules.Tool.Evaluator.csproj" />
     <Project Path="src/FusionModules.Tool.Probe/FusionModules.Tool.Probe.csproj" />
   </Folder>
   <Folder Name="/tests/">

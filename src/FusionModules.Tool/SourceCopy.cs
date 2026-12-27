@@ -41,13 +41,12 @@ internal static class SourceCopy
     private const long LargestAbove = 1024 * 1024;
 
     /// <summary>
-    /// The files of the folders between the repository's root and the solution's, each folder's own, and what their
-    /// MSBuild files import from elsewhere in the repository (eng/Versions.props).
+    /// The files of the folders between the repository's root and the solution's, each folder's own, and what the solution's
+    /// projects import from elsewhere in the repository (eng/Versions.props).
     /// </summary>
     private static void Above(string top, string root, string destination)
     {
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var imports = new Queue<string>();
         void Take(string file)
         {
             if (!taken.Add(file) || Path.GetFileName(file) == ".git" || new FileInfo(file).Length > LargestAbove)
@@ -58,10 +57,6 @@ internal static class SourceCopy
             var target = Path.Combine(destination, Path.GetRelativePath(top, file));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target, overwrite: true);
-            if (Path.GetExtension(file).ToUpperInvariant() is ".PROPS" or ".TARGETS")
-            {
-                imports.Enqueue(file);
-            }
         }
 
         for (var folder = Path.GetDirectoryName(root); folder is not null; folder = Path.GetDirectoryName(folder))
@@ -77,53 +72,11 @@ internal static class SourceCopy
             }
         }
 
-        while (imports.TryDequeue(out var file))
+        var projects = SourceTree.Files(root, "*.*proj").Where(InputResolver.IsProjectFile).ToList();
+        foreach (var imported in MsBuildProjects.Read(projects).Append(MsBuildProjects.ReadNew(root)).SelectMany(project => project.Imports).Distinct(StringComparer.OrdinalIgnoreCase)
+                     .Where(imported => Relative(top, imported) is not null && Relative(root, imported) is null && File.Exists(imported)))
         {
-            foreach (var imported in Imported(file).Where(imported => Relative(top, imported) is not null && Relative(root, imported) is null))
-            {
-                Take(imported);
-            }
-        }
-    }
-
-    /// <summary>The files an MSBuild file imports by a path it spells out: relative, or from its own folder.</summary>
-    private static IEnumerable<string> Imported(string file)
-    {
-        System.Xml.Linq.XDocument document;
-        try
-        {
-            document = System.Xml.Linq.XDocument.Load(file);
-        }
-        catch (Exception exception) when (exception is System.Xml.XmlException or IOException or UnauthorizedAccessException)
-        {
-            yield break;
-        }
-
-        var folder = Path.GetDirectoryName(file)!;
-        foreach (var import in document.Descendants().Where(element => element.Name.LocalName == "Import"))
-        {
-            var project = ((string?)import.Attribute("Project"))?.Replace("$(MSBuildThisFileDirectory)", folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-            if (string.IsNullOrWhiteSpace(project) || project.Contains("$(", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var path = Path.GetFullPath(project.Replace('\\', Path.DirectorySeparatorChar), folder);
-            var name = Path.GetFileName(path);
-            if (!name.Contains('*', StringComparison.Ordinal))
-            {
-                if (File.Exists(path))
-                {
-                    yield return path;
-                }
-            }
-            else if (Path.GetDirectoryName(path) is { } among && !among.Contains('*', StringComparison.Ordinal) && Directory.Exists(among))
-            {
-                foreach (var found in Directory.EnumerateFiles(among, name))
-                {
-                    yield return found;
-                }
-            }
+            Take(imported);
         }
     }
 

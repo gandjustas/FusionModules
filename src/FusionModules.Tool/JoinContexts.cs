@@ -725,10 +725,8 @@ internal sealed partial class Joiner
     private string? HostContextReferences(List<ContextSite> members, string hostPath, string provider)
     {
         var text = Files.ReadAllText(hostPath);
-        var document = XDocument.Parse(text);
         var directory = Path.GetDirectoryName(hostPath)!;
-        bool Has(string include) => document.Descendants().Any(element => element.Name.LocalName is "PackageReference" or "Reference" or "ProjectReference" &&
-            Path.GetFileNameWithoutExtension(((string?)element.Attribute("Include") ?? string.Empty).Replace('\\', '/')) == include || (string?)element.Attribute("Include") == include);
+        bool Has(string include) => ProjectReferences.Has(hostPath, include);
 
         var items = new List<XElement>();
         var providerPackage = members[0].Project.PackageReferences.First(package => package.Id == provider);

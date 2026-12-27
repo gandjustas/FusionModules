@@ -30,9 +30,6 @@ internal static class ProjectXml
     public static IEnumerable<XElement> Properties(XContainer document, string name) =>
         document.Descendants().Where(element => Is(element, name) && Is(element.Parent, "PropertyGroup"));
 
-    /// <summary>Whether a file sets a property to true, on a condition or not.</summary>
-    public static bool IsTrue(XContainer document, string name) => Properties(document, name).Any(property => property.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase));
-
     /// <summary>What an item's Include, or its Update, names, one by one.</summary>
     public static string[] Names(XElement item, params string[] attributes) =>
         attributes.Select(name => Attribute(item, name)).OfType<XAttribute>().FirstOrDefault()?.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];

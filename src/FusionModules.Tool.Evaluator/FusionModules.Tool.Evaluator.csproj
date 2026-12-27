@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A task that MSBuild runs for the tool: `dotnet msbuild evaluation/read.proj` starts the MSBuild of the SDK the solution is built with
+    (its global.json), and the task answers the tool's questions about projects from inside it, some of whose files the tool holds changed in
+    memory. net8.0 and MSBuild 17.11's surface: what the oldest supported SDK has. MSBuild itself is the SDK's, never shipped.
+
+    Shipped inside the FusionModules.Tool package, as the probe is.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <EnablePackageValidation>false</EnablePackageValidation>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Build" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Framework" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="read.proj" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

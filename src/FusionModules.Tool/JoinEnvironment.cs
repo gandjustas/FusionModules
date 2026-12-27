@@ -202,7 +202,7 @@ internal sealed partial class Joiner
     private void CentralTestingVersion(string testDirectory)
     {
         var central = CentralPackages.For(testDirectory, root);
-        if (central.File is not { } props || central.Versions.ContainsKey("FusionModules.Testing") || !central.Versions.TryGetValue("FusionModules", out var version))
+        if (central.File is not { } props || central.Versions.ContainsKey("FusionModules.Testing") || !central.WrittenVersions.TryGetValue("FusionModules", out var version))
         {
             return;
         }

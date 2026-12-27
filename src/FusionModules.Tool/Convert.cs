@@ -262,6 +262,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     /// </summary>
     public async Task<(ConvertReport Report, int ExitCode)> RunAsync(CancellationToken cancellationToken = default)
     {
+        MsBuildProjects.For(options.Inventory.Configuration, InputResolver.Resolve(options.Inventory.Path).Root);
         while (true)
         {
             var (report, exitCode) = await TryAsync(cancellationToken);

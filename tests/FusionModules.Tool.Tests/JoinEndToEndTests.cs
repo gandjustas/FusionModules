@@ -724,14 +724,13 @@ public class JoinEndToEndTests
     [Test]
     public async Task Join_ADependentThatFailsAgainAfterItIsLeftOut_Is2_BuiltAgain_AndTheBuildsAreBounded()
     {
-        // A test left out after it failed, and built again by what join does not read (a file Directory.Build.props imports): building
+        // A test left out after it failed, and built again by what join does not read (a target that builds it): building
         // once more would fail as it did — the fact is the problem, at the project; no endless build.
         using var fixture = TwoServices();
         await File.WriteAllTextAsync(fixture["Fx.slnx"], Fixture.Solution("Alpha/Alpha.csproj", "Beta/Beta.csproj", "Alpha.ContractTests/Alpha.ContractTests.csproj"));
         fixture.Write("Alpha.ContractTests/Alpha.ContractTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Alpha/Alpha.csproj\" />\n  </ItemGroup>\n</Project>\n");
         fixture.Write("Alpha.ContractTests/Pact.cs", "internal sealed class Pact\n{\n    private PactNet.IPactBuilder? builder;\n}\n");
-        fixture.Write("Beta/Directory.Build.props", "<Project>\n  <Import Project=\"contracts.props\" />\n</Project>\n");
-        fixture.Write("Beta/contracts.props", "<Project>\n  <ItemGroup>\n    <ProjectReference Include=\"$(MSBuildThisFileDirectory)../Alpha.ContractTests/Alpha.ContractTests.csproj\" ReferenceOutputAssembly=\"false\" />\n  </ItemGroup>\n</Project>\n");
+        fixture.Write("Beta/Directory.Build.targets", "<Project>\n  <Target Name=\"Contracts\" BeforeTargets=\"BeforeBuild\">\n    <MSBuild Projects=\"$(MSBuildThisFileDirectory)../Alpha.ContractTests/Alpha.ContractTests.csproj\" />\n  </Target>\n</Project>\n");
         var workDirectory = WorkDirectory("join-again");
         ClearScopes(workDirectory);
 

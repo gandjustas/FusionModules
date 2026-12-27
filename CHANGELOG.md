@@ -11,6 +11,22 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+- convert, join, modularize: which references, packages and central versions a project has is MSBuild's answer, for the
+  edits a run holds in memory too. The tool had read conditions and imports by itself, and took what it could not tell for
+  true. `Exists(...)`, `and`, `or`, a property set in an imported file and a `Choose` are now decided as the build decides
+  them. Over 1,707 projects of 38 public solutions, 51 have other direct references than 0.27 read: 40 of
+  modular-monolith-with-ddd had every branch of its `Directory.Build.targets`, and 8 lacked references written through a
+  property or a pattern (the other 3 were listed twice).
+- join: a reference to a module on a condition that the environment decides (`'$(CI)' != 'true'`) is not one of every
+  build, and the host gets one of its own beside it.
+- convert, join: central package management that an imported file turns on, and the versions of a file that
+  `Directory.Packages.props` imports, are seen.
+- modularize: the central version it names is the version, where `$(AspireVersion)` had stood.
+- convert, join: a solution below its repository's root is copied with every file its projects import from elsewhere in the
+  repository, by whatever path. An import through a property was left out, and the copy did not build.
+- join: the errors of a build are listed by file. Projects build at once, and two runs over the same solution listed them
+  in two orders.
+
 ## 0.27.0 — 2026-12-27
 
 Project files read as the XML they are, versions and references judged in every build.
