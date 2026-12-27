@@ -11,7 +11,9 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
-Project files read as the XML they are.
+## 0.27.0 — 2026-12-27
+
+Project files read as the XML they are, versions and references judged in every build.
 
 ### Fixed
 
