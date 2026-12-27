@@ -209,8 +209,9 @@ internal static class MsBuildProjects
             {
                 server.WaitForConnection();
             }
-            catch (Exception exception) when (exception is IOException or ObjectDisposedException or OperationCanceledException)
+            catch (Exception exception) when (exception is IOException or ObjectDisposedException or OperationCanceledException or System.Net.Sockets.SocketException)
             {
+                // Elsewhere than on Windows the pipe is a socket, and one closed while it waits says so by its own exception.
                 Dispose();
                 throw new InventoryInputException($"MSBuild did not start to evaluate the projects: {ended ?? exception.Message}");
             }

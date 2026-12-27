@@ -77,12 +77,12 @@ public class MsBuildProjectsTests
         await Assert.That(ProjectReferences.Always(fixture["Shop/Shop.csproj"])).IsEmpty();
     }
 
-    /// <summary>A reference that this machine's build has, and one started otherwise may not: join gives the host one of its own.</summary>
+    /// <summary>A reference that this machine's build has, and one started otherwise may not: join gives the host one of its own. Not by the name of CI, which a CI sets.</summary>
     [Test]
-    [Arguments("Condition=\"'$(CI)' != 'true'\"", "", false)]
+    [Arguments("Condition=\"'$(SET_ELSEWHERE)' != 'true'\"", "", false)]
     [Arguments("Condition=\"'$(OS)' != ''\"", "", false)]
     [Arguments("Condition=\"'$(InShop)' == 'true'\"", "<InShop>true</InShop>", true)]
-    [Arguments("Condition=\"'$(InShop)' == 'true'\"", "<InShop>true</InShop><InShop Condition=\"'$(CI)' == 'true'\">false</InShop>", false)]
+    [Arguments("Condition=\"'$(InShop)' == 'true'\"", "<InShop>true</InShop><InShop Condition=\"'$(SET_ELSEWHERE)' == 'true'\">false</InShop>", false)]
     [Arguments("Condition=\"Exists('../A/A.csproj')\"", "", true)]
     public async Task AConditionOnTheEnvironment_IsNotEveryBuilds(string condition, string properties, bool always)
     {
