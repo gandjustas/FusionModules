@@ -11,6 +11,12 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.28.0 — 2026-12-28
+
+What a project references, and in which version, is MSBuild's own answer; join on hosts and partial types of more solutions.
+
+### Fixed
+
 - convert, join, modularize: which references, packages and central versions a project has is MSBuild's answer, for the
   edits a run holds in memory too. The tool had read conditions and imports by itself, and took what it could not tell for
   true. `Exists(...)`, `and`, `or`, a property set in an imported file and a `Choose` are now decided as the build decides
