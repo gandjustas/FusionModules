@@ -42,7 +42,7 @@ internal sealed partial class FusionPackages
     /// <summary>
     /// Every version of the packages the solution's projects name, lower than <paramref name="version"/> or not one version (a
     /// range, 0.*), made <paramref name="version"/>: in the project, in Directory.Packages.props, or in the property it reads.
-    /// A higher one stays, a line. With no service that references FusionModules, each web program and worker gets the
+    /// A higher one stays, a line, and so does one MSBuild cannot say. With no service that references FusionModules, each web program and worker gets the
     /// reference; where one does, the rest are left out on purpose. <paramref name="leave"/>: the host, which join gives its own.
     /// </summary>
     public static async Task<FusionPackages> BringAsync(string root, IReadOnlyList<string> projects, string? leave, string version, string configuration, Func<string, bool, CancellationToken, Task<string>> restore, Action<string> log, CancellationToken cancellationToken)
@@ -61,7 +61,7 @@ internal sealed partial class FusionPackages
         try
         {
             var there = projects.Where(File.Exists).ToList();
-            packages.Raise(there);
+            await packages.RaiseAsync(there, configuration, cancellationToken);
             await packages.AddAsync(there, leave, configuration, cancellationToken);
             // One project says whether the version can be had: restored alone, in seconds, before the solution is built.
             if (packages.Changed.Count > 0 && there.FirstOrDefault(Names) is { } first)
@@ -137,7 +137,7 @@ internal sealed partial class FusionPackages
         Kept();
     }
 
-    private void Raise(List<string> projects)
+    private async Task RaiseAsync(List<string> projects, string configuration, CancellationToken cancellationToken)
     {
         var raised = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
         var files = new Dictionary<string, MsBuildText>(StringComparer.OrdinalIgnoreCase);
@@ -148,12 +148,13 @@ internal sealed partial class FusionPackages
         var edits = new Dictionary<string, SortedDictionary<int, int>>(StringComparer.OrdinalIgnoreCase);
         void Edit(string file, XmlPlaces.Value value)
         {
-            if (IsLower(file, value.Text))
-            {
-                (edits.TryGetValue(file, out var known) ? known : edits[file] = [])[value.Index] = value.Length;
-                Note(raised, value.Text, file);
-            }
+            (edits.TryGetValue(file, out var known) ? known : edits[file] = [])[value.Index] = value.Length;
+            Note(raised, value.Text, file);
         }
+
+        var orders = new Dictionary<(string File, string Written), Order>();
+        async Task<Order> OrderAsync(string file, string written) => orders.TryGetValue((file, written), out var known) ? known
+            : orders[(file, written)] = await OrderOfAsync(file, written, projects, configuration, cancellationToken);
 
         var properties = new Dictionary<(string Place, string Name), bool>();
         foreach (var file in projects.SelectMany(project => Above(project).Prepend(project)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
@@ -162,36 +163,51 @@ internal sealed partial class FusionPackages
             {
                 if (Property().Match(written.Text) is not { Success: true } reference)
                 {
-                    Edit(file, written);
+                    if (await OrderAsync(file, written.Text) == Order.Lower)
+                    {
+                        Edit(file, written);
+                    }
+
                     continue;
                 }
 
                 var name = reference.Groups["name"].Value;
                 if (Above(file).Prepend(file).FirstOrDefault(place => Read(place).ValuesOf(name).Count > 0) is not { } place)
                 {
-                    Notes.Add($"{Shown(root, file)}: the version of FusionModules is $({name}), which no file here sets: make it {version}, the version of this tool");
+                    // Set in a file another imports: what it is, MSBuild says.
+                    if (await OrderAsync(file, written.Text) == Order.Lower)
+                    {
+                        Notes.Add($"{Shown(root, file)}: the version of FusionModules is $({name}), lower than this tool's and set in a file that another imports: make it {version} there");
+                    }
+
                     continue;
                 }
 
                 var key = (place.ToUpperInvariant(), name.ToUpperInvariant());
                 if (!properties.TryGetValue(key, out var shared))
                 {
-                    var reader = OtherReader(name, projects, Read);
-                    properties[key] = shared = reader is not null && Read(place).ValuesOf(name).Any(value => IsLower(place, value.Text));
+                    var values = new List<(XmlPlaces.Value Value, Order Order)>();
+                    foreach (var value in Read(place).ValuesOf(name))
+                    {
+                        values.Add((value, await OrderAsync(place, value.Text)));
+                    }
+
+                    var reader = values.Exists(value => value.Order == Order.Lower) ? OtherReader(name, projects, Read) : null;
+                    // One of its values is higher, or not known: the version at the reference would take the place of that one too.
+                    properties[key] = shared = reader is not null && values.TrueForAll(value => value.Order is Order.Lower or Order.Same);
                     if (shared)
                     {
                         Notes.Add($"$({name}) in {Shown(root, place)} stays as it is: {reader}. FusionModules' version is written at its own reference");
                     }
-                    else
+                    else if (reader is null)
                     {
-                        Read(place).ValuesOf(name).ForEach(value => Edit(place, value));
+                        values.Where(value => value.Order == Order.Lower).ToList().ForEach(value => Edit(place, value.Value));
                     }
                 }
 
                 if (shared)
                 {
-                    (edits.TryGetValue(file, out var known) ? known : edits[file] = [])[written.Index] = written.Length;
-                    Note(raised, written.Text, file);
+                    Edit(file, written);
                 }
             }
         }
@@ -276,7 +292,7 @@ internal sealed partial class FusionPackages
                 return null;
             }
 
-            var own = Items.Where(item => IsOurs(item.Id) || item.Id.StartsWith("FusionModules.", StringComparison.OrdinalIgnoreCase)).Select(item => item.Version).OfType<XmlPlaces.Value>()
+            var own = Items.Where(item => IsOurs(item.Id)).Select(item => item.Version).OfType<XmlPlaces.Value>()
                 .Select(version => (version.Index, version.End))
                 // `<X Condition="'$(X)' == ''">`: its own default.
                 .Concat(Setting(name).Select(set => (Index: places.StartOf(set), End: places.ValueOf(set)?.Index ?? places.StartOf(set))))
@@ -289,18 +305,102 @@ internal sealed partial class FusionPackages
         private IEnumerable<XElement> Setting(string name) => document.Value is { } project ? ProjectXml.Properties(project, name) : [];
     }
 
-    /// <summary>Whether a version is to be raised; a higher one is a line.</summary>
-    private bool IsLower(string file, string written)
+    /// <summary>A written version beside this tool's.</summary>
+    private enum Order
     {
-        // [1.2.3] is that version alone; a range or 0.* is none.
-        var order = NuGetVersion.TryParse(written.Trim().TrimStart('[').TrimEnd(']'), out var was) ? was.CompareTo(NuGetVersion.Parse(version)) : -1;
-        var newer = $"{Shown(root, file)}: FusionModules {written.Trim()} is newer than this tool, {version}: dotnet tool update FusionModules.Tool";
-        if (order > 0 && !Notes.Contains(newer))
+        Lower,
+        Same,
+        Newer,
+
+        /// <summary>An expression MSBuild gives no version for: taken for a lower one, a newer version would be lowered.</summary>
+        Unknown,
+    }
+
+    /// <summary>
+    /// A written version beside this tool's; a higher one and one that cannot be known are a line. $(Base)-rc.1 is what MSBuild makes of
+    /// it in each project that reads the file: higher in one of them, it is higher.
+    /// </summary>
+    private async Task<Order> OrderOfAsync(string file, string written, List<string> projects, string configuration, CancellationToken cancellationToken)
+    {
+        string[] values = [written.Trim()];
+        if (Expression().IsMatch(written))
         {
-            Notes.Add(newer);
+            var readers = projects.Where(project => Above(project).Prepend(project).Contains(file, StringComparer.OrdinalIgnoreCase));
+            values = [.. (await Task.WhenAll(readers.Select(project => ValueAsync(project, written.Trim(), configuration, cancellationToken)))).Distinct(StringComparer.OrdinalIgnoreCase)];
         }
 
-        return order < 0;
+        var orders = values.Select(value => (Value: value, Order: OrderOf(value))).ToList();
+        if (orders.Find(value => value.Order == Order.Newer) is { Value: { } newer })
+        {
+            Say($"{Shown(root, file)}: FusionModules {(newer == written.Trim() ? newer : $"{written.Trim()}, {newer},")} is newer than this tool, {version}: dotnet tool update FusionModules.Tool");
+            return Order.Newer;
+        }
+
+        if (orders.Exists(value => value.Order == Order.Unknown))
+        {
+            Say($"{Shown(root, file)}: the version of FusionModules is {written.Trim()}, which MSBuild gives no version for, and it stays: make it {version}, the version of this tool, if it is lower");
+            return Order.Unknown;
+        }
+
+        return orders.Exists(value => value.Order == Order.Lower) ? Order.Lower : Order.Same;
+
+        void Say(string line)
+        {
+            if (!Notes.Contains(line))
+            {
+                Notes.Add(line);
+            }
+        }
+    }
+
+    private Order OrderOf(string value)
+    {
+        var tool = NuGetVersion.Parse(version);
+        // [1.2.3] is that version alone.
+        if (NuGetVersion.TryParse(value.TrimStart('[').TrimEnd(']'), out var one))
+        {
+            return one.CompareTo(tool) switch { < 0 => Order.Lower, 0 => Order.Same, _ => Order.Newer };
+        }
+
+        // A range or 0.* is no one version: made one, but where all of it is higher.
+        return value.Length == 0 || Expression().IsMatch(value) ? Order.Unknown
+            : VersionRange.TryParse(value, out var range) && range.MinVersion?.CompareTo(tool) > 0 ? Order.Newer : Order.Lower;
+    }
+
+    /// <summary>A version with the properties it reads as MSBuild has them in a project; what is left of an expression (a function, an item's metadata) stays in it, and empty is no version.</summary>
+    private static async Task<string> ValueAsync(string project, string written, string configuration, CancellationToken cancellationToken)
+    {
+        var names = Reads().Matches(written).Select(read => read.Groups["name"].Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (names.Count == 0 || await PropertiesAsync(project, names, configuration, cancellationToken) is not { } properties)
+        {
+            return written;
+        }
+
+        return Reads().Replace(written, read => properties[read.Groups["name"].Value]).Trim();
+    }
+
+    /// <summary>What MSBuild makes of properties in a project; null where it cannot read it.</summary>
+    private static async Task<Dictionary<string, string>?> PropertiesAsync(string project, List<string> names, string configuration, CancellationToken cancellationToken)
+    {
+        await Evaluations.WaitAsync(cancellationToken);
+        try
+        {
+            // Of one property MSBuild prints the bare value, of two and more JSON.
+            var result = await MsBuild.RunAsync(
+                ["msbuild", project, "-nologo", $"-p:Configuration={configuration}", "-getProperty:MSBuildProjectName", .. names.Select(name => $"-getProperty:{name}")],
+                Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(3), cancellationToken);
+            if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.GetProperty("Properties").EnumerateObject().ToDictionary(property => property.Name, property => property.Value.GetString() ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Evaluations.Release();
+        }
     }
 
     private void Note(SortedDictionary<string, SortedSet<string>> raised, string written, string file) =>
@@ -444,6 +544,12 @@ internal sealed partial class FusionPackages
 
     [GeneratedRegex(@"^\s*\$\((?<name>\w+)\)\s*$")]
     private static partial Regex Property();
+
+    [GeneratedRegex(@"\$\(\s*(?<name>\w+)\s*\)")]
+    private static partial Regex Reads();
+
+    [GeneratedRegex(@"[$%@]\(")]
+    private static partial Regex Expression();
 
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex Comment();

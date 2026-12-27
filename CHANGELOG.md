@@ -41,6 +41,13 @@ Project files read as the XML they are.
 - convert: a service that stopped before it mapped its endpoints, and maps them after the conversion, is named with "run
   convert once more", as one that did not start in time is. Its routes are compared with the others' only then.
 - join: `--host` outside the solution's directory is refused with the path to give instead.
+- convert, join: a FusionModules version written with properties (`$(Indirect)`, `$(Base)-rc.1`) or as a range is raised
+  only where it is lower, as MSBuild evaluates it. It was always taken for a lower one, so a newer package was lowered.
+  Where MSBuild gives no version, it stays, with a line.
+- convert, join: a property that another's `FusionModules.*` package reads too stays, as with any other package.
+- join: two lists of settings of different lengths are a problem also where an item holds nothing but comments
+  (`{ "//note": 1 }`). The tool stopped with an exception, or the item was lost, by the services' order.
+- join: `--setting Items:01=3` is refused where `Items` is a list, as configuration reads `01` as another key than `1`.
 
 ## 0.26.0 — 2026-12-26
 

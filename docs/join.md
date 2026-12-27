@@ -82,7 +82,7 @@ Commit `Properties/modules-before-join.json` in the host too: later runs compare
 | `--host <project>` | The host to join into |
 | `--dry-run` | Show the result, write nothing |
 | `--verify-command <cmd>` | Run your tests on the result; if they fail, nothing is written |
-| `--setting <key>=<value>` | Choose the value of a setting on which the services disagree |
+| `--setting <key>=<value>` | Choose the value of a setting on which the services disagree. `1` and `"1"` are one value, as `IConfiguration` reads them |
 | `--keep-contexts` | Leave every `DbContext` as it is |
 | `--accept [join-<kind>]`, `--subject <glob>`, `--why <text>` | Record a difference as intended |
 | `--details` | Print the whole report; without it, the console gets a short one and names the file with the rest |

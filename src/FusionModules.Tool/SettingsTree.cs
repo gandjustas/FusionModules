@@ -6,7 +6,7 @@ namespace FusionModules.Tool;
 /// <summary>
 /// Settings files as one configuration reads them: what two of them disagree on, a key set in one, one put into another — each
 /// by the same rules, keys in any case. A list is one thing: configuration reads its items by index, so [1] and [1, 2] merged
-/// item by item would be a list no one wrote.
+/// item by item would be a list no one wrote. A value is its text there, so 1 and "1" are one value, and the first file's stays as it is written.
 /// </summary>
 internal static class SettingsTree
 {
@@ -31,7 +31,7 @@ internal static class SettingsTree
                     Compare(Below(key, member.Key), [.. member.Select(pair => (pair.Source, pair.Value))]);
                 }
             }
-            else if (having.TrueForAll(item => item.Node is JsonArray) && having.Select(item => string.Join('\n', LeafKeys(item.Node))).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
+            else if (having.TrueForAll(item => item.Node is JsonArray && OneShape(having[0].Node, item.Node)))
             {
                 for (var index = 0; index < ((JsonArray)having[0].Node!).Count; index++)
                 {
@@ -48,12 +48,29 @@ internal static class SettingsTree
         return [.. found.OrderBy(difference => difference.Key, StringComparer.OrdinalIgnoreCase)];
     }
 
-    /// <summary>The keys of a node's values, in one order; an empty list or section is one itself.</summary>
+    /// <summary>Whether two nodes have the same keys: lists of one length, sections of the same names, down to the values; an empty list or section is a value here.</summary>
+    private static bool OneShape(JsonNode? one, JsonNode? other)
+    {
+        if (one is JsonArray { Count: > 0 } list && other is JsonArray { Count: > 0 } items)
+        {
+            return list.Count == items.Count && list.Zip(items).All(pair => OneShape(pair.First, pair.Second));
+        }
+
+        var names = Members(one);
+        return names.Count == 0 || Members(other).Count == 0
+            ? names.Count == Members(other).Count && one is not JsonArray { Count: > 0 } && other is not JsonArray { Count: > 0 }
+            : names.Count == Members(other).Count && names.TrueForAll(pair => Member((JsonObject)other!, pair.Key) is { } name && OneShape(pair.Value, ((JsonObject)other!)[name]));
+    }
+
+    /// <summary>A section's keys that are no comments; none for what is no section.</summary>
+    private static List<KeyValuePair<string, JsonNode?>> Members(JsonNode? node) => node is JsonObject section ? [.. section.Where(pair => !IsComment(pair.Key))] : [];
+
+    /// <summary>The keys of a node's values, in one order; an empty list or section, or one of comments alone, is one itself.</summary>
     public static IEnumerable<string> LeafKeys(JsonNode? node)
     {
         IEnumerable<string> Walk(JsonNode? at, string key) => at switch
         {
-            JsonObject { Count: > 0 } section => section.Where(pair => !IsComment(pair.Key)).SelectMany(pair => Walk(pair.Value, Below(key, pair.Key))),
+            JsonObject when Members(at) is { Count: > 0 } members => members.SelectMany(pair => Walk(pair.Value, Below(key, pair.Key))),
             JsonArray { Count: > 0 } list => list.SelectMany((item, index) => Walk(item, Below(key, index.ToString(CultureInfo.InvariantCulture)))),
             _ => [key],
         };
@@ -104,7 +121,7 @@ internal static class SettingsTree
             {
                 if (Index(parts[i]) is not { } index || index > list.Count)
                 {
-                    return $"{string.Join(':', parts[..i])} is a list of {list.Count.ToString(CultureInfo.InvariantCulture)}";
+                    return $"{string.Join(':', parts[..i])} is a list of {list.Count.ToString(CultureInfo.InvariantCulture)}: {parts[i]} is neither an item of it nor the next, {list.Count.ToString(CultureInfo.InvariantCulture)}";
                 }
 
                 if (index == list.Count)
@@ -210,5 +227,6 @@ internal static class SettingsTree
 
     private static string? Member(JsonObject section, string name) => section.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Key;
 
-    private static int? Index(string part) => int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? index : null;
+    /// <summary>A list's index as configuration writes it: 01 is another key than 1 there.</summary>
+    private static int? Index(string part) => (part.Length == 1 || !part.StartsWith('0')) && int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? index : null;
 }

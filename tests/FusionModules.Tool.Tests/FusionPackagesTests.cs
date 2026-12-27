@@ -35,6 +35,9 @@ public class FusionPackagesTests
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.17\" />", null)]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.9.0]\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.0\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.15.0, 1.0.0)\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.*\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.18.0, )\" />", null)]
     [Arguments("<PackageReference Include=\"FusionModulesOfAnother\" Version=\"0.1.0\" />", null)]
     [Arguments("<!-- <PackageReference Include=\"FusionModules\" Version=\"0.1.0\" /> --><PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />", null)]
     [Arguments("<PackageReference Include=\"FusionModules\" />\n    <PackageReference Include=\"Marten\" Version=\"6.4.1\" />", null)]
@@ -45,7 +48,7 @@ public class FusionPackagesTests
 
         await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(WithPackage(raised ?? item));
         await Assert.That(packages.Changed.Count).IsEqualTo(raised is null ? 0 : 1);
-        await Assert.That(packages.Notes.Any(note => note.Contains("newer than this tool", StringComparison.Ordinal))).IsEqualTo(item.Contains("0.18.0", StringComparison.Ordinal));
+        await Assert.That(packages.Notes.Any(note => note.Contains("newer than this tool", StringComparison.Ordinal))).IsEqualTo(item.Contains("0.18.", StringComparison.Ordinal));
     }
 
     [Test]
@@ -93,6 +96,8 @@ public class FusionPackagesTests
     /// <summary>The review of 0.23: a property another package reads, or the solution's own version, was raised to FusionModules' version.</summary>
     [Test]
     [Arguments("SharedVersion", "<PackageReference Include=\"Other\" Version=\"$(SharedVersion)\" />", "Shop/Shop.csproj reads it too, for Other")]
+    // The review of 0.26: another's package whose name starts as ours do.
+    [Arguments("SharedVersion", "<PackageReference Include=\"FusionModules.Custom\" Version=\"$(SharedVersion)\" />", "Shop/Shop.csproj reads it too, for FusionModules.Custom")]
     [Arguments("SharedVersion", "<Compile Include=\"New.cs\" Condition=\"'$(sharedVersion)' == '0.2.0'\" />", "Shop/Shop.csproj reads it too, for another setting")]
     [Arguments("Version", "", "the version of what the solution builds")]
     public async Task APropertyReadByAnother_Stays_AndTheReferenceGetsTheVersion(string property, string other, string reader)
@@ -104,6 +109,61 @@ public class FusionPackagesTests
 
         await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(Text("0.17.0"));
         await Assert.That(packages.Notes).Contains(note => note.Contains(reader, StringComparison.Ordinal)).Because(string.Join("\n", packages.Notes));
+    }
+
+    /// <summary>The review of 0.26: a version written with a property of a property, or of parts, was taken for a lower one, and a newer package lowered.</summary>
+    [Test]
+    [Arguments("0.30.0", "$(Base)", "$(Indirect)", null, null, "newer than this tool")]
+    [Arguments("0.30.0", "$(Base)", "$(Base)-rc.1", null, null, "newer than this tool")]
+    [Arguments("0.30.0", "$(Base)", "[$(Base)]", null, null, "newer than this tool")]
+    [Arguments("0.17.0", "$(Base)", "$(Indirect)", null, null, null)]
+    [Arguments("0.2.0", "$(Base)", "$(Indirect)", "0.17.0", null, "$(Base) → 0.17.0")]
+    [Arguments("0.2.0", "$(Base)", "$(Base)-rc.1", null, "0.17.0", "$(Base)-rc.1 → 0.17.0")]
+    [Arguments("0.2.0", "$(Base)", "$([System.String]::Copy('0.30.0'))", null, null, "MSBuild gives no version for")]
+    [Arguments("0.2.0", "$(Nowhere)", "$(Indirect)", null, null, "MSBuild gives no version for")]
+    [Arguments("0.2.0", "$(Base)", "$(Nowhere)", null, null, "MSBuild gives no version for")]
+    public async Task AVersionOfProperties_IsWhatMSBuildMakesOfIt_AndNeverLowered(string set, string indirect, string written, string? indirectNow, string? writtenNow, string? note)
+    {
+        static string Text(string set, string indirect, string written) => WithProperty($"<Base>{set}</Base>\n    <Indirect>{indirect}</Indirect>", $"<PackageReference Include=\"FusionModules\" Version=\"{written}\" />");
+        using var fixture = new Fixture(("Shop/Shop.csproj", Text(set, indirect, written)));
+
+        var packages = await BringAsync(fixture, projects: "Shop/Shop.csproj");
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(Text(set, indirectNow ?? indirect, writtenNow ?? written));
+        await Assert.That(packages.Notes.Count).IsEqualTo(note is null ? 0 : 1).Because(string.Join("\n", packages.Notes));
+        await Assert.That(note is null || packages.Notes[0].Contains(note, StringComparison.Ordinal)).IsTrue().Because(string.Join("\n", packages.Notes));
+    }
+
+    /// <summary>A property that another file sets by an import: what it is, MSBuild says; a central version is higher where it is so in one project.</summary>
+    [Test]
+    [Arguments("0.30.0", "newer than this tool")]
+    [Arguments("0.2.0", "set in a file that another imports: make it 0.17.0 there")]
+    public async Task AVersionSetInAnImportedFile_StaysThere(string set, string note)
+    {
+        const string Central = "<Project>\n  <Import Project=\"eng/Versions.props\" />\n  <ItemGroup>\n    <PackageVersion Include=\"FusionModules\" Version=\"$(FusionVersion)\" />\n  </ItemGroup>\n</Project>\n";
+        using var fixture = new Fixture(
+            (".git/HEAD", "ref\n"),
+            ("Directory.Packages.props", Central),
+            ("eng/Versions.props", $"<Project>\n  <PropertyGroup>\n    <FusionVersion>{set}</FusionVersion>\n  </PropertyGroup>\n</Project>\n"),
+            ("Shop/Shop.csproj", WithPackage("<PackageReference Include=\"FusionModules\" />")));
+
+        var packages = await BringAsync(fixture, projects: "Shop/Shop.csproj");
+
+        await Assert.That(packages.Changed).IsEmpty();
+        await Assert.That(packages.Notes.Single()).Contains(note);
+    }
+
+    /// <summary>One value of a property another package reads is newer: neither the property nor the reference is touched.</summary>
+    [Test]
+    public async Task ASharedPropertyWithOneNewerValue_Stays_AndSoDoesTheReference()
+    {
+        var text = WithProperty("<V>0.2.0</V>\n    <V Condition=\"'$(Configuration)' == 'Release'\">0.30.0</V>", "<PackageReference Include=\"FusionModules\" Version=\"$(V)\" /><PackageReference Include=\"Other\" Version=\"$(V)\" />");
+        using var fixture = new Fixture(("Shop/Shop.csproj", text));
+
+        var packages = await BringAsync(fixture, projects: "Shop/Shop.csproj");
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(text);
+        await Assert.That(packages.Notes.Single()).Contains("newer than this tool");
     }
 
     [Test]
