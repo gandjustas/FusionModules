@@ -64,6 +64,7 @@ public class JoinHostReferencesTests
     /// <summary>The review of 0.25: a module referenced in Debug only was one referenced, and the Release build of the host had no module.</summary>
     [Test]
     [Arguments("<ProjectReference Include=\"../Orders/Orders.csproj\" Condition=\"'$(Configuration)' == 'Debug'\" />", new[] { "../Orders/Orders.csproj - on a condition", "../Orders/Orders.csproj -" })]
+    [Arguments("<ProjectReference Include=\"../Orders/Orders.csproj\" /><ProjectReference Remove=\"../Orders/Orders.csproj\" Condition=\"'$(Configuration)' == 'Release'\" />", new[] { "../Orders/Orders.csproj -", " - on a condition", "../Orders/Orders.csproj -" })]
     [Arguments("<ProjectReference Include=\"../Orders/*.csproj\" Aliases=\"orders\" Condition=\"'$(Configuration)' == 'Debug'\" />", new[] { "../Orders/*.csproj orders on a condition", "../Orders/Orders.csproj orders" })]
     [Arguments("<ProjectReference Include=\"..\\Orders\\Orders.csproj\" />", new[] { "..\\Orders\\Orders.csproj -" })]
     [Arguments("<ProjectReference Include=\"../**/*.csproj\" Exclude=\"../Orders/Orders.csproj\" />", new[] { "../**/*.csproj -", "../Orders/Orders.csproj modules" })]

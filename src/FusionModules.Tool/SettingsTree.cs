@@ -56,10 +56,10 @@ internal static class SettingsTree
             return list.Count == items.Count && list.Zip(items).All(pair => OneShape(pair.First, pair.Second));
         }
 
-        var names = Members(one);
-        return names.Count == 0 || Members(other).Count == 0
-            ? names.Count == Members(other).Count && one is not JsonArray { Count: > 0 } && other is not JsonArray { Count: > 0 }
-            : names.Count == Members(other).Count && names.TrueForAll(pair => Member((JsonObject)other!, pair.Key) is { } name && OneShape(pair.Value, ((JsonObject)other!)[name]));
+        var (names, others) = (Members(one), Members(other));
+        return names.Count == 0 || others.Count == 0
+            ? names.Count == others.Count && one is not JsonArray { Count: > 0 } && other is not JsonArray { Count: > 0 }
+            : names.Count == others.Count && names.TrueForAll(pair => Member((JsonObject)other!, pair.Key) is { } name && OneShape(pair.Value, ((JsonObject)other!)[name]));
     }
 
     /// <summary>A section's keys that are no comments; none for what is no section.</summary>

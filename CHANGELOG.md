@@ -18,7 +18,8 @@ Project files read as the XML they are.
 - convert, join: `Exclude` and `Remove` of a `ProjectReference` are read. `../**/*.csproj` with an `Exclude` counted the
   excluded projects as referenced, so join left such a module without a reference.
 - join: a module the host references only on a condition (`'$(Configuration)' == 'Debug'`) gets a reference for every
-  build, beside that one and with its aliases. The Release host had no module.
+  build, beside that one and with its aliases. So does one that a conditional `Remove` may take away, or that is in a
+  `Choose`'s `Otherwise`. The Release host had no module.
 - convert, join: two paths or conditions that differ only in spaces (`A  B` and `A B`) are two. Taking one reference
   away could leave its path in the other.
 - join: a folder with `&` in its name (`R&D`) is written as XML into the host's project and the `.slnx`. The files could
@@ -42,8 +43,10 @@ Project files read as the XML they are.
   convert once more", as one that did not start in time is. Its routes are compared with the others' only then.
 - join: `--host` outside the solution's directory is refused with the path to give instead.
 - convert, join: a FusionModules version written with properties (`$(Indirect)`, `$(Base)-rc.1`) or as a range is raised
-  only where it is lower, as MSBuild evaluates it. It was always taken for a lower one, so a newer package was lowered.
-  Where MSBuild gives no version, it stays, with a line.
+  only where it is lower, as MSBuild evaluates it in every configuration and for every framework of the project. It was
+  always taken for a lower one, so a newer package was lowered. Where MSBuild gives no version, it stays, with a line.
+- convert, join: a FusionModules version written with an XML entity (`0.30.&#48;`) or with a comment inside it is read
+  whole. The newer package was lowered, or half of the version stayed beside the new one.
 - convert, join: a property that another's `FusionModules.*` package reads too stays, as with any other package.
 - join: two lists of settings of different lengths are a problem also where an item holds nothing but comments
   (`{ "//note": 1 }`). The tool stopped with an exception, or the item was lost, by the services' order.

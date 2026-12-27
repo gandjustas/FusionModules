@@ -55,7 +55,7 @@ internal sealed class XmlPlaces(string text)
 {
     private readonly int[] lines = LineStarts(text);
 
-    /// <summary>A value as the text has it, with its place.</summary>
+    /// <summary>A value as an XML reader gives it — 0.30.&amp;#48; is 0.30.0 —, with its place in the text.</summary>
     public readonly record struct Value(int Index, int Length, string Text)
     {
         public int End => Index + Length;
@@ -69,14 +69,17 @@ internal sealed class XmlPlaces(string text)
         return lines[place.LineNumber - 1] + place.LinePosition - 1 - (item is XElement ? 1 : 0);
     }
 
-    /// <summary>An attribute's value between its quotes, or an element's between its tags, after a comment there; null for an element without one.</summary>
+    /// <summary>
+    /// An attribute's value between its quotes, or an element's text between its tags, from its first piece to its last: a comment before it
+    /// stays, one inside it — 0.3&lt;!-- --&gt;0.0 — is of its place. Null for an element that has none, or has elements in it.
+    /// </summary>
     public Value? ValueOf(XObject item)
     {
         var at = StartOf(item);
-        if (item is XAttribute)
+        if (item is XAttribute attribute)
         {
             var open = text.IndexOfAny(Quotes, at);
-            return Between(open + 1, text.IndexOf(text[open], open + 1));
+            return new(open + 1, text.IndexOf(text[open], open + 1) - open - 1, attribute.Value);
         }
 
         for (; text[at] != '>'; at++)
@@ -87,22 +90,36 @@ internal sealed class XmlPlaces(string text)
             }
         }
 
-        if (text[at - 1] == '/')
+        var element = (XElement)item;
+        if (text[at - 1] == '/' || element.HasElements)
         {
             return null;
         }
 
         at++;
-        const string Comment = "<!--";
-        while (string.CompareOrdinal(text, text.AsSpan(at).IndexOfAnyExcept(" \t\r\n") + at, Comment, 0, Comment.Length) == 0)
+        (int Start, int End)? found = null;
+        var (first, last) = (at, at);
+        while (!At("</"))
         {
-            at = text.IndexOf("-->", at, StringComparison.Ordinal) + 3;
+            // A comment, an instruction, a CDATA section, or the text up to the next of them.
+            var start = at;
+            var isText = text[at] != '<';
+            at = isText ? text.IndexOf('<', at) : After(At("<!--") ? "-->" : At("<?") ? "?>" : "]]>", at);
+            if (isText ? !text.AsSpan(start, at - start).IsWhiteSpace() : text.AsSpan(start).StartsWith("<![CDATA[", StringComparison.Ordinal))
+            {
+                found = (found?.Start ?? start, at);
+            }
+
+            last = isText && found is null ? at : last;
         }
 
-        return Between(at, text.IndexOf('<', at));
-    }
+        // Nothing but spaces: an empty value, set all the same.
+        var (from, to) = found ?? (first, last);
+        return new(from, to - from, element.Value);
 
-    private Value Between(int start, int end) => new(start, end - start, text[start..end]);
+        bool At(string what) => string.CompareOrdinal(text, at, what, 0, what.Length) == 0;
+        int After(string what, int from) => text.IndexOf(what, from, StringComparison.Ordinal) + what.Length;
+    }
 
     private static readonly char[] Quotes = ['"', '\''];
 

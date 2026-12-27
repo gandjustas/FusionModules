@@ -37,6 +37,14 @@ public class FusionPackagesTests
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.0\" />", null)]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.15.0, 1.0.0)\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.*\" />", null)]
+    // The review of 0.27: a range without its lower end, a value in pieces or written with an entity.
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"(0.17.0,)\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.17.0,)\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.&#48;\" />", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.1&#x35;.0\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\"><Version>0.1<!--note-->8.0</Version></PackageReference>", null)]
+    [Arguments("<PackageReference Include=\"FusionModules\"><Version>0.1<!--note-->5.0</Version></PackageReference>", "<PackageReference Include=\"FusionModules\"><Version>0.17.0</Version></PackageReference>")]
+    [Arguments("<PackageReference Include=\"FusionModules\"><Version><!--<a>--><![CDATA[0.15.0]]><!--b--></Version></PackageReference>", "<PackageReference Include=\"FusionModules\"><Version><!--<a>-->0.17.0<!--b--></Version></PackageReference>")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.18.0, )\" />", null)]
     [Arguments("<PackageReference Include=\"FusionModulesOfAnother\" Version=\"0.1.0\" />", null)]
     [Arguments("<!-- <PackageReference Include=\"FusionModules\" Version=\"0.1.0\" /> --><PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />", null)]
@@ -48,7 +56,7 @@ public class FusionPackagesTests
 
         await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(WithPackage(raised ?? item));
         await Assert.That(packages.Changed.Count).IsEqualTo(raised is null ? 0 : 1);
-        await Assert.That(packages.Notes.Any(note => note.Contains("newer than this tool", StringComparison.Ordinal))).IsEqualTo(item.Contains("0.18.", StringComparison.Ordinal));
+        await Assert.That(packages.Notes.Any(note => note.Contains("newer than this tool", StringComparison.Ordinal))).IsEqualTo(raised is null && (item.Contains("0.18.", StringComparison.Ordinal) || item.Contains("8.0<", StringComparison.Ordinal) || item.Contains('(', StringComparison.Ordinal)));
     }
 
     [Test]
@@ -132,6 +140,35 @@ public class FusionPackagesTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(Text(set, indirectNow ?? indirect, writtenNow ?? written));
         await Assert.That(packages.Notes.Count).IsEqualTo(note is null ? 0 : 1).Because(string.Join("\n", packages.Notes));
         await Assert.That(note is null || packages.Notes[0].Contains(note, StringComparison.Ordinal)).IsTrue().Because(string.Join("\n", packages.Notes));
+    }
+
+    /// <summary>The review of 0.27: a version of properties, lower in Debug, was written over in every build, and Release got a lower package.</summary>
+    [Test]
+    [Arguments("Condition=\"'$(Configuration)' == 'Release'\"", "", "0.30.0-rc.1 in Release")]
+    [Arguments("Condition=\"'$(Configuration)' == 'Staging'\"", "<Configurations>Debug;Staging</Configurations>", "0.30.0-rc.1 in Staging")]
+    [Arguments("Condition=\"'$(TargetFramework)' == 'net9.0'\"", "<TargetFrameworks>net8.0;net9.0</TargetFrameworks>", "0.30.0-rc.1 in Debug for net9.0")]
+    public async Task AVersionHigherInAnotherBuild_Stays(string condition, string properties, string note)
+    {
+        var text = WithProperty($"{properties}<Base>0.1.0</Base>\n    <Base {condition}>\n      0.30.0\n    </Base>", "<PackageReference Include=\"FusionModules\" Version=\"$(Base)-rc.1\" />");
+        using var fixture = new Fixture(("Shop/Shop.csproj", text));
+
+        var packages = await BringAsync(fixture, projects: "Shop/Shop.csproj");
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).IsEqualTo(text);
+        await Assert.That(packages.Notes.Single()).Contains(note).And.Contains("newer than this tool");
+    }
+
+    /// <summary>A property another package reads, set lower in the project for Debug and higher above it: the reference, read in both, is not written over.</summary>
+    [Test]
+    public async Task ASharedPropertyHigherInAFileAbove_Stays_AndSoDoesTheReference()
+    {
+        var text = WithProperty("<V Condition=\"'$(Configuration)' == 'Debug'\">0.2.0</V>", "<PackageReference Include=\"FusionModules\" Version=\"$(V)\" /><PackageReference Include=\"Other\" Version=\"$(V)\" />");
+        using var fixture = new Fixture((".git/HEAD", "ref\n"), ("Directory.Build.props", "<Project>\n  <PropertyGroup>\n    <V>0.30.0</V>\n  </PropertyGroup>\n</Project>\n"), ("Shop/Shop.csproj", text));
+
+        var packages = await BringAsync(fixture, projects: "Shop/Shop.csproj");
+
+        await Assert.That(packages.Changed).IsEmpty();
+        await Assert.That(packages.Notes.Single()).Contains("0.30.0 in Release");
     }
 
     /// <summary>A property that another file sets by an import: what it is, MSBuild says; a central version is higher where it is so in one project.</summary>

@@ -16,9 +16,9 @@ internal static partial class ProjectReferences
     public static List<string> Own(string projectFile) =>
         Document(projectFile) is { } project ? Referenced(projectFile, OwnItems(projectFile, project), new Conditions(projectFile, project)) : [];
 
-    /// <summary>The projects a project's own file references whatever the build: no condition is on them.</summary>
+    /// <summary>The projects a project's own file references whatever the build: no condition is on them, and none that may hold takes them away.</summary>
     public static List<string> Always(string projectFile) =>
-        Document(projectFile) is { } project ? Referenced(projectFile, OwnItems(projectFile, project).Where(item => item.Item.Attribute("Include") is null || !IsOnCondition(item.Item)), new Conditions(projectFile, project)) : [];
+        Document(projectFile) is { } project ? Referenced(projectFile, OwnItems(projectFile, project).Where(item => item.Item.Attribute("Include") is null || !IsOnCondition(item.Item)), new Conditions(projectFile, project), always: true) : [];
 
     /// <summary>The names a project's own file references another by, on a condition or not: its Aliases; null for none.</summary>
     public static string? AliasesOf(string projectFile, string referenced) =>
@@ -78,7 +78,10 @@ internal static partial class ProjectReferences
     public static bool HasFusionModulesOnCondition(string projectFile) =>
         Document(projectFile)?.Descendants().Where(NamesFusionModules).ToList() is { Count: > 0 } items && items.TrueForAll(IsOnCondition);
 
-    private static bool IsOnCondition(XElement item) => item.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null);
+    private static bool IsOnCondition(XElement item) => item.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null || IsOtherwise(element));
+
+    /// <summary>What a Choose has where none of its conditions holds.</summary>
+    private static bool IsOtherwise(XElement element) => element.Name.LocalName == "Otherwise";
 
     /// <summary>Whether a project's own file references FusionModules.</summary>
     public static bool HasFusionModulesItself(string projectFile) => Document(projectFile)?.Descendants().Any(NamesFusionModules) == true;
@@ -101,9 +104,10 @@ internal static partial class ProjectReferences
 
     /// <summary>
     /// What ProjectReference items, in their order, come to: each Include less its Exclude, and less a Remove after it. The project's own
-    /// first. A pattern that covers the project itself gives no reference to it: MSBuild would refuse one.
+    /// first. A pattern that covers the project itself gives no reference to it: MSBuild would refuse one. What cannot be told here — a condition,
+    /// a property in a path — takes nothing away; for the references there are <paramref name="always"/>, it takes away what it may.
     /// </summary>
-    private static List<string> Referenced(string projectFile, IEnumerable<(string File, XElement Item)> items, Conditions conditions)
+    private static List<string> Referenced(string projectFile, IEnumerable<(string File, XElement Item)> items, Conditions conditions, bool always = false)
     {
         var self = Path.GetFullPath(projectFile);
         var directory = Path.GetDirectoryName(self)!;
@@ -111,19 +115,25 @@ internal static partial class ProjectReferences
 
         // As MSBuild has it: a relative path of an imported file is the project's, not the file's.
         IEnumerable<string> Projects(XElement item, string attribute, string file) =>
-            ProjectXml.Names(item, attribute).Select(value => InFull(value, file)).Where(value => !value.Contains("$(", StringComparison.Ordinal) && !value.Contains("@(", StringComparison.Ordinal))
-                .SelectMany(value => Matched(directory, value));
+            ProjectXml.Names(item, attribute).Select(value => InFull(value, file)).Where(value => !IsExpression(value)).SelectMany(value => Matched(directory, value));
+        bool MayBeAny(XElement item, string attribute, string file) => always && ProjectXml.Names(item, attribute).Any(value => IsExpression(InFull(value, file)));
 
         foreach (var (file, item) in items)
         {
             if (item.Attribute("Remove") is { } remove)
             {
-                if (conditions.Hold(item) == true)
+                if (conditions.Hold(item) ?? always)
                 {
                     var removed = Projects(item, "Remove", file).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    found.RemoveAll(reference => remove.Value.Trim() == "@(ProjectReference)" || removed.Contains(reference.Project));
+                    var all = remove.Value.Trim() == "@(ProjectReference)" || MayBeAny(item, "Remove", file);
+                    found.RemoveAll(reference => all || removed.Contains(reference.Project));
                 }
 
+                continue;
+            }
+
+            if (MayBeAny(item, "Exclude", file))
+            {
                 continue;
             }
 
@@ -132,6 +142,8 @@ internal static partial class ProjectReferences
 
         return [.. found.Where(reference => reference.Own).Concat(found.Where(reference => !reference.Own)).Select(reference => reference.Project)];
     }
+
+    private static bool IsExpression(string value) => value.Contains("$(", StringComparison.Ordinal) || value.Contains("@(", StringComparison.Ordinal);
 
     /// <summary>The pattern a project's own file references another by — `..\BuildingBlocks\src\**\*.csproj` —; null where it names it.</summary>
     public static string? PatternOf(string projectFile, string referenced) =>
@@ -188,7 +200,8 @@ internal static partial class ProjectReferences
         /// <summary>Whether the conditions on an item hold; null where they cannot be told here.</summary>
         public bool? Hold(XElement item)
         {
-            var each = item.AncestorsAndSelf().Select(element => (string?)element.Attribute("Condition")).OfType<string>().Select(Holds).ToList();
+            var each = item.AncestorsAndSelf().Where(IsOtherwise).Select(_ => (bool?)null)
+                .Concat(item.AncestorsAndSelf().Select(element => (string?)element.Attribute("Condition")).OfType<string>().Select(Holds)).ToList();
             return each.Contains(false) ? false : each.Contains(null) ? null : true;
         }
 
@@ -197,10 +210,63 @@ internal static partial class ProjectReferences
                 ? string.Equals(value, match.Groups["value"].Value, StringComparison.OrdinalIgnoreCase) == (match.Groups["op"].Value == "==")
                 : null;
 
-        private string? Property(string name) =>
-            name.Equals("MSBuildProjectName", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(projectFile)
-            : documents.Value.SelectMany(document => ProjectXml.Properties(document, name)).Select(element => element.Value.Trim()).FirstOrDefault()
-              ?? (OfTheBuild.Contains(name) || name.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase) ? null : string.Empty);
+        /// <summary>The names being looked up: one set on a condition on itself, by another, is not told here.</summary>
+        private readonly HashSet<string> asked = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>A property as the project sets it, else a file above it, else its default there; null where a condition that cannot be told decides.</summary>
+        private string? Property(string name)
+        {
+            if (name.Equals("MSBuildProjectName", StringComparison.OrdinalIgnoreCase))
+            {
+                return Path.GetFileNameWithoutExtension(projectFile);
+            }
+
+            if (!asked.Add(name))
+            {
+                return null;
+            }
+
+            try
+            {
+                string? byDefault = null;
+                foreach (var document in documents.Value)
+                {
+                    string? value = null;
+                    foreach (var setting in ProjectXml.Properties(document, name))
+                    {
+                        if (IsDefault(setting, name))
+                        {
+                            byDefault ??= setting.Value.Trim();
+                        }
+                        else if (Hold(setting) is not { } holds)
+                        {
+                            return null;
+                        }
+                        else if (holds)
+                        {
+                            value = setting.Value.Trim();
+                        }
+                    }
+
+                    if (value is not null)
+                    {
+                        return IsExpression(value) ? null : value;
+                    }
+                }
+
+                return byDefault is not null ? IsExpression(byDefault) ? null : byDefault
+                    : OfTheBuild.Contains(name) || name.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase) ? null : string.Empty;
+            }
+            finally
+            {
+                asked.Remove(name);
+            }
+        }
+
+        /// <summary>`Condition="'$(X)' == ''"`: what X is where nothing has set it.</summary>
+        private static bool IsDefault(XElement setting, string name) =>
+            setting.AncestorsAndSelf().Select(element => (string?)element.Attribute("Condition")).OfType<string>().ToList() is { Count: 1 } conditions &&
+            PropertyCondition().Match(conditions[0]) is { Success: true } match && match.Groups["name"].Value.Equals(name, StringComparison.OrdinalIgnoreCase) && match.Groups["op"].Value == "==" && match.Groups["value"].Value.Length == 0;
     }
 
     /// <summary>The nearest file of a name in a directory or above it, as MSBuild imports Directory.Build.props.</summary>
