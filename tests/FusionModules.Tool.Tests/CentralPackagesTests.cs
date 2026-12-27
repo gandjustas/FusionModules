@@ -62,4 +62,20 @@ public class CentralPackagesTests
         await Assert.That(CentralPackages.For(fixture["work/Host"]).On).IsTrue();
         await Assert.That(CentralPackages.For(fixture["work/Host"], root: fixture["work"]).File).IsNull();
     }
+
+    /// <summary>food-delivery: the modules' folder has central versions, the host's beside it none (NU1015), and the other way round (NU1008).</summary>
+    [Test]
+    [Arguments("<PackageReference Include=\"FusionModules\" />", "Host", "<PackageReference Include=\"FusionModules\" Version=\"1.2.3\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\" VersionOverride=\"1.4.0\" />", "Host", "<PackageReference Include=\"FusionModules\" Version=\"1.4.0\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\" />", "src/Host", "<PackageReference Include=\"FusionModules\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />", "Host", "<PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />")]
+    [Arguments("<PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />", "src/Host", "<PackageReference Include=\"FusionModules\" />")]
+    public async Task AReferenceInAnotherFolder_HasTheVersionThatFolderNeeds(string reference, string host, string expected)
+    {
+        using var fixture = new Fixture(
+            ("src/Directory.Packages.props", "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally><Fusion>1.2.3</Fusion></PropertyGroup><ItemGroup><PackageVersion Include=\"FusionModules\" Version=\"$(Fusion)\" /></ItemGroup></Project>"),
+            ("src/Shop/Shop.csproj", $"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup>{reference}</ItemGroup></Project>"));
+
+        await Assert.That(CentralPackages.Move(System.Xml.Linq.XElement.Parse(reference), fixture["src/Shop/Shop.csproj"], fixture[host], fixture.Root).ToString()).IsEqualTo(expected);
+    }
 }

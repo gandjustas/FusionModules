@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using FusionModules.Tool.Evaluator;
 
 namespace FusionModules.Tool;
@@ -29,6 +30,41 @@ internal sealed record CentralPackages
 
     /// <summary>What governs a project that exists: its own ManagePackageVersionsCentrally counts too (pitstop has it in every project, and none above).</summary>
     public static CentralPackages ForProject(string project) => Of(MsBuildProjects.Read(project));
+
+    /// <summary>
+    /// A project's PackageReference as a project in another folder has it: with its version where no central one governs that folder, without it
+    /// where one does. food-delivery's modules are under src's Directory.Packages.props and the host beside src is not (NU1015).
+    /// </summary>
+    public static XElement Move(XElement package, string project, string directory, string root)
+    {
+        var copy = ProjectFile.InNamespace(package, XNamespace.None);
+        var id = (string?)package.Attribute("Include") ?? "";
+        var there = For(directory, root);
+        if (there.On && there.Versions.ContainsKey(id))
+        {
+            copy.Attribute("Version")?.Remove();
+            copy.Elements("Version").Remove();
+        }
+        else if (!there.On && copy.Attribute("Version") is null && copy.Element("Version") is null)
+        {
+            var version = VersionOf(project, id);
+            copy.Attribute("VersionOverride")?.Remove();
+            copy.Elements("VersionOverride").Remove();
+            if (version is not null)
+            {
+                copy.SetAttributeValue("Version", version);
+            }
+        }
+
+        return copy;
+    }
+
+    /// <summary>The version a project asks of a package: its override, its own, or the central one.</summary>
+    public static string? VersionOf(string project, string id)
+    {
+        var item = MsBuildProjects.Read(project).Builds.SelectMany(build => build.Items).FirstOrDefault(item => item.Active && item.Type == "PackageReference" && item.Include.Equals(id, StringComparison.OrdinalIgnoreCase));
+        return item?.Metadata.GetValueOrDefault("VersionOverride") ?? item?.Metadata.GetValueOrDefault("Version") ?? ForProject(project).Versions.GetValueOrDefault(id);
+    }
 
     private static CentralPackages Of(Evaluated project)
     {

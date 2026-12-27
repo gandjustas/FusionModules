@@ -21,6 +21,8 @@ names answer "Unknown command" in the installed tool until the next release.
   build, and the host gets one of its own beside it.
 - convert, join: central package management that an imported file turns on, and the versions of a file that
   `Directory.Packages.props` imports, are seen.
+- join: a host made outside the folder whose `Directory.Packages.props` governs the modules references FusionModules with its
+  version, and one made inside, without. The first did not restore (NU1015, found on food-delivery-modular-monolith).
 - modularize: the central version it names is the version, where `$(AspireVersion)` had stood.
 - convert, join: a solution below its repository's root is copied with every file its projects import from elsewhere in the
   repository, by whatever path. An import through a property was left out, and the copy did not build.

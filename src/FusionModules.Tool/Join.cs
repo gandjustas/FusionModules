@@ -927,7 +927,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             var items = document.Descendants().Where(element => element.Name.LocalName is "PackageReference" or "ProjectReference" or "Reference").ToList();
             if (items.FirstOrDefault(item => item.Name.LocalName == "PackageReference" && (string?)item.Attribute("Include") == "FusionModules") is { } package)
             {
-                return ([ProjectFile.InNamespace(package, XNamespace.None)], true);
+                return ([CentralPackages.Move(package, path, hostDirectory, root)], true);
             }
 
             var own = new List<XElement>();
