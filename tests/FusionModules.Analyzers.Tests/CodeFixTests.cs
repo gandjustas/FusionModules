@@ -110,6 +110,50 @@ public class CodeFixTests
             internal sealed partial class Leaked { }
             """);
 
+    /// <summary>food-delivery's ApplicationBuilderExtensions, a part in each of two files: one internal and one public do not compile (CS0262).</summary>
+    [Test]
+    public Task MakeInternal_TakesEveryPart_InWhicheverFile() =>
+        VerifyFixAsync<ModuleAnalyzer, MakeTypeInternalCodeFixProvider>(
+            """
+            public static partial class {|MOD0001:Extensions|} { }
+
+            public class {|MOD0001:Between|} { }
+
+            public static partial class Extensions { }
+            """,
+            """
+            internal static partial class Extensions { }
+
+            internal class Between { }
+
+            internal static partial class Extensions { }
+            """,
+            other: (
+                """
+                /// <summary>One before the part.</summary>
+                public class {|MOD0001:Before|} { }
+
+                /// <summary>Its second file.</summary>
+                public static partial class Extensions { }
+
+                // Follows the others.
+                static partial class Extensions { }
+
+                public class {|MOD0001:After|} { }
+                """,
+                """
+                /// <summary>One before the part.</summary>
+                internal class Before { }
+
+                /// <summary>Its second file.</summary>
+                internal static partial class Extensions { }
+
+                // Follows the others.
+                static partial class Extensions { }
+
+                internal class After { }
+                """));
+
     [Test]
     public Task RegisterModule_AddsTheAttribute() =>
         VerifyFixAsync<ModuleAnalyzer, RegisterModuleCodeFixProvider>(
@@ -423,8 +467,28 @@ public class CodeFixTests
             """,
             codeActionIndex: 0);
 
+    [Test]
+    public Task HubClient_MakePublic_TakesEveryPart_InWhicheverFile() =>
+        VerifyFixAsync<ModuleAnalyzer, HubClientReachableCodeFixProvider>(
+            """
+            using Microsoft.AspNetCore.SignalR;
+
+            internal partial interface {|MOD0010:IPaymentClient|} { }
+
+            sealed class PaymentHub : Hub<IPaymentClient> { }
+            """,
+            """
+            using Microsoft.AspNetCore.SignalR;
+
+            public partial interface IPaymentClient { }
+
+            sealed class PaymentHub : Hub<IPaymentClient> { }
+            """,
+            codeActionIndex: 1,
+            other: ("internal partial interface IPaymentClient { }", "public partial interface IPaymentClient { }"));
+
     private static async Task VerifyFixAsync<TAnalyzer, TCodeFix>(
-        string source, string fixedSource, int? codeActionIndex = null, string? generated = null, string? projectKind = null)
+        string source, string fixedSource, int? codeActionIndex = null, string? generated = null, string? projectKind = null, (string Source, string Fixed)? other = null)
         where TAnalyzer : DiagnosticAnalyzer, new()
         where TCodeFix : CodeFixProvider, new()
     {
@@ -439,8 +503,8 @@ public class CodeFixTests
         projectKind ??= generated is null ? null : "Host";
 
         string[] shared = generated is null ? [AnalyzerTest.RegisteredModule] : [AnalyzerTest.RegisteredModule, generated];
-        await AnalyzerTest.ArrangeAsync(test.TestState, withModuleBase: true, [.. shared, source]);
-        await AnalyzerTest.ArrangeAsync(test.FixedState, withModuleBase: true, [.. shared, fixedSource]);
+        await AnalyzerTest.ArrangeAsync(test.TestState, withModuleBase: true, [.. shared, source, .. other is { } before ? [before.Source] : Array.Empty<string>()]);
+        await AnalyzerTest.ArrangeAsync(test.FixedState, withModuleBase: true, [.. shared, fixedSource, .. other is { } after ? [after.Fixed] : Array.Empty<string>()]);
 
         // The generated host code comes with a host, and a host with modules references them.
         if (generated is not null || projectKind == "Host")

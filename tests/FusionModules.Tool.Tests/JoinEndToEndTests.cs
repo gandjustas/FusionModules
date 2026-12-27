@@ -59,6 +59,9 @@ public class JoinEndToEndTests
             app.Run();
 
             """);
+        // food-delivery's ApplicationBuilderExtensions: a public class in two files, each part internal in the module (CS0262 with one of them).
+        fixture.Write("Alpha/Parts.First.cs", "public static partial class Parts\n{\n    public const int One = 1;\n}\n");
+        fixture.Write("Alpha/Parts.Second.cs", "public static class Before\n{\n}\n\npublic static partial class Parts\n{\n    public const int Two = 2;\n}\n\npublic static class After\n{\n}\n");
         var workDirectory = WorkDirectory("join-twice");
         await GitAsync(fixture.Root, "init", "-q");
         await CommitAsync(fixture.Root, "the services");
@@ -71,6 +74,8 @@ public class JoinEndToEndTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Fx.slnx"])).Contains("Host.csproj");
         await Assert.That(await File.ReadAllTextAsync(fixture["Host/Properties/launchSettings.json"])).Contains("Alpha;Beta");
         await Assert.That(File.Exists(fixture["Alpha/Module.cs"])).IsTrue();
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Parts.First.cs"])).StartsWith("internal static partial class Parts");
+        await Assert.That(await File.ReadAllTextAsync(fixture["Alpha/Parts.Second.cs"])).Contains("internal static class Before").And.Contains("internal static partial class Parts").And.Contains("internal static class After");
 
         // Each service a library now: its program gone, its project no executable, the host's static assets its own again.
         await Assert.That(File.Exists(fixture["Alpha/Program.cs"])).IsFalse().Because(output);

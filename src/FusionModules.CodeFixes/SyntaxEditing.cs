@@ -10,6 +10,64 @@ namespace FusionModules.CodeFixes;
 /// </summary>
 internal static class SyntaxEditing
 {
+    /// <summary>
+    /// The declarations that say how accessible the types are, in every file: the parts of a partial type have to say the same (CS0262), and
+    /// one that says nothing follows them. Null where such a part is generated, and no edit reaches it.
+    /// </summary>
+    public static async Task<ILookup<DocumentId, SyntaxNode>?> AccessibilityPartsAsync(
+        Solution solution, SyntaxNode reported, IEnumerable<ISymbol> types, CancellationToken cancellationToken)
+    {
+        var parts = new List<(DocumentId Document, SyntaxNode Part)>();
+        foreach (var type in types)
+        {
+            var declared = new List<SyntaxNode>();
+            foreach (var reference in type.DeclaringSyntaxReferences)
+            {
+                declared.Add(await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false));
+            }
+
+            var saying = declared.FindAll(part => part is MemberDeclarationSyntax { Modifiers: var modifiers } &&
+                modifiers.Any(modifier => modifier.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.InternalKeyword or SyntaxKind.ProtectedKeyword or SyntaxKind.PrivateKeyword or SyntaxKind.FileKeyword));
+            if (saying.Count == 0)
+            {
+                saying.Add(declared.Find(part => part == reported) ?? declared[0]);
+            }
+
+            foreach (var part in saying)
+            {
+                if (solution.GetDocument(part.SyntaxTree) is not { } document)
+                {
+                    return null;
+                }
+
+                parts.Add((document.Id, part));
+            }
+        }
+
+        return parts.ToLookup(part => part.Document, part => part.Part);
+    }
+
+    /// <summary>
+    /// The solution with each of the declarations of that accessibility. Through the generator rather than by swapping tokens: it knows every
+    /// spelling of accessibility, and keeps the doc comment and the blank line above it where they were.
+    /// </summary>
+    public static async Task<Solution> WithAccessibilityAsync(Solution solution, ILookup<DocumentId, SyntaxNode> parts, Accessibility accessibility, CancellationToken cancellationToken)
+    {
+        foreach (var group in parts)
+        {
+            if (solution.GetDocument(group.Key) is not { } document || await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not { } root)
+            {
+                continue;
+            }
+
+            // The rewritten node, not the original: a container's rewrite has to carry the nested type's along with it.
+            var generator = SyntaxGenerator.GetGenerator(document);
+            solution = solution.WithDocumentSyntaxRoot(group.Key, root.ReplaceNodes(group, (_, rewritten) => generator.WithAccessibility(rewritten, accessibility)));
+        }
+
+        return solution;
+    }
+
     /// <summary>Where the comments directly above a statement or a declaration begin, its documentation among them: those with no blank line between.</summary>
     public static int CommentsStart(SyntaxNode node)
     {

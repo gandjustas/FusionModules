@@ -678,7 +678,14 @@ internal sealed partial class Joiner
                             continue;
                         }
 
-                        var located = Diagnostic.Create(diagnostic.Descriptor, Location.Create(tree, diagnostic.Location.SourceSpan), diagnostic.Properties);
+                        // Another file's fix may have been here (the parts of a partial type), before this place.
+                        var place = diagnostic.Location.SourceSpan;
+                        if (document != first)
+                        {
+                            place = new Microsoft.CodeAnalysis.Text.TextSpan(place.Start + (await document.GetTextChangesAsync(first, cancellationToken)).Where(change => change.Span.End <= place.Start).Sum(change => (change.NewText?.Length ?? 0) - change.Span.Length), place.Length);
+                        }
+
+                        var located = Diagnostic.Create(diagnostic.Descriptor, Location.Create(tree, place), diagnostic.Properties);
                         var actions = new List<CodeAction>();
                         await providers[diagnostic.Id].RegisterCodeFixesAsync(new CodeFixContext(document, located, (action, _) => actions.Add(action), cancellationToken));
                         if (actions.FirstOrDefault() is { } action &&

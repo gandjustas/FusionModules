@@ -54,11 +54,32 @@ public sealed class HubClientReachableCodeFixProvider : CodeFixProvider
                     equivalenceKey: nameof(GrantAccessAsync)),
                 diagnostic);
 
+            // The whole chain, not just the reported type. MOD0010 reports a public interface nested
+            // in an internal one, because the proxy outside the assembly cannot see it either way —
+            // and there the type to change is the container.
+            var solution = context.Document.Project.Solution;
+            var chain = new List<ISymbol>();
+            for (var type = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))?.GetDeclaredSymbol(declaration, context.CancellationToken);
+                 type is not null;
+                 type = type.ContainingType)
+            {
+                if (type.DeclaredAccessibility != Accessibility.Public)
+                {
+                    chain.Add(type);
+                }
+            }
+
+            if (chain.Count == 0 ||
+                await SyntaxEditing.AccessibilityPartsAsync(solution, declaration, chain, context.CancellationToken).ConfigureAwait(false) is not { } parts)
+            {
+                continue;
+            }
+
             context.RegisterCodeFix(
                 CodeAction.Create(
                     "Make public",
-                    cancellationToken => MakePublicAsync(context.Document, declaration, cancellationToken),
-                    equivalenceKey: nameof(MakePublicAsync)),
+                    cancellationToken => SyntaxEditing.WithAccessibilityAsync(solution, parts, Accessibility.Public, cancellationToken),
+                    equivalenceKey: "MakePublicAsync"),
                 diagnostic);
         }
     }
@@ -76,39 +97,5 @@ public sealed class HubClientReachableCodeFixProvider : CodeFixProvider
             generator.LiteralExpression(ModuleFacts.TypedClientBuilderAssemblyName));
 
         return SyntaxEditing.AddAssemblyAttribute(document, unit, attribute);
-    }
-
-    private static async Task<Document> MakePublicAsync(
-        Document document,
-        BaseTypeDeclarationSyntax declaration,
-        CancellationToken cancellationToken)
-    {
-        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root is null)
-        {
-            return document;
-        }
-
-        // The whole chain, not just the reported type. MOD0010 reports a public interface nested
-        // in an internal one, because the proxy outside the assembly cannot see it either way —
-        // and there the type to change is the container.
-        var chain = declaration
-            .AncestorsAndSelf()
-            .OfType<BaseTypeDeclarationSyntax>()
-            .Where(type => !type.Modifiers.Any(SyntaxKind.PublicKeyword))
-            .ToArray();
-
-        if (chain.Length == 0)
-        {
-            return document;
-        }
-
-        // The generator knows every spelling of accessibility — none at all, `protected internal`,
-        // `private protected` — and keeps the doc comment where it was. The rewritten node, not
-        // the original: a container's rewrite has to carry the nested type's along with it.
-        var generator = SyntaxGenerator.GetGenerator(document);
-
-        return document.WithSyntaxRoot(
-            root.ReplaceNodes(chain, (_, rewritten) => generator.WithAccessibility(rewritten, Accessibility.Public)));
     }
 }
