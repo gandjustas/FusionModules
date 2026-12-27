@@ -37,6 +37,6 @@ internal sealed partial class TestCode(string root)
     [GeneratedRegex(@"(?:^|[.\-_]|[a-z0-9])Tests$|[.\-_](?:Unit|Integration|Functional)?Test$")]
     private static partial Regex TestsProjectName();
 
-    [GeneratedRegex(@"<IsTestProject>\s*true\s*</IsTestProject>|Include=""(?:Microsoft\.NET\.Test\.Sdk|xunit|NUnit|MSTest|TUnit|Testcontainers)\b|Sdk=""MSTest\.Sdk", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"<IsTestProject>\s*true\s*</IsTestProject>|Include=[""'](?:Microsoft\.NET\.Test\.Sdk|xunit|NUnit|MSTest|TUnit|Testcontainers)\b|Sdk=[""']MSTest\.Sdk", RegexOptions.IgnoreCase)]
     private static partial Regex TestReference();
 }

@@ -101,20 +101,27 @@ internal sealed partial class ProjectFile
         return true;
     }
 
-    /// <summary>Items as XML, in a group of their own after everything else.</summary>
-    public void AddItems(IEnumerable<string> items)
+    /// <summary>Items in a group of their own after everything else.</summary>
+    public void AddItems(IEnumerable<XElement> items)
     {
         var group = AddGroup("ItemGroup");
-        foreach (var item in XElement.Parse($"<Items>{string.Concat(items)}</Items>").Elements())
+        foreach (var item in items)
         {
-            // The items are written without a namespace; an old project file has one.
-            foreach (var element in item.DescendantsAndSelf().Where(element => element.Name.Namespace == XNamespace.None))
-            {
-                element.Name = Root.Name.Namespace + element.Name.LocalName;
-            }
-
-            Append(group, item);
+            Append(group, InNamespace(item, Root.Name.Namespace));
         }
+    }
+
+    /// <summary>An item for a project of a namespace: an old project file has one, and an item copied from it, or into it, has the other's.</summary>
+    public static XElement InNamespace(XElement item, XNamespace to)
+    {
+        var copy = new XElement(item);
+        foreach (var element in copy.DescendantsAndSelf())
+        {
+            element.Attributes().Where(attribute => attribute.IsNamespaceDeclaration).Remove();
+            element.Name = to + element.Name.LocalName;
+        }
+
+        return copy;
     }
 
     /// <summary>Changes the items the SDK includes: an Update with metadata attributes, after every other item.</summary>
@@ -205,8 +212,10 @@ internal sealed partial class ProjectFile
     /// </summary>
     private string AsWritten(string text)
     {
-        static string Key(string tag) => Spaces().Replace(tag, " ").Replace(" />", "/>", StringComparison.Ordinal).Replace(" >", ">", StringComparison.Ordinal)
-            .Replace("&quot;", "\"", StringComparison.Ordinal).Replace("&apos;", "\"", StringComparison.Ordinal).Replace('\'', '"').Replace("&gt;", ">", StringComparison.Ordinal);
+        // One tag written two ways is one key: its name, and its attributes with the values an XML reader gives. Nothing of a value goes: `A  B` is no `A B`.
+        static string Key(string tag) => string.Join('\n', Attribute().Matches(tag)
+            .Select(attribute => $"{attribute.Groups["name"].Value}={System.Net.WebUtility.HtmlDecode(LineBreak().Replace(attribute.Groups["value"].Value, " "))}")
+            .Prepend(TagName().Match(tag).Value).Append(tag.EndsWith("/>", StringComparison.Ordinal) ? "/" : string.Empty));
 
         var tags = Tag().Matches(original).GroupBy(match => Key(match.Value), StringComparer.Ordinal)
             .ToDictionary(same => same.Key, same => new Queue<string>(same.Select(match => match.Value)), StringComparer.Ordinal);
@@ -216,8 +225,15 @@ internal sealed partial class ProjectFile
     [GeneratedRegex("""<[A-Za-z_][\w.:-]*(?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*/?>""")]
     private static partial Regex Tag();
 
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Spaces();
+    [GeneratedRegex("""(?<name>[\w.:-]+)\s*=\s*(?:"(?<value>[^"]*)"|'(?<value>[^']*)')""")]
+    private static partial Regex Attribute();
+
+    [GeneratedRegex(@"^<[\w.:-]+")]
+    private static partial Regex TagName();
+
+    /// <summary>What an XML reader makes a space of in an attribute's value, each one of it.</summary>
+    [GeneratedRegex(@"\r\n|[\r\n\t]")]
+    private static partial Regex LineBreak();
 
     /// <summary>The SDK the Project element names; null when it imports one otherwise.</summary>
     public string? Sdk => (string?)Root.Attribute("Sdk");

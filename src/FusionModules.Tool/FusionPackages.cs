@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using NuGet.Versioning;
 
 namespace FusionModules.Tool;
@@ -41,7 +42,7 @@ internal sealed partial class FusionPackages
     /// <summary>
     /// Every version of the packages the solution's projects name, lower than <paramref name="version"/> or not one version (a
     /// range, 0.*), made <paramref name="version"/>: in the project, in Directory.Packages.props, or in the property it reads.
-    /// A higher one stays, a line. With no service that references FusionModules, each web program and worker gets the
+    /// A higher one stays, a line, and so does one MSBuild cannot say. With no service that references FusionModules, each web program and worker gets the
     /// reference; where one does, the rest are left out on purpose. <paramref name="leave"/>: the host, which join gives its own.
     /// </summary>
     public static async Task<FusionPackages> BringAsync(string root, IReadOnlyList<string> projects, string? leave, string version, string configuration, Func<string, bool, CancellationToken, Task<string>> restore, Action<string> log, CancellationToken cancellationToken)
@@ -60,7 +61,7 @@ internal sealed partial class FusionPackages
         try
         {
             var there = projects.Where(File.Exists).ToList();
-            packages.Raise(there);
+            await packages.RaiseAsync(there, configuration, cancellationToken);
             await packages.AddAsync(there, leave, configuration, cancellationToken);
             // One project says whether the version can be had: restored alone, in seconds, before the solution is built.
             if (packages.Changed.Count > 0 && there.FirstOrDefault(Names) is { } first)
@@ -136,7 +137,7 @@ internal sealed partial class FusionPackages
         Kept();
     }
 
-    private void Raise(List<string> projects)
+    private async Task RaiseAsync(List<string> projects, string configuration, CancellationToken cancellationToken)
     {
         var raised = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
         var files = new Dictionary<string, MsBuildText>(StringComparer.OrdinalIgnoreCase);
@@ -145,52 +146,66 @@ internal sealed partial class FusionPackages
         // Every edit found in the files as they are, then each file written once: a property raised in the file its reader is in was
         // written over by the reader's own text, read before.
         var edits = new Dictionary<string, SortedDictionary<int, int>>(StringComparer.OrdinalIgnoreCase);
-        void Edit(string file, Group value)
+        void Edit(string file, XmlPlaces.Value value)
         {
-            if (IsLower(file, value.Value))
-            {
-                (edits.TryGetValue(file, out var known) ? known : edits[file] = [])[value.Index] = value.Length;
-                Note(raised, value.Value, file);
-            }
+            (edits.TryGetValue(file, out var known) ? known : edits[file] = [])[value.Index] = value.Length;
+            Note(raised, value.Text, file);
         }
+
+        var orders = new VersionOrders(version, configuration, file => projects.Where(project => Above(project).Prepend(project).Contains(file, StringComparer.OrdinalIgnoreCase)), (file, line) => Notes.Add($"{Shown(root, file)}: {line}"), cancellationToken);
 
         var properties = new Dictionary<(string Place, string Name), bool>();
         foreach (var file in projects.SelectMany(project => Above(project).Prepend(project)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
         {
-            foreach (var written in Read(file).Items.Where(item => IsOurs(item.Id)).Select(item => item.Version).Where(version => version.Success))
+            foreach (var written in Read(file).Items.Where(item => IsOurs(item.Id)).Select(item => item.Version).OfType<XmlPlaces.Value>())
             {
-                if (Property().Match(written.Value) is not { Success: true } reference)
+                if (Property().Match(written.Text) is not { Success: true } reference)
                 {
-                    Edit(file, written);
+                    if (await orders.OfAsync(file, written.Text) == VersionOrder.Lower)
+                    {
+                        Edit(file, written);
+                    }
+
                     continue;
                 }
 
                 var name = reference.Groups["name"].Value;
                 if (Above(file).Prepend(file).FirstOrDefault(place => Read(place).ValuesOf(name).Count > 0) is not { } place)
                 {
-                    Notes.Add($"{Shown(root, file)}: the version of FusionModules is $({name}), which no file here sets: make it {version}, the version of this tool");
+                    // Set in a file another imports: what it is, MSBuild says.
+                    if (await orders.OfAsync(file, written.Text) == VersionOrder.Lower)
+                    {
+                        Notes.Add($"{Shown(root, file)}: the version of FusionModules is $({name}), lower than this tool's and set in a file that another imports: make it {version} there");
+                    }
+
                     continue;
                 }
 
                 var key = (place.ToUpperInvariant(), name.ToUpperInvariant());
                 if (!properties.TryGetValue(key, out var shared))
                 {
-                    var reader = OtherReader(name, projects, Read);
-                    properties[key] = shared = reader is not null && Read(place).ValuesOf(name).Any(value => IsLower(place, value.Value));
+                    var values = new List<(XmlPlaces.Value Value, VersionOrder Order)>();
+                    foreach (var value in Read(place).ValuesOf(name))
+                    {
+                        values.Add((value, await orders.OfAsync(place, value.Text)));
+                    }
+
+                    var reader = values.Exists(value => value.Order == VersionOrder.Lower) ? OtherReader(name, projects, Read) : null;
+                    // One of its values is higher, or not known, in this file or another that sets it: the version at the reference would take the place of that one too.
+                    properties[key] = shared = reader is not null && values.TrueForAll(value => value.Order is VersionOrder.Lower or VersionOrder.Same) && await orders.OfAsync(file, written.Text) == VersionOrder.Lower;
                     if (shared)
                     {
                         Notes.Add($"$({name}) in {Shown(root, place)} stays as it is: {reader}. FusionModules' version is written at its own reference");
                     }
-                    else
+                    else if (reader is null)
                     {
-                        Read(place).ValuesOf(name).ForEach(value => Edit(place, value));
+                        values.Where(value => value.Order == VersionOrder.Lower).ToList().ForEach(value => Edit(place, value.Value));
                     }
                 }
 
                 if (shared)
                 {
-                    (edits.TryGetValue(file, out var known) ? known : edits[file] = [])[written.Index] = written.Length;
-                    Note(raised, written.Value, file);
+                    Edit(file, written);
                 }
             }
         }
@@ -247,50 +262,45 @@ internal sealed partial class FusionPackages
     /// <summary>A project file's or props file's text, with what is read of it: its package items and what sets and reads a property. Comments hold none.</summary>
     private sealed class MsBuildText(string text)
     {
-        private readonly List<(int Start, int End)> comments = [.. Comment().Matches(text).Select(comment => (comment.Index, comment.Index + comment.Length))];
+        private readonly Lazy<XDocument?> document = new(() => ProjectXml.Parse(text));
+
+        private readonly XmlPlaces places = new(text);
 
         public string Text => text;
 
-        /// <summary>The package items with the version each names, if it does.</summary>
-        public List<(string Id, Group Version)> Items =>
-            items ??= [.. Item().Matches(text).Where(Counts).Select(item => (item.Groups["id"].Value, item.Groups["version"]))];
+        /// <summary>The package items with each version they name, by one id each; an item of ours and of others' together is not ours to raise.</summary>
+        public List<(string Id, XmlPlaces.Value? Version)> Items => items ??= document.Value is not { } project ? [] :
+        [
+            .. ProjectXml.Items(project, "PackageReference", "PackageVersion", "GlobalPackageReference")
+                .SelectMany(item => (ProjectXml.Names(item, "Include", "Update") is var ids && ids.All(IsOurs) ? ids : [string.Join(';', ids)])
+                    .SelectMany(id => ProjectXml.Metadata(item, "Version").Concat(ProjectXml.Metadata(item, "VersionOverride")).Select(places.ValueOf).DefaultIfEmpty().Select(version => (id, version)))),
+        ];
 
-        private List<(string Id, Group Version)>? items;
+        private List<(string Id, XmlPlaces.Value? Version)>? items;
 
         /// <summary>The values a property is set to here, one a condition.</summary>
-        public List<Group> ValuesOf(string name) => [.. Setting(name).Select(match => match.Groups["value"])];
+        public List<XmlPlaces.Value> ValuesOf(string name) => [.. Setting(name).Select(places.ValueOf).OfType<XmlPlaces.Value>()];
 
         /// <summary>What reads a property here and is no version of FusionModules': a package's name, or the property itself; null where nothing does.</summary>
         public string? OtherReader(string name)
         {
-            var own = Items.Where(item => IsOurs(item.Id) || item.Id.StartsWith("FusionModules.", StringComparison.OrdinalIgnoreCase)).Select(item => item.Version).Where(version => version.Success)
-                .Select(version => (version.Index, End: version.Index + version.Length))
+            var reads = Regex.Matches(text, $@"\$\(\s*{Regex.Escape(name)}\b", RegexOptions.IgnoreCase);
+            if (reads.Count == 0)
+            {
+                return null;
+            }
+
+            var own = Items.Where(item => IsOurs(item.Id)).Select(item => item.Version).OfType<XmlPlaces.Value>()
+                .Select(version => (version.Index, version.End))
                 // `<X Condition="'$(X)' == ''">`: its own default.
-                .Concat(Setting(name).Select(match => (match.Index, End: match.Groups["value"].Index))).ToList();
-            var read = Regex.Matches(text, $@"\$\(\s*{Regex.Escape(name)}\b", RegexOptions.IgnoreCase).Where(Counts)
-                .FirstOrDefault(match => !own.Exists(range => range.Index <= match.Index && match.Index < range.End));
+                .Concat(Setting(name).Select(set => (Index: places.StartOf(set), End: places.ValueOf(set)?.Index ?? places.StartOf(set))))
+                .Concat(Comment().Matches(text).Select(comment => (comment.Index, End: comment.Index + comment.Length))).ToList();
+            var read = reads.FirstOrDefault(match => !own.Exists(range => range.Index <= match.Index && match.Index < range.End));
             return read is null ? null
-                : Items.Find(item => item.Version.Success && item.Version.Index <= read.Index && read.Index < item.Version.Index + item.Version.Length).Id ?? "another setting";
+                : Items.Find(item => item.Version is { } version && version.Index <= read.Index && read.Index < version.End).Id ?? "another setting";
         }
 
-        private IEnumerable<Match> Setting(string name) =>
-            Regex.Matches(text, $@"<{Regex.Escape(name)}\b[^>]*>(?<value>[^<]*)</{Regex.Escape(name)}\s*>", RegexOptions.IgnoreCase).Where(Counts);
-
-        private bool Counts(Match match) => !comments.Exists(comment => comment.Start < match.Index && match.Index < comment.End);
-    }
-
-    /// <summary>Whether a version is to be raised; a higher one is a line.</summary>
-    private bool IsLower(string file, string written)
-    {
-        // [1.2.3] is that version alone; a range or 0.* is none.
-        var order = NuGetVersion.TryParse(written.Trim().TrimStart('[').TrimEnd(']'), out var was) ? was.CompareTo(NuGetVersion.Parse(version)) : -1;
-        var newer = $"{Shown(root, file)}: FusionModules {written.Trim()} is newer than this tool, {version}: dotnet tool update FusionModules.Tool";
-        if (order > 0 && !Notes.Contains(newer))
-        {
-            Notes.Add(newer);
-        }
-
-        return order < 0;
+        private IEnumerable<XElement> Setting(string name) => document.Value is { } project ? ProjectXml.Properties(project, name) : [];
     }
 
     private void Note(SortedDictionary<string, SortedSet<string>> raised, string written, string file) =>
@@ -349,24 +359,28 @@ internal sealed partial class FusionPackages
     /// <summary>What MSBuild makes of a project's conditions, imports and properties; null where it cannot read it, which the build says next.</summary>
     private static async Task<Evaluated?> EvaluateAsync(string project, string configuration, CancellationToken cancellationToken)
     {
+        using var document = await EvaluationAsync(project, configuration, ["-getProperty:TargetFramework", "-getProperty:TargetFrameworks", "-getItem:PackageReference", "-getItem:ProjectReference", "-getItem:Reference"], cancellationToken);
+        if (document is null)
+        {
+            return null;
+        }
+
+        string Property(string name) => document.RootElement.GetProperty("Properties").GetProperty(name).GetString() ?? string.Empty;
+        return new Evaluated(
+            Property("TargetFrameworks") is { Length: > 0 } several ? several : Property("TargetFramework"),
+            document.RootElement.GetProperty("Items").EnumerateObject()
+                .SelectMany(items => items.Value.EnumerateArray().Select(item => (Type: items.Name, Include: item.GetProperty("Identity").GetString() ?? string.Empty)))
+                .Any(item => ProjectReferences.IsFusionModules(item.Type, item.Include)));
+    }
+
+    /// <summary>What MSBuild prints of a project's properties and items, asked for by <paramref name="arguments"/>; null where it cannot read it.</summary>
+    internal static async Task<JsonDocument?> EvaluationAsync(string project, string configuration, string[] arguments, CancellationToken cancellationToken)
+    {
         await Evaluations.WaitAsync(cancellationToken);
         try
         {
-            var result = await MsBuild.RunAsync(
-                ["msbuild", project, "-nologo", $"-p:Configuration={configuration}", "-getProperty:TargetFramework", "-getProperty:TargetFrameworks", "-getItem:PackageReference", "-getItem:ProjectReference", "-getItem:Reference"],
-                Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(3), cancellationToken);
-            if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
-            {
-                return null;
-            }
-
-            using var document = JsonDocument.Parse(json);
-            string Property(string name) => document.RootElement.GetProperty("Properties").GetProperty(name).GetString() ?? string.Empty;
-            return new Evaluated(
-                Property("TargetFrameworks") is { Length: > 0 } several ? several : Property("TargetFramework"),
-                document.RootElement.GetProperty("Items").EnumerateObject()
-                    .SelectMany(items => items.Value.EnumerateArray().Select(item => (Type: items.Name, Include: item.GetProperty("Identity").GetString() ?? string.Empty)))
-                    .Any(item => ProjectReferences.IsFusionModules(item.Type, item.Include)));
+            var result = await MsBuild.RunAsync(["msbuild", project, "-nologo", $"-p:Configuration={configuration}", .. arguments], Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(3), cancellationToken);
+            return result.Succeeded && MsBuild.JsonOf(result.StandardOutput) is { } json ? JsonDocument.Parse(json) : null;
         }
         finally
         {
@@ -406,7 +420,7 @@ internal sealed partial class FusionPackages
     /// <summary>Whether a project's own file names one of the packages.</summary>
     private static bool Names(string project) => Ids.Any(id => Names(project, id));
 
-    private static bool Names(string project, string id) => Item().Matches(File.ReadAllText(project)).Any(item => string.Equals(item.Groups["id"].Value, id, StringComparison.OrdinalIgnoreCase));
+    private static bool Names(string project, string id) => new MsBuildText(File.ReadAllText(project)).Items.Exists(item => string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The files MSBuild reads for a project from its folder up, no further than the repository's root.</summary>
     private static IEnumerable<string> Above(string project)
@@ -432,22 +446,17 @@ internal sealed partial class FusionPackages
 
     private static string Shown(string root, string file) => Markers.Shown(root, file);
 
-    /// <summary>A package item with the version it names, an attribute or an element: Version, VersionOverride.</summary>
-    [GeneratedRegex("""<(PackageReference|PackageVersion|GlobalPackageReference)\b(?=[^>]*?\b(Include|Update)\s*=\s*"(?<id>[^"]+)")(?=[^>]*?\bVersion(Override)?\s*=\s*"(?<version>[^"]*)"|[^>]*[^/>]>\s*<Version(Override)?>(?<version>[^<]*)<|)""", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
-    private static partial Regex Item();
-
     [GeneratedRegex(@"^\s*\$\((?<name>\w+)\)\s*$")]
     private static partial Regex Property();
 
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex Comment();
 
-    [GeneratedRegex(@"Sdk\s*=\s*""Microsoft\.NET\.Sdk\.(Web|Worker)\b", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
+    [GeneratedRegex(@"(Sdk|<Sdk\s+Name)\s*=\s*[""']Microsoft\.NET\.Sdk\.(Web|Worker)\b", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
     private static partial Regex ServiceSdk();
 
     [GeneratedRegex(@"<TargetFrameworks?>(?<value>[^<]+)<", RegexOptions.ExplicitCapture)]
     private static partial Regex Framework();
-
 
     [GeneratedRegex(@"NU110[123]:[^\r\n]*FusionModules[^\r\n]*")]
     private static partial Regex NotFound();

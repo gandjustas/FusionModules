@@ -284,5 +284,9 @@ public class DrawnModulesTests
     [Arguments("Shop.Orders.API", "Shop.Orders")]
     [Arguments("Infrastructure", "")]
     [Arguments("Metadata", "Metadata")]
+    // The review of 0.25: the first layer of the list that fits left OrdersWeb.
+    [Arguments("OrdersWebApi", "Orders")]
+    [Arguments("OrdersWebAPI", "Orders")]
+    [Arguments("Shop.OrdersEntityFrameworkCore", "Shop.Orders")]
     public async Task AStem_IsTheNameLessTheLayers(string project, string stem) => await Assert.That(DrawnModules.StemOf(project)).IsEqualTo(stem);
 }

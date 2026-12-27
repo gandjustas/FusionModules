@@ -35,7 +35,7 @@ internal sealed partial class Joiner
 
     /// <summary>Whether a project file's text is an Aspire AppHost's: the SDK, its package, or the deprecated workload's flag.</summary>
     internal static bool IsAppHost(string projectText) =>
-        Regex.IsMatch(projectText, @"Aspire\.AppHost\.Sdk|""Aspire\.Hosting\.AppHost""|<IsAspireHost>\s*true", RegexOptions.IgnoreCase);
+        Regex.IsMatch(projectText, @"Aspire\.AppHost\.Sdk|[""']Aspire\.Hosting\.AppHost[""']|<IsAspireHost>\s*true", RegexOptions.IgnoreCase);
 
     /// <summary>A project join leaves as it is because it did not build before join: by its path, relative to the solution's directory.</summary>
     private bool Unbuilt(string relative) => unbuilt.Contains(Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(root, relative))).Replace('\\', '/'));

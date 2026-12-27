@@ -190,7 +190,7 @@ a problem as for any join; nothing is written until it holds.
 3. **Joins the host.** It is made, or the given one is used. A directory that holds only the host's
    settings written ahead of it (`appsettings*.json`, `Properties/launchSettings.json`) is one to
    make it in, and they are its. A given host that is not in the solution is added to it, with a line. It references each module with the
-   alias `modules` (the host names none of their types). Its launch profile names them in
+   alias `modules` (the host names none of their types; one referenced on a condition gets a second reference without it, by the same names). Its launch profile names them in
    `ASPNETCORE_HOSTINGSTARTUPASSEMBLIES`.
 4. **Configuration keys.** The leaves of each service's `appsettings*.json` are compared with the
    host's file of the same name and with each other, and so are the launch profiles' variables.

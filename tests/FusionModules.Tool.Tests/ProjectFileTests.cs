@@ -11,7 +11,7 @@ public class ProjectFileTests
     public async Task ItemsAdded_AreAllThatChanges_WhateverTheFileIsLike(string text)
     {
         var edit = ProjectFile.Of("Orders.csproj", text);
-        edit.AddItems(["    <PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />", "<ProjectReference Include=\"../Shop/Shop.csproj\" Aliases=\"module\" />"]);
+        edit.AddItems([System.Xml.Linq.XElement.Parse("<PackageReference Include=\"FusionModules\" Version=\"1.0.0\" />"), System.Xml.Linq.XElement.Parse("<ProjectReference xmlns=\"urn:of-another-file\" Include=\"../Shop/Shop.csproj\" Aliases=\"module\" />")]);
         var edited = edit.Text();
 
         var project = System.Xml.Linq.XDocument.Parse(edited);
@@ -26,6 +26,34 @@ public class ProjectFileTests
         }
 
         await Assert.That(edited.EndsWith('\n')).IsEqualTo(text.EndsWith('\n'));
+    }
+
+    /// <summary>The review of 0.25: two tags that differ in the spaces of a value were one, and the first one's text stood for both.</summary>
+    [Test]
+    [Arguments("<ProjectReference Include=\"..\\A  B\\X.csproj\" />\n    <ProjectReference Include=\"..\\A B\\X.csproj\"/>")]
+    [Arguments("<Compile Include=\"A.cs\" Condition=\"'$(Kind)' == 'one  two'\" />\n    <Compile Include=\"A.cs\" Condition=\"'$(Kind)' == 'one two'\" />")]
+    [Arguments("<Compile Include=\"A.cs\" Condition='\"$(Kind)\" == \"one\"' />\n    <Compile Include=\"A.cs\" Condition=\"'$(Kind)' == 'one'\" />")]
+    [Arguments("<Compile Include = 'A&amp;B.cs'\n             Condition=\"$(Kind) &gt; 1\n                        Or $(Kind) == 0\" />\n    <Compile Include=\"A&amp;B.cs\" Condition=\"$(Kind) > 1 Or $(Kind) == 0\" />")]
+    public async Task ATagNotEdited_IsAsTheFileHasIt_AndEveryValueStays(string items)
+    {
+        var text = $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    {items}\n  </ItemGroup>\n</Project>\n";
+        await Assert.That(ProjectFile.Of("Orders.csproj", text).Text()).IsEqualTo(text);
+
+        // The first tag taken away: the second one keeps its own value, not the first one's.
+        var edit = ProjectFile.Of("Orders.csproj", text.Replace("<ItemGroup>\n", "<ItemGroup>\n    <PackageReference Include=\"Old\" />\n", StringComparison.Ordinal));
+        edit.RemovePackage("Old");
+        await Assert.That(edit.Text()).IsEqualTo(text);
+    }
+
+    [Test]
+    public async Task OneOfTwoReferencesThatDifferInSpaces_TakenAway_LeavesTheOther()
+    {
+        const string Text = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <ProjectReference Include=\"../A  B/X.csproj\"/>\n    <ProjectReference Include=\"../A B/X.csproj\"/>\n  </ItemGroup>\n</Project>\n";
+        var project = Path.GetFullPath("Shop/Shop.csproj");
+        var edit = ProjectFile.Of(project, Text);
+
+        await Assert.That(edit.RemoveProjectReference(Path.GetFullPath("A  B/X.csproj"))).IsTrue();
+        await Assert.That(edit.Text()).IsEqualTo(Text.Replace("    <ProjectReference Include=\"../A  B/X.csproj\"/>\n", "", StringComparison.Ordinal));
     }
 
     [Test]

@@ -25,6 +25,10 @@ public class SettingsMergeTests
     [Arguments("{ \"Items\": null }", "{ \"Items\": { \"Sub\": 2 } }", "Items is null here (A); a section in B/appsettings.json:1 (B)")]
     [Arguments("{ \"Sinks\": [{ \"Name\": \"Console\" }] }", "{ \"Sinks\": [{ \"Name\": \"Console\", \"Args\": { \"theme\": \"x\" } }] }", "Sinks is a list of 1 here (A); a list of 1 with 0:Args:theme in B/appsettings.json:1 (B)")]
     [Arguments("{ \"Items\": [1, 2] }", "{ \"Items\": [1, 3] }", "Items:1 is '2' here (A); '3' in B/appsettings.json:1 (B)")]
+    // The review of 0.26: a section of comments alone had no key, so the lists passed for alike — ArgumentOutOfRangeException, or an item lost.
+    [Arguments("{ \"Items\": [1, { \"//note\": 1 }] }", "{ \"Items\": [1] }", "Items is a list of 2 here (A); a list of 1 in B/appsettings.json:1 (B)")]
+    [Arguments("{ \"Items\": [{ \"//note\": 1 }] }", "{ \"Items\": [[1]] }", "Items is a list of 1 with 0 here (A); a list of 1 with 0:0 in B/appsettings.json:1 (B)")]
+    [Arguments("{ \"Items\": [1, {}] }", "{ \"Items\": [1, 5] }", "Items:1 is a section here (A); '5' in B/appsettings.json:1 (B)")]
     [Arguments("{ \"Db:Name\": \"a\" }", "{ \"Db\": { \"name\": \"b\" } }", "Db:Name is 'a' here (A); 'b' in B/appsettings.json:1 (B)")]
     public async Task WhatOneFileCannotHoldOfBoth_IsAProblem_InEitherOrder(string a, string b, string message)
     {
@@ -49,6 +53,20 @@ public class SettingsMergeTests
         await Assert.That(held && backward).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(Keys(host!)).IsEquivalentTo(["both:a=1", "both:b:0=true", "db:name=shop", "db:port=1", "empty:no=", "items:0=1", "items:1:name=x"]);
         await Assert.That(Keys(other!)).IsEquivalentTo(Keys(host!));
+    }
+
+    /// <summary>Configuration reads every value as text: a number and the same text in quotes are one value, the first file's stays as it is written.</summary>
+    [Test]
+    [Arguments("1", "\"1\"")]
+    [Arguments("true", "\"true\"")]
+    public async Task AValueOfTwoJsonTypes_IsOneValue_TheFirstModulesStays(string one, string other)
+    {
+        var (held, host, _) = await JoinAsync($"{{ \"Item\": {one}, \"List\": [{one}] }}", $"{{ \"Item\": {other}, \"List\": [{other}] }}");
+        var (backward, last, _) = await JoinAsync($"{{ \"Item\": {one}, \"List\": [{one}] }}", $"{{ \"Item\": {other}, \"List\": [{other}] }}", backward: true);
+
+        await Assert.That(held && backward).IsTrue();
+        await Assert.That(host!.ToJsonString()).IsEqualTo($"{{\"Item\":{one},\"List\":[{one}]}}");
+        await Assert.That(last!.ToJsonString()).IsEqualTo($"{{\"Item\":{other},\"List\":[{other}]}}");
     }
 
     [Test]
@@ -83,6 +101,7 @@ public class SettingsMergeTests
     [Arguments("Items", "3", "Items is a list")]
     [Arguments("Items:5", "3", "Items is a list of 2")]
     [Arguments("Items:Name", "3", "Items is a list of 2")]
+    [Arguments("Items:01", "3", "Items is a list of 2: 01 is neither an item of it nor the next, 2")]
     [Arguments("Title:Text", "3", "Title is a value")]
     public async Task ASettingThatWouldTakeTheRestAway_IsAnInputError(string key, string value, string why)
     {

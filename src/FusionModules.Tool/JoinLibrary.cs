@@ -288,6 +288,10 @@ internal sealed partial class Joiner
                 {
                     keep[type.Identifier.ValueText] = "MVC finds view components among public types only";
                 }
+                else if (IsShown(type.Modifiers) && Path.GetFileName(file).Equals($"{type.Identifier.ValueText}.razor.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    keep[type.Identifier.ValueText] = "Razor makes the other part of a component's class public";
+                }
             }
 
             // simple-store's MultiBus: AddMassTransit<ICartBus> emits a type of its own that implements
@@ -313,6 +317,17 @@ internal sealed partial class Joiner
                 {
                     keep.TryAdd(document, "Marten's documents stay public");
                 }
+            }
+        }
+
+        // Razor makes a component public, and its code is no C# this process sees: what its public members show stays public
+        // (Aspire's shop: AddToCart.razor's CatalogItem made internal was CS0053 in the host's build).
+        foreach (var file in SourceTree.Files(directory, "*.razor"))
+        {
+            var component = Path.GetFileNameWithoutExtension(file);
+            foreach (var name in ShownByComponent(Files.ReadAllText(file)).Where(declared.Contains))
+            {
+                keep.TryAdd(name, $"shown by the component {component}, which is public");
             }
         }
 
@@ -407,54 +422,64 @@ internal sealed partial class Joiner
             .OfType<string>()
             .Distinct(StringComparer.Ordinal);
 
-    /// <summary>The type names public classes of these test projects show in public signatures and base lists, with the project's folder name.</summary>
-    internal static List<(string Name, string Test)> ShownByTests(IEnumerable<string> testDirectories)
+    /// <summary>
+    /// The type names a .razor file shows of its component: in the public members of its @code, and in @inherits, @implements and
+    /// @typeparam. A template in the code — @&lt;b&gt;…&lt;/b&gt;; — is no C#, and is read as null.
+    /// </summary>
+    internal static List<string> ShownByComponent(string razor) =>
+        [.. RazorDirective().Matches(razor).SelectMany(match => TypeNames(SyntaxFactory.ParseTypeName(match.Groups["type"].Value)))
+            .Concat(RazorCode().Matches(razor).SelectMany(match =>
+                CSharpSyntaxTree.ParseText($"public class Component {RazorTemplate().Replace(razor[(match.Index + match.Length - 1)..], "null")}").GetRoot().ChildNodes().OfType<TypeDeclarationSyntax>().Take(1).SelectMany(ShownTypes)))
+            .Distinct(StringComparer.Ordinal)];
+
+    private static bool IsShown(SyntaxTokenList modifiers) => modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword) || modifier.IsKind(SyntaxKind.ProtectedKeyword));
+
+    private static IEnumerable<string> TypeNames(TypeSyntax? type) => type is null ? [] :
+        type.DescendantNodesAndSelf().Select(node => node switch { GenericNameSyntax generic => generic.Identifier.ValueText, IdentifierNameSyntax identifier => identifier.Identifier.ValueText, _ => null }).OfType<string>();
+
+    /// <summary>The type names the public types in a node show, itself one of them: in their base lists and the signatures of their public members.</summary>
+    private static IEnumerable<string> ShownTypes(SyntaxNode root)
     {
-        static bool Public(SyntaxTokenList modifiers) => modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword) || modifier.IsKind(SyntaxKind.ProtectedKeyword));
-        static IEnumerable<string> Names(TypeSyntax? type) => type is null ? [] :
-            type.DescendantNodesAndSelf().Select(node => node switch { GenericNameSyntax generic => generic.Identifier.ValueText, IdentifierNameSyntax identifier => identifier.Identifier.ValueText, _ => null }).OfType<string>();
-
-        var shown = new List<(string, string)>();
-        foreach (var directory in testDirectories.Where(Directory.Exists))
+        foreach (var type in root.DescendantNodesAndSelf().OfType<TypeDeclarationSyntax>().Where(type => IsShown(type.Modifiers)))
         {
-            var test = Path.GetFileName(directory);
-            foreach (var file in SourceTree.Files(directory, "*.cs"))
+            var types = (type.BaseList?.Types.Select(item => item.Type) ?? []).ToList();
+            foreach (var member in type.Members.Where(member => IsShown(member.Modifiers) || type is InterfaceDeclarationSyntax))
             {
-                foreach (var type in CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>().Where(type => Public(type.Modifiers)))
+                switch (member)
                 {
-                    var types = (type.BaseList?.Types.Select(item => item.Type) ?? []).ToList();
-                    foreach (var member in type.Members.Where(member => Public(member.Modifiers) || type is InterfaceDeclarationSyntax))
-                    {
-                        switch (member)
-                        {
-                            case MethodDeclarationSyntax method:
-                                types.Add(method.ReturnType);
-                                types.AddRange(method.ParameterList.Parameters.Select(parameter => parameter.Type).OfType<TypeSyntax>());
-                                break;
-                            case ConstructorDeclarationSyntax constructor:
-                                types.AddRange(constructor.ParameterList.Parameters.Select(parameter => parameter.Type).OfType<TypeSyntax>());
-                                break;
-                            case PropertyDeclarationSyntax property:
-                                types.Add(property.Type);
-                                break;
-                            case FieldDeclarationSyntax field:
-                                types.Add(field.Declaration.Type);
-                                break;
-                        }
-                    }
-
-                    if (type.ParameterList is { } primary)
-                    {
-                        types.AddRange(primary.Parameters.Select(parameter => parameter.Type).OfType<TypeSyntax>());
-                    }
-
-                    shown.AddRange(types.SelectMany(Names).Select(name => (name, test)));
+                    case MethodDeclarationSyntax method:
+                        types.Add(method.ReturnType);
+                        types.AddRange(method.ParameterList.Parameters.Select(parameter => parameter.Type).OfType<TypeSyntax>());
+                        break;
+                    case ConstructorDeclarationSyntax constructor:
+                        types.AddRange(constructor.ParameterList.Parameters.Select(parameter => parameter.Type).OfType<TypeSyntax>());
+                        break;
+                    case PropertyDeclarationSyntax property:
+                        types.Add(property.Type);
+                        break;
+                    case FieldDeclarationSyntax field:
+                        types.Add(field.Declaration.Type);
+                        break;
                 }
             }
-        }
 
-        return [.. shown.Distinct()];
+            if (type.ParameterList is { } primary)
+            {
+                types.AddRange(primary.Parameters.Select(parameter => parameter.Type).OfType<TypeSyntax>());
+            }
+
+            foreach (var name in types.SelectMany(TypeNames))
+            {
+                yield return name;
+            }
+        }
     }
+
+    /// <summary>The type names public classes of these test projects show in public signatures and base lists, with the project's folder name.</summary>
+    internal static List<(string Name, string Test)> ShownByTests(IEnumerable<string> testDirectories) =>
+        [.. testDirectories.Where(Directory.Exists)
+            .SelectMany(directory => SourceTree.Files(directory, "*.cs").SelectMany(file => ShownTypes(CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot())).Select(name => (name, Path.GetFileName(directory))))
+            .Distinct()];
 
     /// <summary>
     /// The service's own code named its program's class — typeof(Program).Assembly, ILogger&lt;Program&gt; —
@@ -843,6 +868,15 @@ internal sealed partial class Joiner
 
     [GeneratedRegex(@"^(Query|QueryAsync|Load|LoadAsync|LoadManyAsync|AggregateStream|AggregateStreamAsync|FetchForWriting|FetchLatest|DeleteWhere|HardDeleteWhere|Delete|HardDelete)$")]
     private static partial Regex MartenCall();
+
+    [GeneratedRegex(@"^[ \t]*@(?:inherits|implements|typeparam[^\r\n]*?:)[ \t]+(?<type>[\w.]+(?:<[^\r\n]*>)?)", RegexOptions.Multiline)]
+    private static partial Regex RazorDirective();
+
+    [GeneratedRegex(@"^[ \t]*@(?:code|functions)\s*\{", RegexOptions.Multiline)]
+    private static partial Regex RazorCode();
+
+    [GeneratedRegex(@"@<\w[^;]*(?=;)")]
+    private static partial Regex RazorTemplate();
 
     [GeneratedRegex(@"^\s*namespace\s+(?<name>[\w.]+)", RegexOptions.Multiline)]
     private static partial Regex NamespaceLine();

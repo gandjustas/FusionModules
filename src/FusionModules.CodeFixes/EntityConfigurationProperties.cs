@@ -143,6 +143,7 @@ internal static class EntityConfigurationProperties
         Sets sets,
         IReadOnlyCollection<string> usings,
         bool fileScoped,
+        bool inside,
         string unit,
         string lineBreak,
         Encoding? encoding,
@@ -242,7 +243,7 @@ internal static class EntityConfigurationProperties
 
         return members.Count == 0
             ? solution
-            : await WriteMembersAsync(solution, contextDocument, plan, context, members, sets.Methods, usings, ns, fileScoped, unit, lineBreak, encoding, cancellationToken)
+            : await WriteMembersAsync(solution, contextDocument, plan, context, members, sets.Methods, usings, ns, fileScoped, inside, unit, lineBreak, encoding, cancellationToken)
                 .ConfigureAwait(false);
     }
 
@@ -574,6 +575,7 @@ internal static class EntityConfigurationProperties
         IReadOnlyCollection<string> usings,
         string ns,
         bool fileScoped,
+        bool inside,
         string unit,
         string lineBreak,
         Encoding? encoding,
@@ -629,27 +631,10 @@ internal static class EntityConfigurationProperties
         }
 
         var isPublic = context.DeclaredAccessibility == Accessibility.Public;
-        string Render(IEnumerable<string> directives)
+        string Render(IEnumerable<string> directives, bool within)
         {
-            var lines = new List<string>(directives);
-            if (lines.Count > 0)
-            {
-                lines.Add(string.Empty);
-            }
-
-            var indent = string.Empty;
-            if (ns.Length > 0 && fileScoped)
-            {
-                lines.Add($"namespace {ns};");
-                lines.Add(string.Empty);
-            }
-            else if (ns.Length > 0)
-            {
-                lines.Add($"namespace {ns}");
-                lines.Add("{");
-                indent = unit;
-            }
-
+            var lines = new List<string>();
+            var indent = EntityConfigurationSplit.Header(lines, directives, ns, fileScoped, within, unit);
             lines.Add($"{indent}{(isPublic ? "public" : "internal")} static class {className}");
             lines.Add($"{indent}{{");
             lines.Add(methods
@@ -670,9 +655,8 @@ internal static class EntityConfigurationProperties
             fileName = EntityConfigurationSplit.FileName(project, document.Folders, prefix, className);
         }
 
-        var draft = project.AddDocument(fileName, SourceText.From(Render(usings), encoding), document.Folders, prefix is null ? null : prefix + fileName);
-        var unused = await ModuleEditing.UnusedUsingsAsync(draft, cancellationToken).ConfigureAwait(false);
-        return draft.WithText(SourceText.From(Render(usings.Where(directive => !unused.Contains(directive))), encoding)).Project.Solution;
+        return await EntityConfigurationSplit.WriteNewAsync(
+            project, fileName, document.Folders, prefix is null ? null : prefix + fileName, Render, usings, inside, encoding, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The members as an extension block of <c>DbContext</c>.</summary>

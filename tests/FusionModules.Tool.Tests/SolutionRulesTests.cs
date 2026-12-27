@@ -36,7 +36,9 @@ public class SolutionRulesTests
     }
 #pragma warning restore RS1029, RS1036, RS1038, RS1041, RS2008
 
-    private static async Task<List<string>> BrokenAsync(ReportDiagnostic warnings, string before, string after)
+    private static readonly string Root = Path.Combine(Path.GetTempPath(), "rules") + Path.DirectorySeparatorChar;
+
+    private static async Task<List<string>> BrokenAsync(ReportDiagnostic warnings, string before, string after, string? editorconfig = null)
     {
         using var workspace = new AdhocWorkspace();
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, generalDiagnosticOption: warnings);
@@ -44,8 +46,13 @@ public class SolutionRulesTests
         var project = workspace.AddProject(Microsoft.CodeAnalysis.ProjectInfo.Create(
             ProjectId.CreateNewId(), VersionStamp.Create(), "Svc", "Svc", LanguageNames.CSharp, compilationOptions: options, metadataReferences: references,
             analyzerReferences: [new AnalyzerImageReference([new NeverInstantiated()])]));
-        var was = project.AddDocument("Program.cs", before, filePath: "Program.cs").Project;
-        var now = was.AddDocument("Module.cs", after, filePath: "Module.cs").Project;
+        if (editorconfig is not null)
+        {
+            project = project.AddAnalyzerConfigDocument(".editorconfig", Microsoft.CodeAnalysis.Text.SourceText.From($"root = true\n[*.cs]\n{editorconfig}\n"), filePath: Root + ".editorconfig").Project;
+        }
+
+        var was = project.AddDocument("Program.cs", before, filePath: Root + "Program.cs").Project;
+        var now = was.AddDocument("Module.cs", after, filePath: Root + "Module.cs").Project;
         var broken = await SolutionRules.BrokenAsync((await now.GetCompilationAsync())!, now, () => was.GetCompilationAsync(), CancellationToken.None);
         return [.. broken.Select(error => error.GetMessage(System.Globalization.CultureInfo.InvariantCulture))];
     }
@@ -55,6 +62,26 @@ public class SolutionRulesTests
     {
         await Assert.That(await BrokenAsync(ReportDiagnostic.Error, "class Old { }", "class New { } class Used { }")).IsEquivalentTo(["'New' is never instantiated"]);
         await Assert.That(await BrokenAsync(ReportDiagnostic.Default, "class Old { }", "class New { }")).IsEmpty();
+    }
+
+    /// <summary>evolutionary-architecture: .editorconfig raises all rules at once, IDE0065 is hidden by default, and convert did not run it.</summary>
+    [Test]
+    [Arguments("dotnet_analyzer_diagnostic.severity = error", ReportDiagnostic.Default, true)]
+    [Arguments("dotnet_analyzer_diagnostic.category-Performance.severity = error", ReportDiagnostic.Default, true)]
+    [Arguments("dotnet_analyzer_diagnostic.severity = warning", ReportDiagnostic.Error, true)]
+    [Arguments("dotnet_analyzer_diagnostic.severity = warning", ReportDiagnostic.Default, false)]
+    [Arguments("dotnet_analyzer_diagnostic.category-Design.severity = error", ReportDiagnostic.Default, false)]
+    public async Task RulesRaisedAllTogether_AreRun(string editorconfig, ReportDiagnostic warnings, bool said) =>
+        await Assert.That(await BrokenAsync(warnings, "class Used { }", "class New { }", editorconfig)).IsEquivalentTo(said ? ["'New' is never instantiated"] : Array.Empty<string>());
+
+    /// <summary>An SDK newer than the tool: its analyzers cannot be loaded, and "builds" would be said of a build they stop.</summary>
+    [Test]
+    public async Task AnAnalyzerOfANewerCompiler_IsNamed_WhereWarningsAreErrors()
+    {
+        var analyzers = typeof(FusionModules.Analyzers.HostAnalyzer).Assembly.Location;
+        await Assert.That(SolutionRules.NeedsNewer(analyzers, new Version(1, 0))).IsTrue();
+        await Assert.That(SolutionRules.NeedsNewer(analyzers, typeof(Compilation).Assembly.GetName().Version!)).IsFalse();
+        await Assert.That(SolutionRules.NeedsNewer(Path.Combine(AppContext.BaseDirectory, "none.dll"), new Version(1, 0))).IsFalse();
     }
 
     /// <summary>DrawTogether: a migration service takes the DbContext of the web project beside it, which convert makes a module — MOD0004, seen only by the next build.</summary>

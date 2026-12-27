@@ -606,7 +606,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     {
         var notes = new List<string>();
         if (before.Projects.All(project => !project.InSolution || project.Kind != "aspire-host") &&
-            leftOut.Projects.Where(IsAppHost).Select(project => ProcessFacts.Relative(before.Root, project)).ToList() is { Count: > 0 } appHosts)
+            leftOut.Projects.Where(project => Joiner.IsAppHost(Files.ReadAllText(project))).Select(project => ProcessFacts.Relative(before.Root, project)).ToList() is { Count: > 0 } appHosts)
         {
             notes.Add($"{string.Join(", ", appHosts)}: an Aspire AppHost of {Path.GetFileName(leftOut.Solution)} the filter leaves out — the services are probed without the environment it gives them; add it to the filter where they do not start or start otherwise");
         }
@@ -635,9 +635,6 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             ? null
             : $"{users.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} project(s) outside the filter reference what convert changed: {string.Join(", ", users)} — neither edited nor compiled by this run; build {ProcessFacts.Relative(root, leftOut.Solution)}, and where one does not build, add it to the filter and run convert again from the sources as they were";
     }
-
-    private static bool IsAppHost(string project) =>
-        Files.ReadAllText(project) is var text && (text.Contains("Aspire.AppHost.Sdk", StringComparison.OrdinalIgnoreCase) || text.Contains("<IsAspireHost>true", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The executable projects whose program calls UseModuleRouting: a host of modules, join's.</summary>
     internal static List<string> HostsOfModules(InventoryDocument before) =>
@@ -986,7 +983,12 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         report.Settled.AddRange(settling.Applied.Select(item => Settle.Line(item.Card) + Settle.EditedAt(item.Card)));
         report.SchemesRenamed = settling.Applied.Any(item => item.Card.Kind == "auth-scheme");
         report.KeyedTypes.UnionWith(settling.Applied.Where(item => item.Card.Kind == "service-collision").Select(item => item.Card.Key["service-collision|".Length..]));
-        report.RuleErrors = await emitter.BrokenRulesAsync(cancellationToken);
+        (report.RuleErrors, var notRun) = await emitter.BrokenRulesAsync(cancellationToken);
+        if (notRun.Count > 0)
+        {
+            report.Notes.Add($"run dotnet build: it may stop at a rule convert did not check. The analyzers {string.Join(", ", notRun)} need a newer compiler than convert has, and warnings are errors here");
+        }
+
         Phase(report, "compile");
 
         // A card whose first place is no C# — eShop's route-collision of two `@page "/"`, Home.razor:1 first — stands at its

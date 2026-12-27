@@ -371,20 +371,16 @@ internal static class EntityConfigurationSplit
 
         // The new classes, each in its own file.
         var fileScoped = FileScoped(plan.Type, root);
+        var inside = UsingsInside(plan.Type, root, document);
         foreach (var target in targets.Where(target => target.Existing is null))
         {
-            string Class(IEnumerable<string> usings) =>
-                RenderClass(usings, place.Namespace, fileScoped, target.ClassName, target.EntityText, target.Builder, target.Body, unit, lineBreak);
+            string Class(IEnumerable<string> usings, bool within) =>
+                RenderClass(usings, place.Namespace, fileScoped, within, target.ClassName, target.EntityText, target.Builder, target.Body, unit, lineBreak);
 
             var current = solution.GetProject(project.Id)!;
             var fileName = FileName(current, place.Folders, place.PathPrefix, target.ClassName);
-            var draft = current.AddDocument(
-                fileName,
-                SourceText.From(Class(wanted), text.Encoding),
-                place.Folders,
-                place.PathPrefix is null ? null : place.PathPrefix + fileName);
-            var unused = await ModuleEditing.UnusedUsingsAsync(draft, cancellationToken).ConfigureAwait(false);
-            solution = draft.WithText(SourceText.From(Class(wanted.Where(directive => !unused.Contains(directive))), text.Encoding)).Project.Solution;
+            solution = await WriteNewAsync(
+                current, fileName, place.Folders, place.PathPrefix is null ? null : place.PathPrefix + fileName, Class, wanted, inside, text.Encoding, cancellationToken).ConfigureAwait(false);
         }
 
         // The context names the new classes, which are there to be found by now; and no longer needs
@@ -407,7 +403,7 @@ internal static class EntityConfigurationSplit
 
         // The properties go last: by now the model does not need them.
         solution = await EntityConfigurationProperties.RemoveAsync(
-            solution, document.Id, plan, sets, wanted, fileScoped, unit, lineBreak, text.Encoding, cancellationToken).ConfigureAwait(false);
+            solution, document.Id, plan, sets, wanted, fileScoped, inside, unit, lineBreak, text.Encoding, cancellationToken).ConfigureAwait(false);
 
         var context = solution.GetDocument(document.Id)!;
         var after = await ModuleEditing.UnusedUsingsAsync(context, cancellationToken).ConfigureAwait(false);
@@ -430,6 +426,78 @@ internal static class EntityConfigurationSplit
         (!declaration.Ancestors().OfType<NamespaceDeclarationSyntax>().Any() &&
          root.SyntaxTree.Options is CSharpParseOptions options &&
          options.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp10);
+
+    /// <summary>
+    /// Whether a new file beside the declaration has its usings inside the namespace: as the declaration's file does, and where that has
+    /// none, as .editorconfig says. A solution that keeps them inside may raise IDE0065 to an error (evolutionary-architecture).
+    /// </summary>
+    private static bool UsingsInside(SyntaxNode declaration, CompilationUnitSyntax root, Document document)
+    {
+        if (root.Usings.Any(directive => directive.GlobalKeyword.RawKind == 0))
+        {
+            return false;
+        }
+
+        return declaration.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Any(ns => ns.Usings.Count > 0) ||
+               (document.Project.AnalyzerOptions.AnalyzerConfigOptionsProvider.GetOptions(root.SyntaxTree).TryGetValue("csharp_using_directive_placement", out var placement) &&
+                placement.Trim().StartsWith("inside_namespace", System.StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Adds a file, with those of the usings it needs. Inside the namespace a name can be another's — Acme.Shop.Acme takes
+    /// `using Acme.Core;` —: where one is not found there, all of them go to the top.
+    /// </summary>
+    internal static async Task<Solution> WriteNewAsync(
+        Project project, string fileName, IReadOnlyList<string> folders, string? path, System.Func<IEnumerable<string>, bool, string> render,
+        IReadOnlyCollection<string> usings, bool inside, Encoding? encoding, CancellationToken cancellationToken)
+    {
+        var draft = project.AddDocument(fileName, SourceText.From(render(usings, inside), encoding), folders, path);
+        if (inside && !await UsingsAreFoundAsync(draft, cancellationToken).ConfigureAwait(false))
+        {
+            inside = false;
+            draft = draft.WithText(SourceText.From(render(usings, inside), encoding));
+        }
+
+        var unused = await ModuleEditing.UnusedUsingsAsync(draft, cancellationToken).ConfigureAwait(false);
+        return draft.WithText(SourceText.From(render(usings.Where(directive => !unused.Contains(directive)), inside), encoding)).Project.Solution;
+    }
+
+    private static async Task<bool> UsingsAreFoundAsync(Document document, CancellationToken cancellationToken)
+    {
+        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+        var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        return root is null || model is null ||
+               root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>()
+                   .All(directive => directive.Name is not { } name || model.GetSymbolInfo(name, cancellationToken).Symbol is not null);
+    }
+
+    /// <summary>The usings and the namespace a new file begins with, and the indentation of the class after them.</summary>
+    internal static string Header(List<string> lines, IEnumerable<string> usings, string ns, bool fileScoped, bool inside, string unit)
+    {
+        var directives = usings.ToList();
+        inside &= ns.Length > 0;
+        if (!inside && directives.Count > 0)
+        {
+            lines.AddRange(directives);
+            lines.Add(string.Empty);
+        }
+
+        if (ns.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        lines.Add($"namespace {ns}{(fileScoped ? ";" : string.Empty)}");
+        lines.Add(fileScoped ? string.Empty : "{");
+        var indent = fileScoped ? string.Empty : unit;
+        if (inside && directives.Count > 0)
+        {
+            lines.AddRange(directives.Select(directive => indent + directive));
+            lines.Add(string.Empty);
+        }
+
+        return indent;
+    }
 
     /// <summary>The document with a new root, in the encoding it had: a byte order mark stays.</summary>
     internal static async Task<Solution> WriteAsync(Solution solution, DocumentId id, SyntaxNode root, CancellationToken cancellationToken)
@@ -742,27 +810,10 @@ internal static class EntityConfigurationSplit
         inner == outer || inner.StartsWith(outer + ".", System.StringComparison.Ordinal);
 
     private static string RenderClass(
-        IEnumerable<string> usings, string ns, bool fileScoped, string className, string entity, string builder, string body, string unit, string lineBreak)
+        IEnumerable<string> usings, string ns, bool fileScoped, bool inside, string className, string entity, string builder, string body, string unit, string lineBreak)
     {
-        var lines = new List<string>(usings);
-        if (lines.Count > 0)
-        {
-            lines.Add(string.Empty);
-        }
-
-        var indent = string.Empty;
-        if (ns.Length > 0 && fileScoped)
-        {
-            lines.Add($"namespace {ns};");
-            lines.Add(string.Empty);
-        }
-        else if (ns.Length > 0)
-        {
-            lines.Add($"namespace {ns}");
-            lines.Add("{");
-            indent = unit;
-        }
-
+        var lines = new List<string>();
+        var indent = Header(lines, usings, ns, fileScoped, inside, unit);
         lines.Add($"{indent}internal sealed class {className} : IEntityTypeConfiguration<{entity}>");
         lines.Add($"{indent}{{");
         lines.Add($"{indent}{unit}public void Configure(EntityTypeBuilder<{entity}> {builder})");
@@ -814,16 +865,29 @@ internal static class EntityConfigurationSplit
 
         var lineBreak = ModuleEditing.LineBreakOf(root);
         var added = SyntaxFactory.ParseCompilationUnit(string.Join(lineBreak, missing) + lineBreak).Usings;
+
+        // The file keeps its usings inside its namespace: there, unless one of them is not found from there.
+        if (root.Usings.Count == 0 && root.Members.OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault(ns => ns.Usings.Count > 0) is { } home)
+        {
+            var indent = ModuleEditing.IndentationOf(home.Usings[0]);
+            var within = await WriteAsync(
+                solution, id, root.ReplaceNode(home, home.AddUsings([.. added.Select(directive => directive.WithLeadingTrivia(SyntaxFactory.Whitespace(indent)))])), cancellationToken).ConfigureAwait(false);
+            if (await UsingsAreFoundAsync(within.GetDocument(id)!, cancellationToken).ConfigureAwait(false))
+            {
+                return prune ? await PruneAsync(within, id, missing, cancellationToken).ConfigureAwait(false) : within;
+            }
+        }
+
         var leading = root.Usings.Count == 0 ? root.GetLeadingTrivia() : default;
         var with = root.Usings.Count == 0
             ? root.WithoutLeadingTrivia().WithUsings(added.Replace(added[0], added[0].WithLeadingTrivia(leading)))
             : root.AddUsings([.. added]);
         solution = await WriteAsync(solution, id, with, cancellationToken).ConfigureAwait(false);
-        if (!prune)
-        {
-            return solution;
-        }
+        return prune ? await PruneAsync(solution, id, missing, cancellationToken).ConfigureAwait(false) : solution;
+    }
 
+    private static async Task<Solution> PruneAsync(Solution solution, DocumentId id, List<string> missing, CancellationToken cancellationToken)
+    {
         var unused = await ModuleEditing.UnusedUsingsAsync(solution.GetDocument(id)!, cancellationToken).ConfigureAwait(false);
         unused.IntersectWith(missing);
         if (unused.Count == 0)
