@@ -37,6 +37,7 @@ internal sealed class FileChanges
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             change();
             files[path] = new Change(before, Read(path), Done: true);
+            MsBuildProjects.HasMade(path);
         }
     }
 
@@ -72,6 +73,8 @@ internal sealed class FileChanges
                     {
                         File.WriteAllBytes(path, change.Before);
                     }
+
+                    MsBuildProjects.HasMade(path);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {

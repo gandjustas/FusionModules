@@ -106,11 +106,11 @@ for id in FusionModules FusionModules.EntityFrameworkCore FusionModules.Testing 
     printf '%s\n' "$readme" > "$work/readme/$id.md"
 done
 
-# The tool: its own entry point, and the probe it starts inside each application, beside it.
+# The tool: its own entry point, and beside it the probe it starts inside each application and the task MSBuild runs for it.
 tool_nupkg="$feed/FusionModules.Tool.$version.nupkg"
 if [ -f "$tool_nupkg" ]; then
     tool_entries="$(pwsh -NoProfile -Command "[IO.Compression.ZipFile]::OpenRead('$(native "$tool_nupkg")').Entries.FullName" | tr -d '\r')"
-    for expected in         "tools/net10.0/any/DotnetToolSettings.xml"         "tools/net10.0/any/dotnet-modules.dll"         "tools/net10.0/any/probe/FusionModules.Tool.Probe.dll"
+    for expected in         "tools/net10.0/any/DotnetToolSettings.xml"         "tools/net10.0/any/dotnet-modules.dll"         "tools/net10.0/any/probe/FusionModules.Tool.Probe.dll"         "tools/net10.0/any/evaluation/FusionModules.Tool.Evaluator.dll"         "tools/net10.0/any/evaluation/read.proj"
     do
         if grep -qx "$expected" <<<"$tool_entries"; then pass "FusionModules.Tool: $expected"; else fail "FusionModules.Tool: missing $expected"; fi
     done

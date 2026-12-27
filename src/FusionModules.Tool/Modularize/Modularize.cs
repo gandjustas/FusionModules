@@ -277,6 +277,7 @@ internal static class Modularizer
 
     public static async Task<ModularizeDocument> RunAsync(Analysis analysis, ModularizeOptions options, Action<string> log, CancellationToken cancellationToken)
     {
+        MsBuildProjects.For(options.Analysis.Inventory.Configuration, analysis.Inventory.Root);
         var facts = Construction.Facts(analysis, options.Construction);
         var phase = PhaseOnes.Of(facts, options.Host);
         var variants = Construction.Now(facts)

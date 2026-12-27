@@ -725,18 +725,17 @@ internal sealed partial class Joiner
     private string? HostContextReferences(List<ContextSite> members, string hostPath, string provider)
     {
         var text = Files.ReadAllText(hostPath);
-        var document = XDocument.Parse(text);
         var directory = Path.GetDirectoryName(hostPath)!;
-        bool Has(string include) => document.Descendants().Any(element => element.Name.LocalName is "PackageReference" or "Reference" or "ProjectReference" &&
-            Path.GetFileNameWithoutExtension(((string?)element.Attribute("Include") ?? string.Empty).Replace('\\', '/')) == include || (string?)element.Attribute("Include") == include);
+        bool Has(string include) => ProjectReferences.Has(hostPath, include);
 
         var items = new List<XElement>();
         var providerPackage = members[0].Project.PackageReferences.First(package => package.Id == provider);
         if (!Has(provider))
         {
-            var element = XDocument.Parse(Files.ReadAllText(Path.Combine(root, members[0].Project.Path))).Descendants()
+            var project = Path.Combine(root, members[0].Project.Path);
+            var element = XDocument.Parse(Files.ReadAllText(project)).Descendants()
                 .FirstOrDefault(item => item.Name.LocalName == "PackageReference" && (string?)item.Attribute("Include") == provider);
-            items.Add(element ?? ProviderReference(provider, providerPackage.Requested, directory, root));
+            items.Add(element is not null ? CentralPackages.Move(element, project, directory, root) : ProviderReference(provider, providerPackage.Requested, directory, root));
         }
 
         if (!Has("FusionModules.EntityFrameworkCore"))
@@ -773,7 +772,7 @@ internal sealed partial class Joiner
                 var include = ((string?)item.Attribute("Include") ?? string.Empty).Replace('\\', '/');
                 if (item.Name.LocalName == "PackageReference" && include == "FusionModules.EntityFrameworkCore")
                 {
-                    return item;
+                    return CentralPackages.Move(item, path, hostDirectory, root);
                 }
             }
 
@@ -784,6 +783,7 @@ internal sealed partial class Joiner
                 switch (item.Name.LocalName)
                 {
                     case "PackageReference" when include == "FusionModules":
+                        copy = CentralPackages.Move(item, path, hostDirectory, root);
                         copy.SetAttributeValue("Include", "FusionModules.EntityFrameworkCore");
                         return copy;
                     case "ProjectReference" when Path.GetFileNameWithoutExtension(include) == "FusionModules":

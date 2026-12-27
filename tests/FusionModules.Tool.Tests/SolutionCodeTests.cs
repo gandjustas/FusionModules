@@ -44,7 +44,7 @@ public class SolutionCodeTests
     {
         using var fixture = new Fixture(
             ("Directory.Build.targets", """<Project><ItemGroup><ProjectReference Include="Shared/Shared.csproj" /><ProjectReference Include="$(MSBuildThisFileDirectory)Common/*.csproj" /></ItemGroup></Project>"""),
-            ("Api/Api.csproj", "<Project />"), ("Api/Shared/Shared.csproj", "<Project />"), ("Shared/Shared.csproj", "<Project />"), ("Common/Common.csproj", "<Project />"));
+            ("Api/Api.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />"), ("Api/Shared/Shared.csproj", "<Project />"), ("Shared/Shared.csproj", "<Project />"), ("Common/Common.csproj", "<Project />"));
 
         await Assert.That(ProjectReferences.Direct(fixture["Api/Api.csproj"])).IsEquivalentTo([fixture["Api/Shared/Shared.csproj"], fixture["Common/Common.csproj"]]);
     }
@@ -162,7 +162,7 @@ public class SolutionCodeTests
             ("Alone/Alone.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />"));
 
         await Assert.That(ProjectReferences.HasFusionModules(fixture["Shop/Shop.csproj"])).IsTrue();
-        await Assert.That(ProjectReferences.HasFusionModulesItself(fixture["Shop/Shop.csproj"])).IsFalse();
+        await Assert.That(ProjectReferences.NamesFusionModules(fixture["Shop/Shop.csproj"])).IsFalse();
         await Assert.That(ProjectReferences.HasFusionModules(fixture["Alone/Alone.csproj"])).IsFalse();
     }
 

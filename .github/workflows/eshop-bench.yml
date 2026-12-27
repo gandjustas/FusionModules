@@ -17,6 +17,7 @@ on:
     paths:
       - 'src/FusionModules.Tool/**'
       - 'src/FusionModules.Tool.Probe/**'
+      - 'src/FusionModules.Tool.Evaluator/**'
       - 'src/FusionModules.Analyzers/**'
       - 'src/FusionModules.CodeFixes/**'
       - 'eng/eshop-bench.sh'

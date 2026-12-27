@@ -3,7 +3,7 @@ using System.Composition;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
-using Microsoft.CodeAnalysis.Editing;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using FusionModules.Analyzers;
 
@@ -42,30 +42,20 @@ public sealed class MakeTypeInternalCodeFixProvider : CodeFixProvider
                 continue;
             }
 
+            // Every part of a partial type, in whichever file: one left public does not compile beside an internal one.
+            var solution = context.Document.Project.Solution;
+            if ((await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))?.GetDeclaredSymbol(declaration, context.CancellationToken) is not { } type ||
+                await SyntaxEditing.AccessibilityPartsAsync(solution, declaration, [type], context.CancellationToken).ConfigureAwait(false) is not { } parts)
+            {
+                continue;
+            }
+
             context.RegisterCodeFix(
                 CodeAction.Create(
                     "Make internal",
-                    cancellationToken => MakeInternalAsync(context.Document, declaration, cancellationToken),
+                    cancellationToken => SyntaxEditing.WithAccessibilityAsync(solution, parts, Accessibility.Internal, cancellationToken),
                     equivalenceKey: nameof(MakeTypeInternalCodeFixProvider)),
                 diagnostic);
         }
-    }
-
-    private static async Task<Document> MakeInternalAsync(
-        Document document,
-        MemberDeclarationSyntax declaration,
-        CancellationToken cancellationToken)
-    {
-        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root is null)
-        {
-            return document;
-        }
-
-        // Through the generator rather than by swapping tokens: it keeps leading trivia — the doc
-        // comment and the blank line above it — attached where it was.
-        var updated = SyntaxGenerator.GetGenerator(document).WithAccessibility(declaration, Accessibility.Internal);
-
-        return document.WithSyntaxRoot(root.ReplaceNode(declaration, updated));
     }
 }

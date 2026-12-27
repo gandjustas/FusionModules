@@ -757,13 +757,7 @@ internal static partial class Cards
 
     private static string AssemblyOf(string file)
     {
-        if (ProcessFacts.NearestProject(file) is not { } project)
-        {
-            return "?";
-        }
-
-        return ProjectXml.Parse(Files.ReadAllText(project)) is { } document && ProjectXml.Properties(document, "AssemblyName").Select(property => property.Value.Trim()).FirstOrDefault(name => name.Length > 0) is { } name
-            ? name : Path.GetFileNameWithoutExtension(project);
+        return ProcessFacts.NearestProject(file) is { } project ? MsBuildProjects.PropertyOf(project, "AssemblyName") ?? Path.GetFileNameWithoutExtension(project) : "?";
     }
 
     /// <summary>

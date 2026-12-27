@@ -1,0 +1,6 @@
+<Project>
+  <UsingTask TaskName="FusionModules.Tool.Evaluator.AnswerQuestions" AssemblyFile="$(MSBuildThisFileDirectory)FusionModules.Tool.Evaluator.dll" />
+  <Target Name="Read">
+    <AnswerQuestions Pipe="$(Pipe)" />
+  </Target>
+</Project>

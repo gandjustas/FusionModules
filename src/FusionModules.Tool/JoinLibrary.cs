@@ -181,7 +181,7 @@ internal sealed partial class Joiner
     internal void HostServesBlazor(string hostPath, IReadOnlyList<ProjectInfo> modules)
     {
         var edit = ProjectFile.Load(hostPath);
-        var host = edit.Property("AssemblyName") is { Length: > 0 } named && !named.Contains('$', StringComparison.Ordinal) ? named : Path.GetFileNameWithoutExtension(hostPath);
+        var host = MsBuildProjects.PropertyOf(hostPath, "AssemblyName") ?? Path.GetFileNameWithoutExtension(hostPath);
         var components = false;
         foreach (var module in modules)
         {
@@ -200,7 +200,7 @@ internal sealed partial class Joiner
             }
         }
 
-        if (components && !SourceTree.Files(Path.GetDirectoryName(hostPath)!, "*.razor").Any() && edit.Property("RequiresAspNetWebAssets") is null)
+        if (components && !SourceTree.Files(Path.GetDirectoryName(hostPath)!, "*.razor").Any() && MsBuildProjects.PropertyOf(hostPath, "RequiresAspNetWebAssets") is null)
         {
             edit.SetProperty("RequiresAspNetWebAssets", "true");
             edit.Save();
@@ -678,7 +678,14 @@ internal sealed partial class Joiner
                             continue;
                         }
 
-                        var located = Diagnostic.Create(diagnostic.Descriptor, Location.Create(tree, diagnostic.Location.SourceSpan), diagnostic.Properties);
+                        // Another file's fix may have been here (the parts of a partial type), before this place.
+                        var place = diagnostic.Location.SourceSpan;
+                        if (document != first)
+                        {
+                            place = new Microsoft.CodeAnalysis.Text.TextSpan(place.Start + (await document.GetTextChangesAsync(first, cancellationToken)).Where(change => change.Span.End <= place.Start).Sum(change => (change.NewText?.Length ?? 0) - change.Span.Length), place.Length);
+                        }
+
+                        var located = Diagnostic.Create(diagnostic.Descriptor, Location.Create(tree, place), diagnostic.Properties);
                         var actions = new List<CodeAction>();
                         await providers[diagnostic.Id].RegisterCodeFixesAsync(new CodeFixContext(document, located, (action, _) => actions.Add(action), cancellationToken));
                         if (actions.FirstOrDefault() is { } action &&

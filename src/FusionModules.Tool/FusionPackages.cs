@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using NuGet.Versioning;
@@ -58,11 +57,12 @@ internal sealed partial class FusionPackages
         // On the disk, not in the overlay convert and join keep their edits in: MSBuild and the restore read the files there.
         var overlay = Files.Overlay;
         Files.Overlay = null;
+        MsBuildProjects.For(configuration, packages.root);
         try
         {
             var there = projects.Where(File.Exists).ToList();
-            await packages.RaiseAsync(there, configuration, cancellationToken);
-            await packages.AddAsync(there, leave, configuration, cancellationToken);
+            packages.Raise(there);
+            packages.Add(there, leave, configuration);
             // One project says whether the version can be had: restored alone, in seconds, before the solution is built.
             if (packages.Changed.Count > 0 && there.FirstOrDefault(Names) is { } first)
             {
@@ -137,7 +137,7 @@ internal sealed partial class FusionPackages
         Kept();
     }
 
-    private async Task RaiseAsync(List<string> projects, string configuration, CancellationToken cancellationToken)
+    private void Raise(List<string> projects)
     {
         var raised = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
         var files = new Dictionary<string, MsBuildText>(StringComparer.OrdinalIgnoreCase);
@@ -152,7 +152,7 @@ internal sealed partial class FusionPackages
             Note(raised, value.Text, file);
         }
 
-        var orders = new VersionOrders(version, configuration, file => projects.Where(project => Above(project).Prepend(project).Contains(file, StringComparer.OrdinalIgnoreCase)), (file, line) => Notes.Add($"{Shown(root, file)}: {line}"), cancellationToken);
+        var orders = new VersionOrders(version, file => projects.Where(project => Above(project).Prepend(project).Contains(file, StringComparer.OrdinalIgnoreCase)), (file, line) => Notes.Add($"{Shown(root, file)}: {line}"));
 
         var properties = new Dictionary<(string Place, string Name), bool>();
         foreach (var file in projects.SelectMany(project => Above(project).Prepend(project)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
@@ -161,7 +161,7 @@ internal sealed partial class FusionPackages
             {
                 if (Property().Match(written.Text) is not { Success: true } reference)
                 {
-                    if (await orders.OfAsync(file, written.Text) == VersionOrder.Lower)
+                    if (orders.Of(file, written.Text) == VersionOrder.Lower)
                     {
                         Edit(file, written);
                     }
@@ -173,7 +173,7 @@ internal sealed partial class FusionPackages
                 if (Above(file).Prepend(file).FirstOrDefault(place => Read(place).ValuesOf(name).Count > 0) is not { } place)
                 {
                     // Set in a file another imports: what it is, MSBuild says.
-                    if (await orders.OfAsync(file, written.Text) == VersionOrder.Lower)
+                    if (orders.Of(file, written.Text) == VersionOrder.Lower)
                     {
                         Notes.Add($"{Shown(root, file)}: the version of FusionModules is $({name}), lower than this tool's and set in a file that another imports: make it {version} there");
                     }
@@ -187,12 +187,12 @@ internal sealed partial class FusionPackages
                     var values = new List<(XmlPlaces.Value Value, VersionOrder Order)>();
                     foreach (var value in Read(place).ValuesOf(name))
                     {
-                        values.Add((value, await orders.OfAsync(place, value.Text)));
+                        values.Add((value, orders.Of(place, value.Text)));
                     }
 
                     var reader = values.Exists(value => value.Order == VersionOrder.Lower) ? OtherReader(name, projects, Read) : null;
                     // One of its values is higher, or not known, in this file or another that sets it: the version at the reference would take the place of that one too.
-                    properties[key] = shared = reader is not null && values.TrueForAll(value => value.Order is VersionOrder.Lower or VersionOrder.Same) && await orders.OfAsync(file, written.Text) == VersionOrder.Lower;
+                    properties[key] = shared = reader is not null && values.TrueForAll(value => value.Order is VersionOrder.Lower or VersionOrder.Same) && orders.Of(file, written.Text) == VersionOrder.Lower;
                     if (shared)
                     {
                         Notes.Add($"$({name}) in {Shown(root, place)} stays as it is: {reader}. FusionModules' version is written at its own reference");
@@ -306,26 +306,26 @@ internal sealed partial class FusionPackages
     private void Note(SortedDictionary<string, SortedSet<string>> raised, string written, string file) =>
         (raised.TryGetValue(written.Trim(), out var files) ? files : raised[written.Trim()] = new SortedSet<string>(StringComparer.Ordinal)).Add(Shown(root, file));
 
-    private async Task AddAsync(List<string> projects, string? leave, string configuration, CancellationToken cancellationToken)
+    private void Add(List<string> projects, string? leave, string configuration)
     {
         projects = [.. projects.Where(project => leave is null || !string.Equals(Path.GetFullPath(leave), project, StringComparison.OrdinalIgnoreCase))];
         var unmet = new List<string>();
-        foreach (var project in projects.Where(ProjectReferences.HasFusionModules))
+        MsBuildProjects.Read(projects);
+        if (projects.Exists(ProjectReferences.HasFusionModules))
         {
-            // A reference under a condition is one where MSBuild, in this configuration, says so.
-            if (!ProjectReferences.HasFusionModulesOnCondition(project) || await EvaluateAsync(project, configuration, cancellationToken) is not { } evaluated || evaluated.HasFusionModules)
-            {
-                return;
-            }
+            return;
+        }
 
+        // On a condition that does not hold in this configuration, by MSBuild's word.
+        MsBuildProjects.ReadEvery(projects);
+        foreach (var project in projects.Where(ProjectReferences.NamesFusionModules))
+        {
             unmet.Add(project);
             Notes.Add($"{Shown(root, project)}: references FusionModules on a condition that does not hold in {configuration}: take the condition away for the service to be a module");
         }
 
-        var candidates = projects.Except(unmet, StringComparer.OrdinalIgnoreCase).Where(MayBeService).ToList();
-        var takes = await Task.WhenAll(candidates.Select(project => CanBeModuleAsync(project, configuration, cancellationToken)));
         var added = new List<string>();
-        foreach (var project in candidates.Where((_, index) => takes[index]))
+        foreach (var project in projects.Except(unmet, StringComparer.OrdinalIgnoreCase).Where(MayBeService).ToList())
         {
             var central = CentralPackages.ForProject(project);
             changes.Make(project, () =>
@@ -353,68 +353,24 @@ internal sealed partial class FusionPackages
         }
     }
 
-    /// <summary>A project as MSBuild evaluates it.</summary>
-    private sealed record Evaluated(string Frameworks, bool HasFusionModules);
+    /// <summary>Whether a project is of the web's or a worker's SDK.</summary>
+    internal static bool HasServiceSdk(string project) =>
+        MsBuildProjects.Read(project).Builds.Exists(build => Is(build, "UsingMicrosoftNETSdkWeb") || Is(build, "UsingMicrosoftNETSdkWorker"));
 
-    /// <summary>What MSBuild makes of a project's conditions, imports and properties; null where it cannot read it, which the build says next.</summary>
-    private static async Task<Evaluated?> EvaluateAsync(string project, string configuration, CancellationToken cancellationToken)
-    {
-        using var document = await EvaluationAsync(project, configuration, ["-getProperty:TargetFramework", "-getProperty:TargetFrameworks", "-getItem:PackageReference", "-getItem:ProjectReference", "-getItem:Reference"], cancellationToken);
-        if (document is null)
-        {
-            return null;
-        }
+    private static bool Is(Evaluator.EvaluatedBuild build, string property, string value = "true") => string.Equals(build.Properties.GetValueOrDefault(property)?.Trim(), value, StringComparison.OrdinalIgnoreCase);
 
-        string Property(string name) => document.RootElement.GetProperty("Properties").GetProperty(name).GetString() ?? string.Empty;
-        return new Evaluated(
-            Property("TargetFrameworks") is { Length: > 0 } several ? several : Property("TargetFramework"),
-            document.RootElement.GetProperty("Items").EnumerateObject()
-                .SelectMany(items => items.Value.EnumerateArray().Select(item => (Type: items.Name, Include: item.GetProperty("Identity").GetString() ?? string.Empty)))
-                .Any(item => ProjectReferences.IsFusionModules(item.Type, item.Include)));
-    }
-
-    /// <summary>What MSBuild prints of a project's properties and items, asked for by <paramref name="arguments"/>; null where it cannot read it.</summary>
-    internal static async Task<JsonDocument?> EvaluationAsync(string project, string configuration, string[] arguments, CancellationToken cancellationToken)
-    {
-        await Evaluations.WaitAsync(cancellationToken);
-        try
-        {
-            var result = await MsBuild.RunAsync(["msbuild", project, "-nologo", $"-p:Configuration={configuration}", .. arguments], Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(3), cancellationToken);
-            return result.Succeeded && MsBuild.JsonOf(result.StandardOutput) is { } json ? JsonDocument.Parse(json) : null;
-        }
-        finally
-        {
-            Evaluations.Release();
-        }
-    }
-
-    /// <summary>How many `dotnet msbuild` run at once.</summary>
-    private static readonly SemaphoreSlim Evaluations = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 8));
-
-    /// <summary>Whether a project file is of the web's or a worker's SDK.</summary>
-    internal static bool HasServiceSdk(string projectText) => ServiceSdk().IsMatch(projectText);
-
-    /// <summary>A web program or a worker by its file; no library, test, AppHost, or host of modules.</summary>
+    /// <summary>A web program or a worker, of a framework FusionModules runs on; no library, test, AppHost, or host of modules.</summary>
     private static bool MayBeService(string project)
     {
-        var text = File.ReadAllText(project);
-        if (!HasServiceSdk(text) || TestCode.IsProject(project) || Joiner.IsAppHost(text) || ProjectFile.Load(project).Property("OutputType")?.Trim().Equals("Library", StringComparison.OrdinalIgnoreCase) == true)
+        var builds = MsBuildProjects.Read(project).Builds;
+        if (!HasServiceSdk(project) || TestCode.IsProject(project) || Joiner.IsAppHost(File.ReadAllText(project)) || builds.Exists(build => Is(build, "OutputType", "Library")) ||
+            builds.ConvertAll(build => build.Properties["TargetFramework"]).FindAll(framework => framework.Length > 0) is { Count: > 0 } frameworks && !Frameworks.CanBeModule(frameworks))
         {
             return false;
         }
 
         var program = Path.Combine(Path.GetDirectoryName(project)!, "Program.cs");
         return File.Exists(program) && !File.ReadAllText(program).Contains("UseModuleRouting", StringComparison.Ordinal);
-    }
-
-    /// <summary>Whether FusionModules runs on a project's framework: the one its file spells out, else — a property's, a Directory.Build.props' — what MSBuild says.</summary>
-    private static async Task<bool> CanBeModuleAsync(string project, string configuration, CancellationToken cancellationToken)
-    {
-        var written = Framework().Matches(await File.ReadAllTextAsync(project, cancellationToken));
-        var frameworks = written.Count == 1 && !written[0].Groups["value"].Value.Contains("$(", StringComparison.Ordinal)
-            ? written[0].Groups["value"].Value
-            : (await EvaluateAsync(project, configuration, cancellationToken))?.Frameworks;
-        return string.IsNullOrEmpty(frameworks) || Frameworks.CanBeModule(frameworks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
 
     /// <summary>Whether a project's own file names one of the packages.</summary>
@@ -451,12 +407,6 @@ internal sealed partial class FusionPackages
 
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex Comment();
-
-    [GeneratedRegex(@"(Sdk|<Sdk\s+Name)\s*=\s*[""']Microsoft\.NET\.Sdk\.(Web|Worker)\b", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
-    private static partial Regex ServiceSdk();
-
-    [GeneratedRegex(@"<TargetFrameworks?>(?<value>[^<]+)<", RegexOptions.ExplicitCapture)]
-    private static partial Regex Framework();
 
     [GeneratedRegex(@"NU110[123]:[^\r\n]*FusionModules[^\r\n]*")]
     private static partial Regex NotFound();

@@ -175,7 +175,7 @@ internal sealed partial class Joiner
                 project.AddItem("PackageReference", "FusionModules.Testing", [.. element.Attributes().Where(attribute => attribute.Name.LocalName == "Version").Select(attribute => ("Version", attribute.Value))]);
                 if (element.Attribute("Version") is null)
                 {
-                    CentralTestingVersion(testDirectory);
+                    CentralTestingVersion(testDirectory, modules);
                 }
 
                 break;
@@ -197,12 +197,13 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// Under central package management, FusionModules.Testing's version beside FusionModules' in the
-    /// Directory.Packages.props that governs the tests (eShop: NU1010 without it).
+    /// Directory.Packages.props that governs the tests (eShop: NU1010 without it); the modules' version, where the tests have central versions of their own.
     /// </summary>
-    private void CentralTestingVersion(string testDirectory)
+    private void CentralTestingVersion(string testDirectory, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
     {
         var central = CentralPackages.For(testDirectory, root);
-        if (central.File is not { } props || central.Versions.ContainsKey("FusionModules.Testing") || !central.Versions.TryGetValue("FusionModules", out var version))
+        if (central.File is not { } props || central.Versions.ContainsKey("FusionModules.Testing") ||
+            (central.WrittenVersions.GetValueOrDefault("FusionModules") ?? modules.Select(module => CentralPackages.VersionOf(Path.Combine(root, module.Project.Path), "FusionModules")).FirstOrDefault(asked => asked is not null)) is not { } version)
         {
             return;
         }

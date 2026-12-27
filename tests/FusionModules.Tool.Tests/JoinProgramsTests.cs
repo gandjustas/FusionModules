@@ -130,6 +130,21 @@ public class JoinProgramsTests
         await Assert.That(joiner.Report.Problems[1].OneLine).Contains("which the host does not see");
     }
 
+    /// <summary>ardalis' template: MSBuild builds the projects at once, and the same errors were listed in another order by each run.</summary>
+    [Test]
+    public async Task ABuildsErrors_AreListedByFile_WhateverProjectEndedFirst()
+    {
+        using var fixture = new Fixture(("Api/Program.cs", string.Empty), ("Web/Program.cs", string.Empty));
+        string Error(string project, int line) => $"{fixture[$"{project}/Program.cs"]}({line},1): error CS0103: it is so [{fixture[$"{project}/{project}.csproj"]}]";
+
+        foreach (var errors in new[] { new List<string> { Error("Web", 1), Error("Api", 9), Error("Api", 10) }, [Error("Api", 9), Error("Web", 1), Error("Api", 10)] })
+        {
+            var joiner = Joiner.Over(fixture.Root);
+            joiner.ReportBuildErrors(errors, new ProcessResult(1, string.Empty, string.Empty, false, TimeSpan.Zero), fixture["Api/Api.csproj"], fixture.Root, null, "build");
+            await Assert.That(string.Join(" ", joiner.Report.Problems.Select(problem => problem.OneLine.Split(':')[0]))).IsEqualTo("Api/Program.cs(9,1) Api/Program.cs(10,1) Web/Program.cs(1,1)");
+        }
+    }
+
     [Test]
     public async Task AChainOfMiddleware_AfterACallTheHostMakesOnce_KeepsTheRestOfTheChain_ItselfAndInABlock()
     {

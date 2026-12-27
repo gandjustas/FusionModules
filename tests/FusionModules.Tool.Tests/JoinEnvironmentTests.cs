@@ -761,12 +761,16 @@ public class JoinEnvironmentTests
         await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("AppHost/AppHost.cs:14: the AppHost gives WebApp Secret as secret", StringComparison.Ordinal));
     }
 
+    /// <summary>Beside FusionModules', and as its is written: a property's next value is both packages'.</summary>
     [Test]
-    public async Task UnderCentralPackageManagement_TheTestingPackagesVersion_IsBesideFusionModules()
+    [Arguments("0.5.0-join.c1", false)]
+    [Arguments("$(FusionVersion)", false)]
+    [Arguments("0.5.0-join.c1", true)]
+    public async Task UnderCentralPackageManagement_TheTestingPackagesVersion_IsBesideFusionModules(string version, bool testsHaveTheirOwn)
     {
         // eShop: join referenced FusionModules.Testing from the functional tests, without its PackageVersion (NU1010).
         using var fixture = new Fixture(
-            ("Directory.Packages.props", "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"FusionModules\" Version=\"0.5.0-join.c1\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Directory.Packages.props", $"<Project>\n  <PropertyGroup>\n    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>\n    <FusionVersion>0.5.0-join.c1</FusionVersion>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageVersion Include=\"FusionModules\" Version=\"{version}\" />\n  </ItemGroup>\n</Project>\n"),
             ("Basket.API/Basket.API.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"FusionModules\" />\n  </ItemGroup>\n</Project>\n"),
             ("Basket.FunctionalTests/Basket.FunctionalTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Basket.API/Basket.API.csproj\" />\n  </ItemGroup>\n</Project>\n"),
             ("Basket.FunctionalTests/BasketApiFixture.cs", "using Microsoft.AspNetCore.Mvc.Testing;\n\npublic sealed class BasketApiFixture : WebApplicationFactory<Program>\n{\n}\n"),
@@ -775,6 +779,13 @@ public class JoinEnvironmentTests
         {
             Projects = [new ProjectInfo { Path = "Basket.FunctionalTests/Basket.FunctionalTests.csproj", Name = "Basket.FunctionalTests", IsTestProject = true, ProjectReferences = ["Basket.API/Basket.API.csproj"] }],
         };
+        var props = testsHaveTheirOwn ? "Basket.FunctionalTests/Directory.Packages.props" : "Directory.Packages.props";
+        if (testsHaveTheirOwn)
+        {
+            // food-delivery's tests: central versions of their own, FusionModules none of them.
+            fixture.Write(props, "<Project>\n  <PropertyGroup>\n    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>\n  </PropertyGroup>\n</Project>\n");
+        }
+
         var joiner = Joiner.Over(fixture.Root);
         var overlay = new Overlay();
         Files.Overlay = overlay;
@@ -788,7 +799,7 @@ public class JoinEnvironmentTests
         }
 
         await Assert.That(overlay.Text(fixture["Basket.FunctionalTests/Basket.FunctionalTests.csproj"]) ?? "").Contains("<PackageReference Include=\"FusionModules.Testing\" />").Because(string.Join("\n", joiner.Report.Problems.Select(problem => problem.OneLine)));
-        await Assert.That(overlay.Text(fixture["Directory.Packages.props"]) ?? "").Contains("<PackageVersion Include=\"FusionModules.Testing\" Version=\"0.5.0-join.c1\" />");
+        await Assert.That(overlay.Text(fixture[props]) ?? "").Contains($"<PackageVersion Include=\"FusionModules.Testing\" Version=\"{version}\" />");
     }
 
     [Test]
