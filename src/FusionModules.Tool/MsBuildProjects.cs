@@ -41,10 +41,13 @@ internal static class MsBuildProjects
     /// </summary>
     public static void For(string? configuration, string folder) => Run.Value = (configuration, Path.GetFullPath(folder));
 
+    /// <summary>The folder a project's build is started in: the solution's, or the project's own where no run said which. Its global.json chooses the SDK, and its files are the ones a response file names.</summary>
+    public static string BuildFolder(string project) => Run.Value.Folder ?? Path.GetDirectoryName(Path.GetFullPath(project))!;
+
     /// <summary>What is read of every project: what the steps decide by.</summary>
     private static readonly string[] Always = ["TargetFramework", "TargetFrameworks", "OutputType", "UsingMicrosoftNETSdkWeb", "UsingMicrosoftNETSdkWorker", "AssemblyName", "RequiresAspNetWebAssets", "ManagePackageVersionsCentrally", "DirectoryPackagesPropsPath"];
 
-    private sealed record Key(string Project, string? Configuration, bool Every, string Properties);
+    private sealed record Key(string Project, string Folder, string? Configuration, bool Every, string Properties);
 
     /// <param name="Held">What the run held of MSBuild's files at the time, as text.</param>
     /// <param name="Files">The project, what it imports and what it would, if it were there, as they were on the disk.</param>
@@ -96,7 +99,7 @@ internal static class MsBuildProjects
         var madeBefore = Interlocked.Read(ref MsBuildProjects.made);
         properties = [.. Always, .. properties ?? []];
         var paths = projects.Select(Path.GetFullPath).ToList();
-        Key KeyOf(string path) => new(path.ToUpperInvariant(), Configuration, every, string.Join(';', properties));
+        Key KeyOf(string path) => new(path.ToUpperInvariant(), BuildFolder(path), Configuration, every, string.Join(';', properties));
         var current = new Dictionary<string, Evaluated>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths)
         {
@@ -113,13 +116,13 @@ internal static class MsBuildProjects
             var answer = Readers.GetOrAdd(group.Key, folder => new Reader(folder)).Ask(new Question
             {
                 Held = held.Files,
-                Projects = [.. asked.Select(path => new Asked { Project = path, Configuration = Configuration, EveryConfiguration = every, Properties = [.. properties] })],
+                Projects = [.. asked.Select(path => new Asked { Project = path, Folder = BuildFolder(path), Configuration = Configuration, EveryConfiguration = every, Properties = [.. properties] })],
             });
             foreach (var (path, project) in asked.Zip(answer.Projects))
             {
                 // Another run at the same project may keep its own answer meanwhile: this one's is returned.
                 current[path] = project;
-                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Append(path).Concat(OfRestore(path)).Concat(LookedFor(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))], madeBefore);
+                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Concat(project.Missing).Append(path).Concat(OfRestore(path)).Concat(LookedFor(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))], madeBefore);
             }
         }
 
@@ -157,7 +160,7 @@ internal static class MsBuildProjects
     /// <summary>The folder whose global.json chooses the SDK; the tool's own where none does. Not the solution's: a process holds its folder open.</summary>
     private static string FolderOf(string project)
     {
-        for (var folder = Run.Value.Folder ?? Path.GetDirectoryName(project); folder is not null; folder = Path.GetDirectoryName(folder))
+        for (var folder = BuildFolder(project); folder is not null; folder = Path.GetDirectoryName(folder))
         {
             if (File.Exists(Path.Combine(folder, "global.json")))
             {

@@ -16,6 +16,9 @@ internal sealed class Asked
     /// <summary>The project's full path.</summary>
     public string Project { get; set; } = "";
 
+    /// <summary>The folder its build is started in.</summary>
+    public string Folder { get; set; } = "";
+
     /// <summary>The configuration of the build; null for the project's own default.</summary>
     public string? Configuration { get; set; }
 
@@ -41,6 +44,9 @@ internal sealed class Evaluated
 
     /// <summary>The files it imports, full paths, but for the SDK's own, and the response files that give it properties.</summary>
     public List<string> Imports { get; set; } = [];
+
+    /// <summary>The files it would import, or take properties from, and that are not there.</summary>
+    public List<string> Missing { get; set; } = [];
 }
 
 /// <summary>A file on the disk as it was at a time: another one is a file changed, made or deleted since.</summary>

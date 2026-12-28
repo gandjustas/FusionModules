@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace FusionModules.Tool.Modularize;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace FusionModules.Tool.Modularize;
 /// packages, the scans, the visibility, the activation and the tests it needs: the defects the stage-A
 /// probes found in improve's prose (design.md section 7) are fields here.
 /// </summary>
-internal static class Steps
+internal static partial class Steps
 {
     private static readonly string[] Verifications =
     [
@@ -1082,7 +1084,7 @@ internal static class Steps
         var typesOf = facts.Tops.Where(variant.Of.ContainsKey).GroupBy(t => variant.Of[t]).ToDictionary(g => g.Key, g => g.ToList());
         var names = Enumerable.Range(0, variant.Modules.Count).ToDictionary(m => m, m => variant.Modules[m].Kind == "host" ? variant.Modules[m].Name
             : DeclaredName(facts, typesOf.GetValueOrDefault(m) ?? []) ?? ComposedName(facts, variant.Composition, variant.Modules[m], typesOf.GetValueOrDefault(m) ?? []) ?? ProposedName(facts, typesOf.GetValueOrDefault(m) ?? [], variant.Modules[m]));
-        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        foreach (var same in Alike())
         {
             foreach (var (m, name) in same)
             {
@@ -1093,7 +1095,7 @@ internal static class Steps
 
         // Still the same: the project each comes from, where they come from different ones (eShop's Catalog.API/Extensions and
         // Identity.API/Extensions), before a number.
-        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        foreach (var same in Alike())
         {
             if (same.Select(n => ProjectOf(variant.Modules[n.Key])).Distinct(StringComparer.Ordinal).Count() == same.Count() && same.All(n => ProjectOf(variant.Modules[n.Key]).Length > 0))
             {
@@ -1105,7 +1107,7 @@ internal static class Steps
         }
 
         // Then the folder each page is in: Pages/Admin/Lesson.cshtml.cs and Pages/Courses/Lesson.cshtml.cs.
-        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        foreach (var same in Alike())
         {
             if (same.All(n => n.Value == KeyOf(variant.Modules[n.Key]) && PageFolderOf(variant.Modules[n.Key]).Length > 0))
             {
@@ -1116,7 +1118,7 @@ internal static class Steps
             }
         }
 
-        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        foreach (var same in Alike())
         {
             foreach (var ((m, name), k) in same.OrderBy(n => n.Key).Select((n, k) => (n, k)).Skip(1))
             {
@@ -1125,6 +1127,10 @@ internal static class Steps
         }
 
         return names;
+
+        // As they are by now: each step renames some.
+        List<IGrouping<string, KeyValuePair<int, string>>> Alike() =>
+            [.. names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1)];
     }
 
     /// <summary>The name a module is proposed under, alone: its types' common namespace past the root, else its function's file.</summary>
@@ -1143,33 +1149,38 @@ internal static class Steps
 
     private const string PageFile = ".cshtml.cs";
 
-    /// <summary>The folder of the page a module's function is, "Admin" of "App/Pages/Admin/Lesson.cshtml.cs (+2)"; empty for any other function, and for a page in Pages itself.</summary>
+    /// <summary>The folder of the page a module's function is, "Admin" of "App/Pages/Admin/Lesson.cshtml.cs"; empty for any other function, and for a page in Pages itself.</summary>
     private static string PageFolderOf(VariantModule module) =>
-        module.Name.Split(' ')[0].Replace('\\', '/').Split('/') is { Length: > 2 } path && path[^1].EndsWith(PageFile, StringComparison.Ordinal) && path[^2] != "Pages" ? path[^2] : "";
+        module.Path.Replace('\\', '/').Split('/') is { Length: > 2 } path && path[^1].EndsWith(PageFile, StringComparison.Ordinal) && path[^2] != "Pages" ? OneWord(path[^2]) : "";
+
+    /// <summary>A page's name or folder as a project's: "Order History" and "order-history" are OrderHistory.</summary>
+    private static string OneWord(string name) =>
+        NotOfAWord().Split(name).Where(word => word.Length > 0).ToList() is { Count: > 1 } words ? string.Concat(words.Select(word => char.ToUpperInvariant(word[0]) + word[1..])) : name;
+
+    [GeneratedRegex(@"[^\w.]+")]
+    private static partial Regex NotOfAWord();
 
     /// <summary>
-    /// A module's function's file, without "Controller": "Orders/OrdersController.cs (+2)" is Orders. A Razor page's is the page's name,
+    /// A module's function's file, without "Controller": "Orders/OrdersController.cs" is Orders. A Razor page's is the page's name,
     /// and an Index is its folder's: "Pages/Users/Index.cshtml.cs" is Users.
     /// </summary>
     private static string KeyOf(VariantModule module)
     {
-        if (module.Name.Split(' ')[0] is var page && page.EndsWith(PageFile, StringComparison.Ordinal))
+        if (module.Path.EndsWith(PageFile, StringComparison.Ordinal))
         {
-            var name = page.Replace('\\', '/').Split('/')[^1][..^PageFile.Length];
+            var name = OneWord(module.Path.Replace('\\', '/').Split('/')[^1][..^PageFile.Length]);
             return name == "Index" && PageFolderOf(module) is { Length: > 0 } folder ? folder : name;
         }
 
-        var key = module.Name.StartsWith('[') ? module.Name[(module.Name.IndexOf(']', StringComparison.Ordinal) + 1)..].Trim().Split(' ')[0] : module.Name.Split(' ')[0];
         // A folder's key is its last name: "EventBusRabbitMQ/", the project's own folder, is EventBusRabbitMQ.
-        key = System.IO.Path.GetFileNameWithoutExtension(key.Replace('\\', '/').TrimEnd('/').Split('/')[^1]);
+        var key = System.IO.Path.GetFileNameWithoutExtension(module.Path.Replace('\\', '/').TrimEnd('/').Split('/')[^1]);
         return key.EndsWith("Controller", StringComparison.Ordinal) && key.Length > "Controller".Length ? key[..^"Controller".Length] : key;
     }
 
-    /// <summary>The project a module's function is in, from its name ("Identity.API/Extensions (+1)"); empty when the name has no folder.</summary>
+    /// <summary>The project a module's function is in ("Identity.API/Extensions"); empty when it has no folder.</summary>
     private static string ProjectOf(VariantModule module)
     {
-        var name = module.Name.StartsWith('[') ? module.Name[(module.Name.IndexOf(']', StringComparison.Ordinal) + 1)..].Trim() : module.Name;
-        var path = name.Split(' ')[0].Replace('\\', '/');
+        var path = module.Path.Replace('\\', '/');
         return path.Contains('/', StringComparison.Ordinal) ? path.Split('/')[0] : "";
     }
 

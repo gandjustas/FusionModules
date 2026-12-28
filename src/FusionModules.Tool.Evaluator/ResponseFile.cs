@@ -11,15 +11,17 @@ internal static class ResponseFile
     private const string Name = "Directory.Build.rsp";
 
     /// <param name="project">The project's full path.</param>
-    /// <param name="files">Gets the files read.</param>
-    public static Dictionary<string, string> Properties(string project, ICollection<string> files)
+    /// <param name="start">The folder the build is started in: a file named in another, <c>@flags.rsp</c>, is looked for there, not beside the one that names it.</param>
+    /// <param name="files">Gets the files read, and one that is not there.</param>
+    /// <exception cref="InvalidDataException">A file that is not there, or is named twice: no build starts with it.</exception>
+    public static Dictionary<string, string> Properties(string project, string start, ICollection<string> files)
     {
         var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var folder = Path.GetDirectoryName(project); folder is not null; folder = Path.GetDirectoryName(folder))
         {
             if (File.Exists(Path.Combine(folder, Name)))
             {
-                Take(Path.Combine(folder, Name), properties, files);
+                Take(Path.Combine(folder, Name), start, properties, files);
                 break;
             }
         }
@@ -27,14 +29,19 @@ internal static class ResponseFile
         return properties;
     }
 
-    private static void Take(string file, Dictionary<string, string> properties, ICollection<string> files)
+    private static void Take(string file, string start, Dictionary<string, string> properties, ICollection<string> files)
     {
-        if (files.Contains(file) || !File.Exists(file))
+        if (files.Contains(file, StringComparer.OrdinalIgnoreCase))
         {
-            return;
+            throw new InvalidDataException($"MSB1013: the response file {file} is named twice, by a {Name} and the files it names.");
         }
 
         files.Add(file);
+        if (!File.Exists(file))
+        {
+            throw new InvalidDataException($"MSB1022: there is no response file {file}, which a {Name} names: a build started in {start} looks for it there.");
+        }
+
         var folder = Path.GetDirectoryName(file)!;
         foreach (var line in File.ReadLines(file).Select(line => line.Trim()).Where(line => !line.StartsWith('#')))
         {
@@ -44,7 +51,7 @@ internal static class ResponseFile
                 var bare = Unquoted(word);
                 if (bare.StartsWith('@'))
                 {
-                    Take(Path.GetFullPath(bare[1..], folder), properties, files);
+                    Take(Path.GetFullPath(bare[1..], start), start, properties, files);
                     continue;
                 }
 

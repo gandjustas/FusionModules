@@ -825,6 +825,25 @@ public class StepsTests
         await Assert.That(steps.SelectMany(s => s.Edits).Where(e => e.Do == "create-project").Select(e => e.Project!).Any(p => p.Contains("cshtml", StringComparison.Ordinal))).IsFalse();
     }
 
+    /// <summary>A name was taken up to its first space: Order, Edit, and My for every page of a project "My App".</summary>
+    [Test]
+    public async Task APageAFolderAndAProject_WithSpacesInTheirNames_NameTheirModules()
+    {
+        static (string, string) Page(string path, string type, string service) => ($"Pages/{path}.cshtml.cs",
+            $"namespace App.Pages.{type}s; public class {type} : Microsoft.AspNetCore.Mvc.RazorPages.PageModel {{ public string OnGet() => new App.{service}.{service}Service().Run(); }}");
+        static (string, string) Service(string name) => ($"{name}/{name}Service.cs", $"namespace App.{name}; public class {name}Service {{ public string Run() => App.Core.Clock.Now(); }}");
+        var (facts, variant, _, _) = StepsOf(Program("My App", [],
+            ("Program.cs", "return;"),
+            Page("Order History/Index", "HistoryModel", "Past"), Service("Past"),
+            Page("Admin/Edit Order", "EditModel", "Editing"), Service("Editing"),
+            Page("price-list/Index", "PricesModel", "Pricing"), Service("Pricing"),
+            Page("Users/Index", "UsersModel", "Accounts"), Service("Accounts"),
+            ("Core/Clock.cs", "namespace App.Core; public static class Clock { public static string Now() => \"now\"; }")));
+
+        var names = Enumerable.Range(0, variant.Modules.Count).Where(m => variant.Modules[m].Kind == "vertical").Select(m => Steps.ProposedNames(facts, variant)[m]);
+        await Assert.That(names).IsEquivalentTo(["OrderHistory", "EditOrder", "PriceList", "Users"]);
+    }
+
     [Test]
     public async Task WithoutARootNamespace_AModuleIsNamedAfterItsOwn_NotTheSolutionTwice()
     {

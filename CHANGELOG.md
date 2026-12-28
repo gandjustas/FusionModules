@@ -11,6 +11,16 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+- convert, join, modularize: a response file that `Directory.Build.rsp` names (`@flags.rsp`) is looked for in the folder the
+  build is started in, the solution's, as MSBuild does. It was looked for beside the file that names it, and conditions on its
+  properties went the wrong way. One that is not there, or is named twice, is an error, as it is of a build.
+- modularize: a method given a `TagBuilder`, a `QueryBuilder` or another builder that puts no application together is code like
+  any other, and what it names is a dependency of its module. Every `Microsoft.` type whose name ends in Builder was left out.
+- modularize: a module of a page, a folder or a project with a space in its name has the whole name: `Order History/Index` is
+  `OrderHistory`. It was cut at the first space, and every page of a project "My App" was `My`.
+- convert, join, modularize: a file that an import names and that is not there yet (`Exists('Local.props')`) is seen once another
+  program makes it while the tool works.
+
 ## 0.29.0 — 2026-12-29
 
 convert and join no longer lower a version of FusionModules that is higher than theirs; modularize on Razor Pages, and with all the dependencies of a module.

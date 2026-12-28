@@ -176,7 +176,7 @@ internal static class CodeFacts
 
     /// <summary>
     /// A method given the framework's service collection, application or a builder of them: a Startup's, an Add… or a Map… of the
-    /// solution's. EF Core's builders say what the data is, and put nothing together.
+    /// solution's. A builder of something else (a TagBuilder, a QueryBuilder, EF Core's) puts nothing together.
     /// </summary>
     public static bool PutsTogether(IMethodSymbol method)
     {
@@ -184,10 +184,35 @@ internal static class CodeFacts
 
         static bool Is(ITypeSymbol type) => type is ITypeParameterSymbol { ConstraintTypes: var constraints }
             ? constraints.Any(Is)
-            : Modularize.Declarations.Hosting(type) is "services" or "app" or "builder"
-                && type.ContainingNamespace?.ToDisplayString() is { } space
-                && space.StartsWith("Microsoft.", StringComparison.Ordinal) && !space.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
+            : type is INamedTypeSymbol named && (Composing.Any(name => HasMetadataName(named, name) || DerivesFrom(named, name) || Implements(named, name)) || HoldsServices(named));
+
+        // The builder of a part of the application adds to its services: IMvcBuilder, AuthenticationBuilder, IHealthChecksBuilder, ILoggingBuilder.
+        static bool HoldsServices(INamedTypeSymbol type) =>
+            type.Name.EndsWith("Builder", StringComparison.Ordinal) && type.ContainingNamespace?.ToDisplayString().StartsWith("Microsoft.", StringComparison.Ordinal) == true &&
+            type.AllInterfaces.Prepend(type).Concat(BasesOf(type)).Any(each => each.GetMembers("Services").OfType<IPropertySymbol>().Any(property => HasMetadataName(property.Type, Composing[0])));
+
+        static IEnumerable<INamedTypeSymbol> BasesOf(INamedTypeSymbol type)
+        {
+            for (var next = type.BaseType; next is not null; next = next.BaseType)
+            {
+                yield return next;
+            }
+        }
     }
+
+    /// <summary>What an application is put together with.</summary>
+    private static readonly string[] Composing =
+    [
+        "Microsoft.Extensions.DependencyInjection.IServiceCollection",
+        "Microsoft.AspNetCore.Builder.IApplicationBuilder",
+        "Microsoft.AspNetCore.Routing.IEndpointRouteBuilder",
+        "Microsoft.AspNetCore.Builder.WebApplicationBuilder",
+        "Microsoft.AspNetCore.Builder.WebApplication",
+        "Microsoft.AspNetCore.Hosting.IWebHostBuilder",
+        "Microsoft.Extensions.Hosting.IHostApplicationBuilder",
+        "Microsoft.Extensions.Hosting.IHostBuilder",
+        "Microsoft.Extensions.Hosting.IHost",
+    ];
 
     public static bool IsController(INamedTypeSymbol type) =>
         DerivesFrom(type, "Microsoft.AspNetCore.Mvc.ControllerBase") ||

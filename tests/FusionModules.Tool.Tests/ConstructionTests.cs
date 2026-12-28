@@ -72,6 +72,8 @@ public class ConstructionTests
             ("Startup.cs", $"namespace App; public class Startup {{ public void ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ {Registers} }} public static string Name() => Program.Version(); }}"),
             ("Core/Clock.cs", $"namespace App.Core; public static class Clock {{ public static string Now() => App.Startup.Name(); public static void AddClock(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ {Registers} }} "
                 + $"public static void MapClock<TApp>(TApp services) where TApp : class, Microsoft.AspNetCore.Routing.IEndpointRouteBuilder {{ {Registers} }} "
+                + $"public static void AddParts(Microsoft.Extensions.DependencyInjection.IMvcBuilder services) {{ {Registers} }} "
+                + $"public static void Build(Microsoft.AspNetCore.Builder.WebApplicationBuilder services) {{ {Registers} }} "
                 + $"extension(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ public void AddClocks() {{ {Registers} }} }} "
                 + $"extension<TApp>(TApp services) where TApp : class, Microsoft.AspNetCore.Routing.IEndpointRouteBuilder {{ public void MapClocks() {{ {Registers} }} }} }}")])]);
         var invoices = facts.Graph.Node("App.Billing.Invoices");
@@ -79,6 +81,18 @@ public class ConstructionTests
         await Assert.That(facts.Pairs.Where(p => p.To == invoices).Select(p => facts.Graph[p.From].Name)).IsEquivalentTo(["App.Billing.BillingController"]);
         await Assert.That(facts.Tops.Select(t => facts.Graph[t].Name)).Contains("App.Startup");
         await Assert.That(facts.Tops.Select(t => facts.Graph[t].Name)).Contains("Program");
+    }
+
+    /// <summary>The framework's builders of a tag and of a query string: whatever ended in Builder was taken for the application's.</summary>
+    [Test]
+    [Arguments("Microsoft.AspNetCore.Mvc.Rendering.TagBuilder")]
+    [Arguments("Microsoft.AspNetCore.Http.Extensions.QueryBuilder")]
+    public async Task ABuilderOfSomethingElse_IsGivenToCodeLikeAnyOther(string builder)
+    {
+        var facts = FactsOf([Program("App", [], [.. TwoFeatures.Where(f => f.File is not "Core/Clock.cs"),
+            ("Core/Clock.cs", $"namespace App.Core; public static class Clock {{ public static string Now() => \"now\"; public static void Write({builder} to) {{ _ = new App.Billing.Invoices(); }} }}")])]);
+
+        await Assert.That(facts.Pairs).Contains((facts.Graph.Node("App.Core.Clock"), facts.Graph.Node("App.Billing.Invoices")));
     }
 
     [Test]

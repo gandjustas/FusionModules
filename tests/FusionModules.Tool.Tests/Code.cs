@@ -27,6 +27,14 @@ internal static class Code
         {
             public interface IEndpointRouteBuilder { }
         }
+        namespace Microsoft.AspNetCore.Mvc.Rendering
+        {
+            public class TagBuilder { }
+        }
+        namespace Microsoft.AspNetCore.Http.Extensions
+        {
+            public class QueryBuilder { }
+        }
         namespace Microsoft.AspNetCore.Builder
         {
             public sealed class WebApplicationBuilder { }
@@ -135,7 +143,7 @@ internal static class Code
         namespace Microsoft.Extensions.DependencyInjection
         {
             public interface IServiceCollection { }
-            public interface IMvcBuilder { }
+            public interface IMvcBuilder { IServiceCollection Services { get; } }
             public static class AssemblyScanExtensions
             {
                 public static IServiceCollection AddMediatR(this IServiceCollection services, Action<MediatR.MediatRServiceConfiguration> configure) => services;

@@ -89,6 +89,11 @@ internal sealed class VariantModule
 {
     public required string Name { get; set; }
 
+    /// <summary>What the module is named after: its function's file, its folder or its project, the first of several. The name may say more ("[h] A + B", "Orders.cs (+2)").</summary>
+    public string Path { get => path ?? Name; init => path = value; }
+
+    private readonly string? path;
+
     /// <summary>vertical | horizontal-module | library | host</summary>
     public string Kind { get; set; } = "library";
 
@@ -626,6 +631,7 @@ internal static class Construction
                 modules.Add(new VariantModule
                 {
                     Name = held.Count == 1 ? functions[named].Key : $"{functions[named].Key} (+{held.Count - 1})",
+                    Path = functions[named].Key,
                     Kind = functions[groups[0]].Host ? "host" : "vertical",
                     Functions = [.. held.Order()],
                 });
@@ -656,7 +662,8 @@ internal static class Construction
             if (!componentModule.TryGetValue(c, out var module))
             {
                 componentModule[c] = module = modules.Count;
-                modules.Add(new VariantModule { Name = $"[h] {string.Join(" + ", Enumerable.Range(0, projects.Count).Where(p => component[p] == c).Select(p => projects[p]))}" });
+                var together = Enumerable.Range(0, projects.Count).Where(p => component[p] == c).Select(p => projects[p]).ToList();
+                modules.Add(new VariantModule { Name = $"[h] {string.Join(" + ", together)}", Path = together[0] });
             }
 
             of[top] = module;

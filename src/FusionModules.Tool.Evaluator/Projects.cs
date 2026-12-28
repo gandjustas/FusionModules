@@ -101,6 +101,7 @@ internal sealed class Projects : IDisposable
     {
         var result = new Evaluated();
         var imports = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var missing = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             if (now.TryGetValue(asked.Project, out var text) ? text is null : !File.Exists(asked.Project))
@@ -109,7 +110,7 @@ internal sealed class Projects : IDisposable
             }
 
             List<string> others = [];
-            var first = Open(asked.Project, asked.Configuration, null, context, imports);
+            var first = Open(asked, asked.Configuration, null, context, imports);
             try
             {
                 var configuration = asked.Configuration ?? first.GetPropertyValue("Configuration");
@@ -126,7 +127,7 @@ internal sealed class Projects : IDisposable
 
             foreach (var configuration in others)
             {
-                var other = Open(asked.Project, configuration, null, context, imports);
+                var other = Open(asked, configuration, null, context, imports);
                 try
                 {
                     AddBuilds(other, configuration);
@@ -156,11 +157,13 @@ internal sealed class Projects : IDisposable
         }
 
         result.Imports = [.. imports];
+        result.Missing = [.. missing];
         return result;
 
         // A configuration has its own frameworks: a build for each, or the one.
         void AddBuilds(Project outer, string configuration)
         {
+            missing.UnionWith(MissingImports(outer));
             var frameworks = outer.GetPropertyValue("TargetFramework").Length > 0 ? [] : Each(outer.GetPropertyValue("TargetFrameworks"));
             if (frameworks.Length == 0)
             {
@@ -169,7 +172,7 @@ internal sealed class Projects : IDisposable
 
             foreach (var framework in frameworks)
             {
-                var inner = Open(asked.Project, configuration, framework, context, imports);
+                var inner = Open(asked, configuration, framework, context, imports);
                 try
                 {
                     result.Builds.Add(Built(inner, configuration, framework, asked, imports));
@@ -182,11 +185,49 @@ internal sealed class Projects : IDisposable
         }
     }
 
-    private Project Open(string path, string? configuration, string? framework, EvaluationContext context, SortedSet<string> imports)
+    /// <summary>What the solution's files would import and is not there, <c>Exists('LocalOverrides.props')</c> or not: another program may make it.</summary>
+    private static IEnumerable<string> MissingImports(Project project)
     {
+        foreach (var root in project.Imports.Select(import => import.ImportedProject).Where(root => root.FullPath.Length > 0 && !root.FullPath.StartsWith(Sdks, StringComparison.OrdinalIgnoreCase)).Append(project.Xml).Distinct())
+        {
+            foreach (var import in root.Imports.Where(import => import.Sdk.Length == 0))
+            {
+                string name;
+                try
+                {
+                    name = project.ExpandString(import.Project.Replace("$(MSBuildThisFileDirectory)", root.DirectoryPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+                }
+                catch (InvalidProjectFileException)
+                {
+                    // Of an import whose condition does not hold, nobody asked before.
+                    continue;
+                }
+
+                foreach (var file in Each(name).Where(file => file.IndexOfAny(['*', '?']) < 0).Select(file => Path.GetFullPath(file.Replace('\\', Path.DirectorySeparatorChar), root.DirectoryPath)))
+                {
+                    if (!file.StartsWith(Sdks, StringComparison.OrdinalIgnoreCase) && !File.Exists(file))
+                    {
+                        yield return file;
+                    }
+                }
+            }
+        }
+    }
+
+    private Project Open(Asked asked, string? configuration, string? framework, EvaluationContext context, SortedSet<string> imports)
+    {
+        var path = asked.Project;
         var responses = new List<string>();
-        var properties = ResponseFile.Properties(path, responses);
-        imports.UnionWith(responses);
+        Dictionary<string, string> properties;
+        try
+        {
+            properties = ResponseFile.Properties(path, asked.Folder, responses);
+        }
+        finally
+        {
+            imports.UnionWith(responses);
+        }
+
         if (!string.IsNullOrEmpty(configuration))
         {
             properties["Configuration"] = configuration;
