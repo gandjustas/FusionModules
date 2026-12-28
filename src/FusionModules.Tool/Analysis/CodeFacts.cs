@@ -103,7 +103,7 @@ internal static class CodeFacts
             return "hub";
         }
 
-        if (DerivesFrom(type, "Microsoft.AspNetCore.Mvc.RazorPages.PageModel") && method.Name.StartsWith("On", StringComparison.Ordinal))
+        if (IsPage(type) && method.Name.StartsWith("On", StringComparison.Ordinal))
         {
             return "page";
         }
@@ -178,6 +178,8 @@ internal static class CodeFacts
         DerivesFrom(type, "Microsoft.AspNetCore.Mvc.ControllerBase") ||
         type.GetAttributes().Any(a => a.AttributeClass?.Name is "ApiControllerAttribute" or "ControllerAttribute");
 
+    private static bool IsPage(INamedTypeSymbol type) => DerivesFrom(type, "Microsoft.AspNetCore.Mvc.RazorPages.PageModel");
+
     /// <summary>
     /// A message handler's interface: MediatR's notifications, MassTransit's consumers, NServiceBus,
     /// and the usual hand-written <c>I…EventHandler&lt;T&gt;</c>. An event is an entry of its own:
@@ -222,6 +224,13 @@ internal static class CodeFacts
         if (Implements(type, "Microsoft.AspNetCore.Http.IMiddleware") || IsConventionalMiddleware(type))
         {
             return "middleware";
+        }
+
+        // A Razor page's model is a page filter of its own page, not one of every page. Its handlers are its entries; a page that has none
+        // of its own (its base's, or none at all) is one itself.
+        if (IsPage(type))
+        {
+            return "page";
         }
 
         // MVC's Controller is an action filter of its own actions: its entries are its actions, not a filter (eShop's Quickstart).
