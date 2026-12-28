@@ -221,6 +221,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             DeclaredIn = DeclaredIn(member, project) ?? owner.DeclaredIn,
             Line = LineOf(member),
             IsStatic = member.IsStatic,
+            PutsTogether = member is IMethodSymbol composing && CodeFacts.PutsTogether(composing),
             Entry = member is IMethodSymbol method ? CodeFacts.EntryOf(method) ?? (ClientProjects.Contains(project.Name) ? CodeFacts.UiHandlerOf(method) : null) : null,
             Role = RoleOf(member),
             IsEmpty = IsEmpty(member),

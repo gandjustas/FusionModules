@@ -179,6 +179,18 @@ internal static class Construction
         var tops = forest.LeafOf.Keys.Order().ToList();
         var placed = tops.ToHashSet();
         var (pairs, testTops) = CutMeasures.Namings(analysis);
+        // A type moves whole, and what its members no entry reaches name goes with it: a formatter one method of which the entries
+        // reach, and another an EF interceptor calls, named the labels of three features, and the report said it named nothing. Not
+        // the code that puts the application together, which names every feature: its calls go to the modules' classes.
+        var mains = graph.Mains.Values.ToHashSet();
+        foreach (var (from, to) in graph.Links.Keys.Where(l => !analysis.Reach.Reached[l.From] && !graph[l.From].PutsTogether && !mains.Contains(l.From)))
+        {
+            if (graph[from].Top is var a && graph[to].Top is var b && a != b && placed.Contains(a) && placed.Contains(b))
+            {
+                pairs.Add((a, b));
+            }
+        }
+
         // How a program puts its modules together is no dependency on what they hold: what a generator writes into it, and the types it
         // names to give their assemblies away.
         var declarations = Declarations.Of(analysis);

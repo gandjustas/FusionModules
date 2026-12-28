@@ -174,6 +174,21 @@ internal static class CodeFacts
             ? "ui-handler"
             : null;
 
+    /// <summary>
+    /// A method given the framework's service collection, application or a builder of them: a Startup's, an Add… or a Map… of the
+    /// solution's. EF Core's builders say what the data is, and put nothing together.
+    /// </summary>
+    public static bool PutsTogether(IMethodSymbol method)
+    {
+        return method.MethodKind == MethodKind.Ordinary && (method.Parameters.Any(p => Is(p.Type)) || (method.ContainingType?.ExtensionParameter is { } receiver && Is(receiver.Type)));
+
+        static bool Is(ITypeSymbol type) => type is ITypeParameterSymbol { ConstraintTypes: var constraints }
+            ? constraints.Any(Is)
+            : Modularize.Declarations.Hosting(type) is "services" or "app" or "builder"
+                && type.ContainingNamespace?.ToDisplayString() is { } space
+                && space.StartsWith("Microsoft.", StringComparison.Ordinal) && !space.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
+    }
+
     public static bool IsController(INamedTypeSymbol type) =>
         DerivesFrom(type, "Microsoft.AspNetCore.Mvc.ControllerBase") ||
         type.GetAttributes().Any(a => a.AttributeClass?.Name is "ApiControllerAttribute" or "ControllerAttribute");

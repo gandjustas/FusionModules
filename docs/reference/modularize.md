@@ -93,6 +93,11 @@ entries, a **library** otherwise); a type that declares entries belongs to its e
 whoever else names it. What a vertical names of another vertical is contract work. In a layout as it
 is, a module that holds feature entries is a vertical, even when another names it.
 
+A type moves whole, so what a module names is what all the members of its types name, those no entry
+reaches too (a method only an EF interceptor calls). Code that puts the application together is left
+out: `Main`, and the methods given a service collection, the application or a builder of them. Its
+calls go to the modules' classes.
+
 **Variants.** The code as it is — by the modules the solution has (`now-modules`: a project with a
 `ModuleBase` and the libraries only it uses, [as evaluate reads them](evaluate.md#the-modules-of-the-solution)),
 by project (`now-projects`), by the projects' first folders

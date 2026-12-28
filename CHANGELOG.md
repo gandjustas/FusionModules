@@ -27,6 +27,9 @@ names answer "Unknown command" in the installed tool until the next release.
   module. A page whose handlers are its base's, or that has none, is an entry too.
 - modularize: a module made of a page is named after the page (`Lesson`, or `Users` for `Users/Index`), and by its folder where
   two are alike (`Admin.Lesson`, `Courses.Lesson`). They were `Lesson.cshtml` and `Lesson.cshtml2`.
+- modularize: what a module depends on counts all the members of its types. A type moves whole, and what only the members no
+  entry reaches name (a method an EF interceptor calls) was missing, to be found by the build after the move. The contract
+  work of a variant may be larger than before.
 
 ## 0.28.0 — 2026-12-28
 

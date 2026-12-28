@@ -44,6 +44,44 @@ public class ConstructionTests
     }
 
     [Test]
+    public async Task ATypeThatMoves_NamesWhatItsMembersNoEntryReachesName()
+    {
+        // One method of the type is reached, another (an EF interceptor calls it) names a feature: the type moves whole, and the report
+        // said that its module names nothing.
+        var facts = FactsOf([Program("App", [], [.. TwoFeatures.Where(f => f.File != "Core/Clock.cs"),
+            ("Core/Clock.cs", "namespace App.Core; public static class Clock { public static string Now() => \"now\"; public static string Describe() => new App.Billing.Invoices().Run(); }")])]);
+        var (clock, invoices) = (facts.Graph.Node("App.Core.Clock"), facts.Graph.Node("App.Billing.Invoices"));
+        await Assert.That(facts.Pairs).Contains((clock, invoices));
+
+        var folders = Construction.Now(facts).Single(v => v.Id == "now-folders");
+        var measures = Measures.Of(facts, folders);
+        await Assert.That(measures.Modules[folders.Of[clock]].DependsOn.Keys).Contains(folders.Of[invoices]);
+
+        // Who a type serves is still the entries' to say: Clock is shared, and Invoices Billing's.
+        await Assert.That(facts.FunctionsOf[invoices].Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task CodeThatPutsTheApplicationTogether_NamesNoFeature()
+    {
+        // Main, a Startup and the registration methods, those of a type parameter and of C# 14's extension blocks too (BookWorm), name
+        // every feature, and their calls go to the modules' classes.
+        const string Registers = "services = null; _ = new App.Billing.Invoices();";
+        var facts = FactsOf([Program("App", [], [.. TwoFeatures.Where(f => f.File is not ("Program.cs" or "Core/Clock.cs")),
+            ("Program.cs", "public class Program { public static void Main() { _ = new App.Billing.Invoices(); } public static string Version() => \"1\"; }"),
+            ("Startup.cs", $"namespace App; public class Startup {{ public void ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ {Registers} }} public static string Name() => Program.Version(); }}"),
+            ("Core/Clock.cs", $"namespace App.Core; public static class Clock {{ public static string Now() => App.Startup.Name(); public static void AddClock(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ {Registers} }} "
+                + $"public static void MapClock<TApp>(TApp services) where TApp : class, Microsoft.AspNetCore.Routing.IEndpointRouteBuilder {{ {Registers} }} "
+                + $"extension(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ public void AddClocks() {{ {Registers} }} }} "
+                + $"extension<TApp>(TApp services) where TApp : class, Microsoft.AspNetCore.Routing.IEndpointRouteBuilder {{ public void MapClocks() {{ {Registers} }} }} }}")])]);
+        var invoices = facts.Graph.Node("App.Billing.Invoices");
+
+        await Assert.That(facts.Pairs.Where(p => p.To == invoices).Select(p => facts.Graph[p.From].Name)).IsEquivalentTo(["App.Billing.BillingController"]);
+        await Assert.That(facts.Tops.Select(t => facts.Graph[t].Name)).Contains("App.Startup");
+        await Assert.That(facts.Tops.Select(t => facts.Graph[t].Name)).Contains("Program");
+    }
+
+    [Test]
     public async Task TwoFeaturesAndACommonCore_AreTwoVerticalsAndALibrary()
     {
         var facts = FactsOf([Program("App", [], TwoFeatures)]);
