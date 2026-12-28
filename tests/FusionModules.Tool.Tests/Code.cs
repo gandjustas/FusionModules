@@ -54,6 +54,14 @@ internal static class Code
         namespace Microsoft.AspNetCore.Mvc.Filters
         {
             public interface IActionFilter { void OnActionExecuting(object context); }
+            public interface IPageFilter { void OnPageHandlerExecuting(object context); }
+        }
+        namespace Microsoft.AspNetCore.Mvc.RazorPages
+        {
+            public abstract class PageModel : Microsoft.AspNetCore.Mvc.Filters.IPageFilter
+            {
+                public virtual void OnPageHandlerExecuting(object context) { }
+            }
         }
         namespace Microsoft.AspNetCore.SignalR
         {

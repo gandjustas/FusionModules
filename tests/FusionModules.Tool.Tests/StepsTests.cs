@@ -806,6 +806,26 @@ public class StepsTests
     }
 
     [Test]
+    public async Task AModuleOfARazorPage_IsNamedAfterThePage_NotItsFile_AndByItsFolderWhereTwoAreAlike()
+    {
+        // The file's name without .cs was the module's: Lesson.cshtml, and Lesson.cshtml2 for the other folder's.
+        static (string, string) Page(string folder, string name, string service) => ($"Pages/{folder}/{name}.cshtml.cs",
+            $"namespace App.Pages.{folder}; public class {name}Model : Microsoft.AspNetCore.Mvc.RazorPages.PageModel {{ public string OnGet() => new App.{service}.{service}Service().Run(); }}");
+        static (string, string) Service(string name) => ($"{name}/{name}Service.cs", $"namespace App.{name}; public class {name}Service {{ public string Run() => App.Core.Clock.Now(); }}");
+        var (facts, variant, _, steps) = StepsOf(Program("App", [],
+            ("Program.cs", "return;"),
+            Page("Admin", "Lesson", "Editing"), Service("Editing"),
+            Page("Courses", "Lesson", "Learning"), Service("Learning"),
+            Page("Users", "Index", "Accounts"), Service("Accounts"),
+            Page("Audit", "Journal", "Auditing"), Service("Auditing"),
+            ("Core/Clock.cs", "namespace App.Core; public static class Clock { public static string Now() => \"now\"; }")));
+
+        var names = Enumerable.Range(0, variant.Modules.Count).Where(m => variant.Modules[m].Kind == "vertical").Select(m => Steps.ProposedNames(facts, variant)[m]);
+        await Assert.That(names).IsEquivalentTo(["Admin.Lesson", "Courses.Lesson", "Users", "Journal"]);
+        await Assert.That(steps.SelectMany(s => s.Edits).Where(e => e.Do == "create-project").Select(e => e.Project!).Any(p => p.Contains("cshtml", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
     public async Task WithoutARootNamespace_AModuleIsNamedAfterItsOwn_NotTheSolutionTwice()
     {
         // eShop: no namespace all its projects share, and the solution's name went before a namespace that had it: eShop.eShop.Basket.API.

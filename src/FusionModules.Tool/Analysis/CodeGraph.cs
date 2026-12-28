@@ -67,6 +67,9 @@ internal sealed class CodeNode
 
     public bool IsStatic { get; init; }
 
+    /// <summary>A method that puts an application together, by what it takes (<see cref="CodeFacts.PutsTogether"/>).</summary>
+    public bool PutsTogether { get; init; }
+
     /// <summary>Where the application is entered, when it is here: endpoint, page, hub, grpc, hosted, event, middleware, filter, ….</summary>
     public string? Entry { get; set; }
 

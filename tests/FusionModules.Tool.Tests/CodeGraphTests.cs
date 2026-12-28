@@ -47,6 +47,26 @@ public class CodeGraphTests
     }
 
     [Test]
+    public async Task ARazorPage_IsAPage_NotAFilter_ByItsHandlers_OrByItselfWhereItHasNoneOfItsOwn()
+    {
+        // PageModel implements IPageFilter and IAsyncPageFilter: every page was a cross-cutting filter, and its code the host's.
+        var analysis = Code.Analyze([Code.Program("App", [],
+            ("Program.cs", "return;"),
+            ("Pages/Login.cshtml.cs", "namespace App.Pages; public class LoginModel : Microsoft.AspNetCore.Mvc.RazorPages.PageModel { public void OnGet() { } public void OnPost() { } }"),
+            ("Pages/ListPage.cs", "namespace App.Pages; public abstract class ListPage : Microsoft.AspNetCore.Mvc.RazorPages.PageModel { public string OnGet() => Title; protected abstract string Title { get; } }"),
+            ("Pages/Orders.cshtml.cs", "namespace App.Pages; public class OrdersModel : ListPage { protected override string Title => \"o\"; }"),
+            ("Pages/Privacy.cshtml.cs", "namespace App.Pages; public class PrivacyModel : Microsoft.AspNetCore.Mvc.RazorPages.PageModel { }"),
+            ("PageTimer.cs", "namespace App; public class PageTimer : Microsoft.AspNetCore.Mvc.Filters.IPageFilter { public void OnPageHandlerExecuting(object context) { } }"))]);
+        var graph = analysis.Graph;
+
+        await Assert.That(analysis.Reach.Entries.Select(e => $"{graph[e].Entry} {graph[e].Name}")).IsEquivalentTo(
+        [
+            "page App.Pages.LoginModel.OnGet", "page App.Pages.LoginModel.OnPost", "page App.Pages.ListPage.OnGet",
+            "page App.Pages.OrdersModel", "page App.Pages.PrivacyModel", "filter App.PageTimer",
+        ]);
+    }
+
+    [Test]
     public async Task TheReportOfTheGeneratedValidateModules_IsNoEntryOfTheApplication()
     {
         var analysis = Code.Analyze([Code.Program("App", [],

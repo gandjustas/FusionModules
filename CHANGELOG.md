@@ -11,6 +11,26 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+- convert, join: a property that several projects' FusionModules references read is judged in each project. With another
+  package reading it too, the project read first decided for all: a version higher than the tool's was lowered, or a lower
+  one stayed.
+- convert, join, modularize: a project's target frameworks are those of each configuration. Only the default one's were
+  read, and a reference, a package or a version of a framework that Release alone builds was not seen.
+- convert, join, modularize: `Directory.Build.rsp` is read as MSBuild reads it: quotes, `,` between properties, environment
+  variables and `@file`. `-p:Flavor="North America"` gave `"North`, and references on a condition were lost.
+- convert, join, modularize: a project or an imported file that is no XML any more is an error. 0.28 went on with what it
+  had read before, and took a broken import for none.
+- convert, join, modularize: a `Directory.Build.props`, `.targets`, `.rsp` or `Directory.Packages.props` that another
+  program makes or deletes while the tool works is seen.
+- evaluate, modularize: a Razor page is an entry of its feature. `PageModel` implements the page filters' interfaces, so every
+  page was taken for a filter of the whole application, its code for shared, and an application of pages was said to be one
+  module. A page whose handlers are its base's, or that has none, is an entry too.
+- modularize: a module made of a page is named after the page (`Lesson`, or `Users` for `Users/Index`), and by its folder where
+  two are alike (`Admin.Lesson`, `Courses.Lesson`). They were `Lesson.cshtml` and `Lesson.cshtml2`.
+- modularize: what a module depends on counts all the members of its types. A type moves whole, and what only the members no
+  entry reaches name (a method an EF interceptor calls) was missing, to be found by the build after the move. The contract
+  work of a variant may be larger than before.
+
 ## 0.28.0 — 2026-12-28
 
 What a project references, and in which version, is MSBuild's own answer; join on hosts and partial types of more solutions.

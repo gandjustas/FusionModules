@@ -133,4 +133,129 @@ public class MsBuildProjectsTests
 
         await Assert.That(build.Properties["V"] + build.Properties["W"]).IsEqualTo("78");
     }
+
+    /// <summary>The review of 0.28: a file that is no project any more was read as the one before it, and join decided on what was gone.</summary>
+    [Test]
+    [Arguments("Shop/Shop.csproj", true)]
+    [Arguments("Shop/Shop.csproj", false)]
+    [Arguments("Directory.Build.props", true)]
+    [Arguments("Directory.Build.props", false)]
+    public async Task AFileThatIsNoProjectAnyMore_IsAnError_UntilItIsOneAgain(string file, bool held)
+    {
+        static string Text(string file, string value) => file.EndsWith(".props", StringComparison.Ordinal) ? $"<Project><PropertyGroup><V>{value}</V></PropertyGroup></Project>" : With($"<PropertyGroup><V>{value}</V></PropertyGroup>");
+        using var fixture = new Fixture(("Shop/Shop.csproj", Library), (file, Text(file, "disk")));
+        var shop = fixture["Shop/Shop.csproj"];
+        if (held)
+        {
+            Files.Overlay = new Overlay();
+        }
+
+        void Write(string text)
+        {
+            if (held)
+            {
+                Files.Write(fixture[file], text);
+            }
+            else
+            {
+                fixture.Write(file, text);
+            }
+        }
+
+        foreach (var (value, broken) in new[] { ("first", "<Project><bad"), ("second", "<Project><NoSuch /></Project>"), ("third", "") })
+        {
+            Write(Text(file, value));
+            await Assert.That(MsBuildProjects.ReadEvery(shop, "V").Builds.Select(build => build.Properties["V"]).Distinct(StringComparer.Ordinal)).IsEquivalentTo([value]);
+
+            Write(broken);
+            var read = MsBuildProjects.ReadEvery(shop, "V");
+            await Assert.That(read.Error).IsNotNull().And.Contains(Path.GetFileName(file));
+            await Assert.That(read.Builds).IsEmpty();
+        }
+
+        Files.Overlay = null;
+        fixture.Write(file, Text(file, "again"));
+        await Assert.That(MsBuildProjects.ReadEvery(shop, "V").Builds[0].Properties["V"]).IsEqualTo("again");
+    }
+
+    /// <summary>The review of 0.28: Release's net10.0, which Debug has not, was no build.</summary>
+    [Test]
+    public async Task TheFrameworks_AreThoseOfEachConfiguration()
+    {
+        using var fixture = new Fixture(("Shop/Shop.csproj", With(
+            "<PropertyGroup><V>1</V><V Condition=\"'$(TargetFramework)' == 'net10.0'\">2</V></PropertyGroup>",
+            "<Configurations>Debug;Release;One</Configurations><TargetFrameworks>net8.0</TargetFrameworks><TargetFrameworks Condition=\"'$(Configuration)' == 'Release'\">net8.0;net10.0</TargetFrameworks><TargetFrameworks Condition=\"'$(Configuration)' == 'One'\" /><TargetFramework Condition=\"'$(Configuration)' == 'One'\">net9.0</TargetFramework>")));
+
+        var project = MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V");
+
+        await Assert.That(project.Builds.Select(build => $"{build.Configuration} {build.Framework} {build.Properties["V"]}")).IsEquivalentTo(["Debug net8.0 1", "Release net8.0 1", "Release net10.0 2", "One  1"]);
+    }
+
+    /// <summary>Each line of a Directory.Build.rsp gives A and B what `dotnet msbuild` said it gives them.</summary>
+    [Test]
+    [Arguments("-p:A=\"North America\"", "North America", "")]
+    [Arguments("\"-p:A=quoted all\" /p:B=1", "quoted all", "1")]
+    [Arguments("-property:A=1;B=2", "1", "2")]
+    [Arguments("--P:A=1,B=2", "1", "2")]
+    [Arguments("-p:\"A=1;B=2\"", "1;B=2", "")]
+    [Arguments("-p:\"A=1\";\"B=2\"", "1", "2")]
+    [Arguments("-p:A=\"a;b\"\t-p:B=x=y", "a;b", "x=y")]
+    [Arguments("-p:A=\"C:\\a b\\\\\" -p:B=2", "C:\\a b\\", "2")]
+    [Arguments("-p:A=a\\\"b -p:B=back\\slash\\", "a\"b", "back\\slash\\")]
+    [Arguments("-p:A=\"un closed -p:B=2", "un closed -p:B=2", "")]
+    [Arguments("# -p:A=1\n  -p:A=1 -p:A=2\n-nologo -m:1", "2", "")]
+    [Arguments("-p:A=%4041;B=%NO_SUCH_VARIABLE%z", "@41", "%NO_SUCH_VARIABLE%z")]
+    [Arguments("-p:A=%PATH_%\n@\"%MSBuildThisFileDirectory%in it.rsp\"", "%PATH_%", "nested")]
+    public async Task ADirectoryBuildRsp_IsReadAsMSBuildReadsIt(string text, string a, string b)
+    {
+        using var fixture = new Fixture(("Directory.Build.rsp", text), ("in it.rsp", "-p:B=nested"), ("Shop/Shop.csproj", Library));
+
+        var project = MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "A", "B");
+
+        await Assert.That(project.Error).IsNull();
+        await Assert.That(project.Builds[0].Properties["A"]).IsEqualTo(a);
+        await Assert.That(project.Builds[0].Properties["B"]).IsEqualTo(b);
+    }
+
+    /// <summary>Another program makes, changes and deletes them while a run works: no file read before tells of it.</summary>
+    [Test]
+    public async Task AFileAnotherProgramMade_IsImported_AndOneItDeleted_IsNot()
+    {
+        using var fixture = new Fixture((".git/HEAD", "ref\n"), ("Shop/Shop.csproj", Library));
+        string Value() => MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"];
+        await Assert.That(Value()).IsEqualTo("");
+
+        fixture.Write("Directory.Build.rsp", "-p:V=rsp");
+        await Assert.That(Value()).IsEqualTo("rsp");
+        fixture.Write("Directory.Build.rsp", "-p:V=changed");
+        await Assert.That(Value()).IsEqualTo("changed");
+        File.Delete(fixture["Directory.Build.rsp"]);
+        await Assert.That(Value()).IsEqualTo("");
+
+        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", "Shop/Directory.Build.props" })
+        {
+            fixture.Write(name, $"<Project><PropertyGroup><V>{name}</V></PropertyGroup></Project>");
+            await Assert.That(Value()).IsEqualTo(name);
+            File.Delete(fixture[name]);
+            await Assert.That(Value()).IsEqualTo("");
+        }
+    }
+
+    /// <summary>Two runs over the same project at once, each with its own edits: each has the answer to its own.</summary>
+    [Test]
+    public async Task RunsAtOnce_EachHaveTheirOwn()
+    {
+        using var fixture = new Fixture(("Shop/Shop.csproj", Library));
+        var shop = fixture["Shop/Shop.csproj"];
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(run => Task.Run(async () =>
+        {
+            for (var turn = 0; turn < 10; turn++)
+            {
+                Files.Overlay = new Overlay();
+                Files.Write(shop, With($"<PropertyGroup><V>{run}-{turn}</V></PropertyGroup>"));
+                await Assert.That(MsBuildProjects.ReadEvery(shop, "V").Builds[0].Properties["V"]).IsEqualTo($"{run}-{turn}");
+            }
+        })));
+    }
 }

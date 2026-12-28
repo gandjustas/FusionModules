@@ -47,9 +47,9 @@ internal static class MsBuildProjects
     private sealed record Key(string Project, string? Configuration, bool Every, string Properties);
 
     /// <param name="Held">What the run held of MSBuild's files at the time, as text.</param>
-    /// <param name="Files">The project, what it imports and what a restore gives it to import, as they were on the disk.</param>
+    /// <param name="Files">The project, what it imports and what it would, if it were there, as they were on the disk.</param>
     /// <param name="Made">How many of MSBuild's files the tool had made or deleted on the disk by then.</param>
-    private sealed record Kept(Evaluated Project, string Held, List<(string File, DateTime Written)> Files, long Made);
+    private sealed record Kept(Evaluated Project, string Held, List<(string File, FileStamp Stamp)> Files, long Made);
 
     private static long made;
 
@@ -97,7 +97,16 @@ internal static class MsBuildProjects
         properties = [.. Always, .. properties ?? []];
         var paths = projects.Select(Path.GetFullPath).ToList();
         Key KeyOf(string path) => new(path.ToUpperInvariant(), Configuration, every, string.Join(';', properties));
-        var missing = paths.Distinct(StringComparer.OrdinalIgnoreCase).Where(path => !(Known.TryGetValue(KeyOf(path), out var kept) && IsCurrent(kept, held.Text, madeBefore))).ToList();
+        var current = new Dictionary<string, Evaluated>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+        {
+            if (Known.TryGetValue(KeyOf(path), out var kept) && IsCurrent(kept, held.Text, madeBefore))
+            {
+                current[path] = kept.Project;
+            }
+        }
+
+        var missing = paths.Distinct(StringComparer.OrdinalIgnoreCase).Where(path => !current.ContainsKey(path)).ToList();
         foreach (var group in missing.GroupBy(FolderOf, StringComparer.OrdinalIgnoreCase))
         {
             var asked = group.ToList();
@@ -108,11 +117,13 @@ internal static class MsBuildProjects
             });
             foreach (var (path, project) in asked.Zip(answer.Projects))
             {
-                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Append(path).Concat(OfRestore(path)).Select(file => (file, File.GetLastWriteTimeUtc(file)))], madeBefore);
+                // Another run at the same project may keep its own answer meanwhile: this one's is returned.
+                current[path] = project;
+                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Append(path).Concat(OfRestore(path)).Concat(LookedFor(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))], madeBefore);
             }
         }
 
-        return paths.ConvertAll(path => Known[KeyOf(path)].Project);
+        return paths.ConvertAll(path => current[path]);
     }
 
     /// <summary>What a restore writes for a project to import; no time while there is none.</summary>
@@ -122,7 +133,26 @@ internal static class MsBuildProjects
         return [beside + ".props", beside + ".targets"];
     }
 
-    private static bool IsCurrent(Kept kept, string held, long made) => kept.Held == held && kept.Made == made && kept.Files.TrueForAll(file => File.GetLastWriteTimeUtc(file.File) == file.Written);
+    /// <summary>What MSBuild takes from the nearest folder above a project that has it: the nearest, and the places below it, where another program may make one.</summary>
+    private static readonly string[] Above = ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "Directory.Build.rsp"];
+
+    private static IEnumerable<string> LookedFor(string project)
+    {
+        foreach (var name in Above)
+        {
+            for (var folder = Path.GetDirectoryName(project); folder is not null; folder = Path.GetDirectoryName(folder))
+            {
+                var file = Path.Combine(folder, name);
+                yield return file;
+                if (File.Exists(file))
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    private static bool IsCurrent(Kept kept, string held, long made) => kept.Held == held && kept.Made == made && kept.Files.TrueForAll(file => FileStamp.Of(file.File) == file.Stamp);
 
     /// <summary>The folder whose global.json chooses the SDK; the tool's own where none does. Not the solution's: a process holds its folder open.</summary>
     private static string FolderOf(string project)

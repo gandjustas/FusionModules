@@ -1104,6 +1104,18 @@ internal static class Steps
             }
         }
 
+        // Then the folder each page is in: Pages/Admin/Lesson.cshtml.cs and Pages/Courses/Lesson.cshtml.cs.
+        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        {
+            if (same.All(n => n.Value == KeyOf(variant.Modules[n.Key]) && PageFolderOf(variant.Modules[n.Key]).Length > 0))
+            {
+                foreach (var (m, name) in same)
+                {
+                    names[m] = $"{PageFolderOf(variant.Modules[m])}.{name}";
+                }
+            }
+        }
+
         foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
         {
             foreach (var ((m, name), k) in same.OrderBy(n => n.Key).Select((n, k) => (n, k)).Skip(1))
@@ -1129,9 +1141,24 @@ internal static class Steps
         return rest.Length == 0 ? KeyOf(module) : root.Length > 0 ? $"{root}.{rest}" : rest;
     }
 
-    /// <summary>A module's function's file, without "Controller": "Orders/OrdersController.cs (+2)" is Orders.</summary>
+    private const string PageFile = ".cshtml.cs";
+
+    /// <summary>The folder of the page a module's function is, "Admin" of "App/Pages/Admin/Lesson.cshtml.cs (+2)"; empty for any other function, and for a page in Pages itself.</summary>
+    private static string PageFolderOf(VariantModule module) =>
+        module.Name.Split(' ')[0].Replace('\\', '/').Split('/') is { Length: > 2 } path && path[^1].EndsWith(PageFile, StringComparison.Ordinal) && path[^2] != "Pages" ? path[^2] : "";
+
+    /// <summary>
+    /// A module's function's file, without "Controller": "Orders/OrdersController.cs (+2)" is Orders. A Razor page's is the page's name,
+    /// and an Index is its folder's: "Pages/Users/Index.cshtml.cs" is Users.
+    /// </summary>
     private static string KeyOf(VariantModule module)
     {
+        if (module.Name.Split(' ')[0] is var page && page.EndsWith(PageFile, StringComparison.Ordinal))
+        {
+            var name = page.Replace('\\', '/').Split('/')[^1][..^PageFile.Length];
+            return name == "Index" && PageFolderOf(module) is { Length: > 0 } folder ? folder : name;
+        }
+
         var key = module.Name.StartsWith('[') ? module.Name[(module.Name.IndexOf(']', StringComparison.Ordinal) + 1)..].Trim().Split(' ')[0] : module.Name.Split(' ')[0];
         // A folder's key is its last name: "EventBusRabbitMQ/", the project's own folder, is EventBusRabbitMQ.
         key = System.IO.Path.GetFileNameWithoutExtension(key.Replace('\\', '/').TrimEnd('/').Split('/')[^1]);

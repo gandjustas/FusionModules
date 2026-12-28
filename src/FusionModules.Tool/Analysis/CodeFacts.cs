@@ -103,7 +103,7 @@ internal static class CodeFacts
             return "hub";
         }
 
-        if (DerivesFrom(type, "Microsoft.AspNetCore.Mvc.RazorPages.PageModel") && method.Name.StartsWith("On", StringComparison.Ordinal))
+        if (IsPage(type) && method.Name.StartsWith("On", StringComparison.Ordinal))
         {
             return "page";
         }
@@ -174,9 +174,26 @@ internal static class CodeFacts
             ? "ui-handler"
             : null;
 
+    /// <summary>
+    /// A method given the framework's service collection, application or a builder of them: a Startup's, an Add… or a Map… of the
+    /// solution's. EF Core's builders say what the data is, and put nothing together.
+    /// </summary>
+    public static bool PutsTogether(IMethodSymbol method)
+    {
+        return method.MethodKind == MethodKind.Ordinary && (method.Parameters.Any(p => Is(p.Type)) || (method.ContainingType?.ExtensionParameter is { } receiver && Is(receiver.Type)));
+
+        static bool Is(ITypeSymbol type) => type is ITypeParameterSymbol { ConstraintTypes: var constraints }
+            ? constraints.Any(Is)
+            : Modularize.Declarations.Hosting(type) is "services" or "app" or "builder"
+                && type.ContainingNamespace?.ToDisplayString() is { } space
+                && space.StartsWith("Microsoft.", StringComparison.Ordinal) && !space.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
+    }
+
     public static bool IsController(INamedTypeSymbol type) =>
         DerivesFrom(type, "Microsoft.AspNetCore.Mvc.ControllerBase") ||
         type.GetAttributes().Any(a => a.AttributeClass?.Name is "ApiControllerAttribute" or "ControllerAttribute");
+
+    private static bool IsPage(INamedTypeSymbol type) => DerivesFrom(type, "Microsoft.AspNetCore.Mvc.RazorPages.PageModel");
 
     /// <summary>
     /// A message handler's interface: MediatR's notifications, MassTransit's consumers, NServiceBus,
@@ -222,6 +239,13 @@ internal static class CodeFacts
         if (Implements(type, "Microsoft.AspNetCore.Http.IMiddleware") || IsConventionalMiddleware(type))
         {
             return "middleware";
+        }
+
+        // A Razor page's model is a page filter of its own page, not one of every page. Its handlers are its entries; a page that has none
+        // of its own (its base's, or none at all) is one itself.
+        if (IsPage(type))
+        {
+            return "page";
         }
 
         // MVC's Controller is an action filter of its own actions: its entries are its actions, not a filter (eShop's Quickstart).

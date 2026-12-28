@@ -169,7 +169,8 @@ Besides:
 
 - minimal API handlers: a lambda passed to `MapX` is a node of its own, apart from the method that
   maps it — `Main` is wiring, the lambda is a feature;
-- controller actions, hub methods, Razor page handlers, gRPC services, routable components;
+- controller actions, hub methods, Razor page handlers (a page with no handler of its own is an entry itself), gRPC services,
+  routable components;
 - the handler of a FastEndpoints endpoint; a method with Wolverine's `[WolverineGet]` and the like, and its
   message handlers (`…Handler`, `…Consumer`); a Quartz job; a method with CAP's `[CapSubscribe]`;
 - hosted services, and event handlers: MediatR's notifications, MassTransit's consumers,
