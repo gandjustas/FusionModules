@@ -11,6 +11,12 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.29.0 — 2026-12-29
+
+convert and join no longer lower a version of FusionModules that is higher than theirs; modularize on Razor Pages, and with all the dependencies of a module.
+
+### Fixed
+
 - convert, join: a property that several projects' FusionModules references read is judged in each project. With another
   package reading it too, the project read first decided for all: a version higher than the tool's was lowered, or a lower
   one stayed.
