@@ -225,6 +225,30 @@ public class FusionPackagesTests
         await Assert.That(await File.ReadAllTextAsync(alone["Shop/Shop.csproj"])).Contains("$(SharedVersion)");
     }
 
+    /// <summary>The review of 0.27 and 0.28: a property two projects read, higher in one of them, was judged by the project that came first, for both.</summary>
+    [Test]
+    [Arguments("A/A.csproj", "B/B.csproj")]
+    [Arguments("B/B.csproj", "A/A.csproj")]
+    public async Task ASharedPropertyHigherInOneProject_IsJudgedInEach_InWhicheverOrder(string first, string second)
+    {
+        const string Ours = "<PackageReference Include=\"FusionModules\" Version=\"$(V)\" />";
+        var higher = WithPackage(Ours).Replace("  <ItemGroup>", "  <Import Project=\"../eng/Higher.props\" />\n  <ItemGroup>", StringComparison.Ordinal);
+        using var fixture = new Fixture(
+            (".git/HEAD", "ref\n"),
+            ("Directory.Build.props", "<Project>\n  <PropertyGroup>\n    <V>0.1.0</V>\n  </PropertyGroup>\n</Project>\n"),
+            ("eng/Higher.props", "<Project>\n  <PropertyGroup>\n    <V>0.30.0</V>\n  </PropertyGroup>\n</Project>\n"),
+            ("A/A.csproj", WithPackage(Ours + "<PackageReference Include=\"Other\" Version=\"$(V)\" />")),
+            ("B/B.csproj", higher));
+
+        var packages = await BringAsync(fixture, projects: [first, second]);
+
+        await Assert.That(await File.ReadAllTextAsync(fixture["A/A.csproj"])).Contains("Include=\"FusionModules\" Version=\"0.17.0\"").Because(string.Join("\n", packages.Notes));
+        await Assert.That(await File.ReadAllTextAsync(fixture["B/B.csproj"])).IsEqualTo(higher);
+        await Assert.That(await File.ReadAllTextAsync(fixture["Directory.Build.props"])).Contains("0.1.0");
+        await Assert.That(packages.Notes.Count(note => note.Contains("newer than this tool", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(packages.Notes.Count(note => note.Contains("stays as it is", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
     /// <summary>join --dry-run takes minutes: a package the user added meanwhile was gone with the version put back.</summary>
     [Test]
     public async Task AFileTheUserChangedMeanwhile_StaysAsTheyHaveIt_TheOthersArePutBack()

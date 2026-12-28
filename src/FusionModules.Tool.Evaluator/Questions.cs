@@ -39,8 +39,14 @@ internal sealed class Evaluated
 
     public List<EvaluatedBuild> Builds { get; set; } = [];
 
-    /// <summary>The files it imports, full paths, but for the SDK's own.</summary>
+    /// <summary>The files it imports, full paths, but for the SDK's own, and the response files that give it properties.</summary>
     public List<string> Imports { get; set; } = [];
+}
+
+/// <summary>A file on the disk as it was at a time: another one is a file changed, made or deleted since.</summary>
+internal readonly record struct FileStamp(bool Exists, DateTime Written, long Length)
+{
+    public static FileStamp Of(string path) => new FileInfo(path) is { Exists: true } file ? new(true, file.LastWriteTimeUtc, file.Length) : default;
 }
 
 internal sealed class EvaluatedBuild

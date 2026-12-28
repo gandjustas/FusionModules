@@ -154,7 +154,7 @@ internal sealed partial class FusionPackages
 
         var orders = new VersionOrders(version, file => projects.Where(project => Above(project).Prepend(project).Contains(file, StringComparer.OrdinalIgnoreCase)), (file, line) => Notes.Add($"{Shown(root, file)}: {line}"));
 
-        var properties = new Dictionary<(string Place, string Name), bool>();
+        var properties = new Dictionary<(string Place, string Name), string?>();
         foreach (var file in projects.SelectMany(project => Above(project).Prepend(project)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
         {
             foreach (var written in Read(file).Items.Where(item => IsOurs(item.Id)).Select(item => item.Version).OfType<XmlPlaces.Value>())
@@ -190,21 +190,24 @@ internal sealed partial class FusionPackages
                         values.Add((value, orders.Of(place, value.Text)));
                     }
 
-                    var reader = values.Exists(value => value.Order == VersionOrder.Lower) ? OtherReader(name, projects, Read) : null;
-                    // One of its values is higher, or not known, in this file or another that sets it: the version at the reference would take the place of that one too.
-                    properties[key] = shared = reader is not null && values.TrueForAll(value => value.Order is VersionOrder.Lower or VersionOrder.Same) && orders.Of(file, written.Text) == VersionOrder.Lower;
-                    if (shared)
-                    {
-                        Notes.Add($"$({name}) in {Shown(root, place)} stays as it is: {reader}. FusionModules' version is written at its own reference");
-                    }
-                    else if (reader is null)
+                    var other = values.Exists(value => value.Order == VersionOrder.Lower) ? OtherReader(name, projects, Read) : null;
+                    // One of its values is higher, or not known: the version at the reference would take the place of that one too.
+                    properties[key] = shared = other is not null && values.TrueForAll(value => value.Order is VersionOrder.Lower or VersionOrder.Same)
+                        ? $"$({name}) in {Shown(root, place)} stays as it is: {other}. FusionModules' version is written at its own reference" : null;
+                    if (other is null)
                     {
                         values.Where(value => value.Order == VersionOrder.Lower).ToList().ForEach(value => Edit(place, value.Value));
                     }
                 }
 
-                if (shared)
+                // Each reference by what its own projects make of the property: another file may set it higher in one of them.
+                if (shared is not null && orders.Of(file, written.Text) == VersionOrder.Lower)
                 {
+                    if (!Notes.Contains(shared, StringComparer.Ordinal))
+                    {
+                        Notes.Add(shared);
+                    }
+
                     Edit(file, written);
                 }
             }

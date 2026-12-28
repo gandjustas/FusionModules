@@ -16,13 +16,14 @@ internal sealed class Projects : IDisposable
 
     private readonly ProjectCollection collection = new();
 
-    /// <summary>The files read with a text that is not the disk's; referenced here, or MSBuild may drop one and read the disk again.</summary>
-    private readonly Dictionary<string, ProjectRootElement> held = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The files read with a text that is not the disk's: the text, and what it was read into, referenced here, or MSBuild may drop one and read the disk again.</summary>
+    private readonly Dictionary<string, (string Text, ProjectRootElement Root)> held = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly Dictionary<string, string> texts = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Those of them that are no project, and why. MSBuild has an empty one in its place: it would read the disk's.</summary>
+    private readonly Dictionary<string, string> broken = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The solution's files read from the disk, as they were then: a restore writes its own again.</summary>
-    private readonly ConcurrentDictionary<string, (DateTime Written, long Length)> read = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, FileStamp> read = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly string Sdks = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(typeof(ProjectCollection).Assembly.Location)))! + Path.DirectorySeparatorChar;
 
@@ -40,75 +41,61 @@ internal sealed class Projects : IDisposable
     /// <summary>The files as the question has them, and the disk's that changed since they were read.</summary>
     private void Take(Dictionary<string, string?> now)
     {
-        foreach (var (path, root) in held.ToList())
+        foreach (var path in held.Keys.Where(path => now.GetValueOrDefault(path) is null).Concat(read.Where(file => !now.ContainsKey(file.Key) && FileStamp.Of(file.Key) != file.Value).Select(file => file.Key)).ToList())
         {
-            if (!now.TryGetValue(path, out var text) || text is null)
-            {
-                // Out of MSBuild's own cache too: the disk's file is read when a project next imports it.
-                held.Remove(path);
-                texts.Remove(path);
-                read.TryRemove(path, out _);
-                collection.TryUnloadProject(root);
-            }
-        }
-
-        foreach (var (path, was) in read)
-        {
-            if (!now.ContainsKey(path) && Stamp(path) is { } stamp && stamp != was)
-            {
-                read[path] = stamp;
-                if (ProjectRootElement.TryOpen(path, collection) is { } root)
-                {
-                    Reload(root, path);
-                }
-            }
+            Forget(path);
         }
 
         foreach (var (path, text) in now)
         {
-            if (text is null || (texts.TryGetValue(path, out var had) && had == text))
+            if (text is null || (held.TryGetValue(path, out var had) && had.Text == text))
             {
                 continue;
             }
 
+            broken.Remove(path);
             try
             {
-                using var reader = XmlReader.Create(new StringReader(text), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore });
-                if ((held.TryGetValue(path, out var root) ? root : ProjectRootElement.TryOpen(path, collection)) is { } known)
-                {
-                    known.ReloadFrom(reader, throwIfUnsavedChanges: false);
-                    held[path] = known;
-                }
-                else
-                {
-                    var made = ProjectRootElement.Create(reader, collection);
-                    made.FullPath = path;
-                    held[path] = made;
-                }
-
-                texts[path] = text;
+                Hold(path, text);
             }
             catch (Exception exception) when (exception is InvalidProjectFileException or XmlException)
             {
-                // No project: what imports it says so.
-                texts.Remove(path);
+                // What it was before is not what it is.
+                Hold(path, "<Project />");
+                held[path] = (text, held[path].Root);
+                broken[path] = $"{path}: {exception.Message}";
             }
         }
     }
 
-    private static void Reload(ProjectRootElement root, string path)
+    private void Hold(string path, string text)
     {
-        try
+        using var reader = XmlReader.Create(new StringReader(text), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore });
+        var root = held.TryGetValue(path, out var had) ? had.Root : ProjectRootElement.TryOpen(path, collection);
+        if (root is null)
         {
-            root.ReloadFrom(path, throwIfUnsavedChanges: false);
+            root = ProjectRootElement.Create(reader, collection);
+            root.FullPath = path;
         }
-        catch (Exception exception) when (exception is InvalidProjectFileException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        else
         {
-            // As it was: the build says what is wrong with it.
+            root.ReloadFrom(reader, throwIfUnsavedChanges: false);
         }
+
+        held[path] = (text, root);
     }
 
-    private static (DateTime, long)? Stamp(string path) => new FileInfo(path) is { Exists: true } file ? (file.LastWriteTimeUtc, file.Length) : null;
+    /// <summary>Out of MSBuild's own cache too: the disk's file, if there is one, is read when a project next needs it.</summary>
+    private void Forget(string path)
+    {
+        held.Remove(path);
+        broken.Remove(path);
+        read.TryRemove(path, out _);
+        if (ProjectRootElement.TryOpen(path, collection) is { } root)
+        {
+            collection.TryUnloadProject(root);
+        }
+    }
 
     private Evaluated Evaluate(Asked asked, Dictionary<string, string?> now, EvaluationContext context)
     {
@@ -121,35 +108,71 @@ internal sealed class Projects : IDisposable
                 throw new FileNotFoundException("There is no such project.", asked.Project);
             }
 
-            var builds = new List<(string? Configuration, string? Framework)>();
-            var outer = Open(asked.Project, asked.Configuration, null, context);
+            List<string> others = [];
+            var first = Open(asked.Project, asked.Configuration, null, context, imports);
             try
             {
-                var configuration = asked.Configuration ?? outer.GetPropertyValue("Configuration");
-                List<string> configurations = asked.EveryConfiguration
-                    ? [.. Each(outer.GetPropertyValue("Configurations")).Prepend(configuration).Distinct(StringComparer.OrdinalIgnoreCase)]
-                    : [configuration];
-                var frameworks = outer.GetPropertyValue("TargetFramework").Length > 0 ? [] : Each(outer.GetPropertyValue("TargetFrameworks"));
-                if (frameworks.Length == 0)
+                var configuration = asked.Configuration ?? first.GetPropertyValue("Configuration");
+                AddBuilds(first, configuration);
+                if (asked.EveryConfiguration)
                 {
-                    result.Builds.Add(Built(outer, configuration, null, asked, imports));
-                    configurations.RemoveAt(0);
-                    frameworks = [""];
+                    others.AddRange(Each(first.GetPropertyValue("Configurations")).Distinct(StringComparer.OrdinalIgnoreCase).Where(name => !name.Equals(configuration, StringComparison.OrdinalIgnoreCase)));
                 }
-
-                builds.AddRange(configurations.SelectMany(name => frameworks.Select(framework => ((string?)name, framework.Length == 0 ? null : framework))));
             }
             finally
             {
-                collection.UnloadProject(outer);
+                collection.UnloadProject(first);
             }
 
-            foreach (var (configuration, framework) in builds)
+            foreach (var configuration in others)
             {
-                var inner = Open(asked.Project, configuration, framework, context);
+                var other = Open(asked.Project, configuration, null, context, imports);
                 try
                 {
-                    result.Builds.Add(Built(inner, configuration!, framework, asked, imports));
+                    AddBuilds(other, configuration);
+                }
+                finally
+                {
+                    collection.UnloadProject(other);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            // Whatever it is, it is this project's: the others are answered, and MSBuild goes on.
+            result.Error = exception is InvalidProjectFileException or FileNotFoundException or InvalidDataException ? exception.Message : exception.ToString();
+            result.Builds.Clear();
+
+            // A file that is no project is among no one's imports: named here, it is read again once it changed.
+            if (exception is InvalidProjectFileException { ProjectFile.Length: > 0 } invalid)
+            {
+                imports.Add(Path.GetFullPath(invalid.ProjectFile));
+            }
+        }
+
+        foreach (var file in imports.Append(asked.Project).Where(file => !now.ContainsKey(file)))
+        {
+            read.TryAdd(file, FileStamp.Of(file));
+        }
+
+        result.Imports = [.. imports];
+        return result;
+
+        // A configuration has its own frameworks: a build for each, or the one.
+        void AddBuilds(Project outer, string configuration)
+        {
+            var frameworks = outer.GetPropertyValue("TargetFramework").Length > 0 ? [] : Each(outer.GetPropertyValue("TargetFrameworks"));
+            if (frameworks.Length == 0)
+            {
+                result.Builds.Add(Built(outer, configuration, null, asked, imports));
+            }
+
+            foreach (var framework in frameworks)
+            {
+                var inner = Open(asked.Project, configuration, framework, context, imports);
+                try
+                {
+                    result.Builds.Add(Built(inner, configuration, framework, asked, imports));
                 }
                 finally
                 {
@@ -157,28 +180,13 @@ internal sealed class Projects : IDisposable
                 }
             }
         }
-        catch (Exception exception)
-        {
-            // Whatever it is, it is this project's: the others are answered, and MSBuild goes on.
-            result.Error = exception is InvalidProjectFileException or FileNotFoundException ? exception.Message : exception.ToString();
-            result.Builds.Clear();
-        }
-
-        foreach (var file in imports.Append(asked.Project).Where(file => !now.ContainsKey(file)))
-        {
-            if (Stamp(file) is { } stamp)
-            {
-                read.TryAdd(file, stamp);
-            }
-        }
-
-        result.Imports = [.. imports];
-        return result;
     }
 
-    private Project Open(string path, string? configuration, string? framework, EvaluationContext context)
+    private Project Open(string path, string? configuration, string? framework, EvaluationContext context, SortedSet<string> imports)
     {
-        var properties = FromResponseFile(path);
+        var responses = new List<string>();
+        var properties = ResponseFile.Properties(path, responses);
+        imports.UnionWith(responses);
         if (!string.IsNullOrEmpty(configuration))
         {
             properties["Configuration"] = configuration;
@@ -189,45 +197,27 @@ internal sealed class Projects : IDisposable
             properties["TargetFramework"] = framework;
         }
 
-        return Project.FromFile(path, new Microsoft.Build.Definition.ProjectOptions
+        if (broken.TryGetValue(path, out var why))
+        {
+            throw new InvalidDataException(why);
+        }
+
+        var project = Project.FromFile(path, new Microsoft.Build.Definition.ProjectOptions
         {
             ProjectCollection = collection,
             EvaluationContext = context,
             GlobalProperties = properties,
-            // An SDK that is not here, a package's props that no restore has written yet: what the project itself says stands, by its conditions.
-            LoadSettings = ProjectLoadSettings.IgnoreMissingImports | ProjectLoadSettings.IgnoreEmptyImports | ProjectLoadSettings.IgnoreInvalidImports,
+            // An SDK that is not here, a package's props that no restore has written yet: what the project itself says stands, by its conditions. A file that is there and no project is an error, as it is of a build.
+            LoadSettings = ProjectLoadSettings.IgnoreMissingImports,
         });
-    }
-
-    /// <summary>The properties the nearest Directory.Build.rsp gives every `dotnet build` below it.</summary>
-    private static Dictionary<string, string> FromResponseFile(string project)
-    {
-        var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (var folder = Path.GetDirectoryName(project); folder is not null; folder = Path.GetDirectoryName(folder))
+        if (broken.Count > 0 && project.Imports.Select(import => import.ImportedProject.FullPath).FirstOrDefault(broken.ContainsKey) is { } import)
         {
-            var file = Path.Combine(folder, "Directory.Build.rsp");
-            if (!File.Exists(file))
-            {
-                continue;
-            }
-
-            foreach (var word in File.ReadLines(file).Select(line => line.Trim()).Where(line => !line.StartsWith('#')).SelectMany(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries)))
-            {
-                var name = word.TrimStart('-', '/');
-                var colon = name.IndexOf(':', StringComparison.Ordinal);
-                if (name.Length < word.Length && colon > 0 && name[..colon].ToUpperInvariant() is "P" or "PROPERTY")
-                {
-                    foreach (var pair in name[(colon + 1)..].Trim('"').Split(';').Select(pair => pair.Split('=', 2)).Where(pair => pair.Length == 2))
-                    {
-                        properties[pair[0]] = pair[1];
-                    }
-                }
-            }
-
-            break;
+            collection.UnloadProject(project);
+            imports.Add(import);
+            throw new InvalidDataException(broken[import]);
         }
 
-        return properties;
+        return project;
     }
 
     private static string[] Each(string list) => list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
