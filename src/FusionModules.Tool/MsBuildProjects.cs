@@ -52,8 +52,9 @@ internal static class MsBuildProjects
     /// <param name="Held">What the run held of MSBuild's files at the time, as text.</param>
     /// <param name="Files">The project and what it imports, as they were on the disk.</param>
     /// <param name="Looked">What MSBuild looked for, and whether it was there: what is in it no evaluation read, and a restore writes its own again.</param>
+    /// <param name="Listed">The folders the pattern of an import was looked for in, and what was in each, by name.</param>
     /// <param name="Made">How many of MSBuild's files the tool had made or deleted on the disk by then.</param>
-    private sealed record Kept(Evaluated Project, string Held, List<(string File, FileStamp Stamp)> Files, List<(string File, bool There)> Looked, long Made);
+    private sealed record Kept(Evaluated Project, string Held, List<(string File, FileStamp Stamp)> Files, List<(string File, bool There)> Looked, List<(string Folder, string Names)> Listed, long Made);
 
     private static long made;
 
@@ -130,23 +131,30 @@ internal static class MsBuildProjects
                     continue;
                 }
 
-                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Append(path).Concat(OfRestore(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))],
-                    [.. project.Looked.Select(file => (file, FileStamp.Of(file).Exists))], madeBefore);
+                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Append(path).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))],
+                    [.. project.Looked.Select(file => (file, FileStamp.Of(file).Exists))], [.. project.Listed.Select(folder => (folder, NamesIn(folder)))], madeBefore);
             }
         }
 
         return paths.ConvertAll(path => current[path]);
     }
 
-    /// <summary>What a restore writes for a project to import; no time while there is none.</summary>
-    private static string[] OfRestore(string project)
+    /// <summary>What a folder has, as one text; nothing for one that is not there or may not be read. MSBuild asks for all of it, whatever the pattern.</summary>
+    private static string NamesIn(string folder)
     {
-        var beside = Path.Combine(Path.GetDirectoryName(project)!, "obj", Path.GetFileName(project) + ".nuget.g");
-        return [beside + ".props", beside + ".targets"];
+        try
+        {
+            return string.Join('\n', Directory.EnumerateFileSystemEntries(folder).Order(StringComparer.Ordinal));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
     }
 
     private static bool IsCurrent(Kept kept, string held, long made) => kept.Held == held && kept.Made == made &&
-        kept.Files.TrueForAll(file => FileStamp.Of(file.File) == file.Stamp) && kept.Looked.TrueForAll(file => FileStamp.Of(file.File).Exists == file.There);
+        kept.Files.TrueForAll(file => FileStamp.Of(file.File) == file.Stamp) && kept.Looked.TrueForAll(file => FileStamp.Of(file.File).Exists == file.There) &&
+        kept.Listed.TrueForAll(folder => NamesIn(folder.Folder) == folder.Names);
 
     /// <summary>The folder whose global.json chooses the SDK; the tool's own where none does. Not the solution's: a process holds its folder open.</summary>
     private static string FolderOf(string project)
@@ -249,7 +257,7 @@ internal static class MsBuildProjects
             try
             {
                 var project = Path.Combine(AppContext.BaseDirectory, "evaluation", "read.proj");
-                var result = await ProcessRunner.RunAsync("dotnet", ["msbuild", project, "-nologo", "-v:q", "-noAutoResponse", "-nodeReuse:false", $"-p:Pipe={name}"], folder, TimeSpan.FromDays(1), cancellationToken: cancellationToken);
+                var result = await ProcessRunner.RunAsync("dotnet", ["msbuild", project, "-nologo", "-v:q", "-noAutoResponse", "-nodeReuse:false", $"-p:Pipe={name}"], folder, TimeSpan.FromDays(1), new Dictionary<string, string>(StringComparer.Ordinal) { ["MSBUILDLOGIMPORTS"] = "1" }, cancellationToken: cancellationToken);
                 ended = ProcessRunner.Tail(result.Output, 6);
             }
             catch (Exception exception) when (exception is OperationCanceledException or System.ComponentModel.Win32Exception or InvalidOperationException)

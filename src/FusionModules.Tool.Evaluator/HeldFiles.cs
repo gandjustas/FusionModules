@@ -14,8 +14,8 @@ internal sealed class HeldFiles : MSBuildFileSystemBase
     /// <summary>The folders of the files made that the disk has not.</summary>
     private readonly HashSet<string> folders = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>What the evaluation at work looked for. It is one flow, whatever threads MSBuild gives it.</summary>
-    private readonly AsyncLocal<ConcurrentDictionary<string, bool>?> looked = new();
+    /// <summary>What the evaluation at work read and looked for. It is one flow, whatever threads MSBuild gives it.</summary>
+    private readonly AsyncLocal<Seen?> seen = new();
 
     public HeldFiles(Dictionary<string, string?> held)
     {
@@ -36,10 +36,14 @@ internal sealed class HeldFiles : MSBuildFileSystemBase
         }
     }
 
-    /// <summary>From here on, what this flow looks for: MSBuild's own questions, asked with the values it has at the time and only where a condition holds.</summary>
-    public ConcurrentDictionary<string, bool> Record() => looked.Value = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>From here on, what this flow reads and looks for: MSBuild's own questions, asked with the values it has at the time and only where a condition holds.</summary>
+    public Seen Record() => seen.Value = new();
 
-    public override bool FileExists(string path) => made.Contains(Looked(path)) || (!deleted.Contains(Full(path)) && base.FileExists(path));
+    public override bool FileExists(string path)
+    {
+        var full = Looked(path);
+        return made.Contains(full) || (!deleted.Contains(full) && base.FileExists(path));
+    }
 
     public override bool DirectoryExists(string path) => folders.Contains(Looked(path)) || base.DirectoryExists(path);
 
@@ -55,7 +59,12 @@ internal sealed class HeldFiles : MSBuildFileSystemBase
         OnDisk(path, () => base.EnumerateFileSystemEntries(path, searchPattern, searchOption)).Where(file => !deleted.Contains(Full(file)))
             .Concat(In(made, path, searchPattern, searchOption)).Concat(In(folders, path, searchPattern, searchOption));
 
-    private IEnumerable<string> OnDisk(string path, Func<IEnumerable<string>> entries) => folders.Contains(Full(path)) ? [] : entries();
+    private IEnumerable<string> OnDisk(string path, Func<IEnumerable<string>> entries)
+    {
+        var full = Full(path);
+        seen.Value?.Lists(full);
+        return folders.Contains(full) ? [] : entries();
+    }
 
     /// <summary>Those of the paths in a folder, written from the folder as it was asked for: a relative one gives relative ones.</summary>
     private static IEnumerable<string> In(HashSet<string> paths, string path, string pattern, SearchOption option)
@@ -67,13 +76,57 @@ internal sealed class HeldFiles : MSBuildFileSystemBase
             .Select(each => Path.Combine(path, Path.GetRelativePath(folder, each)));
     }
 
-    /// <summary>A file asked for elsewhere: MSBuild opens an import that has no condition without asking here.</summary>
-    public string Looked(string path)
+    /// <summary>MSBuild's word of an import, said in the flow of the evaluation: it opens the file of one that has no condition without asking here.</summary>
+    public void Import(string? file, bool missing)
+    {
+        if (seen.Value is not { } now)
+        {
+            return;
+        }
+
+        now.Lists();
+        if (!string.IsNullOrEmpty(file))
+        {
+            (missing ? now.Looked : now.Imported).TryAdd(Full(file), true);
+        }
+    }
+
+    private string Looked(string path)
     {
         var full = Full(path);
-        looked.Value?.TryAdd(full, true);
+        seen.Value?.Looked.TryAdd(full, true);
         return full;
     }
 
     private static string Full(string path) => string.IsNullOrEmpty(path) ? path : Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+}
+
+/// <summary>What the evaluations of a project read and looked for, full paths.</summary>
+internal sealed class Seen
+{
+    /// <summary>The folders listed since MSBuild last spoke of an import.</summary>
+    private readonly ConcurrentQueue<string> listed = [];
+
+    /// <summary>The files imported, those before a broken one too.</summary>
+    public ConcurrentDictionary<string, bool> Imported { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The files and folders asked for, there or not.</summary>
+    public ConcurrentDictionary<string, bool> Looked { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The folders the pattern of an import was looked for in.</summary>
+    public ConcurrentDictionary<string, bool> Listed { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Another evaluation of the project begins: what is listed and not taken yet was for the last one's items.</summary>
+    public void Next() => listed.Clear();
+
+    /// <summary>For a pattern of an import, which MSBuild speaks of next, or of items, which it evaluates once there are no more imports: of those it says nothing.</summary>
+    public void Lists(string folder) => listed.Enqueue(folder);
+
+    public void Lists()
+    {
+        while (listed.TryDequeue(out var folder))
+        {
+            Listed.TryAdd(folder, true);
+        }
+    }
 }

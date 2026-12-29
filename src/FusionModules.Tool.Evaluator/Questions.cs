@@ -47,6 +47,9 @@ internal sealed class Evaluated
 
     /// <summary>The files and folders its evaluation looked for, there or not, full paths, but for the SDK's own: an import that is not there, a condition's Exists.</summary>
     public List<string> Looked { get; set; } = [];
+
+    /// <summary>The folders the pattern of an import (parts/*.props) was looked for in, but for the SDK's own.</summary>
+    public List<string> Listed { get; set; } = [];
 }
 
 /// <summary>A file on the disk as it was at a time: another one is a file changed, made or deleted since. A folder is there or not.</summary>
