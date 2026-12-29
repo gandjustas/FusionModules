@@ -151,7 +151,8 @@ internal sealed class Projects : IDisposable
             result.Error = exception is InvalidProjectFileException or FileNotFoundException or InvalidDataException ? exception.Message : exception.ToString();
             result.Builds.Clear();
 
-            // A file that is no project is among no one's imports: named here, it is read again once it changed.
+            // There is no list of its imports: the files looked for and the one the error is in are read again once they changed.
+            imports.UnionWith(looked.Keys.Where(file => !file.StartsWith(Sdks, StringComparison.OrdinalIgnoreCase) && File.Exists(file)));
             if (exception is InvalidProjectFileException { ProjectFile.Length: > 0 } invalid)
             {
                 imports.Add(Path.GetFullPath(invalid.ProjectFile));

@@ -123,6 +123,13 @@ internal static class MsBuildProjects
             {
                 // Another run at the same project may keep its own answer meanwhile: this one's is returned.
                 current[path] = project;
+                if (project.Error is not null)
+                {
+                    // MSBuild names the file that imports a broken one, not always the one to mend: it is asked again.
+                    Known.TryRemove(KeyOf(path), out _);
+                    continue;
+                }
+
                 Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Append(path).Concat(OfRestore(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))],
                     [.. project.Looked.Select(file => (file, FileStamp.Of(file).Exists))], madeBefore);
             }

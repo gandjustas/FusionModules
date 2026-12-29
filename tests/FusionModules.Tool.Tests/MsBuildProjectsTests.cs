@@ -140,10 +140,12 @@ public class MsBuildProjectsTests
     [Arguments("Shop/Shop.csproj", false)]
     [Arguments("Directory.Build.props", true)]
     [Arguments("Directory.Build.props", false)]
+    [Arguments("Shop/Own.props", true)]
+    [Arguments("Shop/Own.props", false)]
     public async Task AFileThatIsNoProjectAnyMore_IsAnError_UntilItIsOneAgain(string file, bool held)
     {
         static string Text(string file, string value) => file.EndsWith(".props", StringComparison.Ordinal) ? $"<Project><PropertyGroup><V>{value}</V></PropertyGroup></Project>" : With($"<PropertyGroup><V>{value}</V></PropertyGroup>");
-        using var fixture = new Fixture(("Shop/Shop.csproj", Library), (file, Text(file, "disk")));
+        using var fixture = new Fixture(("Shop/Shop.csproj", With("<Import Project=\"Own.props\" />")), (file, Text(file, "disk")));
         var shop = fixture["Shop/Shop.csproj"];
         if (held)
         {

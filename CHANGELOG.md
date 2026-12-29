@@ -21,7 +21,7 @@ names answer "Unknown command" in the installed tool until the next release.
   `OrderHistory`. It was cut at the first space, and every page of a project "My App" was `My`.
 - convert, join, modularize: a file or a folder that MSBuild looks for in a project's evaluation (an import that is not there yet,
   `Exists('Local.props')` in any condition, for each target framework) is seen once another program makes or deletes it while the
-  tool works.
+  tool works. So is a broken file that an import without a condition names, once it is mended.
 
 ## 0.29.0 — 2026-12-29
 
