@@ -302,7 +302,7 @@ internal sealed class Declarations
     /// of the method's first parameter, the type the call is made in, the pipeline calls its method makes (UseAuthentication…), and the
     /// arguments that name what is internal to the caller's project, with their value where the source gives it.
     /// </summary>
-    internal sealed record RegistrationCall(string Project, string File, int Line, string Call, string Target, string Method, string Receiver)
+    internal sealed record RegistrationCall(string Project, string File, int Line, string Call, string Target, string Method, HostingRole? Receiver)
     {
         public string FirstType { get; init; } = "";
 
@@ -407,7 +407,7 @@ internal sealed class Declarations
                     }
 
                     var declared = method.ReducedFrom ?? method;
-                    var receiver = CodeFacts.HostingRoleOf(declared.Parameters.FirstOrDefault()?.Type) ?? "";
+                    var receiver = CodeFacts.HostingRoleOf(declared.Parameters.FirstOrDefault()?.Type);
                     calls.Add(new RegistrationCall(project.Name, file.Display.Replace('\\', '/'), name.Line(), Written(invocation, name), CodeFacts.Id(target), method.Name, receiver)
                     {
                         FirstType = declared.Parameters.FirstOrDefault()?.Type.Name ?? "",
@@ -480,7 +480,7 @@ internal sealed class Declarations
     private static readonly string[] Places = ["ConfigureServices", "ConfigureAppConfiguration", "ConfigureHostConfiguration", "ConfigureWebHost", "ConfigureWebHostDefaults", "ConfigureContainer", "ConfigureLogging"];
 
     /// <summary>The nearest call on the host's services or application a name is a type argument or an argument of, and what it is on.</summary>
-    private static (InvocationExpressionSyntax Call, SimpleNameSyntax Method, string On)? HostRegistration(SimpleNameSyntax simple, SemanticModel model)
+    private static (InvocationExpressionSyntax Call, SimpleNameSyntax Method, HostingRole On)? HostRegistration(SimpleNameSyntax simple, SemanticModel model)
     {
         foreach (var call in simple.Ancestors().OfType<InvocationExpressionSyntax>())
         {

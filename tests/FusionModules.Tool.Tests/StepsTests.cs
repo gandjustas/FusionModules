@@ -208,8 +208,8 @@ public class StepsTests
                 App.Billing.BillingEndpoints.MapBilling(app);
                 _ = App.Orders.OrderService.Register("first");
                 """),
-            ("Config/IConfigurationBuilder.cs", "namespace App.Config; public interface IConfigurationBuilder { }"),
-            ("Orders/OrdersSetup.cs", "namespace App.Orders; public static class OrdersSetup { public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddOrders(Microsoft.Extensions.DependencyInjection.IServiceCollection s) => s; public static App.Config.IConfigurationBuilder AddOrdersSettings(this App.Config.IConfigurationBuilder c) => c; static OrderService Make() => new(); }"),
+            ("Config/IConfigurationBuilder.cs", "namespace Microsoft.Extensions.Configuration; public interface IConfigurationBuilder { }"),
+            ("Orders/OrdersSetup.cs", "namespace App.Orders; public static class OrdersSetup { public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddOrders(Microsoft.Extensions.DependencyInjection.IServiceCollection s) => s; public static Microsoft.Extensions.Configuration.IConfigurationBuilder AddOrdersSettings(this Microsoft.Extensions.Configuration.IConfigurationBuilder c) => c; static OrderService Make() => new(); }"),
             ("Orders/OrdersEndpoints.cs", "namespace App.Orders; public static class OrdersEndpoints { public static void RegisterOrders(Microsoft.AspNetCore.Builder.WebApplication app) { } public static void MapOrders(Microsoft.AspNetCore.Builder.WebApplication app) => Microsoft.AspNetCore.Builder.EndpointRouteBuilderExtensions.MapGet(app, \"/orders\", () => new OrderService().Run()); }"),
             ("Orders/OrderService.cs", "namespace App.Orders; public class OrderService { public string Run() => \"orders\"; public static OrderService Register(string name) => new(); }"),
             ("Billing/BillingEndpoints.cs", "namespace App.Billing; public static class BillingEndpoints { public static void MapBilling(Microsoft.AspNetCore.Builder.WebApplication app) => Microsoft.AspNetCore.Builder.EndpointRouteBuilderExtensions.MapGet(app, \"/billing\", () => new Invoices().Run()); }"),
@@ -949,18 +949,22 @@ public class StepsTests
         await Assert.That(registration.Items![0]).StartsWith("AddOrders extends WebApplicationBuilder: make it extend IHostApplicationBuilder");
     }
 
-    /// <summary>Whatever ended in Builder was the application's: a call on a tag's moved into ConfigureServices. The solution's own builder is by its services.</summary>
+    /// <summary>Whatever ended in Builder was the application's: a call on a tag's moved into ConfigureServices; and whatever had Configuration in its name was the application's own. The solution's own builder is by its services.</summary>
     [Test]
     [Arguments("Microsoft.AspNetCore.Mvc.Rendering.TagBuilder", false)]
     [Arguments("Microsoft.AspNetCore.Http.Extensions.QueryBuilder", false)]
     [Arguments("App.Core.PlainBuilder", false)]
     [Arguments("App.Core.PartsBuilder", true)]
     [Arguments("Microsoft.Extensions.DependencyInjection.IMvcBuilder", true)]
+    [Arguments("Microsoft.Extensions.Configuration.IConfigurationBuilder", true)]
+    [Arguments("Serilog.LoggerConfiguration", false)]
+    [Arguments("App.Core.PaymentConfiguration", false)]
     public async Task ACallOnABuilder_IsARegistration_WhereItIsTheApplications(string builder, bool registers)
     {
         var (_, _, _, steps) = StepsOf(Program("App", [], With(
             ("Program.cs", $"{builder} builder = null!; App.Orders.OrdersSetup.AddOrders(builder);"),
-            ("Core/PartsBuilder.cs", "namespace App.Core; public class PlainBuilder { } public class PartsBuilder { public Microsoft.Extensions.DependencyInjection.IServiceCollection Services { get; } = null!; }"),
+            ("Core/Configurations.cs", "namespace Serilog { public class LoggerConfiguration { } } namespace Microsoft.Extensions.Configuration { public interface IConfigurationBuilder { } }"),
+            ("Core/PartsBuilder.cs", "namespace App.Core; public class PlainBuilder { } public class PaymentConfiguration { } public class PartsBuilder { public Microsoft.Extensions.DependencyInjection.IServiceCollection Services { get; } = null!; }"),
             ("Orders/OrdersSetup.cs", $"namespace App.Orders; public static class OrdersSetup {{ public static void AddOrders(this {builder} builder) {{ _ = new OrderService(); }} }}"))));
 
         await Assert.That(steps.SelectMany(s => s.Edits).Any(e => e.Do == "registration" && e.Text!.Contains("AddOrders", StringComparison.Ordinal))).IsEqualTo(registers);

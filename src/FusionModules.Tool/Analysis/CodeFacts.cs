@@ -4,6 +4,22 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool;
 
+/// <summary>What a type is to an application that is put together.</summary>
+internal enum HostingRole
+{
+    /// <summary>The service collection.</summary>
+    Services,
+
+    /// <summary>The configuration, or its builder.</summary>
+    Configuration,
+
+    /// <summary>The application or its endpoints.</summary>
+    App,
+
+    /// <summary>The host's builder, or one that adds to its services.</summary>
+    Builder,
+}
+
 /// <summary>
 /// What the source says about a symbol, by the framework's own names: where requests, messages and
 /// timers come in, and what a generator or dotnet ef wrote.
@@ -181,18 +197,16 @@ internal static class CodeFacts
     public static bool PutsTogether(IMethodSymbol method) => method.MethodKind == MethodKind.Ordinary &&
         (method.Parameters.Any(p => Composes(p.Type)) || (method.ContainingType?.ExtensionParameter is { } receiver && Composes(receiver.Type)));
 
-    private static bool Composes(ITypeSymbol type) => HostingRoleOf(type) is not (null or "configuration");
+    private static bool Composes(ITypeSymbol type) => HostingRoleOf(type) is not (null or HostingRole.Configuration);
 
     /// <summary>
-    /// What a type is to an application that is put together: "services" (a service collection), "configuration" (a configuration or its
-    /// builder), "app" (the application or its endpoints), "builder" (the host's, or one that adds to its services) — or null: a
-    /// TagBuilder, a QueryBuilder or EF Core's ModelBuilder builds something else.
+    /// What a type is to an application that is put together, or null: a TagBuilder, a QueryBuilder or EF Core's ModelBuilder builds
+    /// something else, and Serilog's LoggerConfiguration or an entity's is none of the application's.
     /// </summary>
-    public static string? HostingRoleOf(ITypeSymbol? type) => type switch
+    public static HostingRole? HostingRoleOf(ITypeSymbol? type) => type switch
     {
         ITypeParameterSymbol parameter => parameter.ConstraintTypes.Select(HostingRoleOf).FirstOrDefault(role => role is not null),
-        INamedTypeSymbol named => Composing.FirstOrDefault(known => IsKnown(named, known.Type)).Role
-            ?? (named.Name.Contains("Configuration", StringComparison.Ordinal) ? "configuration" : HoldsServices(named) ? "builder" : null),
+        INamedTypeSymbol named => Composing.FirstOrDefault(known => IsKnown(named, known.Type)).Role ?? (HoldsServices(named) ? HostingRole.Builder : null),
         _ => null,
     };
 
@@ -219,24 +233,31 @@ internal static class CodeFacts
 
         return type.AllInterfaces.Any(Has);
 
-        static bool Has(INamedTypeSymbol type) => type.GetMembers("Services").OfType<IPropertySymbol>().Any(property => HasMetadataName(property.Type, Composing[0].Type));
+        static bool Has(INamedTypeSymbol type) => type.GetMembers("Services").OfType<IPropertySymbol>().Any(property => HasMetadataName(property.Type, ServiceCollection));
     }
 
+    private const string ServiceCollection = "Microsoft.Extensions.DependencyInjection.IServiceCollection";
+
     /// <summary>What an application is put together with: the application before its builders, for WebApplication is a host too.</summary>
-    private static readonly (string Type, string Role)[] Composing =
+    private static readonly (string Type, HostingRole? Role)[] Composing =
     [
-        ("Microsoft.Extensions.DependencyInjection.IServiceCollection", "services"),
-        ("Microsoft.AspNetCore.Builder.IApplicationBuilder", "app"),
-        ("Microsoft.AspNetCore.Routing.IEndpointRouteBuilder", "app"),
-        ("Microsoft.AspNetCore.Builder.IEndpointConventionBuilder", "app"),
-        ("Microsoft.AspNetCore.Builder.WebApplication", "app"),
-        ("Microsoft.Extensions.Hosting.IHost", "app"),
-        ("Microsoft.AspNetCore.Builder.WebApplicationBuilder", "builder"),
-        ("Microsoft.AspNetCore.Hosting.IWebHostBuilder", "builder"),
-        ("Microsoft.Extensions.Hosting.IHostApplicationBuilder", "builder"),
-        ("Microsoft.Extensions.Hosting.IHostBuilder", "builder"),
-        ("OpenTelemetry.Trace.TracerProviderBuilder", "builder"),
-        ("OpenTelemetry.Metrics.MeterProviderBuilder", "builder"),
+        (ServiceCollection, HostingRole.Services),
+        ("Microsoft.Extensions.Configuration.IConfiguration", HostingRole.Configuration),
+        ("Microsoft.Extensions.Configuration.IConfigurationBuilder", HostingRole.Configuration),
+        ("Microsoft.Extensions.Configuration.IConfigurationRoot", HostingRole.Configuration),
+        ("Microsoft.Extensions.Configuration.IConfigurationSection", HostingRole.Configuration),
+        ("Microsoft.Extensions.Configuration.ConfigurationManager", HostingRole.Configuration),
+        ("Microsoft.AspNetCore.Builder.IApplicationBuilder", HostingRole.App),
+        ("Microsoft.AspNetCore.Routing.IEndpointRouteBuilder", HostingRole.App),
+        ("Microsoft.AspNetCore.Builder.IEndpointConventionBuilder", HostingRole.App),
+        ("Microsoft.AspNetCore.Builder.WebApplication", HostingRole.App),
+        ("Microsoft.Extensions.Hosting.IHost", HostingRole.App),
+        ("Microsoft.AspNetCore.Builder.WebApplicationBuilder", HostingRole.Builder),
+        ("Microsoft.AspNetCore.Hosting.IWebHostBuilder", HostingRole.Builder),
+        ("Microsoft.Extensions.Hosting.IHostApplicationBuilder", HostingRole.Builder),
+        ("Microsoft.Extensions.Hosting.IHostBuilder", HostingRole.Builder),
+        ("OpenTelemetry.Trace.TracerProviderBuilder", HostingRole.Builder),
+        ("OpenTelemetry.Metrics.MeterProviderBuilder", HostingRole.Builder),
     ];
 
     public static bool IsController(INamedTypeSymbol type) =>

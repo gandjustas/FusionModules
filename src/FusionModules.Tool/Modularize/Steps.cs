@@ -414,7 +414,7 @@ internal static partial class Steps
                         Text = testHost.Kind == "startup"
                             ? $"{testHost.Name}.ConfigureServices called by hand runs no hosting startup: what moves into {assembly}'s Module.ConfigureServices is gone here — call the same here, right after it, on the same services and configuration (the calls listed), with the usings they need — the test project may have no implicit usings; the test project needs a <ProjectReference> to {project} and <InternalsVisibleTo Include=\"{facts.Analysis.TestSources.FirstOrDefault(t => t.Name == testHost.Project)?.AssemblyName ?? testHost.Project}\" /> in {project}'s project file"
                             : $"name {assembly}: builder.UseSetting(WebHostDefaults.HostingStartupAssembliesKey, \"{assembly};…\") in its ConfigureWebHost, the modules ';'-separated",
-                        Items = testHost.Kind == "startup" ? [.. moved.Where(c => c.Receiver != "app" && !c.Method.StartsWith("Use", StringComparison.Ordinal) && !c.Method.StartsWith("Map", StringComparison.Ordinal)).Select(c => c.Call), .. ScanCalls(facts, declarations, moving, companions, moduleSpace)] : null,
+                        Items = testHost.Kind == "startup" ? [.. moved.Where(c => c.Receiver != HostingRole.App && !c.Method.StartsWith("Use", StringComparison.Ordinal) && !c.Method.StartsWith("Map", StringComparison.Ordinal)).Select(c => c.Call), .. ScanCalls(facts, declarations, moving, companions, moduleSpace)] : null,
                         Rule = "MOD0012",
                         Why = "a test host loads the modules it names and no other: the build is green and the module's endpoints and services are gone from the tests",
                     });
@@ -1489,9 +1489,9 @@ internal static partial class Steps
     {
         var where = call.Receiver switch
         {
-            "configuration" => "ConfigureAppConfiguration — on its IConfigurationBuilder; a HostBuilderContext parameter of the method becomes the WebHostBuilderContext it is given (the same Configuration and HostingEnvironment)",
-            "services" => "ConfigureServices — on builder.Services",
-            "app" => "Configure — inside app.UseEndpoints for a Map…, before it for a Use… or another call on the app",
+            HostingRole.Configuration => "ConfigureAppConfiguration — on its IConfigurationBuilder; a HostBuilderContext parameter of the method becomes the WebHostBuilderContext it is given (the same Configuration and HostingEnvironment)",
+            HostingRole.Services => "ConfigureServices — on builder.Services",
+            HostingRole.App => "Configure — inside app.UseEndpoints for a Map…, before it for a Use… or another call on the app",
             _ when call.Method.StartsWith("Use", StringComparison.Ordinal) || call.Method.StartsWith("Map", StringComparison.Ordinal) => "Configure — inside app.UseEndpoints for a Map…, before it for a Use…",
             _ => "ConfigureServices — on the builder it was called on",
         };
