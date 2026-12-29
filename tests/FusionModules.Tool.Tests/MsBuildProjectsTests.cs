@@ -286,6 +286,18 @@ public class MsBuildProjectsTests
         await Assert.That(Value()).IsEqualTo("");
     }
 
+    /// <summary>A condition asks whether a file is there, not what is in it: the answer kept stands when a restore writes the file again.</summary>
+    [Test]
+    public async Task AFileOnlyLookedFor_WrittenAgain_ChangesNothing()
+    {
+        using var fixture = new Fixture(("Shop/made.flag", "1"), ("Shop/Shop.csproj", With("<PropertyGroup><V Condition=\"Exists('made.flag')\">made</V></PropertyGroup>")));
+        var first = MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V");
+        fixture.Write("Shop/made.flag", "another");
+        await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V")).IsSameReferenceAs(first);
+        File.Delete(fixture["Shop/made.flag"]);
+        await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"]).IsEqualTo("");
+    }
+
     /// <summary>What a condition leaves out is not asked for: its name may be a function that makes a file.</summary>
     [Test]
     public async Task AnImportItsConditionLeavesOut_IsNotLookedFor()

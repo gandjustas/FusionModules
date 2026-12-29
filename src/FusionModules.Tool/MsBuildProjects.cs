@@ -50,9 +50,10 @@ internal static class MsBuildProjects
     private sealed record Key(string Project, string Folder, string? Configuration, bool Every, string Properties);
 
     /// <param name="Held">What the run held of MSBuild's files at the time, as text.</param>
-    /// <param name="Files">The project, what it imports and what MSBuild looked for, there or not, as they were on the disk.</param>
+    /// <param name="Files">The project and what it imports, as they were on the disk.</param>
+    /// <param name="Looked">What MSBuild looked for, and whether it was there: what is in it no evaluation read, and a restore writes its own again.</param>
     /// <param name="Made">How many of MSBuild's files the tool had made or deleted on the disk by then.</param>
-    private sealed record Kept(Evaluated Project, string Held, List<(string File, FileStamp Stamp)> Files, long Made);
+    private sealed record Kept(Evaluated Project, string Held, List<(string File, FileStamp Stamp)> Files, List<(string File, bool There)> Looked, long Made);
 
     private static long made;
 
@@ -122,7 +123,8 @@ internal static class MsBuildProjects
             {
                 // Another run at the same project may keep its own answer meanwhile: this one's is returned.
                 current[path] = project;
-                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Concat(project.Looked).Append(path).Concat(OfRestore(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))], madeBefore);
+                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Append(path).Concat(OfRestore(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))],
+                    [.. project.Looked.Select(file => (file, FileStamp.Of(file).Exists))], madeBefore);
             }
         }
 
@@ -136,7 +138,8 @@ internal static class MsBuildProjects
         return [beside + ".props", beside + ".targets"];
     }
 
-    private static bool IsCurrent(Kept kept, string held, long made) => kept.Held == held && kept.Made == made && kept.Files.TrueForAll(file => FileStamp.Of(file.File) == file.Stamp);
+    private static bool IsCurrent(Kept kept, string held, long made) => kept.Held == held && kept.Made == made &&
+        kept.Files.TrueForAll(file => FileStamp.Of(file.File) == file.Stamp) && kept.Looked.TrueForAll(file => FileStamp.Of(file.File).Exists == file.There);
 
     /// <summary>The folder whose global.json chooses the SDK; the tool's own where none does. Not the solution's: a process holds its folder open.</summary>
     private static string FolderOf(string project)

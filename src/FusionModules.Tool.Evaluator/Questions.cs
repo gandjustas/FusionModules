@@ -49,7 +49,7 @@ internal sealed class Evaluated
     public List<string> Looked { get; set; } = [];
 }
 
-/// <summary>A file on the disk as it was at a time: another one is a file changed, made or deleted since. A folder is only there or not.</summary>
+/// <summary>A file on the disk as it was at a time: another one is a file changed, made or deleted since. A folder is there or not.</summary>
 internal readonly record struct FileStamp(bool Exists, DateTime Written, long Length)
 {
     public static FileStamp Of(string path)
