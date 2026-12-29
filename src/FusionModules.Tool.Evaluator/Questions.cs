@@ -45,14 +45,18 @@ internal sealed class Evaluated
     /// <summary>The files it imports, full paths, but for the SDK's own, and the response files that give it properties.</summary>
     public List<string> Imports { get; set; } = [];
 
-    /// <summary>The files it would import, or take properties from, and that are not there.</summary>
-    public List<string> Missing { get; set; } = [];
+    /// <summary>The files and folders its evaluation looked for, there or not, full paths, but for the SDK's own: an import that is not there, a condition's Exists.</summary>
+    public List<string> Looked { get; set; } = [];
 }
 
-/// <summary>A file on the disk as it was at a time: another one is a file changed, made or deleted since.</summary>
+/// <summary>A file on the disk as it was at a time: another one is a file changed, made or deleted since. A folder is only there or not.</summary>
 internal readonly record struct FileStamp(bool Exists, DateTime Written, long Length)
 {
-    public static FileStamp Of(string path) => new FileInfo(path) is { Exists: true } file ? new(true, file.LastWriteTimeUtc, file.Length) : default;
+    public static FileStamp Of(string path)
+    {
+        var file = new FileInfo(path);
+        return file.Exists ? new(true, file.LastWriteTimeUtc, file.Length) : (int)file.Attributes != -1 ? new(true, default, -1) : default;
+    }
 }
 
 internal sealed class EvaluatedBuild

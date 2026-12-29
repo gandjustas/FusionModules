@@ -293,23 +293,9 @@ internal sealed class Declarations
             .OfType<InvocationExpressionSyntax>().FirstOrDefault(call => call.Expression.Span.Contains(simple.Span));
         return invocation is not null && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && (method.IsStatic || method.ReducedFrom is not null)
             && RegistrationPrefixes.Any(prefix => method.Name.StartsWith(prefix, StringComparison.Ordinal))
-            && Hosting((method.ReducedFrom ?? method).Parameters.FirstOrDefault()?.Type) is not null ? invocation : null;
+            // Pass.Register(customer, …) on fitnet is a factory.
+            && CodeFacts.HostingRoleOf((method.ReducedFrom ?? method).Parameters.FirstOrDefault()?.Type) is not null ? invocation : null;
     }
-
-    /// <summary>
-    /// What a registration's first parameter is, by its type: "services" (a service collection), "configuration" (a configuration or
-    /// its builder), "app" (the application, its builder or endpoints), "builder" (another builder) — or null, and the call is not
-    /// a registration: Pass.Register(customer, …) on fitnet is a factory.
-    /// </summary>
-    internal static string? Hosting(ITypeSymbol? type) => type?.Name switch
-    {
-        null => null,
-        "IServiceCollection" => "services",
-        var name when name.Contains("Configuration", StringComparison.Ordinal) => "configuration",
-        "WebApplication" or "IApplicationBuilder" or "IEndpointRouteBuilder" or "IHost" => "app",
-        var name when name.EndsWith("Builder", StringComparison.Ordinal) => "builder",
-        _ => null,
-    };
 
     /// <summary>
     /// A call outside a type to a static or extension method of it that registers or maps what it holds. Besides where and what: the type
@@ -421,7 +407,7 @@ internal sealed class Declarations
                     }
 
                     var declared = method.ReducedFrom ?? method;
-                    var receiver = Hosting(declared.Parameters.FirstOrDefault()?.Type) ?? "";
+                    var receiver = CodeFacts.HostingRoleOf(declared.Parameters.FirstOrDefault()?.Type) ?? "";
                     calls.Add(new RegistrationCall(project.Name, file.Display.Replace('\\', '/'), name.Line(), Written(invocation, name), CodeFacts.Id(target), method.Name, receiver)
                     {
                         FirstType = declared.Parameters.FirstOrDefault()?.Type.Name ?? "",
@@ -501,7 +487,7 @@ internal sealed class Declarations
             if (call.Expression is MemberAccessExpressionSyntax { Name: var name, Expression: var receiver } && name != simple
                 && (call.ArgumentList.Span.Contains(simple.Span) || name.Span.Contains(simple.Span))
                 && RegistrationPrefixes.Any(prefix => name.Identifier.ValueText.StartsWith(prefix, StringComparison.Ordinal))
-                && !Places.Contains(name.Identifier.ValueText, StringComparer.Ordinal) && Hosting(model.GetTypeInfo(receiver).Type) is { } on)
+                && !Places.Contains(name.Identifier.ValueText, StringComparer.Ordinal) && CodeFacts.HostingRoleOf(model.GetTypeInfo(receiver).Type) is { } on)
             {
                 return (call, name, on);
             }
@@ -540,9 +526,9 @@ internal sealed class Declarations
     {
         static bool Takes(ISymbol member) => member switch
         {
-            IMethodSymbol { MethodKind: MethodKind.Ordinary } method => method.Parameters.Any(p => Hosting(p.Type) is not null),
+            IMethodSymbol { MethodKind: MethodKind.Ordinary } method => method.Parameters.Any(p => CodeFacts.HostingRoleOf(p.Type) is not null),
             // Action<ConfigurationManager, IServiceCollection> RegisterServices { get; }
-            IPropertySymbol { Type: INamedTypeSymbol type } => type.TypeArguments.Any(a => Hosting(a) is not null),
+            IPropertySymbol { Type: INamedTypeSymbol type } => type.TypeArguments.Any(a => CodeFacts.HostingRoleOf(a) is not null),
             _ => false,
         };
 

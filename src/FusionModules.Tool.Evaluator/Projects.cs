@@ -4,6 +4,7 @@ using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Evaluation.Context;
 using Microsoft.Build.Exceptions;
+using Microsoft.Build.Framework;
 
 namespace FusionModules.Tool.Evaluator;
 
@@ -14,7 +15,12 @@ internal sealed class Projects : IDisposable
 
     private static readonly string[] Metadata = ["Version", "VersionOverride", "Aliases"];
 
-    private readonly ProjectCollection collection = new();
+    private readonly ProjectCollection collection;
+
+    /// <summary>The files of the question at work.</summary>
+    private HeldFiles files = new(new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase));
+
+    public Projects() => collection = new ProjectCollection(null, [new MissingImports(path => files.Looked(path))], ToolsetDefinitionLocations.Default);
 
     /// <summary>The files read with a text that is not the disk's: the text, and what it was read into, referenced here, or MSBuild may drop one and read the disk again.</summary>
     private readonly Dictionary<string, (string Text, ProjectRootElement Root)> held = new(StringComparer.OrdinalIgnoreCase);
@@ -30,7 +36,8 @@ internal sealed class Projects : IDisposable
     public Answer Read(Question question)
     {
         Take(question.Held);
-        var context = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared, new HeldFiles(question.Held));
+        files = new HeldFiles(question.Held);
+        var context = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared, files);
         var answers = new Evaluated[question.Projects.Count];
         Parallel.For(0, answers.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) }, index => answers[index] = Evaluate(question.Projects[index], question.Held, context));
         return new Answer { Projects = [.. answers] };
@@ -101,7 +108,7 @@ internal sealed class Projects : IDisposable
     {
         var result = new Evaluated();
         var imports = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        var missing = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var looked = files.Record();
         try
         {
             if (now.TryGetValue(asked.Project, out var text) ? text is null : !File.Exists(asked.Project))
@@ -157,13 +164,12 @@ internal sealed class Projects : IDisposable
         }
 
         result.Imports = [.. imports];
-        result.Missing = [.. missing];
+        result.Looked = [.. looked.Keys.Where(file => !file.StartsWith(Sdks, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase)];
         return result;
 
         // A configuration has its own frameworks: a build for each, or the one.
         void AddBuilds(Project outer, string configuration)
         {
-            missing.UnionWith(MissingImports(outer));
             var frameworks = outer.GetPropertyValue("TargetFramework").Length > 0 ? [] : Each(outer.GetPropertyValue("TargetFrameworks"));
             if (frameworks.Length == 0)
             {
@@ -185,32 +191,23 @@ internal sealed class Projects : IDisposable
         }
     }
 
-    /// <summary>What the solution's files would import and is not there, <c>Exists('LocalOverrides.props')</c> or not: another program may make it.</summary>
-    private static IEnumerable<string> MissingImports(Project project)
+    /// <summary>MSBuild's word of an import that is not there, said in the evaluation's own flow.</summary>
+    private sealed class MissingImports(Action<string> found) : ILogger
     {
-        foreach (var root in project.Imports.Select(import => import.ImportedProject).Where(root => root.FullPath.Length > 0 && !root.FullPath.StartsWith(Sdks, StringComparison.OrdinalIgnoreCase)).Append(project.Xml).Distinct())
-        {
-            foreach (var import in root.Imports.Where(import => import.Sdk.Length == 0))
-            {
-                string name;
-                try
-                {
-                    name = project.ExpandString(import.Project.Replace("$(MSBuildThisFileDirectory)", root.DirectoryPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
-                }
-                catch (InvalidProjectFileException)
-                {
-                    // Of an import whose condition does not hold, nobody asked before.
-                    continue;
-                }
+        public LoggerVerbosity Verbosity { get; set; } = LoggerVerbosity.Quiet;
 
-                foreach (var file in Each(name).Where(file => file.IndexOfAny(['*', '?']) < 0).Select(file => Path.GetFullPath(file.Replace('\\', Path.DirectorySeparatorChar), root.DirectoryPath)))
-                {
-                    if (!file.StartsWith(Sdks, StringComparison.OrdinalIgnoreCase) && !File.Exists(file))
-                    {
-                        yield return file;
-                    }
-                }
+        public string? Parameters { get; set; }
+
+        public void Initialize(IEventSource eventSource) => eventSource.AnyEventRaised += (_, raised) =>
+        {
+            if (raised is ProjectImportedEventArgs { ImportIgnored: true, ImportedProjectFile: { Length: > 0 } file })
+            {
+                found(file);
             }
+        };
+
+        public void Shutdown()
+        {
         }
     }
 
@@ -221,7 +218,7 @@ internal sealed class Projects : IDisposable
         Dictionary<string, string> properties;
         try
         {
-            properties = ResponseFile.Properties(path, asked.Folder, responses);
+            properties = ResponseFile.Properties(path, asked.Folder, responses, files.FileExists);
         }
         finally
         {

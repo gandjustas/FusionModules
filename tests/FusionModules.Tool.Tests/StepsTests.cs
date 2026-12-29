@@ -949,6 +949,23 @@ public class StepsTests
         await Assert.That(registration.Items![0]).StartsWith("AddOrders extends WebApplicationBuilder: make it extend IHostApplicationBuilder");
     }
 
+    /// <summary>Whatever ended in Builder was the application's: a call on a tag's moved into ConfigureServices. The solution's own builder is by its services.</summary>
+    [Test]
+    [Arguments("Microsoft.AspNetCore.Mvc.Rendering.TagBuilder", false)]
+    [Arguments("Microsoft.AspNetCore.Http.Extensions.QueryBuilder", false)]
+    [Arguments("App.Core.PlainBuilder", false)]
+    [Arguments("App.Core.PartsBuilder", true)]
+    [Arguments("Microsoft.Extensions.DependencyInjection.IMvcBuilder", true)]
+    public async Task ACallOnABuilder_IsARegistration_WhereItIsTheApplications(string builder, bool registers)
+    {
+        var (_, _, _, steps) = StepsOf(Program("App", [], With(
+            ("Program.cs", $"{builder} builder = null!; App.Orders.OrdersSetup.AddOrders(builder);"),
+            ("Core/PartsBuilder.cs", "namespace App.Core; public class PlainBuilder { } public class PartsBuilder { public Microsoft.Extensions.DependencyInjection.IServiceCollection Services { get; } = null!; }"),
+            ("Orders/OrdersSetup.cs", $"namespace App.Orders; public static class OrdersSetup {{ public static void AddOrders(this {builder} builder) {{ _ = new OrderService(); }} }}"))));
+
+        await Assert.That(steps.SelectMany(s => s.Edits).Any(e => e.Do == "registration" && e.Text!.Contains("AddOrders", StringComparison.Ordinal))).IsEqualTo(registers);
+    }
+
     [Test]
     public async Task AProjectGivenAsTheInput_HasNoSolutionToAddTo()
     {

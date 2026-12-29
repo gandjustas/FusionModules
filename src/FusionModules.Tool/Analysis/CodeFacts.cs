@@ -176,42 +176,67 @@ internal static class CodeFacts
 
     /// <summary>
     /// A method given the framework's service collection, application or a builder of them: a Startup's, an Add… or a Map… of the
-    /// solution's. A builder of something else (a TagBuilder, a QueryBuilder, EF Core's) puts nothing together.
+    /// solution's. A configuration alone is read by any code.
     /// </summary>
-    public static bool PutsTogether(IMethodSymbol method)
+    public static bool PutsTogether(IMethodSymbol method) => method.MethodKind == MethodKind.Ordinary &&
+        (method.Parameters.Any(p => Composes(p.Type)) || (method.ContainingType?.ExtensionParameter is { } receiver && Composes(receiver.Type)));
+
+    private static bool Composes(ITypeSymbol type) => HostingRoleOf(type) is not (null or "configuration");
+
+    /// <summary>
+    /// What a type is to an application that is put together: "services" (a service collection), "configuration" (a configuration or its
+    /// builder), "app" (the application or its endpoints), "builder" (the host's, or one that adds to its services) — or null: a
+    /// TagBuilder, a QueryBuilder or EF Core's ModelBuilder builds something else.
+    /// </summary>
+    public static string? HostingRoleOf(ITypeSymbol? type) => type switch
     {
-        return method.MethodKind == MethodKind.Ordinary && (method.Parameters.Any(p => Is(p.Type)) || (method.ContainingType?.ExtensionParameter is { } receiver && Is(receiver.Type)));
+        ITypeParameterSymbol parameter => parameter.ConstraintTypes.Select(HostingRoleOf).FirstOrDefault(role => role is not null),
+        INamedTypeSymbol named => Composing.FirstOrDefault(known => IsKnown(named, known.Type)).Role
+            ?? (named.Name.Contains("Configuration", StringComparison.Ordinal) ? "configuration" : HoldsServices(named) ? "builder" : null),
+        _ => null,
+    };
 
-        static bool Is(ITypeSymbol type) => type is ITypeParameterSymbol { ConstraintTypes: var constraints }
-            ? constraints.Any(Is)
-            : type is INamedTypeSymbol named && (Composing.Any(name => HasMetadataName(named, name) || DerivesFrom(named, name) || Implements(named, name)) || HoldsServices(named));
+    /// <summary>The type, one that derives from it or implements it, or, of a package that is not restored, its name.</summary>
+    private static bool IsKnown(INamedTypeSymbol type, string known) =>
+        HasMetadataName(type, known) || DerivesFrom(type, known) || Implements(type, known) ||
+        (type.TypeKind == TypeKind.Error && known.EndsWith("." + type.Name, StringComparison.Ordinal));
 
-        // The builder of a part of the application adds to its services: IMvcBuilder, AuthenticationBuilder, IHealthChecksBuilder, ILoggingBuilder.
-        static bool HoldsServices(INamedTypeSymbol type) =>
-            type.Name.EndsWith("Builder", StringComparison.Ordinal) && type.ContainingNamespace?.ToDisplayString().StartsWith("Microsoft.", StringComparison.Ordinal) == true &&
-            type.AllInterfaces.Prepend(type).Concat(BasesOf(type)).Any(each => each.GetMembers("Services").OfType<IPropertySymbol>().Any(property => HasMetadataName(property.Type, Composing[0])));
-
-        static IEnumerable<INamedTypeSymbol> BasesOf(INamedTypeSymbol type)
+    /// <summary>The builder of a part of the application adds to its services: IMvcBuilder, AuthenticationBuilder, IHealthChecksBuilder, one of the solution's own.</summary>
+    private static bool HoldsServices(INamedTypeSymbol type)
+    {
+        if (!type.Name.EndsWith("Builder", StringComparison.Ordinal))
         {
-            for (var next = type.BaseType; next is not null; next = next.BaseType)
+            return false;
+        }
+
+        for (var next = type; next is not null; next = next.BaseType)
+        {
+            if (Has(next))
             {
-                yield return next;
+                return true;
             }
         }
+
+        return type.AllInterfaces.Any(Has);
+
+        static bool Has(INamedTypeSymbol type) => type.GetMembers("Services").OfType<IPropertySymbol>().Any(property => HasMetadataName(property.Type, Composing[0].Type));
     }
 
-    /// <summary>What an application is put together with.</summary>
-    private static readonly string[] Composing =
+    /// <summary>What an application is put together with: the application before its builders, for WebApplication is a host too.</summary>
+    private static readonly (string Type, string Role)[] Composing =
     [
-        "Microsoft.Extensions.DependencyInjection.IServiceCollection",
-        "Microsoft.AspNetCore.Builder.IApplicationBuilder",
-        "Microsoft.AspNetCore.Routing.IEndpointRouteBuilder",
-        "Microsoft.AspNetCore.Builder.WebApplicationBuilder",
-        "Microsoft.AspNetCore.Builder.WebApplication",
-        "Microsoft.AspNetCore.Hosting.IWebHostBuilder",
-        "Microsoft.Extensions.Hosting.IHostApplicationBuilder",
-        "Microsoft.Extensions.Hosting.IHostBuilder",
-        "Microsoft.Extensions.Hosting.IHost",
+        ("Microsoft.Extensions.DependencyInjection.IServiceCollection", "services"),
+        ("Microsoft.AspNetCore.Builder.IApplicationBuilder", "app"),
+        ("Microsoft.AspNetCore.Routing.IEndpointRouteBuilder", "app"),
+        ("Microsoft.AspNetCore.Builder.IEndpointConventionBuilder", "app"),
+        ("Microsoft.AspNetCore.Builder.WebApplication", "app"),
+        ("Microsoft.Extensions.Hosting.IHost", "app"),
+        ("Microsoft.AspNetCore.Builder.WebApplicationBuilder", "builder"),
+        ("Microsoft.AspNetCore.Hosting.IWebHostBuilder", "builder"),
+        ("Microsoft.Extensions.Hosting.IHostApplicationBuilder", "builder"),
+        ("Microsoft.Extensions.Hosting.IHostBuilder", "builder"),
+        ("OpenTelemetry.Trace.TracerProviderBuilder", "builder"),
+        ("OpenTelemetry.Metrics.MeterProviderBuilder", "builder"),
     ];
 
     public static bool IsController(INamedTypeSymbol type) =>

@@ -50,7 +50,7 @@ internal static class MsBuildProjects
     private sealed record Key(string Project, string Folder, string? Configuration, bool Every, string Properties);
 
     /// <param name="Held">What the run held of MSBuild's files at the time, as text.</param>
-    /// <param name="Files">The project, what it imports and what it would, if it were there, as they were on the disk.</param>
+    /// <param name="Files">The project, what it imports and what MSBuild looked for, there or not, as they were on the disk.</param>
     /// <param name="Made">How many of MSBuild's files the tool had made or deleted on the disk by then.</param>
     private sealed record Kept(Evaluated Project, string Held, List<(string File, FileStamp Stamp)> Files, long Made);
 
@@ -122,7 +122,7 @@ internal static class MsBuildProjects
             {
                 // Another run at the same project may keep its own answer meanwhile: this one's is returned.
                 current[path] = project;
-                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Concat(project.Missing).Append(path).Concat(OfRestore(path)).Concat(LookedFor(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))], madeBefore);
+                Known[KeyOf(path)] = new Kept(project, held.Text, [.. project.Imports.Concat(project.Looked).Append(path).Concat(OfRestore(path)).Distinct(StringComparer.OrdinalIgnoreCase).Select(file => (file, FileStamp.Of(file)))], madeBefore);
             }
         }
 
@@ -134,25 +134,6 @@ internal static class MsBuildProjects
     {
         var beside = Path.Combine(Path.GetDirectoryName(project)!, "obj", Path.GetFileName(project) + ".nuget.g");
         return [beside + ".props", beside + ".targets"];
-    }
-
-    /// <summary>What MSBuild takes from the nearest folder above a project that has it: the nearest, and the places below it, where another program may make one.</summary>
-    private static readonly string[] Above = ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "Directory.Build.rsp"];
-
-    private static IEnumerable<string> LookedFor(string project)
-    {
-        foreach (var name in Above)
-        {
-            for (var folder = Path.GetDirectoryName(project); folder is not null; folder = Path.GetDirectoryName(folder))
-            {
-                var file = Path.Combine(folder, name);
-                yield return file;
-                if (File.Exists(file))
-                {
-                    break;
-                }
-            }
-        }
     }
 
     private static bool IsCurrent(Kept kept, string held, long made) => kept.Held == held && kept.Made == made && kept.Files.TrueForAll(file => FileStamp.Of(file.File) == file.Stamp);

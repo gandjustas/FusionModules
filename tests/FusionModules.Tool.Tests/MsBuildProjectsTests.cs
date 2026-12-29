@@ -262,6 +262,40 @@ public class MsBuildProjectsTests
         await Assert.That(Value()).IsEqualTo("made");
     }
 
+    /// <summary>An import only one framework has, one whose name is another by the end of the project, and files a condition asks for: each is looked for as MSBuild does.</summary>
+    [Test]
+    [Arguments("<TargetFrameworks>net8.0;net10.0</TargetFrameworks>", "<Import Project=\"$(TargetFramework).props\" Condition=\"Exists('$(TargetFramework).props')\" />", "Shop/net8.0.props")]
+    [Arguments("<TargetFramework>net10.0</TargetFramework><F>Local.props</F>", "<Import Project=\"$(F)\" Condition=\"Exists('$(F)')\" /><PropertyGroup><F>Other.props</F></PropertyGroup>", "Shop/Local.props")]
+    [Arguments("<TargetFramework>net10.0</TargetFramework>", "<PropertyGroup><V Condition=\"Exists('made.flag')\">made</V></PropertyGroup>", "Shop/made.flag")]
+    [Arguments("<TargetFramework>net10.0</TargetFramework>", "<PropertyGroup><V Condition=\"Exists('made')\">made</V></PropertyGroup>", "Shop/made/file.txt")]
+    [Arguments("<TargetFramework>net10.0</TargetFramework>", "<PropertyGroup><P>$([MSBuild]::GetPathOfFileAbove('made.flag', '$(MSBuildThisFileDirectory)'))</P><V Condition=\"'$(P)' != ''\">made</V></PropertyGroup>", "made.flag")]
+    public async Task AFileTheEvaluationLooksFor_IsLookedForAgain(string properties, string looks, string made)
+    {
+        using var fixture = new Fixture((".git/HEAD", "ref\n"), ("Shop/Shop.csproj", $"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>{properties}</PropertyGroup>{looks}</Project>"));
+        string Value() => MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"];
+        await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Error).IsNull();
+        await Assert.That(Value()).IsEqualTo("");
+        fixture.Write(made, "<Project><PropertyGroup><V>made</V></PropertyGroup></Project>");
+        await Assert.That(Value()).IsEqualTo("made");
+        File.Delete(fixture[made]);
+        if (Path.GetDirectoryName(fixture[made]) is { } folder && !Directory.EnumerateFileSystemEntries(folder).Any())
+        {
+            Directory.Delete(folder);
+        }
+
+        await Assert.That(Value()).IsEqualTo("");
+    }
+
+    /// <summary>What a condition leaves out is not asked for: its name may be a function that makes a file.</summary>
+    [Test]
+    public async Task AnImportItsConditionLeavesOut_IsNotLookedFor()
+    {
+        using var fixture = new Fixture(("Shop/Shop.csproj", Library.Replace("</Project>", "<Import Project=\"Off.props\" Condition=\"false\" /><Import Project=\"On.props\" /></Project>", StringComparison.Ordinal)));
+        var looked = MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"]).Looked.Select(Path.GetFileName).ToList();
+        await Assert.That(looked).Contains("On.props");
+        await Assert.That(looked).DoesNotContain("Off.props");
+    }
+
     /// <summary>Another program makes, changes and deletes them while a run works: no file read before tells of it.</summary>
     [Test]
     public async Task AFileAnotherProgramMade_IsImported_AndOneItDeleted_IsNot()
@@ -277,7 +311,7 @@ public class MsBuildProjectsTests
         File.Delete(fixture["Directory.Build.rsp"]);
         await Assert.That(Value()).IsEqualTo("");
 
-        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", "Shop/Directory.Build.props" })
+        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", "Shop/Directory.Build.props", "Directory.Packages.props" })
         {
             fixture.Write(name, $"<Project><PropertyGroup><V>{name}</V></PropertyGroup></Project>");
             await Assert.That(Value()).IsEqualTo(name);

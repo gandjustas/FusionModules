@@ -13,13 +13,14 @@ internal static class ResponseFile
     /// <param name="project">The project's full path.</param>
     /// <param name="start">The folder the build is started in: a file named in another, <c>@flags.rsp</c>, is looked for there, not beside the one that names it.</param>
     /// <param name="files">Gets the files read, and one that is not there.</param>
+    /// <param name="exists">Whether a file is there: asked of each folder up to the nearest.</param>
     /// <exception cref="InvalidDataException">A file that is not there, or is named twice: no build starts with it.</exception>
-    public static Dictionary<string, string> Properties(string project, string start, ICollection<string> files)
+    public static Dictionary<string, string> Properties(string project, string start, ICollection<string> files, Func<string, bool> exists)
     {
         var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var folder = Path.GetDirectoryName(project); folder is not null; folder = Path.GetDirectoryName(folder))
         {
-            if (File.Exists(Path.Combine(folder, Name)))
+            if (exists(Path.Combine(folder, Name)))
             {
                 Take(Path.Combine(folder, Name), start, properties, files);
                 break;
