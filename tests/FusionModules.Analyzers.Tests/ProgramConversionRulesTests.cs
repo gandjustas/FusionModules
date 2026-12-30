@@ -393,7 +393,7 @@ public class ProgramConversionRulesTests
     }
 
     /// <summary>
-    /// A program with nothing of its own to move (MultiShop's D1, progcoder's 14): a module all the
+    /// A program with nothing of its own to move (MultiShop, progcoder): a module all the
     /// same — a new Module.cs, its hosting startup, the usings and an empty class; none where the
     /// project has a module class already.
     /// </summary>

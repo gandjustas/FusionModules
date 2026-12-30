@@ -510,7 +510,7 @@ internal sealed partial class Joiner
 
             // The scheme by its literal or by a constant of the host's code: the redo's policy schemes were
             // AddPolicyScheme(AuthenticateScheme, …), const string AuthenticateScheme = "eShop.Authenticate", and stood as
-            // two markers (0.12).
+            // two markers.
             var names = new List<string> { @"""" + Regex.Escape(scheme) + @"""" };
             names.AddRange(lines.Select(place => Regex.Match(place.Text, @"\bconst\s+string\s+(?<name>\w+)\s*=\s*""" + Regex.Escape(scheme) + @"""\s*;"))
                 .Where(match => match.Success).Select(match => @"(?:\w+\.)?" + match.Groups["name"].Value + @"\b").Distinct(StringComparer.Ordinal));
@@ -527,7 +527,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// Assembly.GetEntryAssembly() in the code a module reaches, not the host's own: in its service it was the service, in
-    /// one host it is the host. The redo (0.12): eShop's event log looked the event types up in the entry assembly, found
+    /// one host it is the host. The second migration: eShop's event log looked the event types up in the entry assembly, found
     /// none in WebApp, and placing an order failed; join had said it in one line of forty. A marker at each place, instead
     /// of that line. One compared with a name (Catalog's GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") asks
     /// which process runs, as convert reads it: neither.

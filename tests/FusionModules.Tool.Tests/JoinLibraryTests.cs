@@ -94,7 +94,7 @@ public class JoinLibraryTests
     [Arguments("Shop/wwwroot/site.css", "Shop/data.json", false)]
     public async Task ASettingsFileOfAModuleWithAWebRoot_IsNotPublishedBesideTheHosts(string file, string settings, bool kept)
     {
-        // The second case (0.15): the Razor SDK publishes every .json, so the joined host's `dotnet publish` was NETSDK1152 —
+        // The second case: the Razor SDK publishes every .json, so the joined host's `dotnet publish` was NETSDK1152 —
         // Shopping.Web's appsettings.json and the host's at one path —, and nothing had said so: join does not publish.
         using var fixture = new Fixture(("Shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"), (file, "\n"), (settings, "{}\n"));
         var joiner = Joiner.Over(fixture.Root);
@@ -210,7 +210,7 @@ public class JoinLibraryTests
     [Test]
     public async Task AHostWithoutComponents_IsGivenBlazorsScripts_AndThePagesLinkItsStyles()
     {
-        // eShopLite's frontend, a module (0.22): _framework/blazor.web.js was 404 in the host, and Store.styles.css is the host's by its name.
+        // eShopLite's frontend, a module: _framework/blazor.web.js was 404 in the host, and Store.styles.css is the host's by its name.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n"),
             ("Shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <AssemblyName>My.Shop</AssemblyName>\n  </PropertyGroup>\n</Project>\n"),

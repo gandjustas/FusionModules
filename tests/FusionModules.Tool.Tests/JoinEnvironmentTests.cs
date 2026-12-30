@@ -131,7 +131,7 @@ public class JoinEnvironmentTests
             .And.Contains(".WithEnvironment(\"services__catalog-api__http__0\", webApp.GetEndpoint(\"http\"))");
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("services__basket-api__http__0 is the host's endpoint \"grpc\" — HTTP/2 for basket-api's gRPC", StringComparison.Ordinal));
 
-        // The redo (0.12): with an http entry alone https://basket-api fell back to DNS, and https+http://ordering-api took
+        // The second migration: with an http entry alone https://basket-api fell back to DNS, and https+http://ordering-api took
         // the http entry, which the host redirected to https without the Bearer token. Each name answers at the host's https
         // too, where it has one.
         await Assert.That(text).Contains("context.EnvironmentVariables[\"services__basket-api__https__0\"]")
@@ -699,7 +699,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task AModulesTestFixture_GivesTheHostWhatItsDeploymentGaveIt_AStringAsItIs_AnEndpointAsLocalhost()
     {
-        // eShop's redo (0.12): Catalog's functional tests started WebApp, the host, whose own code read IdentityUrl and
+        // eShop's second migration: Catalog's functional tests started WebApp, the host, whose own code read IdentityUrl and
         // CallBackUrl — the AppHost's, by WithEnvironment on its chain and on its variable. The fixture had neither, and
         // all 51 functional tests failed. A secret's parameter has no value a test knows: a line.
         using var fixture = new Fixture(

@@ -177,7 +177,7 @@ public class ComparisonTests
     [Test]
     public async Task AMergedHost_ServesTheStaticFilesItsServicesDid()
     {
-        // eShopLite (0.22): "The joined host composes endpoint * 332 static asset endpoints", where the service had 338, said nothing
+        // eShopLite: "The joined host composes endpoint * 332 static asset endpoints", where the service had 338, said nothing
         // of what was wrong: no Blazor script in the host.
         static void Serves(HostInfo host, int endpoints, params string[] files)
         {

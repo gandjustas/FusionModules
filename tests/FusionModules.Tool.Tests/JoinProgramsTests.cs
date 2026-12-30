@@ -371,7 +371,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AModulesOwnMiddlewareBetweenRoutingAndAuthentication_GoesIntoItsConfigureRouting_SharedStaysInTheHost()
     {
-        // eShop's redo (0.12): Identity's UseIdentityServer went into the host's program, between routing and authentication,
+        // eShop's second migration: Identity's UseIdentityServer went into the host's program, between routing and authentication,
         // unconditionally — and the host started with Catalog alone, as join's own test fixtures start it, failed for want of
         // IdentityServerOptions. Into Identity's module, which the host's UseModuleRouting() calls while the module is there.
         // UseSerilogRequestLogging, in both programs, is the host's: once, where it was.
@@ -639,7 +639,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TheOnlyBlazorApp_GoesIntoItsModule_WhereItsComponentIsSeen()
     {
-        // eShopLite's Store, converted and joined into a new host (the first run of 0.21): "'App' could not be found" in the host's program.
+        // eShopLite's Store, converted and joined into a new host: "'App' could not be found" in the host's program.
         const string Module = "using FusionModules;\n\n[assembly: HostingStartup(typeof(Store.Module))]\n\nnamespace Store;\n\ninternal sealed class Module : ModuleBase\n{\n}\n";
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -1714,7 +1714,7 @@ public class JoinProgramsTests
         string DoOf(string origin) => joiner.MoveDo(origin, joiner.HostOrigins.Values.Single(moved => moved.Origin == origin).Into);
 
         var ordering = DoOf("Ordering/Program.cs:9");
-        // The second case (0.15): Module.Configure has an IApplicationBuilder, and UseApiServices(this WebApplication) does not compile there;
+        // The second case: Module.Configure has an IApplicationBuilder, and UseApiServices(this WebApplication) does not compile there;
         // its scope ends with the method, so join does not write its statements in the program itself.
         await Assert.That(ordering).IsEqualTo("Configure has no WebApplication, which UseApiServices takes: write the statements of UseApiServices (Ordering/DependencyInjection.cs:6) in the service's program, in place of its call at Ordering/Program.cs:9 — join puts each where it belongs —; then run join again.");
         await Assert.That(ordering).DoesNotContain("ahead of it").And.DoesNotContain("AddApiServices");
@@ -1841,7 +1841,7 @@ public class JoinProgramsTests
         await Assert.That(text).Contains("var configurationBasket = builder.Configuration;");
         await Assert.That(text).Contains("builder.Services.AddSingleton(configurationBasket[\"Basket:Name\"] ?? \"\");");
 
-        // The same text of the builder's is one value (0.12): Catalog's configuration is Basket's. A new object is each its own.
+        // The same text of the builder's is one value: Catalog's configuration is Basket's. A new object is each its own.
         await Assert.That(text).DoesNotContain("configurationCatalog").Because(text);
         await Assert.That(text).Contains("var namesOrdering = new List<string>();").And.Contains("namesOrdering.Add(\"ordering\");").Because(text);
     }
@@ -2077,7 +2077,7 @@ public class JoinProgramsTests
         await File.WriteAllTextAsync(fixture["Identity/Quickstart/ConsentController.cs"], "[Authorize(AuthenticationSchemes = \"Identity.Application\")]\npublic sealed class ConsentController : Controller\n{\n}\n");
         await Assert.That(Markers().Select(card => card.Services.Single())).IsEquivalentTo(["Basket"]);
 
-        // eShop's redo (0.12): a policy whose selector — through a method of the host's — forwards to the modules' own schemes is
+        // eShop's second migration: a policy whose selector — through a method of the host's — forwards to the modules' own schemes is
         // the owner's decision for their requests; the rerun wrote the markers again. Lines, no marker.
         await File.WriteAllTextAsync(fixture["Identity/Quickstart/ConsentController.cs"], "[Authorize]\npublic sealed class ConsentController : Controller\n{\n}\n");
         await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], Host("            options.DefaultScheme = \"WebAppCookies\";\n            options.DefaultAuthenticateScheme = \"eShop\";\n        }).AddPolicyScheme(\"eShop\", \"eShop\", policy => policy.ForwardDefaultSelector = context => SchemeOf(context, \"WebAppCookies\")).AddAuthentication(options =>\n        {")
@@ -2111,7 +2111,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ASchemeTheHostsOwnCodeRegistersByAConstant_IsNoDifference_ALine()
     {
-        // The redo (0.12): AddPolicyScheme(AuthenticateScheme, …), const string AuthenticateScheme = "eShop.Authenticate" —
+        // The second migration: AddPolicyScheme(AuthenticateScheme, …), const string AuthenticateScheme = "eShop.Authenticate" —
         // the literal was not in the line, and two join-authentication-scheme markers stood at UseModuleRouting.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -2128,7 +2128,7 @@ public class JoinProgramsTests
     [Test]
     public async Task GetEntryAssembly_InCodeAModuleReaches_IsAMarker_TheHostsOwnIsNot()
     {
-        // The redo (0.12): eShop's event log, a library of Catalog's and Ordering's, looked the event types up in the entry
+        // The second migration: eShop's event log, a library of Catalog's and Ordering's, looked the event types up in the entry
         // assembly — WebApp in one host — and placing an order failed; join's verification passed.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -2174,7 +2174,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AnExceptionHandlerThatAnswersEverything_BesideAnotherModulesErrorPage_IsAMarker()
     {
-        // The second case (0.15): Catalog's CustomExceptionHandler answered the storefront's failing page with JSON where its
+        // The second case: Catalog's CustomExceptionHandler answered the storefront's failing page with JSON where its
         // /Error page was — "middleware order ✓", and "keep one" of the two UseExceptionHandler, which does not help.
         const string Both = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddExceptionHandler<ApiErrors>();\nvar app = builder.Build();\napp.UseExceptionHandler(options => { });\nif (!app.Environment.IsDevelopment())\n{\n    app.UseExceptionHandler(\"/Error\");\n}\napp.Run();\n";
 
@@ -2222,7 +2222,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AReadOfASetting_InAModulesMethodAndInTheHost_IsNotMadeTwice()
     {
-        // The second case (0.15): Ordering's AddInfrastructureServices reads the connection string the host's health check reads too —
+        // The second case: Ordering's AddInfrastructureServices reads the connection string the host's health check reads too —
         // a join-twice marker, "what it registers is registered twice".
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -2286,7 +2286,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TwoModulesTypesOfOneName_InARegistryKeyedByTypeName_AreAMarker_OneSharedTypeIsNot()
     {
-        // eShop's redo (0.12): AddSubscription<T, TH> keeps EventTypes[typeof(T).Name] = typeof(T); Catalog and Webhooks each
+        // eShop's second migration: AddSubscription<T, TH> keeps EventTypes[typeof(T).Name] = typeof(T); Catalog and Webhooks each
         // declare their own OrderStatusChangedToPaidIntegrationEvent. In one process the last one wins, and the other module's
         // handler is never called. join said nothing.
         const string Bus = "namespace EventBus;\n\npublic static class EventBusBuilderExtensions\n{\n    public static IEventBusBuilder AddSubscription<T, TH>(this IEventBusBuilder builder)\n        where TH : class, IIntegrationEventHandler<T>\n    {\n        builder.Services.AddKeyedTransient<IIntegrationEventHandler, TH>(typeof(T));\n        builder.Services.Configure<EventBusSubscriptionInfo>(o =>\n        {\n            o.EventTypes[typeof(T).Name] = typeof(T);\n        });\n        return builder;\n    }\n}\n";
@@ -3385,7 +3385,7 @@ public class JoinProgramsTests
             "- endpoint GET /api/Discounts (controller, MultiShop.Discount; no authorization)",
             "+ endpoint GET /api/Discounts (controller, MultiShop.Discount; schemes=MultiShopBasketBearer)",
 
-            // The redo (0.12): Basket's gRPC anonymous by Bearer in the module, no authorization in the service — 8 markers.
+            // The second migration: Basket's gRPC anonymous by Bearer in the module, no authorization in the service — 8 markers.
             "- endpoint POST /BasketApi.Basket/GetBasket (gRPC, Basket.API; no authorization)",
             "+ endpoint POST /BasketApi.Basket/GetBasket (gRPC, Basket.API; anonymous)",
         ];

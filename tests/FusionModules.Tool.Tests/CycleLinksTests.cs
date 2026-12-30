@@ -114,7 +114,7 @@ public class CycleLinksTests
     [Test]
     public async Task WhatAGeneratorWrote_IsInNoCycle_AndNoLinkToItIsToBeCut()
     {
-        // The second case (0.15): Refit writes the client of Services/IBasket into obj — "take out Shopping.Web/Services →
+        // The second case: Refit writes the client of Services/IBasket into obj — "take out Shopping.Web/Services →
         // Shopping.Web/obj". The same two files by hand are a cycle.
         static Analysis Clients(string client) => Code.Analyze(
         [

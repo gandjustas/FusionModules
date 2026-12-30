@@ -3,7 +3,7 @@ using static FusionModules.Tool.Tests.Code;
 
 namespace FusionModules.Tool.Tests;
 
-/// <summary>The modules built from functions (design.md, section 4): each hard condition, and the three defects stage A found.</summary>
+/// <summary>The modules built from functions: each hard condition, and the three defects the first version had.</summary>
 public class ConstructionTests
 {
     private static readonly (string File, string Source)[] TwoFeatures =

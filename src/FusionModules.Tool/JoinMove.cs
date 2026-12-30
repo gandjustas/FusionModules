@@ -270,7 +270,7 @@ internal sealed partial class Joiner
         // The schemes the policy forwards to, as its code names them — its selector, and the host's methods the selector calls.
         // A module's own among them is the owner's decision for that module's requests: eShop's redo forwarded a bearer token,
         // /api and gRPC to Bearer, Identity's pages to Identity.Application, the rest to the storefront's cookie — and join wrote
-        // its four markers again on the next run (0.12).
+        // its four markers again on the next run.
         var forwards = policy ? PolicyForwards(hostDirectory, host.Raw!) : new HashSet<string>(StringComparer.Ordinal);
 
         // The host's own code, where it registered a default of its own (eShop's WebApp: WebAppCookies, its pages' [Authorize]
@@ -386,7 +386,7 @@ internal sealed partial class Joiner
                 Key = $"{Markers.JoinKind}default-scheme|{module.Host.Service}",
                 Title = $"The host's default authentication scheme is {host.Scheme} ({InHost(host.Origin!)}){(policy ? ", a policy scheme that chooses each request's" : string.Empty)}, {module.Host.Service}'s was {service.Scheme} ({service.Origin}): its endpoints that name no scheme authenticate with {(policy ? $"the scheme {host.Scheme} chooses" : host.Scheme)} in the host",
                 Why = $"One host has one default scheme for every module; {relying.Count.ToString(CultureInfo.InvariantCulture)} of {module.Host.Service}'s places name none — endpoints, code that reads the request's user or a token of the default scheme — ({string.Join("; ", relying.Take(3).Select(place => $"{place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)}"))}{(relying.Count > 3 ? "; …" : string.Empty)}), and a request its service accepted with {service.Scheme} the host challenges, its user and its tokens {host.Scheme}'s.",
-                // The redo (0.12): the eShop owner named Bearer on each API's endpoints, as this choice alone said, and an endpoint
+                // The second migration: the eShop owner named Bearer on each API's endpoints, as this choice alone said, and an endpoint
                 // that names a scheme authenticates again — the functional tests' test user was replaced, 13 tests got 401. The
                 // host's policy schemes did it, and join reads them as forwarding.
                 Choice = $"Make {module.Host.Service}'s places listed below authenticate with {service.Scheme}, as in its service; then run join again. " +
@@ -859,7 +859,7 @@ internal sealed partial class Joiner
         }
 
         // And the host's own code, not its modules': eShop's WebApp subscribes to four of the events, each its own type, and
-        // the redo's second pass saw one marker where there were four (0.12).
+        // the second migration's second run saw one marker where there were four.
         if (hostPath is not null)
         {
             var moduleDirectories = modules.Select(module => Path.GetDirectoryName(Path.GetFullPath(Path.Combine(root, module.Project.Path)))!).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -905,7 +905,7 @@ internal sealed partial class Joiner
             });
         }
 
-        // eShop's redo (0.12): 13 integration events declared in two to four modules each, four subscribed in several. In one
+        // eShop's second migration: 13 integration events declared in two to four modules each, four subscribed in several. In one
         // process the registry holds one type of a name, the last added; the bus resolves the name to it, and the handlers the
         // other modules registered for their own type of that name are never called — no error, no line. join said
         // "structural verification passed", and its settings step asked for one EventBus:SubscriptionClientName.
@@ -1483,7 +1483,7 @@ internal sealed partial class Joiner
         pipeline.AddRange(front.Concat(ahead));
 
         // The UseModuleRouting() of a host join made in this run is join's own: where services had middleware between routing
-        // and authentication, the three-part form takes its place (progcoder's Monolith, c9 fixes). A host's own is the owner's.
+        // and authentication, the three-part form takes its place (progcoder's Monolith). A host's own is the owner's.
         var replaced = routing is not null && report.HostCreated && between.Count > 0 &&
                        routing.ToString().Trim() == $"{host.App}.UseModuleRouting();" ? routing : null;
 
@@ -1817,9 +1817,8 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// The Do of one call text with a local each program declares: eShop's AddDefaultOpenApi(withApiVersioning) in three programs,
-    /// each 'withApiVersioning' the same AddApiVersioning(…) — c8 said "in place of 'withApiVersioning', the expression it holds",
-    /// c10 said only "with what every module needs of it", and the session wrote a method of its own for it (eShop).
-    /// The same expression in each program: that it is, and the expression; other ones: each value and its place.
+    /// each 'withApiVersioning' the same AddApiVersioning(…) — told only "with what every module needs of it",
+    /// its owner wrote a method for it. The same expression in each program: that it is, and the expression; other ones: each value and its place.
     /// </summary>
     private string LocalsDo(string name, List<string> locals, string program, string firstProgram)
     {

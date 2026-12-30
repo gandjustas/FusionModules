@@ -169,7 +169,7 @@ internal sealed partial class Converter
                 : "with what convert moves it composes something else, so its program keeps it";
 
             // A module all the same, empty, with its hosting startup: join takes the services that are
-            // modules — MultiShop's D1 and progcoder's 14 were not joined, and a class written by hand
+            // modules — MultiShop's and progcoder's were not joined, and a class written by hand
             // lacked the attribute (MOD0003). One with a module class already stays as it is.
             if (solution.GetProject(project.Id) is { } current && await ModuleEditing.FindAsync(current, cancellationToken) is null)
             {

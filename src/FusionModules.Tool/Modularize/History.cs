@@ -25,7 +25,7 @@ internal sealed class HistoryFacts
 }
 
 /// <summary>
-/// The independent check of design.md section 6. Each commit of the repository without merges, up to HEAD (the most recent
+/// The independent check of a variant. Each commit of the repository without merges, up to HEAD (the most recent
 /// <see cref="Most"/>): a file belongs to the module most of its types are in; a commit is in one module when all its counted files are.
 /// Chance is the same share with the same files spread over modules of the same sizes at random — a coarse division gathers more
 /// commits by itself. Only <c>git rev-parse</c> and <c>git log</c> are run; never a fetch.

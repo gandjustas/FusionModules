@@ -3,8 +3,8 @@ using Microsoft.CodeAnalysis.Testing;
 namespace FusionModules.Analyzers.Tests;
 
 /// <summary>
-/// A module whose types share a namespace with what the host imports (0.8 stage B, defect 5 of design.md section 7:
-/// the MyWarehouse probe's MOD0004 that went away only when both groups changed namespace).
+/// A module whose types share a namespace with what the host imports:
+/// MyWarehouse's MOD0004 that went away only when both groups changed namespace.
 /// The compiler counts an assembly as used when an extension method of the name the host calls, in a namespace
 /// the host imports, is a candidate of the call — whatever its receiver, and whichever method wins. MOD0004 asks
 /// the compiler, so it reports it. modularize's steps move such a method out of the shared namespace.

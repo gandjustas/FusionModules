@@ -332,7 +332,7 @@ public class ConvertEndToEndTests
     [Test]
     public async Task Convert_AServiceWithNothingToMove_Is0_AndWritesAnEmptyModuleWithItsHostingStartup_ThenNothing()
     {
-        // MultiShop's D1, progcoder's 14: a program with nothing of its own to move — convert made no
+        // MultiShop, progcoder: a program with nothing of its own to move — convert made no
         // module, join did not take the service, and the class written by hand lacked HostingStartup.
         // Wolverine copies every startup filter under a key, the module's own with them: one more registration of the framework's was
         // "composes something else" and nothing was written (booking-modular-monolith, 0.24's check).

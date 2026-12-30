@@ -595,7 +595,7 @@ public class CompatibilityTests
     [Test]
     public async Task TwoModulesMartenStores_AreAMarkerOfConverts_BeforeJoinStopsAtThem()
     {
-        // The second case (0.15): convert said nothing of Catalog's and Basket's AddMarten, each with a database of its own;
+        // The second case: convert said nothing of Catalog's and Basket's AddMarten, each with a database of its own;
         // join stopped at them, a step later.
         using var solution = new Solution();
         solution.Write("Alpha/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddMarten(opts => opts.Connection(builder.Configuration.GetConnectionString(\"Alpha\")!)).UseLightweightSessions();\n");

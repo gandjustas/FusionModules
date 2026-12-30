@@ -20,7 +20,7 @@ internal sealed class ModuleMeasures
 }
 
 /// <summary>
-/// A variant on the axes of design.md section 5 — each one work or risk — and what is shown beside them
+/// A variant on its axes — each one work or risk — and what is shown beside them
 /// without taking part in the front: the checks and the sizes.
 /// </summary>
 internal sealed class VariantMeasures
@@ -309,7 +309,7 @@ internal static class Measures
 
     /// <summary>
     /// A variant is on the front when no other is as good on every axis and better on one. A variant with a module over the ceiling
-    /// is not a modular one (design.md section 4): it is shown, never on the front, and dominates nothing — else one module of the
+    /// is not a modular one: it is shown, never on the front, and dominates nothing — else one module of the
     /// whole application, all of it "vertical", would be the best on every axis but the work.
     /// </summary>
     public static void MarkFront(IReadOnlyList<VariantMeasures> rows)

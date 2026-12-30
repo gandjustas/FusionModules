@@ -404,7 +404,7 @@ internal sealed class Forest
     /// <summary>
     /// Links between parts an author can cut apart: not those of a part every type of which a generator wrote. A folder such as
     /// obj (Refit's client of an interface in Services) becomes no project, and its links are no one's to take out:
-    /// "cut Services → obj" was the second case's advice (0.15).
+    /// "cut Services → obj" was the second case's advice.
     /// </summary>
     public Dictionary<(int From, int To), long> Authored(Dictionary<(int From, int To), long> links) =>
         links.Where(l => !generatedOnly[l.Key.From] && !generatedOnly[l.Key.To]).ToDictionary(l => l.Key, l => l.Value);

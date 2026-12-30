@@ -135,7 +135,7 @@ internal sealed class Variant
 
 /// <summary>
 /// The modules a solution could have, built from its functions rather than from the tree of projects
-/// and folders (design.md, section 4). A type one group of functions reaches is that group's vertical;
+/// and folders. A type one group of functions reaches is that group's vertical;
 /// one several reach is horizontal, grouped by the project it is in, and projects that name each other
 /// in a cycle are one. The knob is the number of merges of two groups of one program: those that share
 /// the most types no other group reaches, under the ceiling.

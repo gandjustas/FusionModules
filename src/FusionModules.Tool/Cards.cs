@@ -421,7 +421,7 @@ internal static partial class Cards
             OwnersEdit = true,
 
             // The second registration fails one host's start (MassTransit: "AddMassTransit() was already
-            // called"): a marker where convert does not make the edit, not a line and exit 0 (run-aspnetcore's D1).
+            // called"): a marker where convert does not make the edit, not a line and exit 0 (run-aspnetcore).
             StopsStart = true,
             Title = $"{shortName}: {string.Join(" and ", sites.Select(site => site.Service))} each start one, and one process has one",
             Why = $"Each service registered it for itself. In one host the second registration fails the start ({shortName} is configured once per process) or runs it twice.",

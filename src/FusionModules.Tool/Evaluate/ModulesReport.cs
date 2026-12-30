@@ -261,7 +261,7 @@ internal static class ModulesMeasure
         }
 
         // Taken by a constructor and called by nothing an entry reaches: the container still has to give it, at the start where it
-        // checks its services (Development). Said to lack nothing in the first run of 0.21, and the host did not start. A type the
+        // checks its services (Development). Said to lack nothing, and the host did not start. A type the
         // code creates itself is given its arguments there, by nobody's registration.
         var created = graph.Links.Keys.Where(l => graph[l.To].Kind == NodeKind.Constructor).Select(l => l.To).ToHashSet();
         var called = found.Keys.ToHashSet();

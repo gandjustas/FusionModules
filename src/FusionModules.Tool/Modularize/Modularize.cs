@@ -68,7 +68,7 @@ internal sealed class ModularizeOptions
     private static string Quote(string value) => value.Contains(' ', StringComparison.Ordinal) ? $"\"{value}\"" : value;
 }
 
-/// <summary>modularize.json (schemaVersion 1, design.md section 7).</summary>
+/// <summary>modularize.json (schemaVersion 1).</summary>
 internal sealed class ModularizeDocument
 {
     public string Kind { get; init; } = "modularize";
@@ -165,7 +165,7 @@ internal sealed class StepVerify
 /// </summary>
 internal sealed record StepPlan(List<Step> Steps, List<string> Decisions, IReadOnlySet<int> Held);
 
-/// <summary>A step for a person or an agent (design.md section 7): one module, or one kind of work, at a time.</summary>
+/// <summary>A step for a person or an agent: one module, or one kind of work, at a time.</summary>
 internal sealed class Step
 {
     /// <summary>The step's place, counted from 1: set once the steps are in order.</summary>
@@ -417,7 +417,7 @@ internal static class Modularizer
 
     /// <summary>
     /// The variants the Markdown shows: the layouts as they are, always; then up to <paramref name="count"/> points of the front, from
-    /// large modules to small (fewer modules first), merge+overlap only as the last of them (design.md, О-8, О-9).
+    /// large modules to small (fewer modules first), merge+overlap only as the last of them.
     /// </summary>
     internal static List<int> Shown(List<Variant> variants, List<VariantMeasures> measures, int count)
     {

@@ -221,7 +221,7 @@ internal static class ProgramToModule
     /// <summary>
     /// A project whose program has nothing of its own to move made a module all the same: a new
     /// <c>Module.cs</c>, its hosting startup attribute, the usings it needs and an empty module class —
-    /// what join takes as a module (MultiShop's D1, progcoder's 14: no module, so not joined, and the
+    /// what join takes as a module (MultiShop, progcoder: no module, so not joined, and the
     /// class written by hand lacked the attribute). The solution unchanged when the project has a
     /// module class already. In the program's encoding and line breaks.
     /// </summary>

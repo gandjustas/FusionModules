@@ -4,7 +4,7 @@ using static FusionModules.Tool.Tests.Code;
 
 namespace FusionModules.Tool.Tests;
 
-/// <summary>Phase 1 (design.md section 2): the kind of a solution, the checks of the modules it has, and the way to one host.</summary>
+/// <summary>Phase 1: the kind of a solution, the checks of the modules it has, and the way to one host.</summary>
 public class PhaseOneTests
 {
     private static Project Service(string name) => Program(name, [], ("Program.cs", "return;"),
@@ -52,7 +52,7 @@ public class PhaseOneTests
     [Test]
     public async Task AWebProgramThatReachesNoOtherProject_IsAServiceOfItsOwn_NotAnothersMigrator()
     {
-        // The second case (0.15): run-aspnetcore's YARP gateway, all its routes in its settings, was "a migrator, a seeder" of Basket's.
+        // The second case: run-aspnetcore's YARP gateway, all its routes in its settings, was "a migrator, a seeder" of Basket's.
         var gateway = Program("Gateway", [], ("Program.cs", "return;"));
         var phase = PhaseOf([Service("Basket"), gateway]);
 

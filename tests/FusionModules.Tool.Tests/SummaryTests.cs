@@ -95,7 +95,7 @@ public class SummaryTests
     [Test]
     public async Task ASolutionWithModules_IsToldToKeepThem_AndNothingOfItsContracts()
     {
-        // The package's own example, the first run of 0.21: its one finding was that Shop.Contracts reaches the others, and its first step modularize.
+        // The package's own example: its one finding was that Shop.Contracts reaches the others, and its first step modularize.
         Project[] Modules(int count) => [.. Enumerable.Range(1, count).Select(i => ModuleCompositionTests.Module($"M{i}", ["Shop.Contracts"], ModuleCompositionTests.Endpoint($"M{i}", "Shop.Contracts.Clock.Now();")))];
         var small = Evaluation([
             Library("Shop.Contracts", [], ("Clock.cs", "namespace Shop.Contracts; public class Clock { public static string Now() => \"now\"; }")),

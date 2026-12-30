@@ -119,7 +119,7 @@ internal static class EvaluateSummary
         {
             var t = radius.Totals;
             // Not a library the modules share: that is what it is for. Nor one that every reference takes for its wiring (ServiceDefaults).
-            // And in a solution of a few projects a third of them is one or two (the first run of 0.21: the first thing said of a
+            // And in a solution of a few projects a third of them is one or two (the first thing said of a
             // healthy shop of four was its contracts).
             var forAll = (document.Modules?.Shared.Select(s => s.Name) ?? []).Concat((document.Underused?.References ?? [])
                 .GroupBy(r => r.To, StringComparer.Ordinal).Where(g => g.All(r => r.Wiring == true)).Select(g => g.Key)).ToHashSet(StringComparer.Ordinal);

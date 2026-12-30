@@ -55,7 +55,7 @@ public class MarkerTests
     [Test]
     public async Task AMarkerWhosePlaceIsALineInsideAStatement_StandsAboveTheStatement()
     {
-        // eShop's third pass (0.12): the content-root marker of Catalog's Program.cs:29 stood between the lines of its statement.
+        // eShop's third pass: the content-root marker of Catalog's Program.cs:29 stood between the lines of its statement.
         using var temporary = TemporaryDirectory.Create();
         var root = temporary.FullPath.Value;
         var file = Path.Combine(root, "Program.cs");

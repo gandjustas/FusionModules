@@ -4,7 +4,7 @@ using static FusionModules.Tool.Tests.Code;
 namespace FusionModules.Tool.Tests;
 
 /// <summary>
-/// The steps to a variant (design.md section 7): each defect the stage-A probes found in improve's prose is a field a step
+/// The steps to a variant: what a plan in prose left out is a field a step
 /// carries — the validation and the activation, the project in the solution, the declarations with their lines, the
 /// scans, MVC, the tests, the namespace MOD0004 needs — and the steps come in an order in which what a module names exists.
 /// </summary>
@@ -499,7 +499,7 @@ public class StepsTests
 
     [Test]
     [Arguments("App.Contracts")]
-    // The solution's own, named otherwise than a run would: MySolution.Contracts was made beside Shop.Contracts (the first run of 0.21).
+    // The solution's own, named otherwise than a run would: MySolution.Contracts was made beside Shop.Contracts.
     [Arguments("Shared.Contracts")]
     public async Task AContractLibraryThatIsThere_IsUsed_NotMadeAgainNorAModule(string library)
     {
