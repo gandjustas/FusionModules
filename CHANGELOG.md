@@ -24,6 +24,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 - evaluate, modularize, check, baseline create, topology --modules: an `--inventory` file taken before the code changed is said to be
   older, with the files that changed. It was used without a word.
+- evaluate, modularize: a source generator of the solution that takes its texts from a `.resx` (`StronglyTypedClassName`) or embeds a
+  template is compiled with them. The projects that use it were *Not read*, or read without what it writes.
 - convert `--before`, on a project: a change in a project it references, beside its folder, makes the inventory older too.
 - convert, join, modularize: a response file that `Directory.Build.rsp` names (`@flags.rsp`) is looked for in the folder the
   build is started in, the solution's, as MSBuild does. It was looked for beside the file that names it, and conditions on its

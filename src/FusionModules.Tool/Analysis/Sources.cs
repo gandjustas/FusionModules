@@ -35,6 +35,9 @@ internal sealed class SourceProject
 
     public required Dictionary<SyntaxTree, SourceFile> Files { get; init; }
 
+    /// <summary>What its assembly embeds, for a generator: made only where <c>SourceLoader</c> asked for it.</summary>
+    public IReadOnlyList<ResourceDescription> Resources { get; init; } = [];
+
     /// <summary>The solution's projects it references directly, by name.</summary>
     public required List<string> References { get; init; }
 
@@ -55,7 +58,14 @@ internal sealed class SourceProject
 /// </summary>
 internal static class SourceLoader
 {
-    private sealed record Arguments(ProjectInfo Project, List<string> Csc, Dictionary<string, string> Links, string? Error, string? Intermediate = null);
+    private sealed record Arguments(ProjectInfo Project, List<string> Csc, Dictionary<string, string> Links, string? Error, string? Intermediate = null)
+    {
+        /// <summary>The classes the build makes of .resx files, in full: they are sources once its ResGen has run, which comes before Compile and not of it.</summary>
+        public List<string> ResourceClasses { get; init; } = [];
+
+        /// <summary>Whether anything is embedded: a generator reads its texts and templates so.</summary>
+        public bool Embeds { get; init; }
+    }
 
     /// <param name="emitGeneratorsInto">
     /// A source generator that is a project of the set and was never built is compiled from its source and written where
@@ -171,8 +181,35 @@ internal static class SourceLoader
         var results = answers is null
             ? await MsBuildQuestions.AskAsync(questions, workspace.Directory, timeout, cancellationToken)
             : await answers.AskAsync(questions, project => Restored(project, workspace), timeout, cancellationToken);
-        return [.. projects.Zip(results, Parse)];
+        var read = projects.Zip(results, Parse).ToArray();
+
+        // Those few again, with their resources made. Not of every project: ResGen refuses .resx files that Compile never looks at.
+        var generators = read.SelectMany(a => a.Csc).Where(argument => argument.StartsWith("/analyzer:", StringComparison.OrdinalIgnoreCase))
+            .Select(argument => Path.GetFileNameWithoutExtension(argument.Trim('"'))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var again = Enumerable.Range(0, read.Length).Where(i => (read[i].ResourceClasses.Count > 0 || (read[i].Embeds && generators.Contains(projects[i].AssemblyName ?? projects[i].Name))) && WritesInto(workspace.Directory, read[i])).ToList();
+        if (again.Count > 0)
+        {
+            // Never kept: an answer kept does not say that a .resx has changed since.
+            var made = await MsBuildQuestions.AskAsync([.. again.Select(i => questions[i] with { Target = "PrepareResourceNames;ResGen;Compile" })], workspace.Directory, timeout, cancellationToken);
+            foreach (var (i, result) in again.Zip(made))
+            {
+                read[i] = Parse(projects[i], result) is { Error: null } arguments ? arguments : read[i];
+            }
+        }
+
+        foreach (var arguments in read.Where(a => a.ResourceClasses.Count > 0))
+        {
+            // Where none are made here, those of a build before this one.
+            var given = arguments.Csc.Where(a => a.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)).Select(a => Path.GetFullPath(a.Trim('"'), Path.GetDirectoryName(arguments.Project.FullPath)!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            arguments.Csc.AddRange(arguments.ResourceClasses.Where(file => File.Exists(file) && !given.Contains(file)));
+        }
+
+        return read;
     }
+
+    /// <summary>Whether all that making a project's resources writes goes under a directory: the work directory, never the solution's tree.</summary>
+    private static bool WritesInto(string directory, Arguments arguments) =>
+        arguments.Intermediate is { } intermediate && arguments.ResourceClasses.Append(intermediate).All(path => !ProcessFacts.IsOutside(Path.GetRelativePath(directory, path)));
 
     /// <summary>What the restore wrote for a project: its assets — every package's version — and the build files of the packages; in its obj, or in the work directory.</summary>
     private static IEnumerable<string> Restored(string project, Workspace workspace)
@@ -196,7 +233,7 @@ internal static class SourceLoader
             // makes the target run though the project is built and up to date.
             @"NonExistentFile=__NonExistentSubDir__\__NonExistentFile__",
         ],
-        project.FrameworkToAsk(framework), Target: "Compile", Properties: ["IntermediateOutputPath"], Items: ["CscCommandLineArgs", "Compile"]);
+        project.FrameworkToAsk(framework), Target: "Compile", Properties: ["IntermediateOutputPath"], Items: ["CscCommandLineArgs", "Compile", "EmbeddedResource"]);
 
     private static Arguments Parse(ProjectInfo project, ProcessResult result)
     {
@@ -231,7 +268,14 @@ internal static class SourceLoader
                 : null;
             return csc.Count == 0
                 ? new Arguments(project, [], new Dictionary<string, string>(StringComparer.Ordinal), "MSBuild gave no compiler arguments: is it a C# project, and restored?")
-                : new Arguments(project, csc, links, null, intermediate);
+                : new Arguments(project, csc, links, null, intermediate)
+                {
+                    Embeds = items.TryGetProperty("EmbeddedResource", out var embedded) && embedded.GetArrayLength() > 0,
+                    ResourceClasses = embedded.ValueKind != JsonValueKind.Array ? [] :
+                        [.. embedded.EnumerateArray().Select(item => item.TryGetProperty("StronglyTypedFileName", out var file) ? file.GetString() : null)
+                            .Where(file => file is not null && file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                            .Select(file => System.IO.Path.GetFullPath(file!, System.IO.Path.GetDirectoryName(project.FullPath)!)).Distinct(StringComparer.OrdinalIgnoreCase)],
+                };
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -375,6 +419,7 @@ internal static class SourceLoader
             Directory = directory,
             AssemblyName = assemblyName,
             ReferencePaths = project.ProjectReferencePaths,
+            Resources = parsed.ManifestResources,
             Compilation = compilation,
             Files = files,
             References = [.. projectReferences.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
@@ -544,7 +589,7 @@ internal static class Generators
             }
 
             using var stream = new MemoryStream();
-            var result = generator.Compilation.Emit(stream, cancellationToken: cancellationToken);
+            var result = generator.Compilation.Emit(stream, manifestResources: generator.Resources, cancellationToken: cancellationToken);
             if (!result.Success)
             {
                 // The first in ordinal order: the compiler reports the bodies of a project's methods as its threads finish them, and the same failure must say the same thing twice.

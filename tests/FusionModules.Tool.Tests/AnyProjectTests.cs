@@ -274,6 +274,55 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task ASourceGeneratorWithResources_HasTheirClassAndWhatIsEmbedded_AsTheyAreNow()
+    {
+        static string Resx(string more) => $"""<root><resheader name="resmimetype"><value>text/microsoft-resx</value></resheader><resheader name="version"><value>2.0</value></resheader><resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader><resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader><data name="Name" xml:space="preserve"><value>Hello</value></data>{more}</root>""";
+        using var fixture = new Fixture(
+            ("Gen.slnx", Fixture.Solution("App/App.csproj", "Gen/Gen.csproj")),
+            ("Gen/Gen.csproj", Fixture.Project(body: """
+                <ItemGroup>
+                  <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" PrivateAssets="all" />
+                  <EmbeddedResource Include="Template.txt" LogicalName="Template" />
+                  <EmbeddedResource Update="Texts.resx" StronglyTypedFileName="$(IntermediateOutputPath)Texts.Designer.cs" StronglyTypedLanguage="CSharp" StronglyTypedNamespace="Gen" StronglyTypedClassName="Texts" />
+                </ItemGroup>
+                """)),
+            ("Gen/Texts.resx", Resx("")),
+            ("Gen/Template.txt", "namespace App { public static class Generated { public static string NAME() => Helper.Used(); } }"),
+            ("Gen/HelloGenerator.cs", """
+                using System.IO;
+                using Microsoft.CodeAnalysis;
+
+                namespace Gen;
+
+                [Generator]
+                public class HelloGenerator : IIncrementalGenerator
+                {
+                    public void Initialize(IncrementalGeneratorInitializationContext context) => context.RegisterPostInitializationOutput(c =>
+                    {
+                        using var template = new StreamReader(typeof(HelloGenerator).Assembly.GetManifestResourceStream("Template")!);
+                        c.AddSource("Generated.g.cs", template.ReadToEnd().Replace("NAME", Texts.Name));
+                    });
+                }
+                """),
+            ("App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<ItemGroup><ProjectReference Include="../Gen/Gen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" /></ItemGroup>""")),
+            ("App/Program.cs", "Console.WriteLine(App.Generated.Hello());"),
+            ("App/Helper.cs", "namespace App; public static class Helper { public static string Used() => \"a\"; }"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "Gen.slnx");
+        await Assert.That(analysis.Notes).IsEmpty();
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("App.Generated.Hello")]).IsTrue();
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("App.Helper.Used")]).IsTrue();
+        await Assert.That(Directory.Exists(fixture["Gen/obj"])).IsFalse();
+
+        // The answer of the first run is kept, and the .resx has changed: its class is made again.
+        fixture.Write("Gen/Texts.resx", Resx("""<data name="Second" xml:space="preserve"><value>x</value></data>"""));
+        fixture.Write("Gen/Use.cs", "namespace Gen; public static class Use { public static string It() => Texts.Second; }");
+        var (again, _) = await AnalyseAsync(fixture, "Gen.slnx");
+        await Assert.That(again.Notes).IsEmpty();
+        await Assert.That(again.Reach.Reached[again.Graph.Node("App.Helper.Used")]).IsTrue();
+    }
+
+    [Test]
     public async Task ASourceGeneratorOfTheSolutionThatDoesNotCompile_IsSaidWithTheFirstErrorInOrdinalOrder()
     {
         using var fixture = new Fixture(
