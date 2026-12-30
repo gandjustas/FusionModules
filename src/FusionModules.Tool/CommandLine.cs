@@ -12,6 +12,9 @@ internal abstract class ToolCommand(string name, string description) : Command(n
     /// <summary>What <c>--help</c> says after the options: what the command does and its exit codes.</summary>
     public string Details { get; init; } = "";
 
+    /// <summary>The options <c>--help</c> lists apart, after the command's own: each section by its title.</summary>
+    public List<(string Title, Option[] Options)> Sections { get; } = [];
+
     /// <summary>The options of another command this one refuses, each with the reason.</summary>
     public Func<string, string?> Refuses { get; init; } = _ => null;
 
@@ -58,7 +61,16 @@ internal static class CommandLine
         var statements = Flag("--statements", "Probe each host a second time, an instrumented build of its program, for what each statement of Program.cs (or Startup) adds.");
         var compare = Text("--compare", "Compare with an inventory taken before, as `compare` does, and exit with 2 when they differ.", "file");
         var shared = new InventoryArguments();
-        return shared.AddTo(new Command<InventoryOptions>("inventory", "What a solution deploys and what each host composes, as JSON.").With(path).With(output, isStatic, statements, compare).Reads(result =>
+        return shared.AddTo(new Command<InventoryOptions>("inventory", "What a solution deploys and what each host composes, as JSON.")
+        {
+            Details = """
+                Builds the solution and starts each host with a probe inside, up to its first request: the code before Run() runs.
+                --static reads the projects only.
+
+                Exit code 0 the document is written, with the hosts that did not start in its errors; 2 with --compare,
+                the two differ; 4 the command line or its input is wrong. See docs/inventory.md.
+                """,
+        }.With(path).With(output, isStatic, statements, compare).Reads(result =>
         {
             var options = shared.Read(result, path);
             options.Output = result.GetValue(output);
@@ -117,7 +129,7 @@ internal static class CommandLine
         };
         var output = Text("--output", "Also write the same as JSON to this file; what is printed and the exit code stay as they are.", "file", "-o");
         var analysis = new AnalysisArguments();
-        return new Command<TopologyOptions>("topology", "What one host of these services would fail on, or what a set of modules lacks.")
+        return analysis.AddTo(new Command<TopologyOptions>("topology", "What one host of these services would fail on, or what a set of modules lacks.")
         {
             Refuses = option => option is "--objective" or "--detail" or "--label" or "--compare" or "--boundaries" or "--underused-below" or "--format" or "--include-tests"
                 ? $"{option} is evaluate's: topology does not take it."
@@ -128,12 +140,12 @@ internal static class CommandLine
                 With --modules: reads the source as evaluate does; the options of the inventory and the analysis are for
                 it. Exit code 2 when the set lacks something.
                 """,
-        }.With(names).With(modules, pairs, output).With(analysis.Options).Reads(result =>
+        }.With(names).With(modules, pairs, output)).Reads(result =>
         {
             var given = result.GetValue(names) ?? [];
             if (result.GetResult(modules) is null)
             {
-                return given.Length == 0 || analysis.Options.FirstOrDefault(option => result.GetResult(option) is { Implicit: false }) is not null
+                return given.Length == 0 || analysis.IsGiven(result)
                     ? throw new Program.UsageException("topology takes an inventory and the services to compose, or a solution with --modules: the options of the analysis are for --modules.")
                     : new TopologyOptions(given[0], [.. given[1..]], result.GetValue(pairs), result.GetValue(output));
             }
@@ -152,11 +164,12 @@ internal static class CommandLine
             if (options.Inventory.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             {
                 // The inventory by its place, as topology takes it without --modules.
-                if (options.InventoryFile is not null || options.NoInventory)
+                if (options.InventoryFile is not null || result.Tokens.Any(token => token.Value is "--no-inventory" or "--probe"))
                 {
-                    throw new Program.UsageException("topology --modules takes one inventory, or none with --no-inventory.");
+                    throw new Program.UsageException("topology --modules takes one inventory: the file given, or the one --probe takes.");
                 }
 
+                options.NoInventory = false;
                 options.InventoryFile = options.Inventory.Path;
                 options.Inventory.Path = new InventoryOptions().Path;
             }
@@ -313,17 +326,17 @@ internal static class CommandLine
         var formats = Formats("What to write. Repeatable. Default: md to standard output; md and json into a directory. html: one page, offline, the report inside.", "md", "json", "html");
         var output = Text("--output", "A file for one format, or a directory for evaluate.md, evaluate.json (and evaluate.html).", "file|dir", "-o");
         var analysis = new AnalysisArguments();
-        return new Command<EvaluateOptions>("evaluate", "How coupled and how cohesive the code is as it is laid out now.")
+        return analysis.AddTo(new Command<EvaluateOptions>("evaluate", "How coupled and how cohesive the code is as it is laid out now.")
         {
             Details = """
                 By project, folder, file and type, along the calls that run from where requests, messages and timers come
-                in; and the cut of that tree with the most cohesive links. Takes an inventory first, then reads the source.
+                in; and the cut of that tree with the most cohesive links. Reads the source; nothing is built or started.
                 evaluate measures the structure of the code; topology checks whether hosts can merge.
 
                 Exit code 0 the report is written, with the projects it could not read in its notes; 4 the command line or
                 its input is wrong, an inventory is not complete, or no project could be read. See docs/evaluate.md.
                 """,
-        }.With(path).With(objective, detail, compare, tests, underused, formats, output).With(analysis.Options).With(analysis.Label, analysis.Boundaries).Reads(result =>
+        }.With(path).With(formats, output).With(objective, detail).With(compare).With(tests).With(underused).With(analysis.Label, analysis.Boundaries)).Reads(result =>
         {
             var options = analysis.Read(result, result.GetValue(path));
             options.Objective = result.GetValue(objective) ?? options.Objective;
@@ -355,7 +368,7 @@ internal static class CommandLine
         var formats = Formats("What to write. Repeatable. Default: md to standard output; md and json into a directory.", "md", "json", "html");
         var output = Text("--output", "A file for one format, or a directory for modularize.md and modularize.json.", "file|dir", "-o");
         var analysis = new AnalysisArguments();
-        return new Command<Modularize.ModularizeOptions>("modularize", "The modules the code could have, and the steps to them.")
+        return analysis.AddTo(new Command<Modularize.ModularizeOptions>("modularize", "The modules the code could have, and the steps to them.")
         {
             Refuses = option => option is "--objective" or "--detail" or "--compare" or "--include-tests" or "--underused-below" ? $"{option} is evaluate's: modularize does not take it." : null,
             Details = """
@@ -366,7 +379,7 @@ internal static class CommandLine
                 Exit code 0 the report is written — "nothing to propose" and "the hosts will not merge" are lines of it;
                 4 the command line or its input is wrong. See docs/modularize.md.
                 """,
-        }.With(path).With(host, variants, ceiling, floor, groupBy, variant, noHistory, formats, output).With(analysis.Options).With(analysis.Label, analysis.Boundaries).Reads(result =>
+        }.With(path).With(formats, output, variant, variants, host, ceiling, floor, groupBy, noHistory).With(analysis.Label, analysis.Boundaries)).Reads(result =>
         {
             var options = new Modularize.ModularizeOptions
             {
@@ -399,14 +412,14 @@ internal static class CommandLine
         var config = Text("--config", "The configuration (default .fusionmodules/check.json, if there is one).", "file");
         var output = Text("--output", "Where to write the baseline (default .fusionmodules/baseline.json).", "file", "-o");
         var analysis = new AnalysisArguments();
-        return new Command<Check.CheckOptions>("create", "Writes the dependencies between the solution's modules as they are, for check to compare with.")
+        return analysis.AddTo(new Command<Check.CheckOptions>("create", "Writes the dependencies between the solution's modules as they are, for check to compare with.")
         {
             Refuses = NotOf("baseline create"),
             Details = """
                 Written to .fusionmodules/baseline.json beside the solution, to commit. Exit code 0 written; 4 the input is
                 wrong.
                 """,
-        }.With(path).With(level, config, output).With(analysis.Options).With(analysis.Boundaries).Reads(result => new Check.CheckOptions
+        }.With(path).With(level, config, output).With(analysis.Boundaries)).Reads(result => new Check.CheckOptions
         {
             Analysis = analysis.Read(result, result.GetValue(path)),
             Level = result.GetValue(level),
@@ -423,7 +436,7 @@ internal static class CommandLine
         var formats = Formats("What to write. Repeatable. Default: md to standard output; all three into a directory (check.md, check.json, check.sarif).", "md", "json", "sarif");
         var output = Text("--output", "A file for one format, or a directory.", "file|dir", "-o");
         var analysis = new AnalysisArguments();
-        return new Command<Check.CheckOptions>("check", "The code against the baseline: what got worse.")
+        return analysis.AddTo(new Command<Check.CheckOptions>("check", "The code against the baseline: what got worse.")
         {
             Refuses = NotOf("check"),
             Details = """
@@ -435,7 +448,7 @@ internal static class CommandLine
                 Exit code 0 passed; 1 failed; 4 the command line, the configuration or the baseline is wrong. See
                 docs/check.md.
                 """,
-        }.With(path).With(baseline, config, formats, output).With(analysis.Options).With(analysis.Boundaries).Reads(result =>
+        }.With(path).With(baseline, config, formats, output).With(analysis.Boundaries)).Reads(result =>
         {
             var options = new Check.CheckOptions
             {
@@ -512,16 +525,42 @@ internal static class CommandLine
         public override int Invoke(ParseResult parseResult)
         {
             var output = parseResult.InvocationConfiguration.Output;
-            using var text = new StringWriter { NewLine = output.NewLine };
-            parseResult.InvocationConfiguration.Output = text;
-            var code = help.Invoke(parseResult);
-            parseResult.InvocationConfiguration.Output = output;
-
+            var command = parseResult.CommandResult.Command as ToolCommand;
+            var apart = command?.Sections.SelectMany(section => section.Options).ToHashSet() ?? [];
             // As it is typed: the file is dotnet-modules, the command `dotnet modules`.
-            output.Write(text.ToString().Replace("dotnet-modules", "dotnet modules", StringComparison.Ordinal).TrimEnd() + output.NewLine);
+            output.WriteLine(Text(option => !apart.Contains(option)).Replace("dotnet-modules", "dotnet modules", StringComparison.Ordinal).TrimEnd());
+            foreach (var (title, options) in command?.Sections ?? [])
+            {
+                var text = Text(options.Contains);
+                output.WriteLine();
+                output.WriteLine($"{title}:");
+                output.WriteLine(text[(text.IndexOf('\n', text.IndexOf("Options:", StringComparison.Ordinal)) + 1)..].TrimEnd());
+            }
+
             output.WriteLine();
-            output.WriteLine(parseResult.CommandResult.Command is ToolCommand { Details: { Length: > 0 } details } ? details : "Run 'dotnet modules <command> --help' for a command's options and exit codes.");
-            return code;
+            output.WriteLine(command is { Details.Length: > 0 } ? command.Details : "Run 'dotnet modules <command> --help' for a command's options and exit codes.");
+            return 0;
+
+            // The help of the command with these of its options.
+            string Text(Func<Option, bool> shown)
+            {
+                var hidden = parseResult.CommandResult.Command.Options.Concat(parseResult.RootCommandResult.Command.Options).Distinct()
+                    .Where(option => !option.Hidden && !shown(option)).ToList();
+                hidden.ForEach(option => option.Hidden = true);
+                using var text = new StringWriter { NewLine = output.NewLine };
+                parseResult.InvocationConfiguration.Output = text;
+                try
+                {
+                    help.Invoke(parseResult);
+                }
+                finally
+                {
+                    parseResult.InvocationConfiguration.Output = output;
+                    hidden.ForEach(option => option.Hidden = false);
+                }
+
+                return text.ToString();
+            }
         }
     }
 
@@ -565,9 +604,18 @@ internal static class CommandLine
 
         public InventoryArguments() => variables.Validators.Add(result => Pairs(result, "--env expects NAME=VALUE"));
 
-        public Option[] Options => [timeout, configuration, framework, environment, variables, launchProfile, composeFiles, noDocker, allServices, workDirectory, parallel, quiet, noCache];
+        /// <summary>For the hosts that are built and started.</summary>
+        public Option[] OfHosts => [environment, variables, launchProfile, timeout, parallel];
 
-        public Command<T> AddTo<T>(Command<T> command) => command.With(Options);
+        private Option[] Rare => [configuration, framework, composeFiles, noDocker, allServices, workDirectory, noCache];
+
+        /// <summary>Adds them to a command, those it seldom needs in sections of its help. <paramref name="ofHosts"/>: the title of the hosts', and what else is there.</summary>
+        public Command<T> AddTo<T>(Command<T> command, string ofHosts = "How the hosts are started", params Option[] more)
+        {
+            command.Sections.Add((ofHosts, [.. more, .. OfHosts]));
+            command.Sections.Add(("Seldom needed", Rare));
+            return command.With([.. more, .. OfHosts, .. Rare]).With(quiet);
+        }
 
         public InventoryOptions Read(ParseResult result, Argument<string?> path) => Read(result, result.GetValue(path));
 
@@ -614,7 +662,8 @@ internal static class CommandLine
     {
         private readonly InventoryArguments shared = new();
         private readonly Option<string?> inventory = Text("--inventory", "Use an inventory taken before instead of taking one.", "file");
-        private readonly Option<bool> noInventory = Flag("--no-inventory", "No build and no probe: the entries are what the source says.");
+        private readonly Option<bool> probe = Flag("--probe", "Build the solution and start each host with a probe inside, for the entries and services it composes. Without it the source alone is read: nothing is built or started.");
+        private readonly Option<bool> noInventory = Flag("--no-inventory", "Accepted: the source alone is what is read without --probe.");
         private readonly Option<bool> allowPartial = Flag("--allow-partial-inventory", "Measure though a host did not build or start.");
         private readonly Option<bool> noRestore = Flag("--no-restore", "Do not restore before reading the source.");
         private readonly Option<string[]> include = Texts("--include", "Read only the projects whose name or path matches. Repeatable.", "glob");
@@ -626,15 +675,39 @@ internal static class CommandLine
         public Option<string?> Boundaries { get; } = Text("--boundaries",
             "The declared boundaries (default .fusionmodules/boundaries.json, if there is one): what crosses a separation. modularize does not merge across them; check's level 'declared' keeps them.", "file");
 
-        public Option[] Options => [inventory, noInventory, allowPartial, noRestore, include, exclude, verbose, .. shared.Options];
+        public AnalysisArguments() => noInventory.Hidden = true;
+
+        /// <summary>Whether the command line has one of them.</summary>
+        public bool IsGiven(ParseResult result) => result.CommandResult.Command.Options.Except([Label, Boundaries]).Any(option => added.Contains(option) && result.GetResult(option) is { Implicit: false });
+
+        private HashSet<Option> added = [];
+
+        public Command<T> AddTo<T>(Command<T> command)
+        {
+            var own = command.Options.ToHashSet();
+            shared.AddTo(command.With(probe, inventory, include, exclude, noRestore, noInventory, verbose), "With --probe, how the hosts are started", allowPartial);
+            added = [.. command.Options.Where(option => !own.Contains(option))];
+            return command;
+        }
 
         public EvaluateOptions Read(ParseResult result, string? path)
         {
+            var probed = result.GetValue(probe);
+            if (probed && result.GetValue(noInventory))
+            {
+                throw new Program.UsageException("--probe and --no-inventory exclude each other.");
+            }
+
+            if (!probed && shared.OfHosts.FirstOrDefault(option => result.GetResult(option) is { Implicit: false }) is { } ofHosts)
+            {
+                throw new Program.UsageException($"{ofHosts.Name} is for hosts that are started: give --probe with it. Without --probe the source alone is read.");
+            }
+
             var options = new EvaluateOptions
             {
                 Inventory = shared.Read(result, path),
                 InventoryFile = result.GetValue(inventory),
-                NoInventory = result.GetValue(noInventory),
+                NoInventory = !probed && result.GetValue(inventory) is null,
                 AllowPartialInventory = result.GetValue(allowPartial),
                 NoRestore = result.GetValue(noRestore),
                 Include = [.. result.GetValue(include) ?? []],
@@ -643,7 +716,9 @@ internal static class CommandLine
                 Label = result.CommandResult.Command.Options.Contains(Label) ? result.GetValue(Label) : null,
                 Boundaries = result.CommandResult.Command.Options.Contains(Boundaries) ? result.GetValue(Boundaries) : null,
             };
-            return options is { InventoryFile: not null, NoInventory: true } ? throw new Program.UsageException("--inventory and --no-inventory exclude each other.") : options;
+            return options.InventoryFile is null ? options
+                : probed || result.GetValue(noInventory) ? throw new Program.UsageException($"--inventory and {(probed ? "--probe" : "--no-inventory")} exclude each other.")
+                : options;
         }
     }
 

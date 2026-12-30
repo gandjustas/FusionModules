@@ -11,6 +11,17 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Changed
+
+- **evaluate, modularize, baseline create, check, topology --modules read the source only.** They built the solution and started
+  its hosts unless told `--no-inventory`. `--probe` does that now, and is needed with `--environment`, `--env`, `--launch-profile`,
+  `--timeout` and `--parallel`. `--no-inventory` is accepted and changes nothing. A baseline made with the hosts started is
+  checked with `--probe`, or made again.
+- The help of a command lists its own options first, then those for starting hosts, then those seldom needed.
+- The references of evaluate, inventory, join and modularize are half as long or less.
+
+### Fixed
+
 - convert, join, modularize: a response file that `Directory.Build.rsp` names (`@flags.rsp`) is looked for in the folder the
   build is started in, the solution's, as MSBuild does. It was looked for beside the file that names it, and conditions on its
   properties went the wrong way. One that is not there, or is named twice, is an error, as it is of a build.
@@ -599,7 +610,7 @@ projects do not show.
 ### Added
 
 - join: `.fusionmodules/join-decisions.json` and `--accept [join-<kind>] --why <text>`
-  ([docs/join.md](docs/join.md#decisions)): a marker that names what is so on purpose is decided
+  ([docs/join.md](docs/reference/join.md#decisions)): a marker that names what is so on purpose is decided
   once, with the reason, and is no marker on later runs — until what it is about changes. The report
   lists what is decided, and the verification does not call it the same. eShop's rerun after its
   in-process calls had 16 such markers.
@@ -692,7 +703,7 @@ projects do not show.
 - `convert` and `join` end their report with what they verified — build, start, endpoints, DI
   registrations, middleware order, hosted services, health checks, authentication schemes,
   DbContexts — and what no run verifies, and the guarantee given: "structural verification
-  passed", with differences, or not verified ([docs/join.md](docs/join.md#what-was-verified)).
+  passed", with differences, or not verified ([docs/join.md](docs/reference/join.md#what-was-verified)).
 - `--verify-command <cmd>` on `convert` and `join`: your command, run in a copy with the result
   before it is written; not exit 0, nothing is written (exit 2).
 - The eShop bench grows to the full set and runs before every release: modularize against the

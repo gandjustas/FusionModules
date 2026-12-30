@@ -29,7 +29,7 @@ but not obvious, and most mistakes here fail silently rather than loudly.
 `UseRouting()` is there, then move one `app.MapX` block and its registrations into a module at a
 time. The application works after every step. This is the low-risk direction and the one to
 prefer when both are on the table. Where the boundaries are is measured, not guessed:
-[Boundaries](#boundaries-evaluate) — `dotnet modules evaluate` before, and again after every
+[Boundaries](#boundaries--evaluate) — `dotnet modules evaluate` before, and again after every
 step; `dotnet modules modularize` proposes the modules and the steps to them
 (`/fusion-modules:modularize`).
 
@@ -37,19 +37,19 @@ step; `dotnet modules modularize` proposes the modules and the steps to them
 it inherits no references, so MOD0004 is green from the first build. Then convert services
 lowest-fan-in first. Each service becomes a module inside its own project before it joins anything:
 MOD0015's fix writes the `Module.cs`, and the service keeps running alone
-([Modules](#phase-2-into-modules)). MOD0016's does the same for a `DbContext`
-([Data](#phase-3-data)).
+([Modules](#phase-2--into-modules)). MOD0016's does the same for a `DbContext`
+([Data](#phase-3--data)).
 
 The order that has held up on real solutions, each step leaving everything green:
 
 1. `dotnet modules inventory` before any edit, and its facts frozen into tests.
 2. MOD0015 on every service, each still an executable with its own `Program.cs` —
    `dotnet modules convert` does it for all of them and proves it; its `MODULE-JOIN` markers, until
-   it exits 0, are the edits join needs first ([Modules](#phase-2-into-modules)). Then
+   it exits 0, are the edits join needs first ([Modules](#phase-2--into-modules)). Then
    `dotnet modules join --host <project>` (preview) puts them in one host and
    proves it; each problem it prints is a place and one instruction, each `MODULE-JOIN(join-…)`
    marker the same: do it, build, run join again until 0, then check its known limits
-   ([Modules](#phase-2-into-modules)).
+   ([Modules](#phase-2--into-modules)).
 3. `dotnet modules topology` on that inventory: what one host would fail on is the work list.
 4. The services into the host, **still calling each other over the network** — point each
    client's address at the host itself. Removing a hop and moving a service in one step leaves two
@@ -71,12 +71,12 @@ Work through these in order. Each has a gate that must pass before the next begi
 
 | | | |
 |---|---|---|
-| 0 | [Assess](#phase-0-assess) | Read-only. Produces `fusion-modules-assessment.md` and a list of decisions only a human can make. |
-| 1 | [Host](#phase-1-the-host) | A host that serves nothing. Gate: it runs and 404s. |
-| 2 | [Modules](#phase-2-into-modules) | One service or feature at a time. Gate: route inventory unchanged, per module. |
-| 3 | [Data](#phase-3-data) | Entities into the modules that own them; one model composed at startup. **Never runs destructive database commands.** |
-| 4 | [Transports](#phase-4-transports) | Contracts out, in-process implementations in, remote ones kept only where they earn it. |
-| 5 | [Deployment](#phase-5-deployment) | One image, topologies as environment variables. |
+| 0 | [Assess](#phase-0--assess) | Read-only. Produces `fusion-modules-assessment.md` and a list of decisions only a human can make. |
+| 1 | [Host](#phase-1--the-host) | A host that serves nothing. Gate: it runs and 404s. |
+| 2 | [Modules](#phase-2--into-modules) | One service or feature at a time. Gate: route inventory unchanged, per module. |
+| 3 | [Data](#phase-3--data) | Entities into the modules that own them; one model composed at startup. **Never runs destructive database commands.** |
+| 4 | [Transports](#phase-4--transports) | Contracts out, in-process implementations in, remote ones kept only where they earn it. |
+| 5 | [Deployment](#phase-5--deployment) | One image, topologies as environment variables. |
 | 6 | [Verify](#verification) | Run after *every* phase, not at the end. |
 
 State lives in `fusion-modules-migration.md` at the repository root: the phase, the decisions taken and
@@ -91,7 +91,7 @@ are the answers about which transports to keep and how to consolidate databases.
 questions in one numbered batch at the end of Phase 0, record the answers, and do not re-derive
 them later.
 
-**Escalate blockers, do not work around them.** See [Assess](#phase-0-assess) for the list.
+**Escalate blockers, do not work around them.** See [Assess](#phase-0--assess) for the list.
 A service that exists *because* it is isolated — for compliance, for a different scaling profile,
 for a different release cadence — does not become a module because merging is technically
 possible.
@@ -99,7 +99,7 @@ possible.
 **Never collapse asynchronous messaging silently.** Turning a durable publish into a method call
 changes at-least-once into at-most-once and removes retry, dead-lettering, backpressure and
 failure isolation. Every messaging edge gets an explicit decision from the user with the
-semantics delta written down. See [Transports](#phase-4-transports).
+semantics delta written down. See [Transports](#phase-4--transports).
 
 **Never run a destructive database command.** Write the SQL and the plan; the user runs them.
 `dotnet ef database update`, `psql`, and anything touching a database that is not a disposable
@@ -211,7 +211,7 @@ it again after MOD0015.
 "Nothing collides" is not a pass, and neither is exit code 0. It does not see middleware order,
 the call sites behind an HTTP or queue edge, a type that crosses an assembly boundary by
 reflection, or what a service assumed about being the process — the entry assembly, the content
-root, the default authentication scheme ([modules.md](#phase-2-into-modules)). Nor, among things that have
+root, the default authentication scheme ([modules.md](#phase-2--into-modules)). Nor, among things that have
 broken real merges:
 
 - **what options say**: a JWT `Audience` per service, `NameClaimType` (`name` in two services,
@@ -229,7 +229,7 @@ Those are what the reading below is for.
 
 When the solution is one application to be split rather than services to be merged, the inventory
 says what there is and not where the boundaries are. Another command does, and the assessment
-carries what it says — see [Boundaries](#boundaries-evaluate):
+carries what it says — see [Boundaries](#boundaries--evaluate):
 
 ```bash
 dotnet modules evaluate <solution> -o fusion-modules/steps/00-main --label main
@@ -321,7 +321,7 @@ and record the answers in `fusion-modules-migration.md` with their reasons.
 3. **Transports to keep.** Per edge in the call graph. Default to removing edges whose only
    callers are inside this solution, keeping everything else.
 4. **Database consolidation.** One database or several; if several, which contexts go where.
-   See [data.md](#phase-3-data) for the three migration playbooks.
+   See [data.md](#phase-3--data) for the three migration playbooks.
 5. **Contract ownership.** For each type that crosses a module boundary: which contracts library
    owns it, and who may change it.
 
@@ -333,7 +333,7 @@ cheaper to ask now than to unpick a decision three phases later.
 ## Boundaries — evaluate
 
 For the monolith → modules direction. Services that are to be merged already have boundaries, and
-the question there is what collides ([Assess](#phase-0-assess)). A monolith's question is where the
+the question there is what collides ([Assess](#phase-0--assess)). A monolith's question is where the
 boundaries are, and that one can be measured before anybody argues about it.
 
 `dotnet modules evaluate`, described in full in the repository's `docs/reference/evaluate.md`, says how
@@ -352,12 +352,12 @@ merge. Do not use one for the other's question.
 dotnet modules evaluate <solution> -o fusion-modules/steps/00-main --label main
 ```
 
-It takes an inventory first, so everything [Assess](#phase-0-assess) says about making the hosts start
-applies: `--environment`, `--env`, `--launch-profile`. A host that does not build or start stops
-it, with the reason (one the probe cannot run for its platform — .NET Framework — does not: it
-is read from its source, and the notes say so). Fix that, or — said in the assessment — measure with
-`--allow-partial-inventory`, or from the source alone with `--no-inventory`, knowing that the walk
-then misses entries and sends every interface call to every implementation.
+It reads the source: nothing is built or started. The entries are those the source shows, and an
+interface call goes to every implementation. When its first finding is that most of the code is
+reached by no entry, add `--probe`: it builds and starts the hosts, and everything
+[Assess](#phase-0--assess) says about making them start applies (`--environment`, `--env`,
+`--launch-profile`). A host that does not start stops it, with the reason; fix that, or — said in the
+assessment — measure with `--allow-partial-inventory`. Compare steps taken the same way only.
 
 Exit codes: **0**, the report is written — also when some projects could not be read,
 and then the report's Notes say which: read them, the code of those projects is not in the numbers.
@@ -375,7 +375,7 @@ What to read in `evaluate.md`, in this order:
    the modules are already there as folders. A cut that is the whole project says they are not.
 3. **Kept whole.** The nodes whose parts use each other in a cycle. One `DbContext` with every
    feature's entities, used by every feature, is the usual one — and the reason a monolith's cut
-   is so often the monolith. That is what [Data](#phase-3-data) undoes.
+   is so often the monolith. That is what [Data](#phase-3--data) undoes.
 4. **Types whose methods fall into several groups.** The classes that are two classes.
 5. **Not reached.** Wiring and dead code. Dead code is not migrated; say what you found and ask.
 6. **The footprint of the entries, the propagation cost and the share of links through contracts.**
@@ -448,7 +448,7 @@ What the evaluation still gives to ask with, beside the variants:
 - every class whose methods fall into groups: a split is a design decision somebody will have to
   live with;
 - every dependency that would have to be inverted to open a cycle: an interface or an event, and
-  an event changes delivery semantics, which is never decided silently ([Transports](#phase-4-transports));
+  an event changes delivery semantics, which is never decided silently ([Transports](#phase-4--transports));
 - everything "not reached": reflection and serializers reach what calls do not, so check first.
 
 Do not invent modules the measures do not see; one feature is one module.
@@ -458,10 +458,10 @@ Do not invent modules the measures do not see; one feature is one module.
 Do not start with moving code. Start with what changes nothing:
 
 1. The package, `UseRouting()`, and MOD0015's fix: the program's own registrations and maps move
-   into a module of the same project, the host works as before ([Modules](#phase-2-into-modules)).
+   into a module of the same project, the host works as before ([Modules](#phase-2--into-modules)).
 2. `evaluate` again. Nothing should have changed but the place of the wiring.
 3. Then the steps the user has agreed, each one small enough to build after: the projects, the
-   context's sets to their entities ([Data](#phase-3-data)), the classes to split, MOD0001's repairs,
+   context's sets to their entities ([Data](#phase-3--data)), the classes to split, MOD0001's repairs,
    the moves, the inversions, and last the modules themselves.
 
 ### Evaluate every step
@@ -494,8 +494,8 @@ it uses; there is nothing to declare. `baseline create` writes them and their de
 a dependency that makes or grows a cycle, with the file and line that made it.
 
 ```bash
-dotnet modules baseline create <solution> --no-inventory
-dotnet modules check <solution> --no-inventory
+dotnet modules baseline create <solution>
+dotnet modules check <solution>
 ```
 
 It also reports, without failing, a library of one module that another module starts to use. Read what
@@ -1267,7 +1267,7 @@ not empty, and three things it already does now apply to every module:
 
 - **Its default authentication scheme.** A storefront signs in with cookies; the APIs expected
   bearer tokens. Pin the host's defaults explicitly and give module endpoints a named policy
-  ([modules.md](#phase-2-into-modules)).
+  ([modules.md](#phase-2--into-modules)).
 - **An identity provider moved into it** takes the default schemes over on registration
   (`AddIdentity`). Pin `DefaultAuthenticateScheme` and `DefaultSignInScheme` back, tell the
   provider which cookie scheme is the application's, and give its pages a route prefix and their
@@ -2029,7 +2029,7 @@ names the table or the entity and the modules: both name the entity's table, or 
 of its own onto one table — `by convention` when no one called `ToTable` and the class names
 matched. It fires when EF Core finalizes the model, which in a host that migrates at startup is startup,
 and in `dotnet ef` and in topology tests too. Pick the owner and follow "One table, one owner" in
-[data.md](#phase-3-data). If the two modules are alternatives, remove one from
+[data.md](#phase-3--data). If the two modules are alternatives, remove one from
 `HOSTINGSTARTUPASSEMBLIES`. `FusionModules:RuntimeTopologyChecks=false` turns it off with the other
 startup checks; it is not a fix.
 
@@ -2073,7 +2073,7 @@ triggers it.
 
 The merged host's gRPC endpoint is plaintext and set to `Http1AndHttp2`. Without TLS there is no
 ALPN, so the connection is HTTP/1.1 and gRPC refuses it. Set that endpoint's `Protocols` to
-`Http2` — see [the host](#phase-1-the-host). The union of two services' settings is not a superset here.
+`Http2` — see [the host](#phase-1--the-host). The union of two services' settings is not a superset here.
 
 ### Startup throws: "EndpointRoutingMiddleware ... must be added ... before EndpointMiddleware"
 
@@ -2099,7 +2099,7 @@ all, it is the previous section.
 `HOSTINGSTARTUPASSEMBLIES` as set in the shell that ran the command: unset gives an empty model,
 one topology's value gives that topology's tables. There is no error either way — `Up` is just
 empty, or short. Generate migrations through a design-time factory that names every module with
-`UseModules(KnownModules.Names)` and ignores the environment. See [data.md](#phase-3-data).
+`UseModules(KnownModules.Names)` and ignores the environment. See [data.md](#phase-3--data).
 
 ### A topology has tables it should not, or is missing tables it should have
 
@@ -2107,7 +2107,7 @@ EF Core's model cache, keyed by context type, shared across hosts in one process
 topology in a test run gets the first one's model. Nothing throws. `UseModules` from
 `FusionModules.EntityFrameworkCore` puts a key that includes the module set in place; a context that
 replaces `IModelCacheKeyFactory` itself after it loses that key and has to include
-`context.GetModuleSetKey()` in its own — [data.md](#phase-3-data).
+`context.GetModuleSetKey()` in its own — [data.md](#phase-3--data).
 
 If it happens at runtime rather than in tests, look at what the model is composed from. An
 `AppDomain.CurrentDomain.GetAssemblies()` scan reports the application's own modules correctly
@@ -2153,7 +2153,7 @@ critical message about the first name it could not load.
 Something the process has one of was given twice. `Duplicate endpoint name '…'`: two modules use
 one `WithName`. `An item with the same key has already been added. Key: v1`: two `SwaggerDoc`s.
 `AmbiguousMatchException` on one path: two modules, or a module and a shared call the host also
-makes, map it. See "Once per process" in [the host](#phase-1-the-host).
+makes, map it. See "Once per process" in [the host](#phase-1--the-host).
 
 ### Every request answers 404, the host's own included or not
 
@@ -2177,20 +2177,20 @@ other one took the message.
 ### An API endpoint redirects to a login page instead of answering 401
 
 The module's endpoints say `RequireAuthorization()` and the host's default scheme is a cookie. Give
-them a named policy that names the bearer scheme — [modules.md](#phase-2-into-modules).
+them a named policy that names the bearer scheme — [modules.md](#phase-2--into-modules).
 
 ### Login loops after the identity service became a module
 
 In order: the identity registration took over the host's default schemes; the provider does not
 know which cookie scheme is the application's; or a cookie policy that ran before routing in the
 service runs after it in the module, and over plain HTTP the sign-in cookie is dropped for its
-`SameSite`. See [the host](#phase-1-the-host).
+`SameSite`. See [the host](#phase-1--the-host).
 
 ### A handler stopped running, or a type cannot be found by name, only in the merged host
 
 `Assembly.GetEntryAssembly()` or `typeof(Program)` in the module or in a library it uses: the entry
 assembly is the host's. Or a registry keyed by a short type name that several modules now share.
-See "What a service assumed about being the process" in [modules.md](#phase-2-into-modules).
+See "What a service assumed about being the process" in [modules.md](#phase-2--into-modules).
 
 ### Validation stopped happening after types were made internal
 
@@ -2239,9 +2239,9 @@ The usual suspects, in order:
 | MOD0012 | A host that references modules never calls `ValidateModules()`, so a typo in `HOSTINGSTARTUPASSEMBLIES` goes unnoticed. The fix adds the call. |
 | MOD0013 | The FusionModules package is not referenced, so the rules that need `ModuleBase` are inactive and the build is green because nothing is being checked. |
 | MOD0014 | Warning, in the host: two modules it references register one service with different implementations, so where they load together one gets the other's. Register keyed, or a type of each module's own; `[MultipleImplementations]` on a contract read as `IEnumerable<T>`; list alternatives no topology loads together in `fusion_modules_allowed_service_collisions`. The startup check catches the same thing at runtime, including registrations made inside libraries. |
-| MOD0015 | Info, not a defect: this program's own registrations and mappings can move into a module in the same project. The fix writes `Module.cs`; run it with `dotnet format analyzers <solution> --diagnostics MOD0015 --severity info`. See [modules.md](#phase-2-into-modules). |
-| MOD0016 | Info, not a defect: entity configuration in `OnModelCreating` can become `IEntityTypeConfiguration<T>` classes and `DbSet` properties extension members of `DbContext`. Same command with `MOD0016`; compare inventories before and after. See [data.md](#phase-3-data). |
-| MOD0017 | Error, in the host: two modules it references map one table, or give one entity a table, with constant names (`ToTable`, `[Table]`). Pick the owner: read through its contract, move the entity to it, or read through a view. List alternatives no topology loads together in `fusion_modules_allowed_table_collisions`. The model's check, `CheckModuleTableOwners()` on the context's options, sees tables named by convention and from configuration too. See "One table, one owner" in [data.md](#phase-3-data). |
+| MOD0015 | Info, not a defect: this program's own registrations and mappings can move into a module in the same project. The fix writes `Module.cs`; run it with `dotnet format analyzers <solution> --diagnostics MOD0015 --severity info`. See [modules.md](#phase-2--into-modules). |
+| MOD0016 | Info, not a defect: entity configuration in `OnModelCreating` can become `IEntityTypeConfiguration<T>` classes and `DbSet` properties extension members of `DbContext`. Same command with `MOD0016`; compare inventories before and after. See [data.md](#phase-3--data). |
+| MOD0017 | Error, in the host: two modules it references map one table, or give one entity a table, with constant names (`ToTable`, `[Table]`). Pick the owner: read through its contract, move the entity to it, or read through a view. List alternatives no topology loads together in `fusion_modules_allowed_table_collisions`. The model's check, `CheckModuleTableOwners()` on the context's options, sees tables named by convention and from configuration too. See "One table, one owner" in [data.md](#phase-3--data). |
 
 MOD0015 and MOD0016 are suggestions, so `dotnet build -warnaserror` does not fail on them and
 "zero MOD diagnostics" does not mean them. If `dotnet format` changed nothing: `--severity info` is
@@ -2281,7 +2281,7 @@ Store one file per service, then one per topology, and diff them. `dotnet module
 after.json --compare before.json` does it for a whole solution, host by host, and
 `dotnet modules topology inventory.json <services…>` previews what one host composing them would
 fail on before it exists. Once the modules are there, `dotnet modules topology <solution> --modules
-<modules…> --no-inventory` says what a deployment's list lacks (exit code 2) — a service or an entity
+<modules…>` says what a deployment's list lacks (exit code 2) — a service or an entity
 only a module left out gives — and without names the smallest list of each module. After the conversion the topology
 side can come from `Routes()` (section 4): `Routes().Select(route => $"{route.Method} {route.Pattern}").Distinct().Order(StringComparer.Ordinal)`
 writes the template's lines — one method per line, `*` for any.
@@ -2371,7 +2371,7 @@ configuration, a gRPC service base. The endpoint is in the table; the first requ
 
 **Anything negotiated on the wire.** Protocol, TLS, ALPN, authentication scheme. The table says a
 gRPC method is mapped — whether a gRPC client can reach it is a property of the Kestrel endpoint
-the call arrives on, and that is in no route. See [the host](#phase-1-the-host).
+the call arrives on, and that is in no route. See [the host](#phase-1--the-host).
 
 **Anything that happens after the container is built.** A connection string that resolves to a
 password nothing else has, a schema gate that never completes, a hosted service that does not
@@ -2534,7 +2534,7 @@ ordering-api: 2 differences
 ```
 
 That is the check for any refactoring of `OnModelCreating`, MOD0016's fix included
-([data.md](#phase-3-data)): nothing reported means the model is the same. A filter that moved to another
+([data.md](#phase-3--data)): nothing reported means the model is the same. A filter that moved to another
 class is the same filter. `model of … not compared` is a note, not a pass: one of the two
 inventories has no model for that context — it was taken by an older version of the tool, or the
 context could not be created outside a request (a tenant, say) and `modelError` says why. With

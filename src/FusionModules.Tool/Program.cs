@@ -435,7 +435,7 @@ internal static class Program
         var mode = InventoryMode(options.Analysis);
         if (baseline.Inventory != mode)
         {
-            throw new Check.CheckInputException($"The baseline was made with the inventory '{baseline.Inventory}' and this run's is '{mode}': abstract calls resolve otherwise, and the dependencies would differ for it. Run check as the baseline was made ({(baseline.Inventory == "none" ? "--no-inventory" : baseline.Inventory == "file" ? "--inventory <file>" : "without --no-inventory")}), or make the baseline again.");
+            throw new Check.CheckInputException($"The baseline was made with the inventory '{baseline.Inventory}' and this run's is '{mode}': abstract calls resolve otherwise, and the dependencies would differ for it. Run check as the baseline was made ({(baseline.Inventory == "none" ? "without --probe and --inventory" : baseline.Inventory == "file" ? "--inventory <file>" : "--probe")}), or make the baseline again.");
         }
 
         var (log, verbose) = Logs(options.Analysis);

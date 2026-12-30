@@ -394,6 +394,6 @@ public class CodeGraphTests
 
         await Assert.That(summary.Findings[0].Kind).IsEqualTo("entries-unknown");
         await Assert.That(summary.Findings[0].Text).StartsWith("26 types of 27 are reached by no entry the source shows");
-        await Assert.That(summary.FirstStep!.Command!).DoesNotContain("--no-inventory");
+        await Assert.That(summary.FirstStep!.Command!).EndsWith(" --probe");
     }
 }

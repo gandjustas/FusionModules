@@ -112,7 +112,6 @@ jobs:
       - uses: ./.github/actions/check
         with:
           solution: FusionModules.slnx
-          args: --no-inventory
           tool: dotnet src/FusionModules.Tool/bin/Release/net10.0/dotnet-modules.dll
           comment: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
 

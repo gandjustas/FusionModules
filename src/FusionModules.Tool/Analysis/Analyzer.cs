@@ -11,7 +11,7 @@ internal sealed class EvaluateOptions
     /// <summary>--inventory: one taken before, instead of taking one now.</summary>
     public string? InventoryFile { get; set; }
 
-    /// <summary>--no-inventory: no build and no probe; the entries are what the source says.</summary>
+    /// <summary>Without --probe: no build and no probe; the entries are what the source says.</summary>
     public bool NoInventory { get; set; }
 
     public bool AllowPartialInventory { get; set; }
@@ -185,7 +185,7 @@ internal static class Analyzer
                 "The inventory of " + string.Join(", ", incomplete.Select(h => h.Service)) + " is not complete:\n" +
                 string.Join("\n", incomplete.Select(h => $"  {h.Service}: {h.Why}")) +
                 "\nWithout it the walk misses entries and sends interface calls to every implementation. Make the hosts start (--environment, --env, " +
-                "--launch-profile; see the inventory's errors and hints), or measure anyway with --allow-partial-inventory, or from the source alone with --no-inventory.");
+                "--launch-profile; see the inventory's errors and hints), or measure anyway with --allow-partial-inventory, or from the source alone, without --probe.");
         }
 
         var scope = Scope(inventory, options, notes);

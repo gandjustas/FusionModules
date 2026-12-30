@@ -27,7 +27,7 @@ or messages.
 
 ```bash
 dotnet tool install --global FusionModules.Tool
-dotnet modules evaluate MySolution.slnx --no-inventory -o architecture
+dotnet modules evaluate MySolution.slnx -o architecture
 ```
 
 The console shows the few findings that matter; `architecture/evaluate.md` has the rest. For a solution
@@ -52,8 +52,8 @@ the libraries only it uses.
 **Keep the architecture in CI.** Save a baseline once and commit it; run `check` on each pull request:
 
 ```bash
-dotnet modules baseline create MySolution.slnx --no-inventory
-dotnet modules check MySolution.slnx --no-inventory
+dotnet modules baseline create MySolution.slnx
+dotnet modules check MySolution.slnx
 ```
 
 A new cycle between modules fails it. Other news is only reported:
@@ -68,7 +68,7 @@ A new cycle between modules fails it. Other news is only reported:
 **Check a deployment before it runs.** What does this list of modules lack?
 
 ```bash
-dotnet modules topology MySolution.slnx --modules Orders --no-inventory
+dotnet modules topology MySolution.slnx --modules Orders
 ```
 
 ```text
@@ -100,8 +100,8 @@ dotnet modules join MySolution.slnx --host src/Shop.Web/Shop.Web.csproj
 
 | Command | Runs your startup code | Changes files |
 |---|---|---|
-| `evaluate`, `check`, `modularize` with `--no-inventory`; `inventory --static` | no | no |
-| the same without it | yes, without its infrastructure | no |
+| `evaluate`, `check`, `modularize` without `--probe`; `inventory --static` | no | no |
+| the same with `--probe`; `inventory` | yes, without its infrastructure | no |
 | `convert`, `join` with `--dry-run` | yes | no |
 | `convert`, `join` | yes | yes |
 

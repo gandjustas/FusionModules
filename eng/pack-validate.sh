@@ -911,7 +911,7 @@ fi
 # evaluate, from the tool as installed, on a sample. That two runs write the same report is EvaluateTests'.
 log "The tool evaluates"
 sample="$(native "$root/samples/03-modular-data/Host/Host.csproj")"
-if "$work/tool/dotnet-modules" evaluate "$sample" --no-inventory -q --work-dir "$(native "$work/evaluate-work")" -o "$(native "$work/eval")" > "$work/eval.log" 2>&1 && [ -s "$work/eval/evaluate.md" ]; then
+if "$work/tool/dotnet-modules" evaluate "$sample" -q --work-dir "$(native "$work/evaluate-work")" -o "$(native "$work/eval")" > "$work/eval.log" 2>&1 && [ -s "$work/eval/evaluate.md" ]; then
     pass "evaluate wrote its report"
 else
     fail "evaluate"; cat "$work/eval.log"

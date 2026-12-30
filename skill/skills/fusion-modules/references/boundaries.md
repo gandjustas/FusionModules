@@ -20,12 +20,12 @@ merge. Do not use one for the other's question.
 dotnet modules evaluate <solution> -o fusion-modules/steps/00-main --label main
 ```
 
-It takes an inventory first, so everything [Assess](assess.md) says about making the hosts start
-applies: `--environment`, `--env`, `--launch-profile`. A host that does not build or start stops
-it, with the reason (one the probe cannot run for its platform — .NET Framework — does not: it
-is read from its source, and the notes say so). Fix that, or — said in the assessment — measure with
-`--allow-partial-inventory`, or from the source alone with `--no-inventory`, knowing that the walk
-then misses entries and sends every interface call to every implementation.
+It reads the source: nothing is built or started. The entries are those the source shows, and an
+interface call goes to every implementation. When its first finding is that most of the code is
+reached by no entry, add `--probe`: it builds and starts the hosts, and everything
+[Assess](assess.md) says about making them start applies (`--environment`, `--env`,
+`--launch-profile`). A host that does not start stops it, with the reason; fix that, or — said in the
+assessment — measure with `--allow-partial-inventory`. Compare steps taken the same way only.
 
 Exit codes: **0**, the report is written — also when some projects could not be read,
 and then the report's Notes say which: read them, the code of those projects is not in the numbers.
@@ -162,8 +162,8 @@ it uses; there is nothing to declare. `baseline create` writes them and their de
 a dependency that makes or grows a cycle, with the file and line that made it.
 
 ```bash
-dotnet modules baseline create <solution> --no-inventory
-dotnet modules check <solution> --no-inventory
+dotnet modules baseline create <solution>
+dotnet modules check <solution>
 ```
 
 It also reports, without failing, a library of one module that another module starts to use. Read what

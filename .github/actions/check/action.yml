@@ -11,8 +11,8 @@ inputs:
     required: true
   args:
     description: >
-      More options for check, as the baseline was made with them: --no-inventory, --include,
-      --exclude, --baseline, --config.
+      More options for check, as the baseline was made with them: --include, --exclude,
+      --probe, --baseline, --config.
     default: ''
   tool:
     description: >

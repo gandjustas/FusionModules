@@ -125,17 +125,17 @@ public class SummaryTests
     }
 
     [Test]
-    public async Task TheNextCommand_NamesTheInputFromTheCurrentFolder_AndKeepsNoInventory()
+    public async Task TheNextCommand_NamesTheInputFromTheCurrentFolder_AndKeepsTheProbe()
     {
-        // A review of 0.12: evaluate Host/Host.csproj --no-inventory suggested "modularize Host.csproj" — not found, exit 4.
+        // evaluate Host/Host.csproj suggested "modularize Host.csproj" — not found, exit 4.
         var document = Evaluation([Library("L1", [], ("A.cs", "namespace N1; public class A { public static int V() => 1; }")), Program("App", ["L1"], ("Program.cs", "N1.A.V();"))]);
         document.Input = Path.Combine(Environment.CurrentDirectory, "Host", "Host.csproj");
 
-        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize {Path.Combine("Host", "Host.csproj")} --no-inventory");
+        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize {Path.Combine("Host", "Host.csproj")}");
 
         document.Input = Path.Combine(Environment.CurrentDirectory, "My Shop", "Shop.slnx");
         document.Inventory.Source = "probe";
-        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize \"{Path.Combine("My Shop", "Shop.slnx")}\"");
+        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize \"{Path.Combine("My Shop", "Shop.slnx")}\" --probe");
     }
 
     [Test]

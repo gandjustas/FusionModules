@@ -9,12 +9,12 @@ reproduce it.
 
 ## What runs whose code
 
-`dotnet modules inventory`, `evaluate` without `--no-inventory`, `convert` and `join` build the
+`dotnet modules inventory`, `evaluate --probe`, `convert` and `join` build the
 solution they are given and start each of its hosts with a probe inside, which runs the hosts'
 startup code. MSBuild evaluation and package restore run code of their own too. None of it is
 isolated from the machine: run these commands only on solutions you would build and run yourself.
-`evaluate --no-inventory`, `inventory --static` and `topology` over an inventory file read the
-sources without starting anything.
+`evaluate`, `modularize`, `check`, `inventory --static` and `topology` read the sources without
+starting anything.
 
 ## Supported versions
 

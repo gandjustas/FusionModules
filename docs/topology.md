@@ -14,7 +14,7 @@ host?](inventory.md#can-these-services-share-a-host))
 ## Quick start
 
 ```
-dotnet modules topology MySolution.slnx --modules Orders,Billing --no-inventory
+dotnet modules topology MySolution.slnx --modules Orders,Billing
 ```
 
 ```text
@@ -36,7 +36,7 @@ Exit code 0: nothing is missing. 2: something is. 4: the command line or the sol
 Without names, it gives the smallest list each module works in:
 
 ```
-dotnet modules topology MySolution.slnx --modules --no-inventory
+dotnet modules topology MySolution.slnx --modules
 ```
 
 ```text
@@ -54,7 +54,7 @@ say which calls hold it.
 One line for each deployment you have, with the list it uses:
 
 ```
-dotnet modules topology MySolution.slnx --modules "Orders;Pricing" --no-inventory
+dotnet modules topology MySolution.slnx --modules "Orders;Pricing"
 ```
 
 Put the list in quotes: `;` ends a command in most shells.
@@ -78,8 +78,8 @@ Put the list in quotes: `;` ends a command in most shells.
 
 | Option | |
 |---|---|
-| `--no-inventory` | Read the source only: nothing is built or started |
 | `--inventory <file>` | Use an [inventory](inventory.md) you have: it adds whether a host registers the service |
+| `--probe` | Take that inventory now: build the solution and start its hosts |
 | `-o <file>` | Write the same as JSON |
 | `--include <glob>`, `--exclude <glob>` | Choose the projects |
 

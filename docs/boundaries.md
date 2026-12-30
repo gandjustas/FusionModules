@@ -32,14 +32,14 @@ Delete the file when the modules have projects of their own.
 2. See what crosses the boundaries today, then record it and commit the folder:
 
    ```
-   dotnet modules evaluate MySolution.slnx --no-inventory
-   dotnet modules baseline create MySolution.slnx --no-inventory --level declared
+   dotnet modules evaluate MySolution.slnx
+   dotnet modules baseline create MySolution.slnx --level declared
    ```
 
 3. Run the [check](check.md) on every pull request:
 
    ```
-   dotnet modules check MySolution.slnx --no-inventory
+   dotnet modules check MySolution.slnx
    ```
 
 What is broken already is a warning; only new crossings fail:

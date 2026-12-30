@@ -53,13 +53,13 @@ internal sealed class ModularizeOptions
             parts.Add($"--group-by {Construction.GroupBy}");
         }
 
-        if (Analysis.NoInventory)
-        {
-            parts.Add("--no-inventory");
-        }
-        else if (Analysis.InventoryFile is not null)
+        if (Analysis.InventoryFile is not null)
         {
             parts.Add("--inventory after.json");
+        }
+        else if (!Analysis.NoInventory)
+        {
+            parts.Add("--probe");
         }
 
         return string.Concat(parts.Select(p => " " + p));
