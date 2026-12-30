@@ -442,6 +442,7 @@ internal static class Program
         var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose, cancellationToken);
         var snapshot = Check.Snapshot.Of(analysis, baseline.Level, Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
         var report = Check.Checker.Compare(snapshot, baseline, Check.Checker.WithSeparations(config, analysis.Boundaries, snapshot.Level), Version, analysis.Commit);
+        report.Notes.AddRange(analysis.Notes.Where(n => n.StartsWith(ReportSummary.StaleInventory, StringComparison.Ordinal)));
         await WriteCheckAsync(options, report);
         return report.Passed ? 0 : 1;
     }

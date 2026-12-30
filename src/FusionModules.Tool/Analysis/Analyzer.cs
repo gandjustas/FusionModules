@@ -177,6 +177,11 @@ internal static class Analyzer
         }
 
         notes.AddRange(PlatformNotes(hosts));
+        if (options.InventoryFile is not null && StaleNote(inventory) is { } stale)
+        {
+            notes.Add(stale);
+            log(stale);
+        }
 
         var incomplete = hosts.Where(h => h.State == "incomplete").ToList();
         if (incomplete.Count > 0 && !options.AllowPartialInventory)
@@ -371,6 +376,23 @@ internal static class Analyzer
         options.Inventory.Static |= options.NoInventory;
         options.Inventory.OnlyRead = true;
         return await new Inventory(options.Inventory, log).RunAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// What an inventory read from a file no longer says of the code: not an error, as it is of convert, which writes by it.
+    /// Tests aside: no host composes anything of theirs. Null when nothing changed, or the file does not say what it was taken of.
+    /// </summary>
+    internal static string? StaleNote(InventoryDocument inventory)
+    {
+        if (inventory.Sources is not { } sources)
+        {
+            return null;
+        }
+
+        var tests = inventory.Projects.Where(p => p.Kind == "test" && p.Path.Contains('/', StringComparison.Ordinal)).Select(p => p.Path[..(p.Path.LastIndexOf('/') + 1)]).ToList();
+        var changed = SourceFingerprint.Changed(sources, inventory.Root, inventory.Projects).Where(file => !tests.Exists(test => file.StartsWith(test, StringComparison.OrdinalIgnoreCase))).ToList();
+        return changed.Count == 0 ? null
+            : $"{ReportSummary.StaleInventory}: {(changed.Count == 1 ? "1 file" : $"{changed.Count} files")} changed since ({string.Join(", ", changed.Take(5))}{(changed.Count > 5 ? ", …" : "")}). The endpoints and services are those of then, the code is that of now.";
     }
 
     internal static List<HostState> HostStates(InventoryDocument inventory, EvaluateOptions options)

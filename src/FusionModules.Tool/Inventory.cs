@@ -114,7 +114,7 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         Converter.SplitPackageServices(document);
         Redact(document);
         document.DurationMs = stopwatch.ElapsedMilliseconds;
-        document.Sources = SourceFingerprint.Of(document.Root);
+        document.Sources = SourceFingerprint.Of(document.Root, document.Projects);
         return document;
     }
 

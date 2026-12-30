@@ -161,6 +161,43 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task AnInventoryFileOlderThanTheCode_IsSaidFirst_ByFile_AndTestsDoNotMakeItOlder()
+    {
+        using var fixture = new Fixture(
+            ("Shop.slnx", Fixture.Solution("Web/Web.csproj", "Core/Core.csproj", "Core.Tests/Core.Tests.csproj")),
+            ("Web/Web.csproj", Fixture.Executable(body: """<ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""")),
+            ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build();\napp.MapGet(\"/\", () => Core.Words.Hello());\napp.Run();"),
+            ("Core/Core.csproj", Fixture.Project()),
+            ("Core/Words.cs", "namespace Core; public static class Words { public static string Hello() => \"Hello\"; }"),
+            ("Core.Tests/Core.Tests.csproj", Fixture.Project(body: """<PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""")),
+            ("Core.Tests/Tests.cs", "public class Tests { }"));
+        // Of the solution, and of one project: Core is beside its folder then, not under it.
+        foreach (var input in new[] { "Shop.slnx", "Web/Web.csproj" })
+        {
+            var inventory = await Fixture.StaticInventoryAsync(fixture[input]);
+            fixture.Write("inventory.json", JsonSerializer.Serialize(inventory, JsonFormat.Options));
+            fixture.Write("Core.Tests/Tests.cs", $"public class Tests {{ /* {input} */ }}");
+            var (fresh, _) = await AnalyseAsync(fixture, input, "--inventory", fixture["inventory.json"]);
+            await Assert.That(fresh.Notes.Where(n => n.StartsWith(ReportSummary.StaleInventory, StringComparison.Ordinal))).IsEmpty();
+
+            fixture.Write("Core/Words.cs", $"namespace Core; public static class Words {{ public static string Hello() => \"{input}\"; }}");
+            var (stale, options) = await AnalyseAsync(fixture, input, "--inventory", fixture["inventory.json"]);
+            var first = Evaluate.Report(stale, options).Summary!.Findings[0];
+            await Assert.That(first.Kind).IsEqualTo("stale-inventory");
+            await Assert.That(first.Text).Contains(input == "Shop.slnx" ? "1 file changed since (Core/Words.cs)" : "1 file changed since (../Core/Words.cs)");
+            await Assert.That(ReportSummary.OfWhatWasNotRead(stale.Notes)).Contains(first.Text);
+
+            // One taken by an earlier version has no hash of a file beside the root: nothing is said of those.
+            foreach (var beside in inventory.Sources!.Keys.Where(ProcessFacts.IsOutside).ToList())
+            {
+                inventory.Sources.Remove(beside);
+            }
+
+            await Assert.That(Analyzer.StaleNote(inventory) is null).IsEqualTo(input != "Shop.slnx");
+        }
+    }
+
+    [Test]
     public async Task AConsoleProgramBesideAWebHost_IsEnteredAtItsMain_AndASolutionOfOneProgramStillSaysSo()
     {
         using var fixture = new Fixture(

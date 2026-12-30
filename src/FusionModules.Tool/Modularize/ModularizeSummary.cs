@@ -22,6 +22,11 @@ internal static class ModularizeSummary
             findings.Add(unread);
         }
 
+        if (ReportSummary.Stale(document.Notes) is { } stale)
+        {
+            findings.Add(stale);
+        }
+
         if (phase.Kind is "services" or "converted-services")
         {
             findings.Add(new Finding

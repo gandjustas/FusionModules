@@ -29,7 +29,10 @@ are what the source says, and a call to an interface goes to every implementatio
 **`--probe`** builds the solution and starts each host up to its first request, as [`inventory`](inventory.md#the-probe)
 does. That adds the endpoints and hosted services a host composes at runtime, and sends an interface call to
 the implementation its container registers. `--inventory <file>` takes the same from an inventory made before.
-Every host has to be there:
+When C# files changed since that inventory (tests aside), the report says so first and names them: the endpoints and services
+are those of then, the code is that of now.
+
+Either way every host has to be there:
 
 | The host | What `evaluate` does |
 |---|---|

@@ -699,7 +699,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
         // An inventory older than the sources describes another solution: stop before the long work.
         if (options.Before is not null && before.Sources is { } sources &&
-            SourceFingerprint.Changed(sources, before.Root) is { Count: > 0 } stale)
+            SourceFingerprint.Changed(sources, before.Root, before.Projects) is { Count: > 0 } stale)
         {
             throw new InventoryInputException(
                 $"{options.Before} is older than the sources: {string.Join(", ", stale.Take(5))}{(stale.Count > 5 ? $" and {stale.Count - 5} more" : string.Empty)} changed since. Take the inventory again, or leave --before out.");
