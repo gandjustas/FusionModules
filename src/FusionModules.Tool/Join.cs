@@ -308,42 +308,9 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         Phase("build");
 
-        // convert's inventory before is of what was just built.
-        options.Inventory.Built = BuiltHere(solution);
-
-        // 2. convert, in this process: what it leaves to do is its report, its exit code join's.
-        // Its result held in join's overlay: written with join's, or not at all — on join's 2 the tree is as it was.
-        var convertOptions = new ConvertOptions { Inventory = options.Inventory, KeepContexts = options.KeepContexts, DryRun = options.DryRun, Into = overlay };
-        if (hostExists)
-        {
-            convertOptions.Excluded.Add(Relative(hostPath));
-        }
-
-        var converter = new Converter(convertOptions, log);
-        var (converted, convertCode) = await converter.RunAsync(cancellationToken);
-        report.Convert = converted;
-        report.ConvertExitCode = convertCode;
-        report.Phases.Add(new ConvertPhase("convert", Seconds()));
-        options.Inventory.Built = null;
+        var (converter, converted, convertCode) = await ConvertFirstAsync(solution, hostPath, hostExists, overlay, cancellationToken);
         if (convertCode != 0)
         {
-            // Its markers are convert's result, to do before join: written, as convert alone writes them.
-            if (convertCode == 1 && !options.DryRun)
-            {
-                converted.Written = overlay.WriteToDisk().Count > 0;
-                log($"Wrote {converted.Changed.Count} files (convert's).");
-            }
-
-            foreach (var failure in converted.Failures)
-            {
-                Problem("convert", Relative(solution), failure, "convert", 1, doing: "Do what convert's report above says at its places, then run join again.");
-            }
-
-            report.Notes.Add(convertCode == 1
-                ? converted.Markers.Count == 0
-                    ? "dotnet build stops at what convert wrote, as its report says above: fix it, and run join again"
-                    : "convert left MODULE-JOIN markers: do what each says, delete it, and run join again"
-                : "convert did not convert: nothing of join's was done");
             return convertCode;
         }
 
@@ -377,29 +344,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         StripJoinMarkers();
         generator = FusionModulesReference(Path.GetDirectoryName(hostPath)!, all).Generator;
 
-        // What the host is compared with: the services as convert left them, and those joined before as they were then.
-        var expected = after;
-        foreach (var host in baseline?.Hosts.Where(host => joinedBefore.Any(joined => joined.Host.Service == host.Service) && after.Hosts.All(other => other.Service != host.Service)) ?? [])
-        {
-            expected.Hosts.Add(host);
-        }
-
-        // A host that was a service is compared with what it composed itself before join (eShop's WebApp:
-        // its pages, schemes and registrations were 34 markers "which no service composed"): as the first
-        // run found it, kept in the baseline; a later run's convert sees it joined already.
-        // A host a run before made, or one that was no service then, is in no baseline: what a later run's convert
-        // probes of it is the modules' composition, joined — never what the services composed (arcade, progcoder: its
-        // /alive, /health, IBasketRepository taken for a service's, the rerun dropped their markers, arcade was 0).
-        if (hostExists && baseline?.Hosts.FirstOrDefault(host => SameProject(host.Project, hostPath)) is { } hostBefore)
-        {
-            expected.Hosts.RemoveAll(host => SameProject(host.Project, hostPath));
-            expected.Hosts.Add(hostBefore);
-        }
-        else if (hostExists && baseline is not null)
-        {
-            expected.Hosts.RemoveAll(host => SameProject(host.Project, hostPath));
-        }
-
+        var expected = Expected(after, baseline, joinedBefore, hostExists ? hostPath : null);
         if (joinedBefore.Count > 0 && baseline is null)
         {
             report.Notes.Add($"{Relative(baselinePath)} is not there: the modules joined before are checked for the host's start, not compared");
@@ -429,21 +374,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         LaunchProfile(hostPath, all);
-        // A host join made goes into the solution; so does a given one that is not in it — found at verify
-        // otherwise, after a whole build and probe (run-aspnetcore, progcoder: "has no host", 215 s, 282 s).
-        foreach (var file in new[] { whole, solution }.Distinct(StringComparer.Ordinal))
-        {
-            var solutionText = Files.ReadAllText(file);
-            var withHost = file == whole ? SolutionFile.WithProject(solutionText, file, hostPath) : SolutionFile.WithProjectInFilter(solutionText, file, whole, hostPath);
-            if (!string.Equals(withHost, solutionText, StringComparison.Ordinal))
-            {
-                Files.Write(file, withHost);
-                if (hostExists)
-                {
-                    report.Steps.Add($"{Relative(file)}: {Relative(hostPath)} added — the host was not in the solution");
-                }
-            }
-        }
+        HostIntoSolution(solution, whole, hostPath, hostExists);
 
         // A module the solution's configuration does not build: the host would start without it
         // (simple-store's Checkout, <Build Project="false"/> in Debug — 59 markers, none naming it).
@@ -521,34 +452,12 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         HttpsRedirection(Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs"));
 
         // 8. Built and probed in a copy of the sources with join's changes; compared with the services after convert.
-        var copy = SourceCopy.Make(root, Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N")), overlay);
-
-        var copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
-        builtCopy = false;
-        log("Building the joined solution, in a copy");
-        if (!await BuildAsync(copiedSolution, copy, root, workspace, "verify", cancellationToken))
+        if (await BuiltInACopyAsync(solution, overlay, workspace, workDirectory, libraries, hostPath, keptPublic, cancellationToken) is not { } copy)
         {
-            // MOD0011 over Razor pages only the build sees: fixed, and built again — once.
-            var fromBuild = report.Problems.Where(problem => problem is { Stage: "verify", Code: "MOD0011", File: not null }).ToList();
-            if (fromBuild.Count == 0 || fromBuild.Count != report.Problems.Count(problem => problem.Stage == "verify") || libraries.Count == 0)
-            {
-                return 2;
-            }
-
-            report.Problems.RemoveAll(fromBuild.Contains);
-            if (!await FixAsync(solution, overlay, workspace, libraries, hostPath, keptPublic, cancellationToken, fromBuild))
-            {
-                return 2;
-            }
-
-            copy = SourceCopy.Make(root, Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N")), overlay);
-            copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
-            if (!await BuildAsync(copiedSolution, copy, root, workspace, "verify", cancellationToken))
-            {
-                return 2;
-            }
+            return 2;
         }
 
+        var copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
         Phase("verify", "build, in the copy");
         builtCopy = true;
         DeclareMerge(expected);
@@ -588,8 +497,167 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         ExceptionHandlers(hostPath, all);
         MergeIntoBaseline(baselinePath);
 
-        // What the host composes otherwise: a marker at each place, written with the rest — exit code 1.
-        // So is a service join did not take, or did not compare: not silently (MultiShop's Images and Payment).
+        MarkDifferences(modules, all, hostPath, baselinePath);
+
+        await InTheTreesEndingsAsync(overlay, cancellationToken);
+        report.Changed = [.. overlay.Changed().Select(change => Relative(change.Path))];
+        report.Deleted = [.. overlay.Removed().Select(Relative)];
+        await IgnoredAsync([.. overlay.Changed().Select(change => change.Path)], cancellationToken);
+        if (options.VerifyCommand is { } command && !await CommandPassesAsync(command, solution, overlay, workDirectory, cancellationToken))
+        {
+            return 2;
+        }
+
+        Fault("write");
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!options.DryRun)
+        {
+            var written = overlay.WriteToDisk();
+            report.Written = written.Count > 0;
+            converted.Written = converted.Changed.Count > 0;
+            if (written.Count > 0)
+            {
+                log($"Wrote {written.Count} files.");
+
+                // A line's place at a service's program join deleted is the line it wrote in the host's program: arcade's
+                // "UseArcadeForwardedHeaders runs twice — at admin/Program.cs:32", a file no longer there.
+                report.Notes = [.. report.Notes.Select(InWrittenHost)];
+                report.Steps = [.. report.Steps.Select(InWrittenHost)];
+            }
+        }
+
+        return report.Markers.Count > 0 ? 1 : 0;
+    }
+
+    /// <summary>2. convert, in this process: what it leaves to do is its report, its exit code join's.</summary>
+    private async Task<(Converter Converter, ConvertReport Report, int ExitCode)> ConvertFirstAsync(string solution, string hostPath, bool hostExists, Overlay overlay, CancellationToken cancellationToken)
+    {
+        // convert's inventory before is of what was just built.
+        options.Inventory.Built = BuiltHere(solution);
+
+        // 2. convert, in this process: what it leaves to do is its report, its exit code join's.
+        // Its result held in join's overlay: written with join's, or not at all — on join's 2 the tree is as it was.
+        var convertOptions = new ConvertOptions { Inventory = options.Inventory, KeepContexts = options.KeepContexts, DryRun = options.DryRun, Into = overlay };
+        if (hostExists)
+        {
+            convertOptions.Excluded.Add(Relative(hostPath));
+        }
+
+        var converter = new Converter(convertOptions, log);
+        var (converted, convertCode) = await converter.RunAsync(cancellationToken);
+        report.Convert = converted;
+        report.ConvertExitCode = convertCode;
+        report.Phases.Add(new ConvertPhase("convert", Seconds()));
+        options.Inventory.Built = null;
+        if (convertCode != 0)
+        {
+            // Its markers are convert's result, to do before join: written, as convert alone writes them.
+            if (convertCode == 1 && !options.DryRun)
+            {
+                converted.Written = overlay.WriteToDisk().Count > 0;
+                log($"Wrote {converted.Changed.Count} files (convert's).");
+            }
+
+            foreach (var failure in converted.Failures)
+            {
+                Problem("convert", Relative(solution), failure, "convert", 1, doing: "Do what convert's report above says at its places, then run join again.");
+            }
+
+            report.Notes.Add(convertCode == 1
+                ? converted.Markers.Count == 0
+                    ? "dotnet build stops at what convert wrote, as its report says above: fix it, and run join again"
+                    : "convert left MODULE-JOIN markers: do what each says, delete it, and run join again"
+                : "convert did not convert: nothing of join's was done");
+        }
+
+        return (converter, converted, convertCode);
+    }
+
+    /// <summary>What the host is compared with: the services as convert left them, and those joined before as they were then; <paramref name="hostPath"/>, a host that was there.</summary>
+    private InventoryDocument Expected(InventoryDocument after, InventoryDocument? baseline, List<(HostInfo Host, ProjectInfo Project)> joinedBefore, string? hostPath)
+    {
+        var expected = after;
+        foreach (var host in baseline?.Hosts.Where(host => joinedBefore.Any(joined => joined.Host.Service == host.Service) && after.Hosts.All(other => other.Service != host.Service)) ?? [])
+        {
+            expected.Hosts.Add(host);
+        }
+
+        // A host that was a service is compared with what it composed itself before join (eShop's WebApp:
+        // its pages, schemes and registrations were 34 markers "which no service composed"): as the first
+        // run found it, kept in the baseline; a later run's convert sees it joined already.
+        // A host a run before made, or one that was no service then, is in no baseline: what a later run's convert
+        // probes of it is the modules' composition, joined — never what the services composed (arcade, progcoder: its
+        // /alive, /health, IBasketRepository taken for a service's, the rerun dropped their markers, arcade was 0).
+        if (hostPath is not null && baseline?.Hosts.FirstOrDefault(host => SameProject(host.Project, hostPath)) is { } hostBefore)
+        {
+            expected.Hosts.RemoveAll(host => SameProject(host.Project, hostPath));
+            expected.Hosts.Add(hostBefore);
+        }
+        else if (hostPath is not null && baseline is not null)
+        {
+            expected.Hosts.RemoveAll(host => SameProject(host.Project, hostPath));
+        }
+
+        return expected;
+    }
+
+    /// <summary>The host into the solution's file, and into the filter's.</summary>
+    private void HostIntoSolution(string solution, string whole, string hostPath, bool hostExists)
+    {
+        // A host join made goes into the solution; so does a given one that is not in it — found at verify
+        // otherwise, after a whole build and probe (run-aspnetcore, progcoder: "has no host", 215 s, 282 s).
+        foreach (var file in new[] { whole, solution }.Distinct(StringComparer.Ordinal))
+        {
+            var solutionText = Files.ReadAllText(file);
+            var withHost = file == whole ? SolutionFile.WithProject(solutionText, file, hostPath) : SolutionFile.WithProjectInFilter(solutionText, file, whole, hostPath);
+            if (!string.Equals(withHost, solutionText, StringComparison.Ordinal))
+            {
+                Files.Write(file, withHost);
+                if (hostExists)
+                {
+                    report.Steps.Add($"{Relative(file)}: {Relative(hostPath)} added — the host was not in the solution");
+                }
+            }
+        }
+    }
+
+    /// <summary>The solution with join's changes, built in a copy of its sources: the copy's folder, or null with the errors as problems.</summary>
+    private async Task<string?> BuiltInACopyAsync(string solution, Overlay overlay, Workspace workspace, string workDirectory, List<string> libraries, string hostPath, HashSet<string> keptPublic, CancellationToken cancellationToken)
+    {
+        var copy = SourceCopy.Make(root, Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N")), overlay);
+        var copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
+        builtCopy = false;
+        log("Building the joined solution, in a copy");
+        if (!await BuildAsync(copiedSolution, copy, root, workspace, "verify", cancellationToken))
+        {
+            // MOD0011 over Razor pages only the build sees: fixed, and built again — once.
+            var fromBuild = report.Problems.Where(problem => problem is { Stage: "verify", Code: "MOD0011", File: not null }).ToList();
+            if (fromBuild.Count == 0 || fromBuild.Count != report.Problems.Count(problem => problem.Stage == "verify") || libraries.Count == 0)
+            {
+                return null;
+            }
+
+            report.Problems.RemoveAll(fromBuild.Contains);
+            if (!await FixAsync(solution, overlay, workspace, libraries, hostPath, keptPublic, cancellationToken, fromBuild))
+            {
+                return null;
+            }
+
+            copy = SourceCopy.Make(root, Path.Combine(workDirectory, "join", Guid.NewGuid().ToString("N")), overlay);
+            copiedSolution = Path.Combine(copy, Path.GetRelativePath(root, solution));
+            if (!await BuildAsync(copiedSolution, copy, root, workspace, "verify", cancellationToken))
+            {
+                return null;
+            }
+        }
+
+
+        return copy;
+    }
+
+    /// <summary>What the host composes otherwise: a marker at each place, written with the rest — exit code 1. So is a service join did not take, or did not compare: not silently (MultiShop's Images and Payment).</summary>
+    private void MarkDifferences(List<(HostInfo Host, ProjectInfo Project)> modules, List<(HostInfo Host, ProjectInfo Project)> all, string hostPath, string baselinePath)
+    {
         // A place in the host's program a marker names: its line once the fix loop is done, and once the markers are in.
         // The markers the owner has decided are none.
         var hostProgramPath = Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs");
@@ -626,10 +694,11 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
             Files.Write(baselinePath, JsonSerializer.Serialize(kept, JsonFormat.Options) + "\n");
         }
+    }
 
-        // Written once, here, and only now — in the tree's line endings: a file that was there keeps its
-        // own, a new one takes the solution file's (MultiShop, simple-store: the host's files LF, or
-        // mixed, in CRLF repositories).
+    /// <summary>What is to be written, in the tree's line endings: a file that was there keeps its own, a new one takes the solution file's (MultiShop, simple-store: the host's files LF, or mixed, in CRLF repositories).</summary>
+    private async Task InTheTreesEndingsAsync(Overlay overlay, CancellationToken cancellationToken)
+    {
         var solutionFile = File.Exists(options.Inventory.Path) ? options.Inventory.Path
             : Directory.Exists(options.Inventory.Path) ? Directory.EnumerateFiles(options.Inventory.Path, "*.sln*").FirstOrDefault() : null;
         var treeEnding = solutionFile is not null ? EndingOf(await File.ReadAllTextAsync(solutionFile, cancellationToken)) : null;
@@ -642,42 +711,21 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 overlay.Set(path, ended);
             }
         }
+    }
 
-        report.Changed = [.. overlay.Changed().Select(change => Relative(change.Path))];
-        report.Deleted = [.. overlay.Removed().Select(Relative)];
-        await IgnoredAsync([.. overlay.Changed().Select(change => change.Path)], cancellationToken);
-        // The user's command, on what would be written: not exit 0, nothing is.
-        if (options.VerifyCommand is { } command)
+    /// <summary>The user's command, on what would be written: not exit 0, nothing is.</summary>
+    private async Task<bool> CommandPassesAsync(string command, string solution, Overlay overlay, string workDirectory, CancellationToken cancellationToken)
+    {
+        commandRun = await Verification.RunCommandAsync(command, root, overlay, workDirectory, log, cancellationToken);
+        report.Phases.Add(new ConvertPhase("your command", Seconds()));
+        if (commandRun.ExitCode != 0)
         {
-            commandRun = await Verification.RunCommandAsync(command, root, overlay, workDirectory, log, cancellationToken);
-            report.Phases.Add(new ConvertPhase("your command", Seconds()));
-            if (commandRun.ExitCode != 0)
-            {
-                Problem("verify-command", Relative(solution), commandRun.TimedOut ? $"your command did not finish in {Verification.CommandTimeout.TotalMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture)} minutes: {command}" : $"your command failed (exit {commandRun.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture)}): {command}", "verify-command", 1,
-                    doing: "It ran in a copy of the solution with join's result; its last lines are under 'What was verified'. Fix what it found, or run join without --verify-command to write the result and look at it.");
-                return 2;
-            }
+            Problem("verify-command", Relative(solution), commandRun.TimedOut ? $"your command did not finish in {Verification.CommandTimeout.TotalMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture)} minutes: {command}" : $"your command failed (exit {commandRun.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture)}): {command}", "verify-command", 1,
+                doing: "It ran in a copy of the solution with join's result; its last lines are under 'What was verified'. Fix what it found, or run join without --verify-command to write the result and look at it.");
+            return false;
         }
 
-        Fault("write");
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!options.DryRun)
-        {
-            var written = overlay.WriteToDisk();
-            report.Written = written.Count > 0;
-            converted.Written = converted.Changed.Count > 0;
-            if (written.Count > 0)
-            {
-                log($"Wrote {written.Count} files.");
-
-                // A line's place at a service's program join deleted is the line it wrote in the host's program: arcade's
-                // "UseArcadeForwardedHeaders runs twice — at admin/Program.cs:32", a file no longer there.
-                report.Notes = [.. report.Notes.Select(InWrittenHost)];
-                report.Steps = [.. report.Steps.Select(InWrittenHost)];
-            }
-        }
-
-        return report.Markers.Count > 0 ? 1 : 0;
+        return true;
     }
 
     /// <summary>
@@ -1077,7 +1125,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     private async Task<bool> BuildAsync(string target, string directory, string? copyOf, Workspace workspace, string stage, CancellationToken cancellationToken)
     {
         // What failed only references the services: left as it is, the rest built again — as many times as the solution has
-        // projects at most, since each leaves one more (eShop c10 built 1,861 times, never returning, before this bound).
+        // projects at most, since each leaves one more (eShop built 1,861 times, never returning, before this bound).
         var limit = Math.Max(1, solutionProjects.Count) + 1;
         for (var pass = 1; ; pass++)
         {
