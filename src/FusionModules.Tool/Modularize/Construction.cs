@@ -49,15 +49,15 @@ internal sealed class ConstructionFacts
     public required HashSet<(int From, int To)> Pairs { get; init; }
 
     /// <summary>The same in order, and by the type that names: sorted once, not for each variant.</summary>
-    public (List<(int From, int To)> Sorted, ILookup<int, int> Named) PairsInOrder => pairsInOrder ??= Ordered();
-
-    private (List<(int From, int To)>, ILookup<int, int>)? pairsInOrder;
-
-    private (List<(int From, int To)>, ILookup<int, int>) Ordered()
+    public OrderedPairs PairsInOrder => LazyInitializer.EnsureInitialized(ref pairsInOrder, () =>
     {
         var sorted = Pairs.Order().ToList();
-        return (sorted, sorted.ToLookup(p => p.From, p => p.To));
-    }
+        return new OrderedPairs(sorted, sorted.ToLookup(p => p.From, p => p.To));
+    });
+
+    private OrderedPairs? pairsInOrder;
+
+    public sealed record OrderedPairs(List<(int From, int To)> Sorted, ILookup<int, int> Named);
 
     /// <summary>The types test projects name.</summary>
     public required HashSet<int> TestTops { get; init; }

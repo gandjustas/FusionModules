@@ -295,7 +295,7 @@ internal static class Modularizer
         // The modules the projects draw are what the steps are for, whatever layout as it is comes to the same division; a merge variant that does is that one.
         variants.RemoveAll(v => !divisions.Add((v.Family == "now" ? "now " : "") + Division(v)));
         log($"modularize: measuring {variants.Count} variant(s)");
-        var measures = variants.Select(v => Measures.Of(facts, v)).ToList();
+        var measures = variants.AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(v => Measures.Of(facts, v)).ToList();
         Measures.MarkFront(measures);
         HistoryFacts? history = null;
         if (!options.NoHistory)

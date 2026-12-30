@@ -243,10 +243,9 @@ internal static class ReferenceMeasures
         foreach (var tree in compilation.SyntaxTrees)
         {
             var model = compilation.GetSemanticModel(tree);
-            foreach (var name in tree.GetRoot().DescendantNodes(node => node is not UsingDirectiveSyntax).OfType<SimpleNameSyntax>())
+            foreach (var used in tree.GetRoot().DescendantNodes(node => node is not UsingDirectiveSyntax && CodeFacts.IsRead(node)).SelectMany(node => Used(node, model)))
             {
-                var symbol = model.GetSymbolInfo(name) is var info ? info.Symbol ?? info.CandidateSymbols.FirstOrDefault() : null;
-                var type = symbol as INamedTypeSymbol ?? symbol?.ContainingType;
+                var type = used;
                 while (type?.ContainingType is { } outer)
                 {
                     type = outer;
@@ -260,6 +259,21 @@ internal static class ReferenceMeasures
         }
 
         return named;
+
+        static IEnumerable<INamedTypeSymbol?> Used(SyntaxNode node, SemanticModel model)
+        {
+            switch (node)
+            {
+                case SimpleNameSyntax name:
+                    var info = model.GetSymbolInfo(name);
+                    var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+                    return [symbol as INamedTypeSymbol ?? symbol?.ContainingType];
+                case MethodDeclarationSyntax method when !CodeFacts.IsRead(method):
+                    return CodeFacts.TypesOfModel(method, model);
+                default:
+                    return [];
+            }
+        }
     }
 
     /// <summary>

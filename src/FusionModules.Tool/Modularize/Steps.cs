@@ -1813,6 +1813,7 @@ internal static partial class Steps
     {
         var graph = facts.Graph;
         var placed = facts.Tops.ToHashSet();
+        declarations.ReadNames();
         var list = new List<Companion>();
         foreach (var (project, name, file, id) in declarations.TopLevel())
         {

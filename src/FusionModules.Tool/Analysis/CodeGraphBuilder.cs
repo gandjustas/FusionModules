@@ -110,7 +110,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
         Parallel.ForEach(trees, new ParallelOptions { CancellationToken = cancellationToken }, tree =>
         {
             var model = models[tree] = compilation.GetSemanticModel(tree);
-            foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().Where(n => n is SimpleNameSyntax or InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax))
+            foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes(CodeFacts.IsRead).Where(n => n is SimpleNameSyntax or InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax))
             {
                 model.GetSymbolInfo(node, cancellationToken);
             }
@@ -476,6 +476,8 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             {
                 case TypeDeclarationSyntax type:
                     VisitType(type);
+                    return;
+                case MethodDeclarationSyntax when !CodeFacts.IsRead(node):
                     return;
                 case BaseTypeDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or EnumMemberDeclarationSyntax:
                     Within(Declared(node), () => base.DefaultVisit(node));

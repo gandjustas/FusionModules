@@ -1,5 +1,6 @@
 using FusionModules.Analyzers;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool;
@@ -360,6 +361,37 @@ internal static class CodeFacts
         IsFrameworkStandIn(type) ||
         DerivesFrom(type, "Microsoft.EntityFrameworkCore.Migrations.Migration") ||
         DerivesFrom(type, "Microsoft.EntityFrameworkCore.Infrastructure.ModelSnapshot");
+
+    /// <summary>
+    /// Whether a node is to be read for what it names: all but the model a migration or the snapshot of a context carries (BuildTargetModel,
+    /// BuildModel). It is the whole model each time, in calls of EF alone with the entities in strings: of one solution's 249 MB of source
+    /// it was 197, and binding it most of an hour. For DescendantNodes, as what to go into; what types it names is <see cref="TypesOfModel"/>.
+    /// </summary>
+    public static bool IsRead(SyntaxNode node) => node is not MethodDeclarationSyntax
+    {
+        Identifier.ValueText: "BuildTargetModel" or "BuildModel",
+        ParameterList.Parameters: [{ Type: { } type }],
+    } method || !method.Modifiers.Any(SyntaxKind.OverrideKeyword) || type is not (SimpleNameSyntax { Identifier.ValueText: "ModelBuilder" } or QualifiedNameSyntax { Right.Identifier.ValueText: "ModelBuilder" });
+
+    /// <summary>
+    /// The types such a model names, in order: a property's own type, b.Property&lt;Address&gt;("Address") of a value kept as JSON. Each is looked
+    /// up as a type alone, at the method's declaration: asked where it stands, the compiler binds the whole call around it.
+    /// </summary>
+    public static IEnumerable<INamedTypeSymbol> TypesOfModel(MethodDeclarationSyntax method, SemanticModel model)
+    {
+        static IEnumerable<INamedTypeSymbol> In(ITypeSymbol? type) => type switch
+        {
+            IArrayTypeSymbol array => In(array.ElementType),
+            INamedTypeSymbol named => [named.OriginalDefinition, .. named.TypeArguments.SelectMany(In)],
+            _ => [],
+        };
+
+        return method.DescendantNodes()
+            .SelectMany(n => n switch { TypeArgumentListSyntax list => (IEnumerable<TypeSyntax>)list.Arguments, TypeOfExpressionSyntax of => [of.Type], _ => [] })
+            .Where(t => t is not PredefinedTypeSyntax)
+            .DistinctBy(t => t.ToString(), StringComparer.Ordinal)
+            .SelectMany(t => In(model.GetSpeculativeTypeInfo(method.ReturnType.SpanStart, t, SpeculativeBindingOption.BindAsTypeOrNamespace).Type));
+    }
 
     private static bool IsFrameworkStandIn(INamedTypeSymbol type)
     {

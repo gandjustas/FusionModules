@@ -35,6 +35,8 @@ names answer "Unknown command" in the installed tool until the next release.
   project of their own. They were taken for libraries of the one that calls them. `PublicApi` is a layer of a name, as `Api` is.
 - modularize: the merges of a large solution are found without counting every pair of groups again at each of them. On a solution
   of 12,700 types they took two and a half hours. The variants are the same.
+- evaluate, modularize: the copy of the whole model that each EF migration carries (`BuildTargetModel`) is read for the types
+  it names alone. With 1,300 migrations it was most of the time an analysis took.
 
 ## 0.29.0 — 2026-12-29
 
