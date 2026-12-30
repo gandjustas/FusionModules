@@ -19,6 +19,56 @@ public class ConstructionTests
     private static ConstructionFacts FactsOf(Project[] projects, ConstructionOptions? options = null) =>
         Construction.Facts(Analyze(projects), options ?? new ConstructionOptions());
 
+    /// <summary>The counts of two groups are kept from merge to merge: each choice is the one that counting every type and every two of its groups anew comes to.</summary>
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public async Task TheNextMerge_IsTheOneThatCountingAnewFinds(int seed)
+    {
+        var random = new Random(seed);
+        var types = string.Join("\n", Enumerable.Range(0, 40).Select(t => $"public class T{t} {{ public int Run() => 1; }}"));
+        var controllers = Enumerable.Range(0, 14).Select(c => ($"C{c}Controller.cs",
+            $"public class C{c}Controller : Microsoft.AspNetCore.Mvc.ControllerBase {{ public int Get() => {string.Join(" + ", Enumerable.Range(0, random.Next(1, 7)).Select(_ => $"new T{random.Next(40)}().Run()"))}; }}"));
+        var facts = FactsOf([Program("App", [], [("Types.cs", types), ("Program.cs", "return;"), .. controllers])], new ConstructionOptions { Ceiling = 25 });
+        await Assert.That(facts.Functions.Count).IsGreaterThan(8);
+
+        (int, int)? Anew(Merging merging, bool gainOnly, bool flooring)
+        {
+            var groups = Enumerable.Range(0, facts.Tops.Count).Select(t => merging.GroupsOf(t).ToList()).ToList();
+            int Alone(int g) => groups.Count(of => of.Count == 1 && of[0] == g);
+            return (from a in Enumerable.Range(0, facts.Functions.Count)
+                    from b in Enumerable.Range(a + 1, facts.Functions.Count - a - 1)
+                    let overlap = groups.Count(of => of.Contains(a) && of.Contains(b))
+                    let gain = groups.Count(of => of.Count == 2 && of.Contains(a) && of.Contains(b))
+                    let size = Alone(a) + Alone(b) + gain
+                    where overlap > 0 && size <= facts.Ceiling && (!gainOnly || gain > 0) && !facts.Functions[a].Host && !facts.Functions[b].Host
+                        && (!flooring || Math.Min(Alone(a), Alone(b)) < facts.Floor)
+                    orderby flooring ? 0 : gain descending, overlap descending, size, a, b
+                    select ((int, int)?)(a, b)).FirstOrDefault();
+        }
+
+        async Task<int> AllAsync(Merging merging, bool gainOnly, bool flooring)
+        {
+            var steps = 0;
+            for (; merging.Best(gainOnly, flooring) is { } pair; steps++)
+            {
+                await Assert.That(((int, int)?)pair).IsEqualTo(Anew(merging, gainOnly, flooring));
+                merging.Join(pair);
+            }
+
+            await Assert.That(Anew(merging, gainOnly, flooring)).IsNull();
+            return steps;
+        }
+
+        var merged = new Merging(facts);
+        var gaining = await AllAsync(merged, gainOnly: true, flooring: false);
+        var apart = new Merging(merged);
+        await Assert.That(gaining + await AllAsync(apart, gainOnly: false, flooring: false)).IsGreaterThan(2);
+        // Going on from the copy left the first as it was.
+        await AllAsync(merged, gainOnly: false, flooring: true);
+    }
+
     private static Dictionary<string, List<string>> Layout(ConstructionFacts facts, Variant variant) =>
         variant.Modules.Select((module, m) => (module, m)).ToDictionary(
             x => $"{x.module.Name} ({x.module.Kind})",

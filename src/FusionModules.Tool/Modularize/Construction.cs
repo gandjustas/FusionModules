@@ -48,6 +48,17 @@ internal sealed class ConstructionFacts
     /// <summary>Which top-level type names which (<see cref="CutMeasures.Namings"/>).</summary>
     public required HashSet<(int From, int To)> Pairs { get; init; }
 
+    /// <summary>The same in order, and by the type that names: sorted once, not for each variant.</summary>
+    public (List<(int From, int To)> Sorted, ILookup<int, int> Named) PairsInOrder => pairsInOrder ??= Ordered();
+
+    private (List<(int From, int To)>, ILookup<int, int>)? pairsInOrder;
+
+    private (List<(int From, int To)>, ILookup<int, int>) Ordered()
+    {
+        var sorted = Pairs.Order().ToList();
+        return (sorted, sorted.ToLookup(p => p.From, p => p.To));
+    }
+
     /// <summary>The types test projects name.</summary>
     public required HashSet<int> TestTops { get; init; }
 
@@ -490,128 +501,45 @@ internal static class Construction
     /// </summary>
     public static IEnumerable<Variant> Merges(ConstructionFacts facts)
     {
-        var group = Enumerable.Range(0, facts.Functions.Count).ToArray();
-        var members = Enumerable.Range(0, facts.Functions.Count).Select(f => new List<int> { f }).ToList();
+        var merging = new Merging(facts);
         var step = 0;
-        yield return Snapshot(facts, "merge", step, group, members);
-        while (Best(facts, group, gainOnly: true, flooring: false) is { } pair)
+        yield return Snapshot(facts, "merge", step, merging);
+        while (merging.Best(gainOnly: true, flooring: false) is { } pair)
         {
-            Join(group, members, pair);
-            yield return Snapshot(facts, "merge", ++step, group, members);
+            merging.Join(pair);
+            yield return Snapshot(facts, "merge", ++step, merging);
         }
 
-        var (overlapGroup, overlapMembers, overlapStep) = (group.ToArray(), members.Select(m => m.ToList()).ToList(), step);
-        while (Best(facts, overlapGroup, gainOnly: false, flooring: false) is { } pair)
+        var (overlap, overlapStep) = (new Merging(merging), step);
+        while (overlap.Best(gainOnly: false, flooring: false) is { } pair)
         {
-            Join(overlapGroup, overlapMembers, pair);
-            yield return Snapshot(facts, "merge+overlap", ++overlapStep, overlapGroup, overlapMembers);
+            overlap.Join(pair);
+            yield return Snapshot(facts, "merge+overlap", ++overlapStep, overlap);
         }
 
         var floorStep = step;
-        while (Best(facts, group, gainOnly: false, flooring: true) is { } pair)
+        while (merging.Best(gainOnly: false, flooring: true) is { } pair)
         {
-            Join(group, members, pair);
+            merging.Join(pair);
             floorStep++;
         }
 
-        yield return Snapshot(facts, "merge+floor", floorStep, group, members);
+        yield return Snapshot(facts, "merge+floor", floorStep, merging);
     }
 
     /// <summary>The variants of one merge family, as <see cref="Merges"/> makes them.</summary>
     internal static IEnumerable<Variant> Merge(ConstructionFacts facts, string family) => Merges(facts).Where(v => v.Family == family);
 
-    /// <summary>
-    /// The two groups to join next: those that gain the most types no other group reaches (with <paramref name="gainOnly"/>, only a pair
-    /// that gains one), then share the most, then make the smaller module; under the ceiling and within one program, never the host's.
-    /// Flooring, only a pair one of which holds fewer exclusive types than the floor, by what they share.
-    /// Never two groups whose entries are in different modules the solution has already: the solution drew that line
-    /// (eShop's Webhooks.API and Catalog.API joined into one vertical of twelve projects).
-    /// </summary>
-    private static (int Into, int From)? Best(ConstructionFacts facts, int[] group, bool gainOnly, bool flooring)
-    {
-        var functions = facts.Functions;
-        var gain = new Dictionary<(int, int), int>();
-        var shares = new Dictionary<(int, int), int>();
-        var exclusive = new Dictionary<int, int>();
-        foreach (var top in facts.Tops)
-        {
-            var groups = facts.FunctionsOf[top].Select(f => group[f]).Distinct().Order().ToArray();
-            if (groups.Length == 1)
-            {
-                exclusive.AddTo(groups[0], 1);
-            }
-            else if (groups.Length == 2)
-            {
-                gain.AddTo((groups[0], groups[1]), 1);
-            }
-
-            for (var i = 0; i < groups.Length; i++)
-            {
-                for (var j = i + 1; j < groups.Length; j++)
-                {
-                    shares.AddTo((groups[i], groups[j]), 1);
-                }
-            }
-        }
-
-        var walls = new Dictionary<int, HashSet<string>>();
-        for (var f = 0; f < functions.Count; f++)
-        {
-            if (functions[f].Module is { } module)
-            {
-                walls.GetOrNew(group[f]).Add(module);
-            }
-        }
-
-        // The architect's walls: groups whose entries are in different declared modules (.fusionmodules/boundaries.json) are not merged.
-        var declared = facts.Analysis.DeclaredOf;
-        var declaredWalls = new Dictionary<int, HashSet<int>>();
-        if (declared.Length > 0)
-        {
-            foreach (var entry in facts.Entries.Where(e => declared[e.Top] >= 0))
-            {
-                foreach (var f in facts.FunctionsOf[entry.Top])
-                {
-                    declaredWalls.GetOrNew(group[f]).Add(declared[entry.Top]);
-                }
-            }
-        }
-
-        bool Walled((int A, int B) key) =>
-            (walls.TryGetValue(key.A, out var a) && walls.TryGetValue(key.B, out var b) && !a.SetEquals(b)) ||
-            (declaredWalls.TryGetValue(key.A, out var da) && declaredWalls.TryGetValue(key.B, out var db) && !da.SetEquals(db));
-        return shares
-            .Where(o => !Walled(o.Key))
-            .Select(o => (o.Key, Gain: gain.GetValueOrDefault(o.Key), Overlap: o.Value,
-                Size: exclusive.GetValueOrDefault(o.Key.Item1) + exclusive.GetValueOrDefault(o.Key.Item2) + gain.GetValueOrDefault(o.Key)))
-            .Where(g => g.Size <= facts.Ceiling && (!gainOnly || g.Gain > 0))
-            .Where(g => functions[g.Key.Item1].Program == functions[g.Key.Item2].Program && !functions[g.Key.Item1].Host && !functions[g.Key.Item2].Host)
-            .Where(g => !flooring || Math.Min(exclusive.GetValueOrDefault(g.Key.Item1), exclusive.GetValueOrDefault(g.Key.Item2)) < facts.Floor)
-            .OrderByDescending(g => flooring ? 0 : g.Gain).ThenByDescending(g => g.Overlap).ThenBy(g => g.Size).ThenBy(g => g.Key.Item1).ThenBy(g => g.Key.Item2)
-            .Select(g => ((int, int)?)g.Key).FirstOrDefault();
-    }
-
-    private static void Join(int[] group, List<List<int>> members, (int Into, int From) pair)
-    {
-        foreach (var f in members[pair.From])
-        {
-            group[f] = pair.Into;
-        }
-
-        members[pair.Into].AddRange(members[pair.From]);
-        members[pair.From].Clear();
-    }
-
-    private static Variant Snapshot(ConstructionFacts facts, string family, int step, int[] group, List<List<int>> members)
+    private static Variant Snapshot(ConstructionFacts facts, string family, int step, Merging merging)
     {
         var (graph, functions) = (facts.Graph, facts.Functions);
         var modules = new List<VariantModule>();
         var of = new Dictionary<int, int>();
         var verticalOf = new Dictionary<int, int>();
         var horizontalTypes = new List<int>();
-        foreach (var top in facts.Tops)
+        for (var t = 0; t < facts.Tops.Count; t++)
         {
-            var groups = facts.FunctionsOf[top].Select(f => group[f]).Distinct().ToList();
+            var (top, groups) = (facts.Tops[t], merging.GroupsOf(t));
             if (groups.Count == 0)
             {
                 continue;
@@ -626,7 +554,7 @@ internal static class Construction
             if (!verticalOf.TryGetValue(groups[0], out var module))
             {
                 verticalOf[groups[0]] = module = modules.Count;
-                var held = members[groups[0]];
+                var held = merging.Members(groups[0]);
                 var named = held.OrderByDescending(f => functions[f].Entries).ThenBy(f => f).First();
                 modules.Add(new VariantModule
                 {
@@ -643,11 +571,17 @@ internal static class Construction
         // Horizontal: by project, and the projects' groups that name each other in a cycle are one.
         var projects = horizontalTypes.Select(t => graph[t].Project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var projectIndex = projects.ToPositions();
-        var horizontalOf = horizontalTypes.ToDictionary(t => t, t => projectIndex[graph[t].Project]);
+        var horizontalOf = new int[graph.Count];
+        Array.Fill(horizontalOf, -1);
+        foreach (var top in horizontalTypes)
+        {
+            horizontalOf[top] = projectIndex[graph[top].Project];
+        }
+
         var next = Enumerable.Range(0, projects.Count).Select(_ => new SortedSet<int>()).ToArray();
         foreach (var (from, to) in facts.Pairs)
         {
-            if (horizontalOf.TryGetValue(from, out var a) && horizontalOf.TryGetValue(to, out var b) && a != b)
+            if (horizontalOf[from] is var a and >= 0 && horizontalOf[to] is var b and >= 0 && a != b)
             {
                 next[a].Add(b);
             }
@@ -655,7 +589,6 @@ internal static class Construction
 
         var component = Components.Of(projects.Count, next.SelectMany((set, a) => set.Select(b => (a, b))));
         var componentModule = new Dictionary<int, int>();
-        var entryTops = facts.Entries.Select(e => e.Top).ToHashSet();
         foreach (var top in horizontalTypes)
         {
             var c = component[horizontalOf[top]];
@@ -683,11 +616,14 @@ internal static class Construction
 
         // A horizontal group is a module when it holds entries or data; a library otherwise. A library of the solution's modules, one's or
         // shared, stays one though it holds data: the modules use it as it is, and making a module of it is no step anyone needs.
-        bool ModulesLibrary(int m) => facts.Analysis.Composition is { } composition
-            && horizontalTypes.Where(t => of[t] == m).All(t => composition.Projects[graph[t].Project].Role is ProjectRole.Library or ProjectRole.Shared);
+        var withEntries = facts.Entries.Where(e => of.ContainsKey(e.Top)).Select(e => of[e.Top]).ToHashSet();
+        var withData = facts.Entities.Concat(facts.Contexts).Where(of.ContainsKey).Select(top => of[top]).ToHashSet();
+        var ofNoLibrary = facts.Analysis.Composition is { } composition
+            ? horizontalTypes.Where(top => composition.Projects[graph[top].Project].Role is not (ProjectRole.Library or ProjectRole.Shared)).Select(top => of[top]).ToHashSet()
+            : null;
         for (var m = 0; m < modules.Count; m++)
         {
-            if (modules[m].Kind == "library" && (facts.Tops.Any(t => entryTops.Contains(t) && of.TryGetValue(t, out var x) && x == m) || (HoldsData(facts, variant, m) && !ModulesLibrary(m))))
+            if (modules[m].Kind == "library" && (withEntries.Contains(m) || (withData.Contains(m) && ofNoLibrary?.Contains(m) != false)))
             {
                 modules[m].Kind = "horizontal-module";
             }

@@ -128,8 +128,8 @@ internal static class Measures
         var depends = Enumerable.Range(0, count).Select(_ => new SortedSet<int>()).ToArray();
         var dependsCount = Enumerable.Range(0, count).Select(_ => new SortedDictionary<int, int>()).ToArray();
         var named = new Dictionary<(int From, int To), HashSet<int>>();
-        var assigned = facts.Pairs.Where(p => of.ContainsKey(p.From) && of.ContainsKey(p.To)).OrderBy(p => p.From).ThenBy(p => p.To).ToList();
-        foreach (var (from, to) in assigned)
+        var (pairs, namedBy) = facts.PairsInOrder;
+        foreach (var (from, to) in pairs.Where(p => of.ContainsKey(p.From) && of.ContainsKey(p.To)))
         {
             var (a, b) = (of[from], of[to]);
             if (a != b)
@@ -215,10 +215,9 @@ internal static class Measures
         var verticalPairs = named.Keys.Where(p => IsVertical(p.From) && IsVertical(p.To)).ToList();
         var extracted = new HashSet<int>(verticalPairs.SelectMany(p => named[p]));
         var queue = new Queue<int>(extracted.Order());
-        var next = assigned.ToLookup(p => p.From, p => p.To);
         while (queue.TryDequeue(out var type))
         {
-            foreach (var to in next[type].Where(t => IsVertical(of[t]) && extracted.Add(t)))
+            foreach (var to in namedBy[type].Where(t => of.TryGetValue(t, out var m) && IsVertical(m) && extracted.Add(t)))
             {
                 queue.Enqueue(to);
             }
@@ -229,8 +228,34 @@ internal static class Measures
         var cycleEdges = depends.SelectMany((set, a) => set.Select(b => (a, b))).Where(e => !named[e].All(t => extracted.Contains(t) || inverted.Contains(t)));
         var cycleList = cycleEdges.ToList();
         var component = Components.Of(count, cycleList);
-        var cycleOf = component.Select(c => component.Count(x => x == c) > 1 ? c : -1).ToArray();
-        var perEntry = facts.Entries.Select(e => (double)e.Tops.Where(of.ContainsKey).Select(t => of[t]).Distinct().Count()).Order().ToArray();
+        var together = component.CountBy(c => c).ToDictionary();
+        var cycleOf = component.Select(c => together[c] > 1 ? c : -1).ToArray();
+
+        // What each entry goes through: the modules, and, for one of a vertical, the entities.
+        var perEntry = new double[facts.Entries.Count];
+        var lastSeen = new int[count];
+        Array.Fill(lastSeen, -1);
+        var verticalsOf = facts.Entities.Where(of.ContainsKey).Where(entity => !IsVertical(of[entity])).ToDictionary(entity => entity, _ => new HashSet<int>());
+        for (var e = 0; e < perEntry.Length; e++)
+        {
+            var entry = facts.Entries[e];
+            var vertical = of.TryGetValue(entry.Top, out var own) && IsVertical(own) ? own : -1;
+            foreach (var top in entry.Tops)
+            {
+                if (of.TryGetValue(top, out var m) && lastSeen[m] != e)
+                {
+                    lastSeen[m] = e;
+                    perEntry[e]++;
+                }
+
+                if (vertical >= 0 && verticalsOf.TryGetValue(top, out var verticals))
+                {
+                    verticals.Add(vertical);
+                }
+            }
+        }
+
+        Array.Sort(perEntry);
 
         int? withoutTests = null;
         if (facts.Analysis.TestSources.Count > 0)
@@ -256,9 +281,7 @@ internal static class Measures
             withoutTests = Enumerable.Range(0, count).Count(m => IsVertical(m) && distance[m] < 0);
         }
 
-        var verticalEntries = facts.Entries.Where(e => of.TryGetValue(e.Top, out var m) && IsVertical(m)).ToList();
-        var shared = facts.Entities.Where(of.ContainsKey).Order()
-            .Where(entity => !IsVertical(of[entity]) && verticalEntries.Where(e => e.Tops.Contains(entity)).Select(e => of[e.Top]).Distinct().Count() >= 2).ToList();
+        var shared = verticalsOf.Where(v => v.Value.Count >= 2).Select(v => v.Key).Order().ToList();
 
         var sizes = types.ToList();
         return new VariantMeasures
@@ -273,8 +296,8 @@ internal static class Measures
             NewProjects = Enumerable.Range(0, count).Count(m => !homes.ContainsKey(m)),
             VerticalsWithoutTests = withoutTests,
             SharedEntities = shared,
-            AcrossPrograms = Enumerable.Range(0, count).Count(m => facts.Tops.Where(t => of.TryGetValue(t, out var x) && x == m)
-                .Select(t => facts.ProgramOf.GetValueOrDefault(graph[t].Project)).OfType<string>().Distinct(StringComparer.Ordinal).Count() > 1),
+            AcrossPrograms = facts.Tops.Where(of.ContainsKey).GroupBy(t => of[t])
+                .Count(types => types.Select(t => facts.ProgramOf.GetValueOrDefault(graph[t].Project)).OfType<string>().Distinct(StringComparer.Ordinal).Count() > 1),
             OverCeiling = sizes.Count(s => s > facts.Ceiling),
             UnderFloor = Enumerable.Range(0, count).Count(m => IsVertical(m) && types[m] < facts.Floor),
             Named = named,

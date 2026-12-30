@@ -151,8 +151,9 @@ internal static class History
         var counts = counted.Select(c => c.Select(f => fileModule[f]).Distinct().Count()).ToList();
         var sizes = fileModule.Values.Where(m => m >= 0).GroupBy(m => m).Select(g => g.Count()).ToList();
         var total = sizes.Sum();
-        double Chance(int k) => k <= 1 ? 1 : sizes.Sum(size => Choose(size, k)) / Choose(total, k);
-        return new HistoryShare(counts.Count, (double)counts.Count(n => n == 1) / counts.Count, counted.Average(c => Chance(c.Count)), counts.Average());
+        // By the size of the commit, once for each size: there are ten thousand commits and few sizes.
+        var chances = counted.Select(c => c.Count).Distinct().ToDictionary(k => k, k => k <= 1 ? 1 : sizes.Sum(size => Choose(size, k)) / Choose(total, k));
+        return new HistoryShare(counts.Count, (double)counts.Count(n => n == 1) / counts.Count, counted.Average(c => chances[c.Count]), counts.Average());
     }
 
     /// <summary>A path under the folder as git names it from the repository's top: the folder's prefix, then the path, its ".." resolved.</summary>
