@@ -541,7 +541,7 @@ Every [inventory option](inventory.md#usage) applies as well — `-c`, `-f`, `--
 
 | Code | Meaning |
 |---|---|
-| 0 | The report is written. Projects that could not be read are lines in its Notes (`Not read — …`); a solution that was read in part is still a result. |
+| 0 | The report is written. Projects that could not be read are lines in its Notes (`Not read — …`) and a finding of its summary, before the five; a solution that was read in part is still a result. |
 | 4 | Nothing is written: the command line is wrong (`--objective` not one of three, `--inventory` with `--no-inventory`); the path or the inventory file cannot be read; a host's inventory is not complete and `--allow-partial-inventory` or `--no-inventory` is not given; **no project could be read** (a solution of test projects only says so and names `--include-tests`); or some could not and **no entry reaches any code of the rest** — the report would say the solution is empty, and the error lines (the first three) are what is printed instead. |
 
 ## The report

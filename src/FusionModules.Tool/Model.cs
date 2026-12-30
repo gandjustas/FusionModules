@@ -170,6 +170,13 @@ internal sealed class ProjectInfo
 
     public List<string> TargetFrameworks { get; set; } = [];
 
+    /// <summary>The project says its one framework in TargetFrameworks: built without one chosen it compiles nothing itself, as with several. Absent for any other.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CrossTargeting { get; set; }
+
+    /// <summary>The framework a target that compiles is asked for; null when the project has one and needs none named.</summary>
+    public string? FrameworkToAsk(string? framework) => TargetFrameworks.Count > 1 || CrossTargeting == true ? Frameworks.Choose(TargetFrameworks, framework) : null;
+
     public bool IsTestProject { get; set; }
 
     public bool InSolution { get; set; }

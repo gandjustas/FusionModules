@@ -7,11 +7,13 @@ modularize pieces OrderProcessor 1
 modularize pieces PaymentProcessor 2
 modularize pieces Webhooks 4
 modularize pieces WebApp 3
+evaluate finding not-read
 evaluate finding unused-reference
 evaluate finding thin-reference
 evaluate finding shared-type
 evaluate finding wide-radius
 evaluate finding folder-cycle
+evaluate-manual finding not-read
 evaluate-manual finding unused-reference
 evaluate-manual finding thin-reference
 evaluate-manual finding shared-type

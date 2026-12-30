@@ -209,9 +209,9 @@ internal static class SourceLoader
     {
         var arguments = new List<string> { "msbuild", project.FullPath, "-nologo", "-t:Compile" };
         arguments.AddRange(workspace.GlobalProperties.Select(p => $"-p:{p}"));
-        if (project.TargetFrameworks.Count > 1)
+        if (project.FrameworkToAsk(framework) is { } chosen)
         {
-            arguments.Add($"-p:TargetFramework={Frameworks.Choose(project.TargetFrameworks, framework)}");
+            arguments.Add($"-p:TargetFramework={chosen}");
         }
 
         arguments.AddRange(

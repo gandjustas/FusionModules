@@ -294,6 +294,7 @@ internal static class Modularizer
         var asTheModulesAre = variants.FirstOrDefault(v => v.Id == Construction.NowModules) is { } own && variants.RemoveAll(v => v.Family != "now" && Division(v) == Division(own)) > 0;
         // The modules the projects draw are what the steps are for, whatever layout as it is comes to the same division; a merge variant that does is that one.
         variants.RemoveAll(v => !divisions.Add((v.Family == "now" ? "now " : "") + Division(v)));
+        log($"modularize: measuring {variants.Count} variant(s)");
         var measures = variants.Select(v => Measures.Of(facts, v)).ToList();
         Measures.MarkFront(measures);
         HistoryFacts? history = null;
@@ -331,7 +332,8 @@ internal static class Modularizer
         {
             notes.Add("phase 1 comes first: the variants are a preview on the solution as it is — no variant is chosen and there are no steps; run modularize again after phase 1, or choose one with --variant");
         }
-        else if (chosenIndex < 0)
+
+        if (chosenIndex < 0 && !(preview && variants.Where((v, i) => v.Family != "now" && measures[i].OnFront).Any()))
         {
             // Nothing past the code as it is: say why, from the first merge variant (merge-0), so that the person knows what to change —
             // and that every merge variant is over the ceiling only when each is (it was said after merge-0 alone was looked at).
@@ -360,6 +362,7 @@ internal static class Modularizer
         }
 
         notes.AddRange(phase.Notes);
+        notes.AddRange(ReportSummary.OfWhatWasNotRead(analysis.Notes));
         var decisions = new List<string>();
         if (phase.Path.Any(p => p.Command.Contains(" join ", StringComparison.Ordinal)) && options.Host is null)
         {

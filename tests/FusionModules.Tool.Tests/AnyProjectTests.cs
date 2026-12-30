@@ -273,6 +273,24 @@ public class AnyProjectTests
         await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["App"]);
     }
 
+    [Test]
+    public async Task OneFrameworkInTargetFrameworks_IsReadAsAnyOther()
+    {
+        // OrchardCore writes <TargetFrameworks>$(CommonTargetFrameworks)</TargetFrameworks>, one framework: none of its 253 projects was read,
+        // for the build of such a project without a framework chosen has no Compile target.
+        using var fixture = new Fixture(
+            ("One.slnx", Fixture.Solution("App/App.csproj", "Core/Core.csproj")),
+            ("Core/Core.csproj", Fixture.Project().Replace("<TargetFramework>net10.0</TargetFramework>", "<TargetFrameworks>net10.0</TargetFrameworks>", StringComparison.Ordinal)),
+            ("Core/Clock.cs", "namespace Core; public static class Clock { public static int Now() => 1; }"),
+            ("App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""").Replace("<TargetFramework>net10.0</TargetFramework>", "<TargetFrameworks>net10.0</TargetFrameworks>", StringComparison.Ordinal)),
+            ("App/Program.cs", "System.Console.WriteLine(Core.Clock.Now());"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "One.slnx");
+
+        await Assert.That(analysis.Notes.Where(n => n.StartsWith("Not read", StringComparison.Ordinal))).IsEmpty();
+        await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["App", "Core"]);
+    }
+
     /// <summary>
     /// The SDK's own generators are built for the SDK's compiler, which is newer than the tool's whenever the SDK is: Roslyn then
     /// refuses to load them (ReferencesNewerCompiler). The tool's Roslyn must be at least the SDK's (global.json: 11.0.1xx, Razor

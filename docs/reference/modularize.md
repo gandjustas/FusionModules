@@ -113,11 +113,13 @@ modules the solution has, the report says that there is nothing to propose. Vari
 come to one division are one row, under the first's name.
 
 **The modules the projects draw.** `project-modules` is there when a program puts together two groups
-of projects or more that are no modules yet, each with entries of its own. A group is the projects of
+of projects or more that are no modules yet, with entries of their own. A group is the projects of
 one name less the layer it ends in: `Shop.Orders` of `Shop.Orders.Api`, `Shop.Orders.Infrastructure`
 and `Shop.Orders.Application.Contracts`. Its root, the project no other of the group references, gets
 the `ModuleBase`; the module is the root and the libraries only it uses, as for `now-modules`, so that
-the solution reads the same once the steps are done. Not a module:
+the solution reads the same once the steps are done. A group without entries is a module too when one of the
+others, or several but not all, call it by a public project of its own (`Shop.Stocks.PublicApi`, `.Contracts`, `.IntegrationEvents`) and only the
+program references the rest of it. Not a module:
 
 - what every other group references past its contracts (a kernel), and what some do unless requests come to it;
 - a group reached only through another group: it is part of that one's module;
@@ -249,7 +251,7 @@ entry moves: the step has an `entry-…` decide for it.
 
 | Code | When |
 |---|---|
-| 0 | The report is written — "nothing to propose" and "the hosts will not merge" (topology's findings) are lines of it. |
+| 0 | The report is written — "not read" (a plan of the projects that could be), "nothing to propose" and "the hosts will not merge" (topology's findings) are lines of it. |
 | 4 | Nothing is written: the command line or its input is wrong, as for evaluate ([evaluate.md](evaluate.md)). |
 
 ## Known limits

@@ -164,6 +164,12 @@ internal static class EvaluateSummary
         }
 
         summary.Findings = [.. candidates.OrderBy(c => c.Rank).Take(MaxFindings).Select(c => c.Finding)];
+        // Over the number of them: it takes the place of none.
+        if (ReportSummary.Unread(document.Notes) is { } unread)
+        {
+            summary.Findings.Insert(0, unread);
+        }
+
         summary.FirstStep = First(document, summary.Findings);
         return summary;
     }

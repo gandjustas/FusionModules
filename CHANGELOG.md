@@ -26,6 +26,15 @@ names answer "Unknown command" in the installed tool until the next release.
   project without a target framework imports, as one that lists its `TargetFrameworks`.
 - modularize: only a configuration of `Microsoft.Extensions.Configuration` is the application's. A call on any type with
   Configuration in its name, Serilog's `LoggerConfiguration` for one, was to move into `ConfigureAppConfiguration`.
+- evaluate, modularize, inventory: a project that writes its one framework in `TargetFrameworks` is read and built as any other. None
+  was ("The target "Compile" does not exist"), which left all of OrchardCore out.
+- modularize: the plan says which projects could not be read, in its notes and as the first finding of its summary; so does the
+  summary of evaluate. The plan of what is left read as the plan of the solution, and only the console said otherwise.
+- modularize: the summary says why nothing is proposed. It said "Nothing stands out", with the reason in the notes.
+- modularize: `project-modules` has the modules no request comes to, when others call them by a `PublicApi`, `Contracts` or events
+  project of their own. They were taken for libraries of the one that calls them. `PublicApi` is a layer of a name, as `Api` is.
+- modularize: the merges of a large solution are found without counting every pair of groups again at each of them. On a solution
+  of 12,700 types they took two and a half hours. The variants are the same.
 
 ## 0.29.0 — 2026-12-29
 

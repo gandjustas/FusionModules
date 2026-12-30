@@ -313,6 +313,7 @@ internal static class ProjectEvaluator
             var items = outer.Items;
             if (string.IsNullOrEmpty(properties.GetValueOrDefault("TargetFramework")) && frameworks.Count > 0)
             {
+                project.CrossTargeting = frameworks.Count == 1 ? true : null;
                 var chosen = Frameworks.Choose(frameworks, framework)!;
                 var inner = await EvaluateOnceAsync(projectPath, globalProperties, chosen, answers, cancellationToken);
                 properties = inner.Properties;

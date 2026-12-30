@@ -171,9 +171,9 @@ internal static partial class HostBuilder
             new XElement("ItemGroup", projects.Select(p =>
             {
                 var item = new XElement("HostProject", new XAttribute("Include", p.FullPath));
-                if (p.TargetFrameworks.Count > 1)
+                if (p.FrameworkToAsk(framework) is { } chosen)
                 {
-                    item.Add(new XAttribute("AdditionalProperties", $"TargetFramework={Frameworks.Choose(p.TargetFrameworks, framework)}"));
+                    item.Add(new XAttribute("AdditionalProperties", $"TargetFramework={chosen}"));
                 }
 
                 return item;

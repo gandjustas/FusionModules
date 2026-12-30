@@ -255,6 +255,31 @@ public class DrawnModulesTests
     }
 
     [Test]
+    public async Task AModuleNoRequestComesTo_IsAModule_WhenTheOthersCallItByItsPublicProject()
+    {
+        // Carriers and Stocks have no endpoint: Shipments calls them, and the program registers them.
+        static Project[] Called(string name, params string[] references) =>
+        [
+            Library($"Modules.{name}.PublicApi", [], ("Api.cs", $"public interface I{name}Api {{ int Run(); }}")),
+            Library($"Modules.{name}.Infrastructure", [], ("Store.cs", $"public class {name}Store {{ public int All() => 1; }}")),
+            Library($"Modules.{name}.Features", [$"Modules.{name}.PublicApi", $"Modules.{name}.Infrastructure", .. references], ("Api.cs", $"class {name}Api : I{name}Api {{ public int Run() => new {name}Store().All(); }}")),
+        ];
+        Project Shipments(params string[] calls) => Library("Modules.Shipments.Features", calls, Endpoint("Shipments"));
+        Project Host(params string[] more) => Program("Host", ["Modules.Shipments.Features", "Modules.Carriers.Features", "Modules.Stocks.Features", .. more], Main);
+
+        await Assert.That(Drawn([.. Called("Carriers"), .. Called("Stocks"), Shipments("Modules.Carriers.PublicApi", "Modules.Stocks.PublicApi"), Host()])!)
+            .IsEquivalentTo(["Modules.Carriers.Features", "Modules.Shipments.Features", "Modules.Stocks.Features"]);
+
+        // Referenced past its public project, it is a library of the one that calls it.
+        await Assert.That(Drawn([.. Called("Carriers"), .. Called("Stocks"), Shipments("Modules.Carriers.PublicApi", "Modules.Stocks.Infrastructure"), Host()])!)
+            .IsEquivalentTo(["Modules.Carriers.Features", "Modules.Shipments.Features"]);
+
+        // Called by every other, it is what they share.
+        await Assert.That(Drawn([.. Called("Stocks"), .. Called("Carriers", "Modules.Stocks.PublicApi"), Shipments("Modules.Carriers.PublicApi", "Modules.Stocks.PublicApi"), Host()])!)
+            .IsEquivalentTo(["Modules.Carriers.Features", "Modules.Shipments.Features"]);
+    }
+
+    [Test]
     public async Task AFeatureOnlyOneModuleReferences_IsPartOfIt()
     {
         await Assert.That(Drawn(
@@ -282,6 +307,7 @@ public class DrawnModulesTests
     [Arguments("OrdersInfrastructure", "Orders")]
     [Arguments("Shop.Modules.Orders", "Shop.Modules.Orders")]
     [Arguments("Shop.Orders.API", "Shop.Orders")]
+    [Arguments("Modules.Orders.PublicApi", "Modules.Orders")]
     [Arguments("Infrastructure", "")]
     [Arguments("Metadata", "Metadata")]
     // The review of 0.25: the first layer of the list that fits left OrdersWeb.

@@ -234,7 +234,7 @@ internal static class Analyzer
         var errors = loadErrors.Where(e => !testPaths.Contains(e.Path)).Select(e => e.Message).ToList();
         foreach (var error in errors)
         {
-            notes.Add($"Not read — {error}");
+            notes.Add(ReportSummary.NotRead + error);
             log($"  not read — {error}");
         }
 
@@ -275,7 +275,7 @@ internal static class Analyzer
             .Select(g =>
             {
                 var names = g.Select(u => u.Project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-                return $"The source generator {g.Key.Generator} did not load ({g.Key.Why}): what it writes is not read in {(names.Count == 1 ? "project " : $"{names.Count} projects: ")}{string.Join(", ", names)}.";
+                return $"{ReportSummary.Generator}{g.Key.Generator} did not load ({g.Key.Why}): what it writes is not read in {(names.Count == 1 ? "project " : $"{names.Count} projects: ")}{string.Join(", ", names)}.";
             });
 
     /// <summary>
@@ -416,7 +416,7 @@ internal static class Analyzer
     /// in parallel and prints them as they finish, which is not the same order twice.
     /// </summary>
     internal static string RestoreNote(string output) =>
-        "Restore reported errors; types of packages that did not restore are unknown to the analysis: " +
+        ReportSummary.RestoreErrors + "; types of packages that did not restore are unknown to the analysis: " +
         string.Join("; ", HostBuilder.FirstErrors(output));
 
     /// <summary>A C# project the inventory could evaluate.</summary>

@@ -12,7 +12,7 @@ internal static class DrawnModules
     /// <summary>What a project's name ends in when the project is a layer or a part of a module and not one of its own.</summary>
     private static readonly string[] Layers =
     [
-        "Api", "API", "WebApi", "WebAPI", "Web", "Endpoints", "Presentation", "Controllers", "Application", "UseCases", "Features", "Core", "Domain", "Model", "Models",
+        "Api", "API", "PublicApi", "PublicAPI", "WebApi", "WebAPI", "Web", "Endpoints", "Presentation", "Controllers", "Application", "UseCases", "Features", "Core", "Domain", "Model", "Models",
         "Infrastructure", "Infra", "DataAccess", "Data", "Persistence", "Persistance", "Repository", "Repositories", "EntityFrameworkCore", "Migrations",
         "Contracts", "Contract", "Abstractions", "Interfaces", "Shared", "Module", "IntegrationEvents", "IntegrationsEvents", "Events", "Messages",
     ];
@@ -21,7 +21,7 @@ internal static class DrawnModules
     private static readonly string[] Suffixes = [.. Layers.OrderByDescending(l => l.Length)];
 
     /// <summary>The layers a module has for the others to reference: a reference to one is no use of the module itself.</summary>
-    private static readonly string[] Public = ["Contracts", "Contract", "IntegrationEvents", "IntegrationsEvents", "Events", "Messages"];
+    private static readonly string[] Public = ["Contracts", "Contract", "PublicApi", "PublicAPI", "IntegrationEvents", "IntegrationsEvents", "Events", "Messages"];
 
     private static readonly HashSet<string> Served = new(StringComparer.Ordinal) { "endpoint", "hub", "page", "grpc" };
 
@@ -85,12 +85,30 @@ internal static class DrawnModules
             // EventBusRabbitMQ): another program with requests of its own reaches it and none of the others, or the entries are in the programs, not in the groups.
             modules = [.. modules.Where(g => graph.Projects[g.Root].IsModule || !composers.Any(o => o != composer && graph.Mains.ContainsKey(o) && !g.Projects.Contains(o) && kinds.TryGetValue(o, out var own) && own.Overlaps(Served)
                 && reached[o].Contains(g.Root) && !modules.Any(m => m.Stem != g.Stem && reached[o].Contains(m.Root))))];
+            if (modules.Count > 0)
+            {
+                modules.AddRange(CalledAlone([.. modules.Select(g => (g.Stem, g.Projects))], behind, groups.Select(g => g.Stem).ToHashSet(StringComparer.Ordinal))
+                    .Where(g => !behind.Any(p => !g.Projects.Contains(p) && reached[p].Contains(g.Root) && !Around(p).Contains(g.Root))));
+            }
+
             var inGroups = modules.SelectMany(g => g.Projects).ToHashSet(StringComparer.Ordinal);
             var above = composers.Where(o => !inGroups.Contains(o) && modules.Any(g => reached[o].Contains(g.Root)));
             if (modules.Count >= 2 && EntriesOf(inGroups) * 3 >= EntriesOf(above))
             {
                 roots.UnionWith(modules.Select(g => g.Root));
             }
+        }
+
+        // A module no request comes to, only the others' calls: its projects are one of its own for them to reference (Modules.Stocks.PublicApi)
+        // and what is behind it, which the program puts together and nothing else references. It has no entry to know it by, so that is asked
+        // for whole; and what every other module calls, two or more, is what they share.
+        IEnumerable<(string Stem, List<string> Projects, string Root)> CalledAlone(List<(string Stem, List<string> Projects)> modules, List<string> behind, HashSet<string> known)
+        {
+            bool IsPublic(string project) => Public.Any(l => project.EndsWith(l, StringComparison.Ordinal));
+            var called = behind.GroupBy(StemOf, StringComparer.Ordinal).Where(g => g.Key.Length > 0 && !known.Contains(g.Key)).Select(g => (Stem: g.Key, Projects: g.ToList(), Root: RootOf([.. g], reached, graph)))
+                .Where(g => g.Projects.Any(IsPublic) && !IsPublic(g.Root) && !behind.Any(p => !g.Projects.Contains(p) && direct[p].Any(r => g.Projects.Contains(r) && !IsPublic(r)))).ToList();
+            var all = modules.Concat(called.Select(g => (g.Stem, g.Projects))).ToList();
+            return called.Where(g => all.Count(o => o.Stem != g.Stem && o.Projects.Any(p => direct[p].Any(g.Projects.Contains))) is var users && (users == 1 || (users > 1 && users < all.Count - 1)));
         }
 
         if (roots.Count > 0)
