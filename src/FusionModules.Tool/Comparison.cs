@@ -78,7 +78,7 @@ internal static partial class Comparison
 
     /// <summary>
     /// The message of the error a line names — its first line, compared by stage and type alone —
-    /// so that the line says what failed (mgms, round 6, D8: "- error build: System.InvalidOperationException").
+    /// so that the line says what failed (arcade, round 6, D8: "- error build: System.InvalidOperationException").
     /// </summary>
     private static string ErrorMessage(string line, IEnumerable<ProbeOutput> runtimes)
     {

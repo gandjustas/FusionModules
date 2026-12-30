@@ -388,8 +388,8 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         // its pages, schemes and registrations were 34 markers "which no service composed"): as the first
         // run found it, kept in the baseline; a later run's convert sees it joined already.
         // A host a run before made, or one that was no service then, is in no baseline: what a later run's convert
-        // probes of it is the modules' composition, joined — never what the services composed (mgms, progcoder: its
-        // /alive, /health, IBasketRepository taken for a service's, the rerun dropped their markers, mgms was 0).
+        // probes of it is the modules' composition, joined — never what the services composed (arcade, progcoder: its
+        // /alive, /health, IBasketRepository taken for a service's, the rerun dropped their markers, arcade was 0).
         if (hostExists && baseline?.Hosts.FirstOrDefault(host => SameProject(host.Project, hostPath)) is { } hostBefore)
         {
             expected.Hosts.RemoveAll(host => SameProject(host.Project, hostPath));
@@ -472,7 +472,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         if (!held)
         {
-            // Those of the programs and settings by their count, not every problem's so far: mgms' "9 problem(s)" stood over
+            // Those of the programs and settings by their count, not every problem's so far: arcade's "9 problem(s)" stood over
             // ten lines, an apphost problem among them (round 6, 3.3).
             report.Notes.Add($"{report.Problems.Count(problem => problem.Stage is "program" or "settings" or "deployment").ToString(System.Globalization.CultureInfo.InvariantCulture)} problem(s) of the programs and settings stop the join; the copy is built and probed all the same — without what they hold back — for what only the build and the start find: nothing is compared, nothing written");
         }
@@ -670,8 +670,8 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             {
                 log($"Wrote {written.Count} files.");
 
-                // A line's place at a service's program join deleted is the line it wrote in the host's program: mgms'
-                // "UseMinigmzForwardedHeaders runs twice — at admin/Program.cs:32", a file no longer there (narrow pass, 2).
+                // A line's place at a service's program join deleted is the line it wrote in the host's program: arcade's
+                // "UseArcadeForwardedHeaders runs twice — at admin/Program.cs:32", a file no longer there (narrow pass, 2).
                 report.Notes = [.. report.Notes.Select(InWrittenHost)];
                 report.Steps = [.. report.Steps.Select(InWrittenHost)];
             }

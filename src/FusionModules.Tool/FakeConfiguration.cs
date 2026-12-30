@@ -136,7 +136,7 @@ internal static partial class FakeConfiguration
     /// <summary>
     /// A resource's own connection string, faked, with the short connect timeout its guess has
     /// (<see cref="ConnectionString"/>): StackExchange.Redis waits out its 5 s connectTimeout even on
-    /// a port that refuses, and retries — mgms' converted games, each with its Redis from the model.
+    /// a port that refuses, and retries — arcade's converted games, each with its Redis from the model.
     /// </summary>
     internal static string WithShortTimeout(string kind, string connectionString) =>
         kind == "redis" && !connectionString.Contains("connectTimeout", StringComparison.OrdinalIgnoreCase)

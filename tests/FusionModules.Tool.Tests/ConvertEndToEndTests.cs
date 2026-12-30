@@ -227,7 +227,7 @@ public class ConvertEndToEndTests
         await Assert.That(exitCode).IsEqualTo(1);
 
         // The scheme, registered by shared code each program calls alike: join calls it once in the
-        // host — a line, no marker (progcoder, mgms). The setting, join's: a line, no marker.
+        // host — a line, no marker (progcoder, arcade). The setting, join's: a line, no marker.
         var shared = await File.ReadAllTextAsync(fixture["Shared/SharedSetup.cs"]);
         await Assert.That(output).Contains("auth-scheme: The authentication scheme 'Cookies' is registered by shared code that Alpha, Beta each call from their program alike");
         await Assert.That(output).Contains("differs in one host settings-key: 'Site:Title' (appsettings.json)");

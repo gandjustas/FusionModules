@@ -92,7 +92,7 @@ public class CompatibilityTests
     [Test]
     public async Task ASchemeBelowTheGuardConvertWroteARunBefore_ItsMarkerSaysTheGuard_NotThatNoneIsSeen()
     {
-        // mgms 7 (round 6, 2.9): convert 01 wrote the one-per-process guard and its auth-scheme marker said "keep it so
+        // arcade 7 (round 6, 2.9): convert 01 wrote the one-per-process guard and its auth-scheme marker said "keep it so
         // only where that one scheme is right"; convert 02, the guard in the file and no card for it, said "a guard …
         // is not seen" — a run more, two rounds running.
         using var solution = new Solution();
@@ -128,7 +128,7 @@ public class CompatibilityTests
 
         await Assert.That(scheme.Choice).Contains("convert's one-per-process guard at Shared/Startup.cs:5, written a run before, returns before this registration for every module after the first in one host")
             .And.DoesNotContain("is not seen")
-            // mgms (round 7, 2.6): "keep it so only where that one scheme is right" was read as a way out of the marker.
+            // arcade (round 7, 2.6): "keep it so only where that one scheme is right" was read as a way out of the marker.
             .And.Contains("is no way out of this marker: convert writes it again while the calls differ").And.DoesNotContain("keep it so");
 
         // Without the guard: as before.
@@ -142,7 +142,7 @@ public class CompatibilityTests
     public async Task AScheme_SharedCodeEachProgramCallsAlike_IsALine_FromAModule_AMarkerThatSaysTheProgram()
     {
         // progcoder: AddAuthenticationAndAuthorization(builder.Configuration) moved into each API's
-        // Program.cs; mgms: AddMinigmzJwtBearer(…) in its 16 programs. The marker came back after both.
+        // Program.cs; arcade: AddArcadeJwtBearer(…) in its 16 programs. The marker came back after both.
         using var solution = new Solution();
         solution.Write("Shared/Auth.cs", "public static class Auth\n{\n    public static IServiceCollection AddJwt(this IServiceCollection services, IConfiguration configuration)\n    {\n        services.AddAuthentication().AddJwtBearer(options => options.Audience = configuration[\"Auth:Audience\"]);\n        return services;\n    }\n\n    public static IServiceCollection AddApi(this IServiceCollection services, IConfiguration configuration) => services.AddJwt(configuration);\n}\n");
         foreach (var module in new[] { "Alpha", "Beta" })
@@ -355,7 +355,7 @@ public class CompatibilityTests
     [Test]
     public async Task ARoutesMarker_StandsAtADefaultPathsMapper_TheSharedCodes_AndAGroupsRoute()
     {
-        // mgms 1: /metrics — auth's MapPrometheusScrapingEndpoint() and the games' MapMetrics() in the shared
+        // arcade 1: /metrics — auth's MapPrometheusScrapingEndpoint() and the games' MapMetrics() in the shared
         // GamePipeline.cs:60 — stood at 17 lines of class Module. run-aspnetcore D8, eShop Д2: a route inside MapGroup.
         using var solution = new Solution();
         solution.Write("Alpha/Module.cs", "namespace Alpha;\n\ninternal sealed class Module : ModuleBase\n{\n    public override void Configure(IApplicationBuilder app)\n    {\n        app.UseEndpoints(endpoints => endpoints.MapPrometheusScrapingEndpoint());\n    }\n}\n");
@@ -418,7 +418,7 @@ public class CompatibilityTests
     [Test]
     public async Task ARoutesMarker_OfServicesThatShareAHandler_SaysTheHandlersCollide_NotTheServices()
     {
-        // mgms (round 6, 3.1): /metrics of auth, admin, veg, l18n — one OTel handler, one statement in one host — and of the
+        // arcade (round 6, 3.1): /metrics of auth, admin, promo, l18n — one OTel handler, one statement in one host — and of the
         // games' prometheus-net read as one collision of seventeen services.
         using var solution = new Solution();
         foreach (var service in new[] { "Alpha", "Gamma" })
@@ -570,7 +570,7 @@ public class CompatibilityTests
     [Test]
     public async Task AConnectionMostModulesValueAlike_ReadBySharedCode_ItsDoSaysWhatTheEditChanges_InASentence()
     {
-        // mgms' simulator (round 4, 2.6): "mgms-simulator ran with … read it in the host — … Set it in their settings below."
+        // arcade's simulator (round 4, 2.6): "arcade-simulator ran with … read it in the host — … Set it in their settings below."
         using var solution = new Solution();
         solution.Write("Shared/Db.cs", "public static class Db\n{\n    public static string Common(IConfiguration configuration) => configuration.GetConnectionString(\"common\") ?? \"\";\n}\n");
         var configuration = new Dictionary<string, SortedDictionary<string, SortedDictionary<string, string?>>>(StringComparer.Ordinal);

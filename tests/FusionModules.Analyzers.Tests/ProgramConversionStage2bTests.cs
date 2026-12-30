@@ -82,7 +82,7 @@ public class ProgramConversionStage2bTests
     }
 
     /// <summary>
-    /// 2b, item 3: mgms's SchemaGate. A method of a project every service shares, awaited with the
+    /// 2b, item 3: arcade's SchemaGate. A method of a project every service shares, awaited with the
     /// application, is retyped to IHost when convert sees that each caller passes a host — its
     /// logger read as WebApplication's is, by the application's name — and the startup work moves.
     /// </summary>

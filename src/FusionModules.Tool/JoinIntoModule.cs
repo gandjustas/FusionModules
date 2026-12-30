@@ -227,7 +227,7 @@ internal sealed partial class Joiner
             : text.Insert(LineOf(module.CloseBraceToken.SpanStart), $"{(module.Members.Count > 0 ? newLine : string.Empty)}    protected override void {method}({parameterType} {parameter}){newLine}    {{{newLine}{body}    }}{newLine}");
 
         // With what the program imported for them: simple-store's AddMassTransit, eShop's IFileProvider
-        // and mgms' IOptions<> came without their usings, and join's own build refused them.
+        // and arcade's IOptions<> came without their usings, and join's own build refused them.
         var present = unit.Usings.Select(directive => directive.ToString().Trim()).ToHashSet(StringComparer.Ordinal);
         var missing = usings.Select(directive => directive.ToString().Trim())
             .Where(directive => !present.Contains(directive) && !directive.StartsWith("global ", StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).ToList();

@@ -269,7 +269,7 @@ public sealed class ModuleAnalyzer : DiagnosticAnalyzer
             // constructor and methods are public members of an internal class, as a controller's are.
             declared.HubClients.ContainsKey(type) ||
             // And what a public one shows in its signatures: internal, it would not compile (CS0051 —
-            // mgms' RoundClosedPush of IBigFishClient.RoundClosed, made internal by this rule's fix).
+            // arcade's RoundClosedPush of IRoundsClient.RoundClosed, made internal by this rule's fix).
             ShownByHubClients().Contains(type) ||
             (_tagHelper is not null && ModuleFacts.Implements(type, _tagHelper)) ||
             ModuleFacts.HasAttribute(type, _viewComponentAttribute) ||

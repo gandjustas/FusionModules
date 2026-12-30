@@ -180,7 +180,7 @@ internal static class AppHostEdit
                     continue;
                 }
 
-                // A call of the resource's own (mgms' WithRelaxedLimits(), WithFastTimeouts() — environment by an
+                // A call of the resource's own (arcade's WithRelaxedLimits(), WithFastTimeouts() — environment by an
                 // extension of the AppHost's) is the host's once; another module's of the same name and other
                 // arguments is one process with two values — the owner's (round 6, question 1).
                 if (!Carried.Contains(name))
@@ -340,7 +340,7 @@ internal static class AppHostEdit
                  Chain(access.Expression).Calls.Any(earlier => Normal(CallText(earlier)) == Normal(CallText(call)))));
             if (redundant is not null)
             {
-                // A reference of the host's resource to itself, said: mgms' dice.WithReference(dice) — services__mgms-game-dice__…,
+                // A reference of the host's resource to itself, said: arcade's dice.WithReference(dice) — services__arcade-game-dice__…,
                 // dice's own address — went without a line (round 7, 1.5).
                 if (redundant.ArgumentList.Arguments is [{ Expression: IdentifierNameSyntax self }] && self.Identifier.ValueText == hostVariable &&
                     Receiver(((MemberAccessExpressionSyntax)redundant.Expression).Expression) == hostVariable)
@@ -375,7 +375,7 @@ internal static class AppHostEdit
             }
         }
 
-        // A module that called another by its name (mgms' games call https+http://mgms-auth, and auth is a module of
+        // A module that called another by its name (arcade's games call https+http://arcade-auth, and auth is a module of
         // the host now): the host calls itself there — the name's variables at the host's own endpoints, a statement
         // after the host's resource is made (round 6, question 1).
         var selfServices = found.Where(pair => pair.Statement is LocalDeclarationStatementSyntax local && selfNamed.Contains(local.Declaration.Variables[0].Identifier.ValueText))
@@ -409,12 +409,12 @@ internal static class AppHostEdit
     /// <summary>
     /// What a service's name answers at on the host: services__&lt;service&gt;__http__0 at the endpoint, and for a gRPC
     /// module also services__&lt;service&gt;__&lt;endpoint&gt;__0 — what Aspire's reference to it had given, its gRPC clients
-    /// reading the named one (mgms' services:mgms-auth:grpc, round 6, question 1).
+    /// reading the named one (arcade's services:arcade-auth:grpc, round 6, question 1).
     /// </summary>
     private static List<string> ServiceVariables(string service, string variable, string endpoint, IReadOnlySet<string>? declaredEndpoints = null) =>
     [
-        // Where the AppHost made the gRPC endpoint a named one of its own (mgms' WithHttpEndpoint(name: "grpc")), its http was
-        // another, HTTP/1.1 — services__mgms-auth__http__0, JWT's authority, went to the Http2 endpoint (round 7, 1.5).
+        // Where the AppHost made the gRPC endpoint a named one of its own (arcade's WithHttpEndpoint(name: "grpc")), its http was
+        // another, HTTP/1.1 — services__arcade-auth__http__0, JWT's authority, went to the Http2 endpoint (round 7, 1.5).
         $".WithEnvironment(\"services__{service}__http__0\", {variable}.GetEndpoint(\"{(declaredEndpoints?.Contains(endpoint) == true ? "http" : endpoint)}\"))",
         .. endpoint == "http" ? (string[])[] : [$".WithEnvironment(\"services__{service}__{endpoint}__0\", {variable}.GetEndpoint(\"{endpoint}\"))"],
         // And its https, where the host has one: eShop's storefront called https://basket-api, which with an http entry alone
@@ -432,7 +432,7 @@ internal static class AppHostEdit
     }
 
     /// <summary>
-    /// The host's resource waiting for a resource that waits for it — mgms' admin and veg waited for the seed's completion,
+    /// The host's resource waiting for a resource that waits for it — arcade's admin and promo waited for the seed's completion,
     /// and the seed for every game, dice the host now, in a foreach over the games' dictionary —: Aspire starts neither
     /// (round 6, 1.3). The host's wait goes, and a line says so; the other's stays, as a resource declared after the host's
     /// does not get the host's waits either.
@@ -500,7 +500,7 @@ internal static class AppHostEdit
 
     /// <summary>
     /// A call taken out of its chain. When it was the statement's only call, nothing but a name would be left —
-    /// mgms' veg.WaitForCompletion(seed) became "monolith;", which does not build (CS0201): the statement goes.
+    /// arcade's promo.WaitForCompletion(seed) became "monolith;", which does not build (CS0201): the statement goes.
     /// </summary>
     private static string WithoutCall(string text, InvocationExpressionSyntax call)
     {
@@ -516,7 +516,7 @@ internal static class AppHostEdit
 
     /// <summary>
     /// The variable whose resource waits: the chain's receiver, the resource a local function is given and returns
-    /// (mgms' WithLevelGenerator(admin, waitFor: false).WaitForCompletion(seed)), or the declared variable a chain initializes.
+    /// (arcade's WithLevelGenerator(admin, waitFor: false).WaitForCompletion(seed)), or the declared variable a chain initializes.
     /// </summary>
     private static string? WaiterOf(InvocationExpressionSyntax call)
     {

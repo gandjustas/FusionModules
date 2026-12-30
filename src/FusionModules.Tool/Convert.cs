@@ -979,7 +979,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             }
         }
 
-        // Every edit with its place: mgms's guard in shared code (one-per-process) and its settings value
+        // Every edit with its place: arcade's guard in shared code (one-per-process) and its settings value
         // (settings-key) were made in files no service's block names.
         report.Settled.AddRange(settling.Applied.Select(item => Settle.Line(item.Card) + Settle.EditedAt(item.Card)));
         report.SchemesRenamed = settling.Applied.Any(item => item.Card.Kind == "auth-scheme");
@@ -1288,9 +1288,9 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         cards.AddRange(Cards.ConvertStatements(report));
         cards.AddRange(Compatibility.Find(before, converted, view, before.Root));
 
-        // mgms (round 7, 2.6): "keep it so only where that one scheme is right" read as a way out — the guard kept, the comment
+        // arcade (round 7, 2.6): "keep it so only where that one scheme is right" read as a way out — the guard kept, the comment
         // deleted, and the next run wrote the marker again. It says it is none.
-        // mgms (round 4, 2.6): convert's own guard in ConfigureMinigmzServices returns before its AddJwtBearer for
+        // arcade (round 4, 2.6): convert's own guard in ConfigureArcadeServices returns before its AddJwtBearer for
         // every caller after the first, while the auth-scheme marker in that file said "a guard … is not seen".
         foreach (var guard in cards.Where(card => card.Kind == "one-per-process" && card.Places.Count == 1 && card.Places[0].Became is not null).ToList())
         {
@@ -1318,7 +1318,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
     /// <summary>
     /// An auth-scheme marker below a one-per-process guard convert wrote a run before — in the file now, no card —
-    /// says that guard, as the run that wrote it did (mgms 7, round 6, 2.9: "a guard … is not seen" the next run).
+    /// says that guard, as the run that wrote it did (arcade 7, round 6, 2.9: "a guard … is not seen" the next run).
     /// </summary>
     internal static void GuardsWritten(List<Card> cards, string root)
     {

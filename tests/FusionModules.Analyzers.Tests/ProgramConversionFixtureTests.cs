@@ -239,7 +239,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.08. mgms-mono's game-dice: the builder comes from the solution's own factory; the shared
+    /// R1.08. arcade's game-dice: the builder comes from the solution's own factory; the shared
     /// projects' generic methods given the game's own context, log, state and decision are the
     /// game's registrations. What names nothing of the game's stays, the shared startup work too
     /// (its method is used by 55 projects: see the stage 0 list's open question 3). 0.4.1 already
@@ -247,15 +247,15 @@ public class ProgramConversionFixtureTests
     /// makes the shared projects shared: a guard.
     /// </summary>
     [Test]
-    public async Task mgmsDice_SharedMethodsGivenTheGamesOwnTypes_Move()
+    public async Task arcadeDice_SharedMethodsGivenTheGamesOwnTypes_Move()
     {
-        var after = await (await FixtureSolution.CreateAsync(TrialSolutions.MgmsDice)).FixAsync("minigmz-game-dice");
-        var program = Flat(await after.TextAsync("minigmz-game-dice", "Program.cs"));
-        var module = Flat(await after.TextAsync("minigmz-game-dice", "Module.cs"));
+        var after = await (await FixtureSolution.CreateAsync(TrialSolutions.ArcadeDice)).FixAsync("arcade-game-dice");
+        var program = Flat(await after.TextAsync("arcade-game-dice", "Program.cs"));
+        var module = Flat(await after.TextAsync("arcade-game-dice", "Module.cs"));
 
         foreach (var moved in new[]
                  {
-                     "builder.AddMinigmzDbContext<DiceDbContext>(\"dice\");",
+                     "builder.AddArcadeDbContext<DiceDbContext>(\"dice\");",
                      "builder.Services.AddFairRounds<DiceDbContext,DiceRoundLog>(builder.Configuration,DiceProvablyFair.Game,legacyClaimPrefix:\"dice-cashout-\");",
                      "builder.Services.AddFairRoundState<DiceGameState>();",
                      "builder.Services.AddScoped<IFairRoundDecision<DiceRoundLog>,DiceRoundDecision>();",
@@ -265,7 +265,7 @@ public class ProgramConversionFixtureTests
             await Assert.That(program).DoesNotContain(moved);
         }
 
-        foreach (var kept in new[] { "MinigmzHost.CreateBuilder(args)", "AddGameHealthChecker(\"dice\")", "ConfigureMinigmzServices(", "UseMinigmzGameDefaults(", "EnsureSchemaUpToDateAsync<DiceDbContext>()", "SeedGameAsync(" })
+        foreach (var kept in new[] { "ArcadeHost.CreateBuilder(args)", "AddGameHealthChecker(\"dice\")", "ConfigureArcadeServices(", "UseArcadeGameDefaults(", "EnsureSchemaUpToDateAsync<DiceDbContext>()", "SeedGameAsync(" })
         {
             await Assert.That(program).Contains(kept);
         }

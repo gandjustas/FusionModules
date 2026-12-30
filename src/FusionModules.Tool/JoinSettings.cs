@@ -177,7 +177,7 @@ internal sealed partial class Joiner
         }
 
         // A module that maps gRPC services with no Kestrel protocols in its settings — its HTTP/2 came of its code or
-        // of the AppHost (mgms' auth: WithMinigmzEndpoints, Http1AndHttp2 and a "grpc" endpoint) —: under a host without
+        // of the AppHost (arcade's auth: WithArcadeEndpoints, Http1AndHttp2 and a "grpc" endpoint) —: under a host without
         // TLS or Http2 its gRPC is not reachable either, and join wrote the new host no endpoint (round 6, question 1).
         var hostLaunch = Path.Combine(hostDirectory, "Properties", "launchSettings.json");
         var hostHttps = Files.Exists(hostLaunch) && Files.ReadAllText(hostLaunch).Contains("https://", StringComparison.OrdinalIgnoreCase);
@@ -735,7 +735,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// A value as a problem's line shows it: a secret's masked as convert masks it (progcoder's passwords,
-    /// mgms' PartnerPublicKey) — with a short digest, so that two secrets that differ read so —, its line
+    /// arcade's PartnerPublicKey) — with a short digest, so that two secrets that differ read so —, its line
     /// breaks escaped and a long one cut (a PEM key broke the line in twenty).
     /// </summary>
     internal static string Shown(string key, string? value)
@@ -906,7 +906,7 @@ internal sealed partial class Joiner
             switch (node)
             {
                 case JsonObject obj:
-                    // "//", "//Logging", "Vegangster://": comments by JSON's convention, read by no one (mgms).
+                    // "//", "//Logging", "Provider://": comments by JSON's convention, read by no one (arcade).
                     foreach (var (key, value) in obj.Where(pair => !pair.Key.StartsWith("//", StringComparison.Ordinal)))
                     {
                         Walk(value, prefix.Length == 0 ? key : $"{prefix}:{key}");

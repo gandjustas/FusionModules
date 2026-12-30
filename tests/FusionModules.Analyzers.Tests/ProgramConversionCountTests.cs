@@ -22,7 +22,7 @@ public class ProgramConversionCountTests
         ["run-aspnetcore Ordering"] = (TrialSolutions.RunAspNetCoreOrdering, "Ordering.API"),
         ["run-aspnetcore Discount"] = (TrialSolutions.RunAspNetCoreDiscount, "Discount.Grpc"),
         ["simple-store Catalog"] = (TrialSolutions.SimpleStoreCatalog, "SimpleStore.Catalog.API"),
-        ["mgms dice"] = (TrialSolutions.MgmsDice, "minigmz-game-dice"),
+        ["arcade dice"] = (TrialSolutions.ArcadeDice, "arcade-game-dice"),
         ["progcoder Communication"] = (TrialSolutions.ProgcoderCommunication, "Communication.Api"),
         ["MultiShop Catalog"] = (MultiShopAndMsSample.MultiShopCatalog, "MultiShop.Catalog"),
         ["MultiShop Basket"] = (MultiShopAndMsSample.MultiShopBasket, "MultiShop.Basket"),
@@ -44,7 +44,7 @@ public class ProgramConversionCountTests
         yield return () => ("run-aspnetcore Ordering", 0, 0, 0, 3);
         yield return () => ("run-aspnetcore Discount", 3, 3, 1, 4);
         yield return () => ("simple-store Catalog", 3, 3, 1, 4);
-        yield return () => ("mgms dice", 0, 0, 0, 4);
+        yield return () => ("arcade dice", 0, 0, 0, 4);
         yield return () => ("progcoder Communication", 1, 1, 0, 3);
         yield return () => ("MultiShop Catalog", 14, 14, 0, 14);
         yield return () => ("MultiShop Basket", 4, 4, 0, 4);

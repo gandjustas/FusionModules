@@ -267,7 +267,7 @@ public class JoinEndToEndTests
         var module = await File.ReadAllTextAsync(fixture["Alpha/Module.cs"]);
         await Assert.That(System.Text.RegularExpressions.Regex.Count(module, @"AddApplicationPart\(")).IsEqualTo(1).Because(module);
 
-        // mgms (round 8, Д6; narrow pass 2): "UseMinigmzForwardedHeaders runs twice — at admin/Program.cs:32", a program join
+        // arcade (round 8, Д6; narrow pass 2): "UseArcadeForwardedHeaders runs twice — at admin/Program.cs:32", a program join
         // had deleted; its statement stood in the host's program join wrote.
         var notes = System.Text.Json.JsonElement.Parse(await File.ReadAllTextAsync(reportFile)).GetProperty("notes").EnumerateArray().Select(note => note.GetString()!).ToList();
         var line = notes.Single(note => note.Contains("UseHttpsRedirection is the host's pipeline now", StringComparison.Ordinal));
@@ -401,9 +401,9 @@ public class JoinEndToEndTests
         var first = (await RunToolAsync(fixture.Root, "markers", "--json")).Output;
         await Assert.That(first).Contains("\"kind\": \"join-default-scheme\"");
 
-        // mgms, progcoder (round 8's regression, run 2): the rerun's convert probes the host the first run made — a
+        // arcade, progcoder (round 8's regression, run 2): the rerun's convert probes the host the first run made — a
         // program of its own now — and took what it composes for a service's, so "more often than any service did"
-        // no longer held: the markers went (mgms' /alive and /health, progcoder's IBasketRepository), mgms was 0.
+        // no longer held: the markers went (arcade's /alive and /health, progcoder's IBasketRepository), arcade was 0.
         await Assert.That(first).Contains("\"kind\": \"join-endpoint\"").And.Contains("/health");
         await Assert.That(first).Contains("Alpha's was AlphaCookies (Host/Program.cs:");
         await Assert.That(await File.ReadAllTextAsync(fixture["Host/Properties/modules-before-join.json"])).Contains("Host/Program.cs:");

@@ -459,21 +459,21 @@ internal static class TrialSolutions
     ];
 
     /// <summary>
-    /// mgms-mono <c>d2e9fa18b</c>, game-dice: a builder from the solution's own factory, and
-    /// generic methods of shared projects given the game's own types. The same at <c>ae4e87f2e</c>,
-    /// the base of the trial worktree: what changed since is inside the bodies trimmed here.
+    /// A solution of games, its dice: a builder from the solution's own factory, and
+    /// generic methods of shared projects given the game's own types. The solution's
+    /// names are changed, the bodies trimmed.
     /// </summary>
-    public static FixtureProject[] MgmsDice =>
+    public static FixtureProject[] ArcadeDice =>
     [
-        new("minigmz.utils", false, [],
+        new("arcade.utils", false, [],
             ("Platform/Hosting.cs", """
                 using Microsoft.EntityFrameworkCore;
 
-                namespace minigmz.utils.Platform.Hosting
+                namespace arcade.utils.Platform.Hosting
                 {
                     public enum DbTlsMode { FromConnectionString, Permissive, VerifyServerCertificate }
 
-                    public static class MinigmzHost
+                    public static class ArcadeHost
                     {
                         // Trimmed: the clients of Redis and the shared databases, the TLS of their connections.
                         public static WebApplicationBuilder CreateBuilder(
@@ -484,10 +484,10 @@ internal static class TrialSolutions
                         }
                     }
 
-                    public static class MinigmzDataSource
+                    public static class ArcadeDataSource
                     {
                         // Trimmed: the keyed data source and the factory of contexts.
-                        public static void AddMinigmzDbContext<TContext>(
+                        public static void AddArcadeDbContext<TContext>(
                             this IHostApplicationBuilder builder,
                             string connectionName,
                             DbTlsMode tls = DbTlsMode.FromConnectionString,
@@ -502,7 +502,7 @@ internal static class TrialSolutions
                     public static class GamePipeline
                     {
                         // Trimmed: forwarded headers, trace response, rate limiting, Swagger, /health, /metrics.
-                        public static WebApplication UseMinigmzGameDefaults(
+                        public static WebApplication UseArcadeGameDefaults(
                             this WebApplication app, string swaggerTitle, bool rateLimiting = true) => app;
                     }
 
@@ -524,19 +524,19 @@ internal static class TrialSolutions
                     }
                 }
 
-                namespace minigmz.utils.Platform.Extensions
+                namespace arcade.utils.Platform.Extensions
                 {
                     public static class StartupExtension
                     {
                         // Trimmed: telemetry, the shared databases' contexts, Redis, time.
-                        public static IServiceCollection ConfigureMinigmzServices(this IServiceCollection services,
+                        public static IServiceCollection ConfigureArcadeServices(this IServiceCollection services,
                             IConfiguration configuration,
                             IHostEnvironment environment,
                             string serviceName) => services;
                     }
                 }
 
-                namespace minigmz.utils.Platform.Services
+                namespace arcade.utils.Platform.Services
                 {
                     public static class GameHealthCheckerExtensions
                     {
@@ -544,11 +544,11 @@ internal static class TrialSolutions
                     }
                 }
                 """)),
-        new("minigmz.fair", false, ["minigmz.utils"],
+        new("arcade.fair", false, ["arcade.utils"],
             ("FairServiceCollectionExtensions.cs", """
                 using Microsoft.EntityFrameworkCore;
 
-                namespace minigmz.fair;
+                namespace arcade.fair;
 
                 public enum FairCommitHash { HexText }
 
@@ -567,27 +567,27 @@ internal static class TrialSolutions
                     public static IServiceCollection AddFairRoundState<TState>(this IServiceCollection services) => services;
                 }
                 """)),
-        new("minigmz.settings", false, ["minigmz.utils"],
+        new("arcade.settings", false, ["arcade.utils"],
             ("Dice.cs", """
-                namespace Minigmz.Settings.Dice;
+                namespace Arcade.Settings.Dice;
 
-                public sealed class DiceSettingsDefinition : minigmz.utils.Platform.Hosting.IGameSettingsDefinition { }
+                public sealed class DiceSettingsDefinition : arcade.utils.Platform.Hosting.IGameSettingsDefinition { }
                 """)),
-        new("minigmz-game-coinflip", true, ["minigmz.utils", "minigmz.fair", "minigmz.settings"], ("Program.cs", """
-            using minigmz.utils.Platform.Hosting;
+        new("arcade-game-coinflip", true, ["arcade.utils", "arcade.fair", "arcade.settings"], ("Program.cs", """
+            using arcade.utils.Platform.Hosting;
 
-            var builder = MinigmzHost.CreateBuilder(args);
+            var builder = ArcadeHost.CreateBuilder(args);
             var app = builder.Build();
             await app.RunAsync();
             """)),
         // The solution's one program whose own code names WebApplication: auth's seeding of the
-        // development accounts. In the real solution it is what makes minigmz.utils shared for
-        // 0.4.1's fix, which looks for that name; every program builds through MinigmzHost.
-        new("minigmz-auth", true, ["minigmz.utils"],
+        // development accounts. In the real solution it is what makes arcade.utils shared for
+        // 0.4.1's fix, which looks for that name; every program builds through ArcadeHost.
+        new("arcade-auth", true, ["arcade.utils"],
             ("Program.cs", """
-                using minigmz.utils.Platform.Hosting;
+                using arcade.utils.Platform.Hosting;
 
-                var builder = MinigmzHost.CreateBuilder(args);
+                var builder = ArcadeHost.CreateBuilder(args);
                 var app = builder.Build();
                 await app.SeedDevAccountsAsync();
                 await app.RunAsync();
@@ -599,21 +599,21 @@ internal static class TrialSolutions
                     public static Task SeedDevAccountsAsync(this WebApplication app) => Task.CompletedTask;
                 }
                 """)),
-        new("minigmz-game-dice", true, ["minigmz.utils", "minigmz.fair", "minigmz.settings"],
+        new("arcade-game-dice", true, ["arcade.utils", "arcade.fair", "arcade.settings"],
             ("Program.cs", """
                 using game.dice.Core.Models;
                 using game.dice.Core.Services;
                 using game.dice.Repositories;
                 using game.dice.Repositories.Models;
-                using minigmz.fair;
-                using minigmz.game.dice;
-                using minigmz.utils.Platform.Extensions;
-                using minigmz.utils.Platform.Hosting;
-                using minigmz.utils.Platform.Services;
+                using arcade.fair;
+                using arcade.game.dice;
+                using arcade.utils.Platform.Extensions;
+                using arcade.utils.Platform.Hosting;
+                using arcade.utils.Platform.Services;
 
-                var builder = MinigmzHost.CreateBuilder(args);
+                var builder = ArcadeHost.CreateBuilder(args);
 
-                builder.AddMinigmzDbContext<DiceDbContext>("dice");
+                builder.AddArcadeDbContext<DiceDbContext>("dice");
 
                 // docs/provably-fair.md. Метки dice-cashout- раундов, оборвавшихся на коде до модуля, фон доводит как свои.
                 builder.Services.AddFairRounds<DiceDbContext, DiceRoundLog>(builder.Configuration, DiceProvablyFair.Game,
@@ -627,22 +627,22 @@ internal static class TrialSolutions
 
                 builder.Services.AddGameHealthChecker("dice");
 
-                builder.Services.ConfigureMinigmzServices(
+                builder.Services.ConfigureArcadeServices(
                     builder.Configuration,
                     builder.Environment,
-                    "minigmz.game.dice");
+                    "arcade.game.dice");
 
                 var app = builder.Build();
 
                 app.Logger.LogInformation("Application started");
 
                 // rateLimiting: ограничителя RPS у dice нет, включение изменило бы поведение под трафиком.
-                app.UseMinigmzGameDefaults("Minigmz Dice API v1", rateLimiting: false);
+                app.UseArcadeGameDefaults("Arcade Dice API v1", rateLimiting: false);
 
                 // Не вышло применить миграции (например, нет прав на DDL) — процесс падает до открытия портов.
                 await app.EnsureSchemaUpToDateAsync<DiceDbContext>();
 
-                await app.SeedGameAsync(new Minigmz.Settings.Dice.DiceSettingsDefinition());
+                await app.SeedGameAsync(new Arcade.Settings.Dice.DiceSettingsDefinition());
 
                 await app.RunAsync();
                 """),
@@ -654,7 +654,7 @@ internal static class TrialSolutions
 
                 namespace game.dice.Core.Services
                 {
-                    public class DiceRoundDecision : minigmz.fair.IFairRoundDecision<game.dice.Repositories.Models.DiceRoundLog> { }
+                    public class DiceRoundDecision : arcade.fair.IFairRoundDecision<game.dice.Repositories.Models.DiceRoundLog> { }
                 }
 
                 namespace game.dice.Repositories
@@ -664,10 +664,10 @@ internal static class TrialSolutions
 
                 namespace game.dice.Repositories.Models
                 {
-                    public class DiceRoundLog : minigmz.fair.FairRoundLog { }
+                    public class DiceRoundLog : arcade.fair.FairRoundLog { }
                 }
 
-                namespace minigmz.game.dice
+                namespace arcade.game.dice
                 {
                     public static class DiceProvablyFair
                     {

@@ -662,7 +662,7 @@ internal static class ProgramToModule
                 return true;
             }
 
-            // A builder made by the solution's own factory — MinigmzHost.CreateBuilder(args) — is
+            // A builder made by the solution's own factory — ArcadeHost.CreateBuilder(args) — is
             // a web host's all the same: what the program's builder local is, not what it is called.
             if (webApplicationBuilder is not null &&
                 root is CompilationUnitSyntax unit &&

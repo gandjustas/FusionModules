@@ -135,12 +135,12 @@ public class SettleTests
     [Test]
     public async Task AnEditConvertMade_SaysWhere_SharedCodeToo()
     {
-        // mgms: the guard in shared/utils' ConfigureMinigmzServices was in no service's "edited" list, nor in the "made" line.
+        // arcade: the guard in shared/utils' ConfigureArcadeServices was in no service's "edited" list, nor in the "made" line.
         var card = new Card
         {
             Kind = "one-per-process",
-            Key = "one-per-process|minigmz.utils.ConfigureMinigmzServices",
-            Title = "ConfigureMinigmzServices starts a hosted service for each caller",
+            Key = "one-per-process|arcade.utils.ConfigureArcadeServices",
+            Title = "ConfigureArcadeServices starts a hosted service for each caller",
             Choice = "The method returns at its start when AccessListSubscriber is registered already.",
             Places =
             [

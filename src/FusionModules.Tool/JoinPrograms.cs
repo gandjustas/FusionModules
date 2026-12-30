@@ -97,7 +97,7 @@ internal sealed class ProgramParts
     /// <summary>
     /// Whether a pipeline statement adds middleware: <c>Use…</c>, or <c>Map</c> and <c>MapWhen</c>, which branch the pipeline,
     /// itself or in an if's blocks. Endpoints (<c>app.MapDefaultEndpoints()</c>, simple-store) and a log line
-    /// (<c>app.Logger.LogInformation(…)</c>, mgms) add none: they have no side of routing and authentication (c9 fixes).
+    /// (<c>app.Logger.LogInformation(…)</c>, arcade) add none: they have no side of routing and authentication (c9 fixes).
     /// </summary>
     public static bool Middleware(string text) =>
         Calls(text).Any(call => call is not null && (call.StartsWith("Use", StringComparison.Ordinal) || call is "Map" or "MapWhen"));

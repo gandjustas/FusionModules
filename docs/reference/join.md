@@ -237,7 +237,7 @@ a problem as for any join; nothing is written until it holds.
    - Otherwise the keys go into the host's file of the same name, and the variables into its
      launch profile. Nothing is renamed, and no value is chosen by a majority.
 5. **Programs.** What convert left in each service's `Program.cs` goes into the host's program:
-   - a program whose builder a method of the solution's makes (`var builder = MinigmzHost.CreateBuilder(args);`)
+   - a program whose builder a method of the solution's makes (`var builder = ArcadeHost.CreateBuilder(args);`)
      has that method's body in place of the call, on the call's line, its parameters the call's
      arguments or their defaults, its usings added: the console encoding, the configuration sources,
      `UseDefaultServiceProvider` and the service defaults it set come along. A method that is not one

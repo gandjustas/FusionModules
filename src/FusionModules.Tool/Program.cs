@@ -294,7 +294,7 @@ internal static class Program
         await WriteJsonAsync(options.Report, report);
 
         // Where the time went, -q or not: on standard error, beside the report's own copy — after the report, not in it
-        // (run-aspnetcore, mgms: "convert phases" between two services' sections, round 6, 3.3).
+        // (run-aspnetcore, arcade: "convert phases" between two services' sections, round 6, 3.3).
         await Console.Out.FlushAsync(CancellationToken.None);
         await Console.Error.WriteLineAsync(PhasesLine("convert", report.Phases));
         return exitCode;

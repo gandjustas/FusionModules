@@ -226,7 +226,7 @@ internal sealed partial class Joiner
     internal HashSet<string> Wave(string projectPath, InventoryDocument after)
     {
         // The inventory's references are relative to the solution's root, '/'-separated, and the path
-        // join has of the service is too: compared as full paths — eShop's and mgms' tests got no
+        // join has of the service is too: compared as full paths — eShop's and arcade's tests got no
         // InternalsVisibleTo, and 300 errors of inaccessible types.
         projectPath = Path.GetFullPath(projectPath);
         var directory = Path.GetDirectoryName(projectPath)!;

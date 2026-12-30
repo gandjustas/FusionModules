@@ -62,7 +62,7 @@ internal sealed partial class Joiner
             return false;
         }
 
-        // A builder a method of the solution's makes (mgms' MinigmzHost.CreateBuilder): its body in place
+        // A builder a method of the solution's makes (arcade's ArcadeHost.CreateBuilder): its body in place
         // of the call where that is mechanical, else a problem that says what to write.
         var hostText = OwnBuilderText(hostProgram, out var hostRefused);
         if (hostRefused)
@@ -196,7 +196,7 @@ internal sealed partial class Joiner
             var authenticates = serviceRegistrations.Concat(OwnBodies(serviceRegistrations, deep: true)).Any(item => AuthenticationServices().IsMatch(item.Text));
             var sideOf = Sides(parts.Pipeline, authenticates);
 
-            // A program that routes itself and leaves authentication to WebApplication has it first, before UseRouting (mgms
+            // A program that routes itself and leaves authentication to WebApplication has it first, before UseRouting (arcade
             // auth): what stood before its UseRouting saw the user, and before the host's UseModuleRouting() it does not.
             var pipelineNames = parts.Pipeline.Select(ProgramParts.Called).ToList();
             if (parts.Pipeline.Any(statement => sideOf(statement) == 1 && ProgramParts.Stage(statement.ToString()) == 0 && ProgramParts.Middleware(statement.ToString())))
@@ -328,7 +328,7 @@ internal sealed partial class Joiner
                         {
                             sequence.Add(earlier);
 
-                            // mgms auth's UseTraceResponse, before its UseRouting, saw the user; admin's, placed first, did not
+                            // arcade auth's UseTraceResponse, before its UseRouting, saw the user; admin's, placed first, did not
                             // need to: the line is this program's.
                             if (section == pipeline && authenticatedFirst && pipelineSides.GetValueOrDefault(earlier) == 0 && sideOf(original) == 0 &&
                                 ProgramParts.Middleware(earlier.Text) && ProgramParts.Stage(earlier.Text) == 0)
@@ -336,7 +336,7 @@ internal sealed partial class Joiner
                                 report.Notes.Add(BeforeRoutingNote(origin, name, service.Service));
                             }
 
-                            // mgms Д6 (c9): one place in one host's pipeline — where two services had it on two sides of
+                            // arcade Д6 (c9): one place in one host's pipeline — where two services had it on two sides of
                             // routing and authentication, which one the host keeps is the owner's choice.
                             if (section == pipeline && ProgramParts.Stage(earlier.Text) == 0 && ProgramParts.Middleware(earlier.Text) && pipelineSides.TryGetValue(earlier, out var was) && sideOf(original) is var now && now != was)
                             {
@@ -446,7 +446,7 @@ internal sealed partial class Joiner
                                     : $"with other arguments than at {at}{ArgumentsDiffer(name, statement.ToString(), origin, first.Text, first.Origin)}";
                             var once = sameText ? LocalsDo(name, renames.Keys.Where(local => local != parts.Builder && local != parts.App && statement.DescendantTokens().Any(token => token.ValueText == local)).ToList(), Relative(program), first.File)
                                 : $"Make {name} called once in the host, with what every module needs of it; then run join again.";
-                            // The first call once, however many differ from it (mgms: admin/Program.cs(17,1) 15 times, 84 lines for 7 methods).
+                            // The first call once, however many differ from it (arcade: admin/Program.cs(17,1) 15 times, 84 lines for 7 methods).
                             if (firstCalled.Add(method))
                             {
                                 Problem("program", first.File, $"{name} is called here {Differs(origin)}: one host calls the solution's own method once{InBuilder(first.File, first.Line, name)}", "own-call", first.Line, doing: once);
@@ -524,7 +524,7 @@ internal sealed partial class Joiner
                     section.Add(made);
                     if (section == pipeline)
                     {
-                        // What is no middleware — endpoints (simple-store), a log line (mgms) —: where it stood is all one. It
+                        // What is no middleware — endpoints (simple-store), a log line (arcade) —: where it stood is all one. It
                         // stays on its side, but never between routing and authentication, which would ask the host for the
                         // three-part form (c9 fixes).
                         var middleware = ProgramParts.Middleware(text);
@@ -808,7 +808,7 @@ internal sealed partial class Joiner
         var schemes = texts.Select(item => (item.Origin, Scheme: DefaultScheme().Match(item.Text)))
             .Where(item => item.Scheme.Success).ToList();
 
-        // Two branches of one if/else are one call — one of them runs (mgms' StartupExtension.cs:82 and :146, "the last
+        // Two branches of one if/else are one call — one of them runs (arcade's StartupExtension.cs:82 and :146, "the last
         // of 2 AddAuthentication calls", round 6, 1.5): the later stands for both, and the line names the other.
         var branches = new List<string>();
         for (var i = schemes.Count - 2; i >= 0; i--)
@@ -1127,8 +1127,8 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// A middleware or a mapping the host's program makes twice — once in a method of the solution's that one program's
-    /// statement calls, once as another program's own statement —: mgms' UseMinigmzGameDefaults runs UseCors, UseSwagger,
-    /// MapControllerRoute("default"), and admin's and veg's programs ran the same beside it; and two ConfigureResource of
+    /// statement calls, once as another program's own statement —: arcade's UseArcadeGameDefaults runs UseCors, UseSwagger,
+    /// MapControllerRoute("default"), and admin's and promo's programs ran the same beside it; and two ConfigureResource of
     /// AddOpenTelemetry, each its service's name. In the host each runs twice, and join said nothing (round 6, 1.8). A line each.
     /// </summary>
     private void TwiceInThePipeline(List<StatementSyntax> host, List<Moved> pipeline, List<Moved> registrations, string hostProgram, List<(string Text, string Origin)> configures)
@@ -1179,7 +1179,7 @@ internal sealed partial class Joiner
             }
         }
 
-        // mgms 10 (round 7, 3.5): UseMinigmzGameDefaults runs UseRouting, UseAuthentication, UseAuthorization, and stood before the
+        // arcade 10 (round 7, 3.5): UseArcadeGameDefaults runs UseRouting, UseAuthentication, UseAuthorization, and stood before the
         // host's app.UseModuleRouting(), which makes them — a program's own UseRouting is a line ("the host's UseModuleRouting()
         // makes it"), the same calls in a method of the solution's were none.
         foreach (var item in hostTexts.Concat(pipeline.Select(item => (item.Text, item.Origin))).DistinctBy(PlaceOf, StringComparer.Ordinal))
@@ -1199,7 +1199,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// How two calls of the solution's own method differ: each parameter whose value is not the same, with each call's
-    /// value and place — mgms Д2 (c9): "ConfigureMinigmzServices is called here with other arguments than at
+    /// value and place — arcade Д2 (c9): "ConfigureArcadeServices is called here with other arguments than at
     /// game-dice/Program.cs:10" named neither serviceName nor its values, and the session compared the calls by hand.
     /// </summary>
     private string ArgumentsDiffer(string name, string here, string hereOrigin, string there, string thereOrigin)
@@ -1269,7 +1269,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// Whether a method body's statement at an origin ("file:line") is under an `if` of one of the method's bool parameters
     /// that the call in a caller's text turns off — a literal false (true for `!parameter`), or the parameter's default so:
-    /// mgms' UseMinigmzGameDefaults runs `if (rateLimiting) app.UseRPS();`, dice passes rateLimiting: false, and the line
+    /// arcade's UseArcadeGameDefaults runs `if (rateLimiting) app.UseRPS();`, dice passes rateLimiting: false, and the line
     /// said UseRPS runs twice (round 7, 2.1).
     /// </summary>
     private bool OffForTheCall(string origin, string caller)
@@ -1296,7 +1296,7 @@ internal sealed partial class Joiner
         var parameters = method.ParameterList.Parameters;
         var calls = SyntaxFactory.ParseStatement(caller).DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
             .Where(call => call.Expression is MemberAccessExpressionSyntax access && access.Name.Identifier.ValueText == method.Identifier.ValueText).ToList();
-        // mgms Д3 (c9): `if (!inModuleHost && app.Environment.IsDevelopment())` with inModuleHost: true — a condition of `&&`
+        // arcade Д3 (c9): `if (!inModuleHost && app.Environment.IsDevelopment())` with inModuleHost: true — a condition of `&&`
         // is off where one of its operands is: each operand read as an `if` of its own.
         static IEnumerable<ExpressionSyntax> Operands(ExpressionSyntax condition) => condition switch
         {
@@ -1381,7 +1381,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// Assembly.GetEntryAssembly() in the modules' code or the code they reach is the host's assembly in one host, not the
-    /// service's: mgms' MinigmzDataSource read its CA bundle from it — embedded in auth's assembly, not in the host's —, and
+    /// service's: arcade's ArcadeDataSource read its CA bundle from it — embedded in auth's assembly, not in the host's —, and
     /// neither tool said so (round 6, 2.12). A line at each, for a run that stops on a problem; the end of one that does not
     /// puts a join-entry-assembly marker in its place (<see cref="EntryAssemblyUses"/>).
     /// </summary>
@@ -1912,8 +1912,8 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// Where a call is not on its line as the file is — it is in the body of the program's own builder method, which
-    /// join writes in place of the call there —, what says so: mgms' "AddMinigmzServiceDefaults is called here" stood on
-    /// `var builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);` (mgms 11, round 5).
+    /// join writes in place of the call there —, what says so: arcade's "AddArcadeServiceDefaults is called here" stood on
+    /// `var builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);` (arcade 11, round 5).
     /// </summary>
     private string InBuilder(string file, int line, string name)
     {
@@ -1928,7 +1928,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// A section of the host's program in an order every program's keeps: a statement after all that came before it in any
-    /// program — mgms' dice called AddGameHealthChecker("dice") before ConfigureMinigmzServices, which admin's program had
+    /// program — arcade's dice called AddGameHealthChecker("dice") before ConfigureArcadeServices, which admin's program had
     /// placed first, and the shared method, which reads the collection, took the host for no game (round 5, question 5).
     /// Programs that agree give the order they gave before; where two put statements in opposite orders, the first
     /// program's stands and a line names them.
@@ -1991,7 +1991,7 @@ internal sealed partial class Joiner
             }
         }
 
-        // One line a section, each statement that moved ahead with what it passed (mgms: 14 such lines were noise).
+        // One line a section, each statement that moved ahead with what it passed (arcade: 14 such lines were noise).
         var moved = new List<string>();
         for (var i = 0; i < ordered.Count; i++)
         {
@@ -2099,8 +2099,8 @@ internal sealed partial class Joiner
         // the services' middleware as they had it, the modules' routing, and last what ends the
         // pipeline or needs routing before it (Ocelot, UseEndpoints, a SPA) — MultiShop's gateway
         // answered every request before the modules' endpoints.
-        // mgms Д6 (c9): UseModuleRouting() — routing, authentication, authorization — was written after every service's
-        // middleware, and veg's UseRPS, after UseAuthentication in its program, limited by IP, not by the player. Each
+        // arcade Д6 (c9): UseModuleRouting() — routing, authentication, authorization — was written after every service's
+        // middleware, and promo's UseRPS, after UseAuthentication in its program, limited by IP, not by the player. Each
         // statement goes on the side of them it stood on in its program.
         var front = pipeline.Where(statement => ProgramParts.Stage(statement.Text) < 0).ToList();
         var tail = pipeline.Where(statement => ProgramParts.Stage(statement.Text) > 0).OrderBy(statement => ProgramParts.Stage(statement.Text)).ToList();

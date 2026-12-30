@@ -40,7 +40,7 @@ internal sealed partial class Joiner
             {
                 foreach (var registration in registrations)
                 {
-                    // One method of the solution's, called by each module with its own values (mgms'
+                    // One method of the solution's, called by each module with its own values (arcade's
                     // AddFairRounds(game)): at the module's call and at the line that registers it.
                     if (OwnValues().Match(registration) is { Success: true } own)
                     {
@@ -48,7 +48,7 @@ internal sealed partial class Joiner
                         continue;
                     }
 
-                    // The line that registers it, not any that names the type (mgms' `registered here` on a
+                    // The line that registers it, not any that names the type (arcade's `registered here` on a
                     // parameter); none in the module's code — a package's method makes it, a ready object in
                     // each module (MassTransit's outbox and agent registrations under AddEntityFrameworkOutbox).
                     // A shared library's line is the solution's code too: there, it can be keyed.

@@ -164,7 +164,7 @@ internal sealed class ProbeService
     /// For a singleton of code that is not the framework's — a factory lambda, a ready object —, the
     /// simple values it holds, secrets masked: <c>game = coinflip</c>. One method of the solution's
     /// that each service calls with its own arguments makes the same lambda or type with other values
-    /// (mgms' AddFairRounds(game)); one host keeps the last. Null when it holds none.
+    /// (arcade's AddFairRounds(game)); one host keeps the last. Null when it holds none.
     /// </summary>
     public string? Values { get; set; }
 

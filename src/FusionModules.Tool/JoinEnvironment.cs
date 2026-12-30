@@ -236,12 +236,12 @@ internal sealed partial class Joiner
 
             // The host's resource made where the first service's is, when the AppHost has none yet.
             var withHost = AppHostEdit.AppHostResource(hostType, resource).IsMatch(text) ? text : AppHostEdit.AddHost(text, joined, hostType, resource)?.Text ?? text;
-            // The endpoints the AppHost's code names itself — mgms' WithHttpEndpoint(name: "grpc") beside the http one (round 7, 1.5).
+            // The endpoints the AppHost's code names itself — arcade's WithHttpEndpoint(name: "grpc") beside the http one (round 7, 1.5).
             var declaredEndpoints = AppHostEdit.DeclaredEndpoints(string.Concat(sources.Select(source => source.Text)));
             var edit = AppHostEdit.Edit(withHost, joined, hostType, resource, [.. modules.Select(module => module.Project.AssemblyName ?? module.Project.Name)], GrpcEndpointOf, declaredEndpoints);
             if (edit.Refused is { } why)
             {
-                // At the resource the refusal names — mgms' "mgms-level-generator-mock's resource …" stood at line 72,
+                // At the resource the refusal names — arcade's "arcade-level-generator-mock's resource …" stood at line 72,
                 // auth's resource; the mock's was at 110 (round 6, 1.2) —, else at the first joined resource.
                 // Two modules' resources given one call of other arguments: a problem at each (round 6, question 1).
                 var lines = Files.ReadAllLines(file);
@@ -261,7 +261,7 @@ internal sealed partial class Joiner
                 continue;
             }
 
-            // A module's resource the edit did not make the host's — mgms' admin, veg, l18n and dice, each a
+            // A module's resource the edit did not make the host's — arcade's admin, promo, l18n and dice, each a
             // Service<TProject>/Game<TProject> of the AppHost's own helpers —: a resource of a library now, its
             // references, endpoints and databases the host's resource has not. A problem at each, at its line as the
             // file is — nothing is written (round 5, 1.8).
@@ -276,7 +276,7 @@ internal sealed partial class Joiner
             {
                 var place = places[0];
                 Problem("apphost", Relative(place.File), $"the AppHost runs {type} still — {module.Project.Name} is a library of {hostName} now, its module runs in the host: the resource runs a library, and what it had (references, endpoints, health checks, environment) the host's resource ({resource}) has not", "apphost", place.Line,
-                    // Not "give the host's resource what it had": the host's resource is not there before join writes, and mgms'
+                    // Not "give the host's resource what it had": the host's resource is not there before join writes, and arcade's
                     // moved waits made a cycle; what worked was the helper written out as one AddProject chain (round 6, 1.2).
                     doing: $"Make the resource of {type} one chain on the AppHost's builder{(places.Count > 1 ? $" (also at {string.Join(", ", places.Skip(1).Select(other => $"{Relative(other.File)}:{other.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))})" : string.Empty)}, so that join gives what it had to {resource}; then run join again.");
                 held = false;
@@ -357,7 +357,7 @@ internal sealed partial class Joiner
 
                 var name = call.Groups["name"].Value;
 
-                // A constant's value, where the AppHost's code declares it: mgms' MinigmzResourceExtensions.RestEndpoint is "http",
+                // A constant's value, where the AppHost's code declares it: arcade's ArcadeResourceExtensions.RestEndpoint is "http",
                 // an entry of the host's, and the line said "a name of a variable may be none of them" (round 7, 2.1).
                 var literal = name.StartsWith('"') ? name.Trim('"') : ConstantValue(appHostFile, name.Split('.')[^1]);
                 if (literal is not null && names.Contains(literal, StringComparer.OrdinalIgnoreCase))

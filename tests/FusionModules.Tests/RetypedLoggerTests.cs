@@ -7,7 +7,7 @@ namespace FusionModules.Tests;
 
 /// <summary>
 /// What dotnet modules convert writes for <c>app.Logger</c> when it retypes a method from
-/// <c>WebApplication</c> to <c>IHost</c> — mgms's SchemaGate, shared by fifteen services — logs
+/// <c>WebApplication</c> to <c>IHost</c> — arcade's SchemaGate, shared by fifteen services — logs
 /// under the category WebApplication's own logger does: the application's name. Run on a real
 /// WebApplication, with a provider that records each logger's category as it is created.
 /// </summary>

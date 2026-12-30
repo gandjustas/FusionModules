@@ -297,7 +297,7 @@ public class JoinProgramsTests
         var host = overlay.Text(fixture["Host/Program.cs"]) ?? before;
         await Assert.That(host).Contains("AddMessageBroker(\"basket\")").And.DoesNotContain("\"ordering\"").And.DoesNotContain("\"payment\"");
 
-        // Each place once (mgms: admin/Program.cs(17,1) fifteen times), and the choice of a call in each module.
+        // Each place once (arcade: admin/Program.cs(17,1) fifteen times), and the choice of a call in each module.
         await Assert.That(report.Problems.Select(problem => $"{problem.File}:{problem.Line}")).IsEquivalentTo(["Basket/Program.cs:2", "Ordering/Program.cs:2", "Payment/Program.cs:2"]);
         await Assert.That(report.Problems[0].Do).Contains("called once in the host, with what every module needs of it");
     }
@@ -403,17 +403,17 @@ public class JoinProgramsTests
     [Test]
     public async Task EachMiddleware_StandsOnTheSideOfRoutingAndAuthentication_ItStoodOnInItsProgram()
     {
-        // mgms Д6 (c9): UseModuleRouting() was written after every service's middleware; veg's UseRPS, after UseAuthentication in
+        // arcade Д6 (c9): UseModuleRouting() was written after every service's middleware; promo's UseRPS, after UseAuthentication in
         // its program, limited by IP in the host, not by the player. progcoder's UseSerilogReqLogging and eShop's UseIdentityServer
         // stood between UseRouting and UseAuthentication: they stay between.
         const string Host = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\nawait app.RunAsync();\n";
-        const string Veg = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseHttpsRedirection();\napp.UseRouting();\napp.UseAuthentication();\napp.UseAuthorization();\napp.UseRateLimiter();\napp.MapGet(\"/veg\", () => 1);\napp.Run();\n";
+        const string Promo = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseHttpsRedirection();\napp.UseRouting();\napp.UseAuthentication();\napp.UseAuthorization();\napp.UseRateLimiter();\napp.MapGet(\"/promo\", () => 1);\napp.Run();\n";
         const string Basket = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseModuleRouting(authentication: false, authorization: false);\napp.UseRequestTimeouts();\napp.UseAuthentication();\napp.UseAuthorization();\napp.MapGet(\"/basket\", () => 2);\napp.Run();\n";
         const string Plain = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseCors();\napp.MapGet(\"/plain\", () => 3);\napp.Run();\n";
 
-        using (var fixture = new Fixture(("Host/Program.cs", Host), ("Veg/Program.cs", Veg), ("Basket/Program.cs", Basket), ("Plain/Program.cs", Plain)))
+        using (var fixture = new Fixture(("Host/Program.cs", Host), ("Promo/Program.cs", Promo), ("Basket/Program.cs", Basket), ("Plain/Program.cs", Plain)))
         {
-            var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Veg"), Module("Basket"), Module("Plain")]));
+            var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Promo"), Module("Basket"), Module("Plain")]));
             var text = overlay.Text(fixture["Host/Program.cs"])!;
             int At(string what) => text.IndexOf(what, StringComparison.Ordinal);
 
@@ -428,9 +428,9 @@ public class JoinProgramsTests
         }
 
         // Nothing between them: the one call, at routing's place.
-        using (var simple = new Fixture(("Host/Program.cs", Host), ("Veg/Program.cs", Veg), ("Plain/Program.cs", Plain)))
+        using (var simple = new Fixture(("Host/Program.cs", Host), ("Promo/Program.cs", Promo), ("Plain/Program.cs", Plain)))
         {
-            var (_, overlay, _) = Run(simple, joiner => joiner.Programs(simple["Host/Host.csproj"], [Module("Veg"), Module("Plain")]));
+            var (_, overlay, _) = Run(simple, joiner => joiner.Programs(simple["Host/Host.csproj"], [Module("Promo"), Module("Plain")]));
             var text = overlay.Text(simple["Host/Program.cs"])!;
             await Assert.That(text.IndexOf("app.UseHttpsRedirection();", StringComparison.Ordinal)).IsLessThan(text.IndexOf("app.UseModuleRouting();", StringComparison.Ordinal)).Because(text);
             await Assert.That(text.IndexOf("app.UseModuleRouting();", StringComparison.Ordinal)).IsLessThan(text.IndexOf("app.UseRateLimiter();", StringComparison.Ordinal)).Because(text);
@@ -450,11 +450,11 @@ public class JoinProgramsTests
         const string Made = "using FusionModules;\n\nvar builder = WebApplication.CreateBuilder(args);\n\nvar app = builder.Build();\n\napp.UseModuleRouting();\n\nawait app.RunAsync();\n";
         foreach (var created in new[] { true, false })
         {
-            using var made = new Fixture(("Host/Program.cs", Made), ("Veg/Program.cs", Veg), ("Basket/Program.cs", Basket));
+            using var made = new Fixture(("Host/Program.cs", Made), ("Promo/Program.cs", Promo), ("Basket/Program.cs", Basket));
             var (held, overlay, report) = Run(made, joiner =>
             {
                 joiner.Report.HostCreated = created;
-                return joiner.Programs(made["Host/Host.csproj"], [Module("Veg"), Module("Basket")]);
+                return joiner.Programs(made["Host/Host.csproj"], [Module("Promo"), Module("Basket")]);
             });
             await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
             var text = overlay.Text(made["Host/Program.cs"])!;
@@ -475,20 +475,20 @@ public class JoinProgramsTests
         }
 
         // One middleware on two sides: a problem at both places, nothing written.
-        using (var sides = new Fixture(("Host/Program.cs", Host), ("Veg/Program.cs", Veg.Replace("app.UseHttpsRedirection();", "app.UseCors();", StringComparison.Ordinal)), ("Plain/Program.cs", Plain)))
+        using (var sides = new Fixture(("Host/Program.cs", Host), ("Promo/Program.cs", Promo.Replace("app.UseHttpsRedirection();", "app.UseCors();", StringComparison.Ordinal)), ("Plain/Program.cs", Plain)))
         {
-            var (held, _, report) = Run(sides, joiner => joiner.Programs(sides["Host/Host.csproj"], [Module("Veg"), Module("Plain")]));
+            var (held, _, report) = Run(sides, joiner => joiner.Programs(sides["Host/Host.csproj"], [Module("Promo"), Module("Plain")]));
             await Assert.That(held).IsFalse();
             var problem = report.Problems.Single(found => found.Code == "pipeline-side");
-            await Assert.That(problem.OneLine).Contains("UseCors stands after routing, in a program without authentication, here and before routing and authentication at Veg/Program.cs:4").Because(problem.OneLine);
+            await Assert.That(problem.OneLine).Contains("UseCors stands after routing, in a program without authentication, here and before routing and authentication at Promo/Program.cs:4").Because(problem.OneLine);
             await Assert.That(problem.File).IsEqualTo("Plain/Program.cs");
         }
 
         // What the host writes first anyway — run-aspnetcore's UseExceptionHandler, before UseRouting in Ordering, in Basket with no
         // routing —: no side, no problem.
-        using (var front = new Fixture(("Host/Program.cs", Host), ("Veg/Program.cs", Veg.Replace("app.UseHttpsRedirection();", "app.UseExceptionHandler(options => { });", StringComparison.Ordinal)), ("Plain/Program.cs", Plain.Replace("app.UseCors();", "app.UseExceptionHandler(options => { });", StringComparison.Ordinal))))
+        using (var front = new Fixture(("Host/Program.cs", Host), ("Promo/Program.cs", Promo.Replace("app.UseHttpsRedirection();", "app.UseExceptionHandler(options => { });", StringComparison.Ordinal)), ("Plain/Program.cs", Plain.Replace("app.UseCors();", "app.UseExceptionHandler(options => { });", StringComparison.Ordinal))))
         {
-            var (held, overlay, report) = Run(front, joiner => joiner.Programs(front["Host/Host.csproj"], [Module("Veg"), Module("Plain")]));
+            var (held, overlay, report) = Run(front, joiner => joiner.Programs(front["Host/Host.csproj"], [Module("Promo"), Module("Plain")]));
             await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
             var text = overlay.Text(front["Host/Program.cs"])!;
             await Assert.That(text.IndexOf("app.UseExceptionHandler(", StringComparison.Ordinal)).IsGreaterThan(0).And.IsLessThan(text.IndexOf("app.UseModuleRouting();", StringComparison.Ordinal)).Because(text);
@@ -507,7 +507,7 @@ public class JoinProgramsTests
             await Assert.That(text.IndexOf("app.MapDefaultEndpoints();", StringComparison.Ordinal)).IsEqualTo(text.LastIndexOf("app.MapDefaultEndpoints();", StringComparison.Ordinal)).Because(text);
         }
 
-        // A log line is no middleware either (mgms: app.Logger.LogInformation before routing in admin, after it in game-dice).
+        // A log line is no middleware either (arcade: app.Logger.LogInformation before routing in admin, after it in game-dice).
         const string Logged = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Logger.LogInformation(\"started\");\napp.UseRouting();\napp.MapGet(\"/logged\", () => 5);\napp.Run();\n";
         using (var logged = new Fixture(("Host/Program.cs", Host), ("Logged/Program.cs", Logged), ("Plain/Program.cs", Plain.Replace("app.UseCors();", "app.Logger.LogInformation(\"started\");", StringComparison.Ordinal))))
         {
@@ -531,9 +531,9 @@ public class JoinProgramsTests
             await Assert.That(text.IndexOf("app.UseRequestTimeouts();", StringComparison.Ordinal)).IsLessThan(text.IndexOf("app.UseAuthentication();", StringComparison.Ordinal)).Because(text);
         }
 
-        // A program that routes itself and leaves authentication to WebApplication authenticated first (mgms auth): what stood
+        // A program that routes itself and leaves authentication to WebApplication authenticated first (arcade auth): what stood
         // before its UseRouting saw the user, and in the host it does not — a line.
-        // Also where a program before it had the same statement before its explicit authentication (mgms admin's UseTraceResponse).
+        // Also where a program before it had the same statement before its explicit authentication (arcade admin's UseTraceResponse).
         const string Admin = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseRequestLocalization();\napp.UseRouting();\napp.UseAuthentication();\napp.MapGet(\"/admin\", () => 7);\napp.Run();\n";
         foreach (var modules in new[] { new[] { "Auth", "Plain" }, ["Admin", "Auth", "Plain"] })
         {
@@ -559,7 +559,7 @@ public class JoinProgramsTests
 
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(At("UseExceptionHandler")).IsLessThan(At("app.MapControllers();"));
-        // WebUI routes and authenticates as WebApplication does, first: its UseStaticFiles stood after them (mgms Д6, c9).
+        // WebUI routes and authenticates as WebApplication does, first: its UseStaticFiles stood after them (arcade Д6, c9).
         await Assert.That(At("app.UseModuleRouting();")).IsLessThan(At("app.UseStaticFiles();"));
         await Assert.That(At("app.UseStaticFiles();")).IsLessThan(At("app.UseEndpoints("));
         await Assert.That(At("app.UseEndpoints(")).IsLessThan(At("await app.UseOcelot();"));
@@ -732,7 +732,7 @@ public class JoinProgramsTests
     [Test]
     public async Task SettingsCommentKeys_AreNoKeys_ASecretIsMasked_AMultilineValueStaysOneLine()
     {
-        // mgms: "//", "//Logging" and "Vegangster://" were keys of their own; PartnerPublicKey, a PEM,
+        // arcade: "//", "//Logging" and "Provider://" were keys of their own; PartnerPublicKey, a PEM,
         // broke the problem's line in twenty. progcoder: a connection string's password printed whole.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -740,7 +740,7 @@ public class JoinProgramsTests
               {
                 "//": "local overrides",
                 "//Logging": "see below",
-                "Vegangster": { "//": "signing key of the provider", "PartnerPublicKey": "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----" },
+                "Provider": { "//": "signing key of the provider", "PartnerPublicKey": "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----" },
                 "ConnectionStrings": { "Game": "Host=db;Username=game;Password=dice-secret" }
               }
               """),
@@ -748,7 +748,7 @@ public class JoinProgramsTests
               {
                 "//": "other overrides",
                 "//Logging": "see above",
-                "Vegangster": { "//": "signing key of the partner", "PartnerPublicKey": "-----BEGIN PUBLIC KEY-----\nBBBB\n-----END PUBLIC KEY-----" },
+                "Provider": { "//": "signing key of the partner", "PartnerPublicKey": "-----BEGIN PUBLIC KEY-----\nBBBB\n-----END PUBLIC KEY-----" },
                 "ConnectionStrings": { "Game": "Host=db;Username=game;Password=fall-secret" }
               }
               """));
@@ -807,7 +807,7 @@ public class JoinProgramsTests
     public async Task ACollisionAPackagesMethodMakes_NamesTheAllowance_ARegistrationOfTheModules_IsAtItsLine()
     {
         // simple-store: MassTransit's AddEntityFrameworkOutbox registers IAgentRegistration, a ready object, in
-        // each module — "Register … keyed (AddKeyed…)" could not be done. mgms: "registered here" stood on a
+        // each module — "Register … keyed (AddKeyed…)" could not be done. arcade: "registered here" stood on a
         // parameter that named the type, not on the line that registers it.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -861,7 +861,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ASingletonOneMethodOfTheSolutionsMakesWithEachModulesValues_IsAtTheModulesCall_AndAtItsRegistration()
     {
-        // mgms: each game's Module calls AddFairRounds(configuration, "<game>") of shared/fair, which calls
+        // arcade: each game's Module calls AddFairRounds(configuration, "<game>") of shared/fair, which calls
         // AddFairSeedProtection(game) — CreateProtector(Purpose(game)) as IDataProtector — and registers
         // new FairGame(game). The start's check names the method and the values; join places them where
         // the module calls into shared/fair and where shared/fair registers, and the Do is one a person can do.
@@ -896,19 +896,19 @@ public class JoinProgramsTests
     [Test]
     public async Task ABuilderAMethodOfTheSolutionsMakes_IsItsBodyInPlaceOfTheCall_OnItsLine_OrAProblemThatListsIt()
     {
-        // mgms: 19 programs began var builder = MinigmzHost.CreateBuilder(args[, DbTlsMode.VerifyServerCertificate]);
+        // arcade: 19 programs began var builder = ArcadeHost.CreateBuilder(args[, DbTlsMode.VerifyServerCertificate]);
         // and join said "Build the application with var builder = WebApplication.CreateBuilder(args)" — which
         // would lose the UTF-8 console, the partners' configuration, ValidateOnBuild and the service defaults.
         using var fixture = new Fixture(
-            ("shared/utils/Platform/Hosting/MinigmzHost.cs", """
+            ("shared/utils/Platform/Hosting/ArcadeHost.cs", """
                 using Microsoft.AspNetCore.Builder;
                 using Microsoft.Extensions.Hosting;
-                using minigmz.utils.Platform.Config;
+                using arcade.utils.Platform.Config;
                 using System.Text;
 
-                namespace minigmz.utils.Platform.Hosting;
+                namespace arcade.utils.Platform.Hosting;
 
-                public static class MinigmzHost
+                public static class ArcadeHost
                 {
                     // sharedDbTls: most services Permissive; auth checks the certificate.
                     public static WebApplicationBuilder CreateBuilder(
@@ -922,7 +922,7 @@ public class JoinProgramsTests
                         // A lost registration fails the start, not the first request.
                         builder.Host.UseDefaultServiceProvider(o => o.ValidateOnBuild = true);
 
-                        builder.AddMinigmzServiceDefaults(sharedDbTls);
+                        builder.AddArcadeServiceDefaults(sharedDbTls);
 
                         return builder;
                     }
@@ -939,28 +939,28 @@ public class JoinProgramsTests
                     }
                 }
                 """));
-        var sources = () => (IEnumerable<string>)[fixture["shared/utils/Platform/Hosting/MinigmzHost.cs"]];
-        const string Auth = "using minigmz.utils.Platform.Hosting;\n\nvar builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nbuilder.Services.AddAuth();\nvar app = builder.Build();\napp.Run();\n";
+        var sources = () => (IEnumerable<string>)[fixture["shared/utils/Platform/Hosting/ArcadeHost.cs"]];
+        const string Auth = "using arcade.utils.Platform.Hosting;\n\nvar builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nbuilder.Services.AddAuth();\nvar app = builder.Build();\napp.Run();\n";
 
         var inlined = OwnBuilder.Inline(Auth, sources);
 
         await Assert.That(inlined.Refused).IsNull();
-        await Assert.That(inlined.Note!).Contains("MinigmzHost.CreateBuilder(args, sharedDbTls)'s body in place of its call");
+        await Assert.That(inlined.Note!).Contains("ArcadeHost.CreateBuilder(args, sharedDbTls)'s body in place of its call");
         var lines = inlined.Text.Split('\n');
         await Assert.That(lines.Length).IsEqualTo(Auth.Split('\n').Length).Because("every later line keeps its number");
-        await Assert.That(lines[0]).StartsWith("using Microsoft.AspNetCore.Builder; using Microsoft.Extensions.Hosting; using minigmz.utils.Platform.Config; using System.Text; using minigmz.utils.Platform.Hosting;");
-        await Assert.That(lines[2]).IsEqualTo("Console.OutputEncoding = Encoding.UTF8; var builder = WebApplication.CreateBuilder(args); PartnerRegistry.AddSources(builder.Configuration); builder.Host.UseDefaultServiceProvider(o => o.ValidateOnBuild = true); builder.AddMinigmzServiceDefaults(DbTlsMode.VerifyServerCertificate);");
+        await Assert.That(lines[0]).StartsWith("using Microsoft.AspNetCore.Builder; using Microsoft.Extensions.Hosting; using arcade.utils.Platform.Config; using System.Text; using arcade.utils.Platform.Hosting;");
+        await Assert.That(lines[2]).IsEqualTo("Console.OutputEncoding = Encoding.UTF8; var builder = WebApplication.CreateBuilder(args); PartnerRegistry.AddSources(builder.Configuration); builder.Host.UseDefaultServiceProvider(o => o.ValidateOnBuild = true); builder.AddArcadeServiceDefaults(DbTlsMode.VerifyServerCertificate);");
         var (parts, _, why) = ProgramParts.Parse("Program.cs", inlined.Text);
         await Assert.That(why).IsNull();
         await Assert.That(parts!.Before.Select(statement => statement.ToString())).IsEquivalentTo(["Console.OutputEncoding = Encoding.UTF8;"]);
-        await Assert.That(parts.Registrations.Select(statement => statement.ToString())).Contains("builder.AddMinigmzServiceDefaults(DbTlsMode.VerifyServerCertificate);");
+        await Assert.That(parts.Registrations.Select(statement => statement.ToString())).Contains("builder.AddArcadeServiceDefaults(DbTlsMode.VerifyServerCertificate);");
 
         // The default where the call gives none; a program of its own name for the builder.
-        var admin = OwnBuilder.Inline("var web = MinigmzHost.CreateBuilder(args);\nvar app = web.Build();\napp.Run();\n", sources);
-        await Assert.That(admin.Text).Contains("web.AddMinigmzServiceDefaults(DbTlsMode.Permissive);").And.Contains("var web = WebApplication.CreateBuilder(args);");
+        var admin = OwnBuilder.Inline("var web = ArcadeHost.CreateBuilder(args);\nvar app = web.Build();\napp.Run();\n", sources);
+        await Assert.That(admin.Text).Contains("web.AddArcadeServiceDefaults(DbTlsMode.Permissive);").And.Contains("var web = WebApplication.CreateBuilder(args);");
 
         // Two returns: not plain — a problem at the call, its Do the method's statements, nothing lost.
-        var twice = OwnBuilder.Inline("var builder = MinigmzHost.CreateTwice(args);\nvar app = builder.Build();\napp.Run();\n", sources);
+        var twice = OwnBuilder.Inline("var builder = ArcadeHost.CreateTwice(args);\nvar app = builder.Build();\napp.Run();\n", sources);
         await Assert.That(twice.Refused).IsNotNull();
         await Assert.That(twice.Line).IsEqualTo(1);
         await Assert.That(twice.Refused!.Value.Do).Contains("write its builder as CreateTwice makes it, in place of the call");
@@ -969,7 +969,7 @@ public class JoinProgramsTests
         const string Plain = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n";
         await Assert.That(OwnBuilder.Inline(Plain, sources).Text).IsEqualTo(Plain);
 
-        // mgms 4, 11 (round 5, 1.7): a body that calls an internal method of its library — in the program it does not
+        // arcade 4, 11 (round 5, 1.7): a body that calls an internal method of its library — in the program it does not
         // build; verify said so a run later, "the module's own code", its Do moving the builder's line into a module.
         using var hidden = new Fixture(
             ("shared/Host.cs", "public static class Host2\n{\n    public static WebApplicationBuilder CreateBuilder(string[] args)\n    {\n        var builder = WebApplication.CreateBuilder(args);\n        builder.AddDefaults();\n        return builder;\n    }\n}\n"),
@@ -993,7 +993,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AnOwnCall_WithOtherArguments_NamesEachParameterThatDiffers_ItsValues_AndTheirPlaces()
     {
-        // mgms Д2 (c9): "ConfigureMinigmzServices is called here with other arguments than at game-dice/Program.cs:10" —
+        // arcade Д2 (c9): "ConfigureArcadeServices is called here with other arguments than at game-dice/Program.cs:10" —
         // not which argument (serviceName) nor its values; the session compared the calls and read the method itself.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -1014,73 +1014,73 @@ public class JoinProgramsTests
     [Test]
     public async Task AnOwnCall_FromTheBuildersBody_SaysItIsInThatBody_NotInTheLinesText()
     {
-        // mgms 11: "AddMinigmzServiceDefaults is called here with other arguments" stood at
-        // auth/Program.cs:3, var builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate); — no such call there.
+        // arcade 11: "AddArcadeServiceDefaults is called here with other arguments" stood at
+        // auth/Program.cs:3, var builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate); — no such call there.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
-            ("shared/Hosting/MinigmzHost.cs", """
+            ("shared/Hosting/ArcadeHost.cs", """
                 using Microsoft.AspNetCore.Builder;
 
-                public static class MinigmzHost
+                public static class ArcadeHost
                 {
                     public static WebApplicationBuilder CreateBuilder(string[] args, DbTlsMode sharedDbTls = DbTlsMode.Permissive)
                     {
                         var builder = WebApplication.CreateBuilder(args);
-                        builder.AddMinigmzServiceDefaults(sharedDbTls);
+                        builder.AddArcadeServiceDefaults(sharedDbTls);
                         return builder;
                     }
 
-                    public static WebApplicationBuilder AddMinigmzServiceDefaults(this WebApplicationBuilder builder, DbTlsMode tls) => builder;
+                    public static WebApplicationBuilder AddArcadeServiceDefaults(this WebApplicationBuilder builder, DbTlsMode tls) => builder;
                 }
                 """),
-            ("admin/Program.cs", "var builder = MinigmzHost.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
-            ("auth/Program.cs", "using System;\n\nvar builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nvar app = builder.Build();\napp.Run();\n"));
+            ("admin/Program.cs", "var builder = ArcadeHost.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
+            ("auth/Program.cs", "using System;\n\nvar builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nvar app = builder.Build();\napp.Run();\n"));
 
         var (_, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("admin"), Module("auth")]));
-        var own = report.Problems.Where(problem => problem.Code == "own-call" && problem.Message.Contains("AddMinigmzServiceDefaults", StringComparison.Ordinal)).ToList();
+        var own = report.Problems.Where(problem => problem.Code == "own-call" && problem.Message.Contains("AddArcadeServiceDefaults", StringComparison.Ordinal)).ToList();
 
         await Assert.That(own).IsNotEmpty();
         var auth = own.Single(problem => problem.File == "auth/Program.cs");
         await Assert.That(auth.Line).IsEqualTo(3);
-        await Assert.That(auth.Message).Contains("not in this line's text: in the body of the builder method it calls (var builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);)");
-        await Assert.That(own.Where(problem => problem.File == "admin/Program.cs")).All(problem => problem.Message.Contains("(var builder = MinigmzHost.CreateBuilder(args);)", StringComparison.Ordinal));
+        await Assert.That(auth.Message).Contains("not in this line's text: in the body of the builder method it calls (var builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);)");
+        await Assert.That(own.Where(problem => problem.File == "admin/Program.cs")).All(problem => problem.Message.Contains("(var builder = ArcadeHost.CreateBuilder(args);)", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task ABuildersBody_ThatWouldNotMeanInTheProgramWhatItMeansInTheMethod_IsNotWritten_ButAProblemAtTheCall()
     {
-        // mgms: CreateBuilder assigned its parameter, sharedDbTls = builder.Configuration.GetValue(…, sharedDbTls);
+        // arcade: CreateBuilder assigned its parameter, sharedDbTls = builder.Configuration.GetValue(…, sharedDbTls);
         // inlined, the default stood left of '=' — DbTlsMode.Permissive = …, CS0131 in the program join wrote, a
         // verify Do that moved the builder's line, and "DbTlsMode.Permissive is the process's". With a local of its
         // own instead, five programs each declared 'dbTls' and the own-call problem said so five times.
         static string Host(string body) => $$"""
             using Microsoft.AspNetCore.Builder;
 
-            public static class MinigmzHost
+            public static class ArcadeHost
             {
                 public static WebApplicationBuilder CreateBuilder(string[] args, DbTlsMode sharedDbTls = DbTlsMode.Permissive)
                 {
                     var builder = WebApplication.CreateBuilder(args);
             {{body}}
-                    builder.AddMinigmzServiceDefaults(sharedDbTls);
+                    builder.AddArcadeServiceDefaults(sharedDbTls);
                     return builder;
                 }
 
-                public static WebApplicationBuilder AddMinigmzServiceDefaults(this WebApplicationBuilder builder, DbTlsMode tls) => builder;
+                public static WebApplicationBuilder AddArcadeServiceDefaults(this WebApplicationBuilder builder, DbTlsMode tls) => builder;
             }
             """;
         foreach (var (body, why) in new[]
                  {
-                     ("        sharedDbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);", "assigns its parameter 'sharedDbTls' (sharedDbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);, at MinigmzHost.cs:8)"),
+                     ("        sharedDbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);", "assigns its parameter 'sharedDbTls' (sharedDbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);, at ArcadeHost.cs:8)"),
                      ("        var dbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);", "declares a local of its own, 'dbTls'"),
                      ("        builder.Services.Configure<Tls>(tls => tls.Mode = sharedDbTls);", "captures its parameter 'sharedDbTls' in a lambda"),
                  })
         {
             using var fixture = new Fixture(
                 ("Host/Program.cs", HostProgram),
-                ("shared/Hosting/MinigmzHost.cs", Host(body)),
-                ("admin/Program.cs", "var builder = MinigmzHost.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
-                ("auth/Program.cs", "using System;\n\nvar builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nvar app = builder.Build();\napp.Run();\n"));
+                ("shared/Hosting/ArcadeHost.cs", Host(body)),
+                ("admin/Program.cs", "var builder = ArcadeHost.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
+                ("auth/Program.cs", "using System;\n\nvar builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nvar app = builder.Build();\napp.Run();\n"));
 
             var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("admin"), Module("auth")]));
 
@@ -1438,8 +1438,8 @@ public class JoinProgramsTests
     [Test]
     public async Task AReferenceOfDirectoryBuildTargets_IsReached_OneStatementOfTwoServices_IsOneInTheHost()
     {
-        // mgms 1 (round 5, 1.7): admin reaches shared/utils by Directory.Build.targets only
-        // (`Condition="'$(MinigmzService)' == 'true'"`), dice by shared/fair too. The same ConfigureMinigmzServices
+        // arcade 1 (round 5, 1.7): admin reaches shared/utils by Directory.Build.targets only
+        // (`Condition="'$(ArcadeService)' == 'true'"`), dice by shared/fair too. The same ConfigureArcadeServices
         // statement was two — admin's named no declaration join saw — and stood twice in the host's program, the
         // first before the game was known: the game's hosted services were not registered.
         const string Program = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.ConfigureShared(builder.Configuration);\nvar app = builder.Build();\napp.Run();\n";
@@ -1467,21 +1467,21 @@ public class JoinProgramsTests
     [Test]
     public async Task TheHostsProgram_KeepsEveryProgramsOrder_AStatementAfterAllThatCameBeforeItInAny()
     {
-        // mgms (round 5, question 5): dice called AddGameHealthChecker("dice") before ConfigureMinigmzServices, which
+        // arcade (round 5, question 5): dice called AddGameHealthChecker("dice") before ConfigureArcadeServices, which
         // admin's program had placed first — in the host it came after, and the shared method took the host for no game.
         static string Program(string registrations) => $"var builder = WebApplication.CreateBuilder(args);\n{registrations}var app = builder.Build();\napp.Run();\n";
         static Fixture Of(string admin, string dice) => new(("Host/Program.cs", HostProgram), ("admin/Program.cs", Program(admin)), ("dice/Program.cs", Program(dice)));
         static List<string> Registrations(string text) => [.. text.Split('\n').Where(line => line.StartsWith("builder.Services.", StringComparison.Ordinal))];
 
-        using var mgms = Of(
-            "builder.Services.AddMinigmzServiceDefaults();\nbuilder.Services.ConfigureMinigmzServices(builder.Configuration);\nbuilder.Services.AddLevelGeneratorClient();\n",
-            "builder.Services.AddMinigmzServiceDefaults();\nbuilder.Services.AddGameHealthChecker(\"dice\");\nbuilder.Services.ConfigureMinigmzServices(builder.Configuration);\n");
-        var (held, overlay, report) = Run(mgms, joiner => joiner.Programs(mgms["Host/Host.csproj"], [Module("admin"), Module("dice")]));
+        using var arcade = Of(
+            "builder.Services.AddArcadeServiceDefaults();\nbuilder.Services.ConfigureArcadeServices(builder.Configuration);\nbuilder.Services.AddLevelGeneratorClient();\n",
+            "builder.Services.AddArcadeServiceDefaults();\nbuilder.Services.AddGameHealthChecker(\"dice\");\nbuilder.Services.ConfigureArcadeServices(builder.Configuration);\n");
+        var (held, overlay, report) = Run(arcade, joiner => joiner.Programs(arcade["Host/Host.csproj"], [Module("admin"), Module("dice")]));
         await Assert.That(held).IsTrue();
-        await Assert.That(Registrations(overlay.Text(mgms["Host/Program.cs"])!)).IsEquivalentTo([
-            "builder.Services.AddMinigmzServiceDefaults();", "builder.Services.AddGameHealthChecker(\"dice\");",
-            "builder.Services.ConfigureMinigmzServices(builder.Configuration);", "builder.Services.AddLevelGeneratorClient();"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(report.Said()).Contains(note => note.StartsWith("the host's program keeps each service's order", StringComparison.Ordinal) && note.EndsWith(": builder.Services.AddGameHealthChecker(\"dice\"); (dice/Program.cs:3) before builder.Services.ConfigureMinigmzServices(builder.Configuration); (admin/Program.cs:3) and 1 more", StringComparison.Ordinal));
+        await Assert.That(Registrations(overlay.Text(arcade["Host/Program.cs"])!)).IsEquivalentTo([
+            "builder.Services.AddArcadeServiceDefaults();", "builder.Services.AddGameHealthChecker(\"dice\");",
+            "builder.Services.ConfigureArcadeServices(builder.Configuration);", "builder.Services.AddLevelGeneratorClient();"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("the host's program keeps each service's order", StringComparison.Ordinal) && note.EndsWith(": builder.Services.AddGameHealthChecker(\"dice\"); (dice/Program.cs:3) before builder.Services.ConfigureArcadeServices(builder.Configuration); (admin/Program.cs:3) and 1 more", StringComparison.Ordinal));
 
         // Programs that agree: the order they gave before, no line.
         using var agree = Of("builder.Services.AddA();\nbuilder.Services.AddB();\n", "builder.Services.AddB();\nbuilder.Services.AddC();\n");
@@ -1643,7 +1643,7 @@ public class JoinProgramsTests
     [Test]
     public async Task RoutingAMethodOfTheSolutionsMakes_IsALine_AsAProgramsOwnUseRoutingIs()
     {
-        // mgms 10 (round 7, 3.5): UseMinigmzGameDefaults runs UseRouting, UseAuthentication, UseAuthorization and stood before
+        // arcade 10 (round 7, 3.5): UseArcadeGameDefaults runs UseRouting, UseAuthentication, UseAuthorization and stood before
         // the host's app.UseModuleRouting(); for admin's own UseRouting join said "the host's UseModuleRouting() makes it",
         // for the method's nothing.
         using var fixture = new Fixture(
@@ -1683,7 +1683,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AMoveIntoConfigure_NamesNoRegistrationAheadOfIt_AndOnlyTheUsingsItNeeds()
     {
-        // Round 7, 1.1: run-aspnetcore's UseApiServices, progcoder's RegisterJobsAsync and UseApi, mgms' AutotestAccessDiagnostics —
+        // Round 7, 1.1: run-aspnetcore's UseApiServices, progcoder's RegisterJobsAsync and UseApi, arcade's AutotestAccessDiagnostics —
         // the Do said to move the registrations before them "ahead of it … into a new override of Configure" (an
         // IApplicationBuilder: they do not compile there, and ConfigureServices runs first anyway), listed eight usings where one
         // was needed (the module's own namespace, System.Text, what the project imports implicitly), and did not say
@@ -1759,7 +1759,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AServiceWithAModule_TheAppHostDoesNotRun_IsAProblem_NotAJoinOfTheOthersWithExitZero()
     {
-        // mgms 06 (round 6, 1.1): admin, dice, l18n and veg — FusionModules and Module.cs each — out of the AppHost by the
+        // arcade 06 (round 6, 1.1): admin, dice, l18n and promo — FusionModules and Module.cs each — out of the AppHost by the
         // letter of an apphost problem: "Joined 1 modules", exit 0, no line. Now a problem at each one's program.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -2242,7 +2242,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TwoBranchesOfOneIfElse_AreOneAddAuthentication()
     {
-        // mgms 12 (round 6, 1.5): "the last of 2 AddAuthentication calls (… StartupExtension.cs:82, … :146)" — one if/else.
+        // arcade 12 (round 6, 1.5): "the last of 2 AddAuthentication calls (… StartupExtension.cs:82, … :146)" — one if/else.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Shared/Shared.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
@@ -2467,12 +2467,12 @@ public class JoinProgramsTests
     [Test]
     public async Task AMiddlewareOfASharedMethod_AndAnotherProgramsOwn_RunsTwice_ALine()
     {
-        // mgms 4 (round 6, 1.8): dice's UseMinigmzGameDefaults runs UseCors and MapControllerRoute("default"); admin's program
+        // arcade 4 (round 6, 1.8): dice's UseArcadeGameDefaults runs UseCors and MapControllerRoute("default"); admin's program
         // ran them beside it — twice in the host's pipeline, and two ConfigureResource of AddOpenTelemetry, without a line.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Shared/Shared.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
-            // mgms 7 (round 7, 2.1): `if (rateLimiting) app.UseRPS();`, and dice passes rateLimiting: false — no line.
+            // arcade 7 (round 7, 2.1): `if (rateLimiting) app.UseRPS();`, and dice passes rateLimiting: false — no line.
             ("Shared/Defaults.cs", "public static class Defaults\n{\n    public static WebApplication UseGameDefaults(this WebApplication app, bool rateLimiting = true)\n    {\n        app.UseCors();\n        app.MapControllerRoute(\"default\", \"{controller}\");\n        if (rateLimiting)\n            app.UseRateLimiter();\n        return app;\n    }\n}\n"),
             ("Dice/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddOpenTelemetry().ConfigureResource(resource => resource.AddService(\"dice\"));\nvar app = builder.Build();\napp.UseGameDefaults(rateLimiting: false);\napp.Run();\n"),
             ("Admin/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddOpenTelemetry().ConfigureResource(resource => resource.AddService(\"admin\"));\nvar app = builder.Build();\napp.UseCors();\napp.UseRateLimiter();\napp.Run();\n"));
@@ -2500,7 +2500,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AMiddlewareUnderAConditionOfAnd_ThatTheCallTurnsOff_IsNotTwice()
     {
-        // mgms Д3 (c9): `if (!inModuleHost && app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }`, the
+        // arcade Д3 (c9): `if (!inModuleHost && app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }`, the
         // call passing inModuleHost: true — "UseSwagger runs twice … keep one", as `if (!inModuleHost)` alone was not.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -2571,7 +2571,7 @@ public class JoinProgramsTests
                                                           note.Contains("Decorate<IRepository, CachedRepository>() at Lib/DependencyInjection.cs:6", StringComparison.Ordinal) &&
                                                           !note.Contains("AddScoped", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
 
-        // mgms 5 (round 6, 2.12): a CA bundle read from Assembly.GetEntryAssembly() — the host's assembly in one host.
+        // arcade 5 (round 6, 2.12): a CA bundle read from Assembly.GetEntryAssembly() — the host's assembly in one host.
         await File.WriteAllTextAsync(fixture["Lib/Certificates.cs"], "public static class Certificates\n{\n    public static System.IO.Stream? Bundle() => System.Reflection.Assembly.GetEntryAssembly()!.GetManifestResourceStream(\"ca.pem\");\n}\n");
         await File.WriteAllTextAsync(fixture["Api/Api.csproj"], "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n  </ItemGroup>\n</Project>\n");
         var (_, _, entry) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Api"), Module("Worker")]));
@@ -2971,7 +2971,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AModuleThatMapsGrpc_ItsHttp2OfItsCodeOrTheAppHost_IsAGrpcEndpointProblem_OrTheNewHostsEndpoint()
     {
-        // mgms (round 6, 1.3, question 1): auth's HTTP/2 came of the AppHost (WithMinigmzEndpoints: Http1AndHttp2 and a
+        // arcade (round 6, 1.3, question 1): auth's HTTP/2 came of the AppHost (WithArcadeEndpoints: Http1AndHttp2 and a
         // "grpc" endpoint), not of its settings — join wrote the new host no Http2 endpoint and said nothing.
         using var fixture = new Fixture(
             ("Auth/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddGrpc();\nvar app = builder.Build();\napp.MapGrpcService<AuthService>();\napp.Run();\n"),
@@ -3570,8 +3570,8 @@ public class JoinProgramsTests
             "Catalog/Products/CreateProduct/CreateProductEndpoint.cs:5",
         ]).Because("DELETE has no mapping of its own: the path's first line, as before");
 
-        // eShop 3 (round 7, 2.4): a gRPC method's endpoint at MapGrpcService<T>(), not the class Module line; mgms: /alive, mapped
-        // by the host's own MapMinigmzHealthChecks(), at that statement, not UseModuleRouting.
+        // eShop 3 (round 7, 2.4): a gRPC method's endpoint at MapGrpcService<T>(), not the class Module line; arcade: /alive, mapped
+        // by the host's own MapArcadeHealthChecks(), at that statement, not UseModuleRouting.
         await File.WriteAllTextAsync(fixture["Catalog/Module.cs"], "internal sealed class Module : ModuleBase\n{\n    protected override void Configure(IApplicationBuilder app)\n    {\n        app.UseEndpoints(endpoints => endpoints.MapGrpcService<CatalogService>());\n    }\n}\n");
         await File.WriteAllTextAsync(fixture["Host/Program.cs"], "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.MapPlatformHealthChecks();\napp.UseModuleRouting();\napp.Run();\n");
         await File.WriteAllTextAsync(fixture["Host/Health.cs"], "public static class Health\n{\n    public static WebApplication MapPlatformHealthChecks(this WebApplication app)\n    {\n        app.MapHealthChecks(\"/alive\");\n        return app;\n    }\n}\n");

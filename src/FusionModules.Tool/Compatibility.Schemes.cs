@@ -66,7 +66,7 @@ internal static partial class Compatibility
 
                     // Called from each service's program alone, in one text: what join puts in the host's
                     // program once — the scheme registered once for the process. A line, not a marker
-                    // (progcoder's AddAuthenticationAndAuthorization, mgms's AddMinigmzJwtBearer).
+                    // (progcoder's AddAuthenticationAndAuthorization, arcade's AddArcadeJwtBearer).
                     var calls = ProgramCalls(view, files, common, services);
                     if (calls is { } once)
                     {

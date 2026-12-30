@@ -108,7 +108,7 @@ internal sealed partial class Joiner
                 place = Find(type, reach);
             }
 
-            // mgms (round 7, 2.4): /alive and /health, mapped by the host's own MapMinigmzHealthChecks() — the marker stood at
+            // arcade (round 7, 2.4): /alive and /health, mapped by the host's own MapArcadeHealthChecks() — the marker stood at
             // UseModuleRouting. The host's statement that maps the path, itself or through a method of the solution's.
             place ??= section == "endpoint" && RouteOf().Match(what) is { Success: true } path ? HostStatementMapping(hostPath, path.Groups["path"].Value) : null;
             // Not a module's code: the host's line that maps it (MultiShop's Ocelot controllers by
@@ -324,7 +324,7 @@ internal sealed partial class Joiner
     }
 
     /// <summary>
-    /// A service with a module and FusionModules that the deployment does not run — mgms' admin, dice, l18n and veg once
+    /// A service with a module and FusionModules that the deployment does not run — arcade's admin, dice, l18n and promo once
     /// their resources were taken out of the AppHost by the letter of an apphost problem —: join takes the services the
     /// deployment runs, and it was left out without a line, exit 0 with one module of five (round 6, 1.1). A problem at its
     /// program: nothing is written.

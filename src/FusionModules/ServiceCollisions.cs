@@ -237,7 +237,7 @@ internal static class ServiceCollisions
             var serviceType = group.Key.ServiceType;
 
             // A framework contract counts only where the solution's own method makes each module's
-            // singleton with other values (mgms' IDataProtector, CreateProtector(Purpose(game))).
+            // singleton with other values (arcade's IDataProtector, CreateProtector(Purpose(game))).
             if (IsFrameworkContract(serviceType))
             {
                 if (solution is not null && group.Select(entry => entry.Module).Distinct(StringComparer.Ordinal).Skip(1).Any() &&
@@ -263,7 +263,7 @@ internal static class ServiceCollisions
             {
                 // One method of the solution's, called by each module with other arguments: the same
                 // lambda or the same type, but each module's singleton holds its own values, and the
-                // container keeps the last (mgms' AddFairRounds(game): IDataProtector, FairGame,
+                // container keeps the last (arcade's AddFairRounds(game): IDataProtector, FairGame,
                 // IGameHealthChecker). Equal values are a repeat, not a collision (AddServiceDefaults).
                 if (byModule.Count > 1 && solution is not null && !IsMarkedMultiple(serviceType) && !TypeNames.Matches(serviceType, allowed) &&
                     OtherArguments(group, solution) is { } arguments)

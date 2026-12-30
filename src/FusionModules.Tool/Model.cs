@@ -352,7 +352,7 @@ internal sealed class ServiceCollision
 
     /// <summary>
     /// Each owner's singleton is the same lambda or type with values of its own (the probe's
-    /// <c>Values</c>): one method of the solution's each calls with its own arguments (mgms'
+    /// <c>Values</c>): one method of the solution's each calls with its own arguments (arcade's
     /// AddFairRounds(game)). The sites' implementations carry the values.
     /// </summary>
     public bool OwnValues { get; set; }

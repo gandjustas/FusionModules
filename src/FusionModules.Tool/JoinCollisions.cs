@@ -78,7 +78,7 @@ internal sealed partial class Joiner
                 // progcoder 9 (round 7, 1.7): Discount.Infrastructure, called by discount-api and discount-grpc, was told to key
                 // it "by the module" — the library's code does not know which module it serves; round 6 said "by the library".
                 var library = Cards.SharedLibrary(site, collision.Sites);
-                // mgms (round 7, 1.6): "a statement of its program that goes into its module" — it went into the host's program.
+                // arcade (round 7, 1.6): "a statement of its program that goes into its module" — it went into the host's program.
                 places.Add((site.Service, site.Implementations, place,
                     library is not null
                         ? $"Make {library}'s code resolve its own {ShortType(type)} in the host, for {string.Join(" and ", collision.Sites.Where(other => Cards.SharedLibrary(other, collision.Sites) == library).Select(other => other.Service))}; then run join again."

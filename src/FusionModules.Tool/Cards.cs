@@ -175,7 +175,7 @@ internal static partial class Cards
 
     /// <summary>
     /// A singleton one method of the solution's makes in each service with that service's own values
-    /// (mgms' AddFairRounds(configuration, "coinflip"): IDataProtector, FairGame, IGameHealthChecker):
+    /// (arcade's AddFairRounds(configuration, "coinflip"): IDataProtector, FairGame, IGameHealthChecker):
     /// the same lambda or type, so no implementation differs, but one host keeps the last. A marker at
     /// each service's call and at the method, words only.
     /// </summary>
@@ -215,7 +215,7 @@ internal static partial class Cards
 
         var maker = collision.Method ?? called ?? "the method that registers it";
 
-        // The shared code reads the type itself (mgms' FairRoundService<,> takes FairGame): made for one
+        // The shared code reads the type itself (arcade's FairRoundService<,> takes FairGame): made for one
         // value per process, not keyable by a module. One marker names every call and every registration
         // of the callers' values, and no key (round 4, 2.6).
         if (registered is not null && (collision.Method ?? called) is { } makerName && root.Length > 0 &&
@@ -239,7 +239,7 @@ internal static partial class Cards
     }
 
     /// <summary>
-    /// Shared code made for one value per process (mgms: "one game per process"): every call of the
+    /// Shared code made for one value per process (arcade: "one game per process"): every call of the
     /// method and of the others its callers give values of their own, every registration those values
     /// make — nested methods' singletons, SetApplicationName —, and the line where the shared code
     /// reads the type. No key by module: that is the shared code's rewrite.
@@ -702,7 +702,7 @@ internal static partial class Cards
             }
 
             // AddHostedService<T>() registers IHostedService with T as its implementation: the
-            // descriptor's ServiceType is IHostedService, never T (mgms' AccessListSubscriber). It is
+            // descriptor's ServiceType is IHostedService, never T (arcade's AccessListSubscriber). It is
             // TryAddEnumerable too, so T itself starts once; what a second call does again is the
             // method's other registrations.
             var byImplementation = !HostedServiceRegistration.IsMatch(body.ToString());
@@ -729,7 +729,7 @@ internal static partial class Cards
             var indent = lines[line - 1][..(lines[line - 1].Length - lines[line - 1].TrimStart().Length)];
             var guard = $"if ({collection}.Any(d => d.{test}))\n{indent}{{\n{indent}    return{(returned is null ? "" : " " + returned)};\n{indent}}}\n{indent}";
 
-            // mgms (round 4, 2.6): the guard decided for every module what the first caller passed — its
+            // arcade (round 4, 2.6): the guard decided for every module what the first caller passed — its
             // serviceName, its isGame — and AccessListSubscriber is registered only with two connection strings.
             var others = declaration.ParameterList.Parameters.Skip(1).Select(item => item.Identifier.ValueText).ToList();
             var firstDecides = others.Count == 0 ? string.Empty

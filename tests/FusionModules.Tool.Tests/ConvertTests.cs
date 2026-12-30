@@ -220,23 +220,23 @@ public class ConvertTests
     [Test]
     public async Task AHostedServiceAddedOnce_IsGuardedByItsImplementationType()
     {
-        // mgms: ConfigureMinigmzServices calls AddHostedService<AccessListSubscriber>(), whose
+        // arcade: ConfigureArcadeServices calls AddHostedService<AccessListSubscriber>(), whose
         // descriptor's ServiceType is IHostedService: a guard on ServiceType never returns.
         using var temporary = TemporaryDirectory.Create();
         var root = temporary.FullPath.Value;
         var file = Path.Combine(root, "StartupExtension.cs");
-        await File.WriteAllTextAsync(file, "public static class StartupExtension\n{\n    public static IServiceCollection ConfigureMinigmzServices(this IServiceCollection services)\n    {\n        services.AddAuthentication().AddJwtBearer();\n        services.AddHostedService<AccessListSubscriber>();\n        return services;\n    }\n}\n");
+        await File.WriteAllTextAsync(file, "public static class StartupExtension\n{\n    public static IServiceCollection ConfigureArcadeServices(this IServiceCollection services)\n    {\n        services.AddAuthentication().AddJwtBearer();\n        services.AddHostedService<AccessListSubscriber>();\n        return services;\n    }\n}\n");
 
-        var card = Cards.SharedHostedOnce(new View(root), "minigmz.utils", "ConfigureMinigmzServices", ["game-dice", "game-coinflip"], root);
+        var card = Cards.SharedHostedOnce(new View(root), "arcade.utils", "ConfigureArcadeServices", ["game-dice", "game-coinflip"], root);
 
         await Assert.That(card).IsNotNull();
         await Assert.That(card!.Places[0].Became).Contains("services.Any(d => d.ImplementationType == typeof(AccessListSubscriber))");
         await Assert.That(card.Why).Contains("once however often");
         await Assert.That(card.Choice).DoesNotContain("other parameters").And.DoesNotContain("is registered only when");
 
-        // mgms (round 4, 2.6): what the first caller passes decides for every module, and a conditional registration may never guard.
-        await File.WriteAllTextAsync(file, "public static class StartupExtension\n{\n    public static IServiceCollection ConfigureMinigmzServices(this IServiceCollection services, string serviceName)\n    {\n        services.AddAuthentication().AddJwtBearer();\n        if (redis is not null)\n        {\n            services.AddHostedService<AccessListSubscriber>();\n        }\n        return services;\n    }\n}\n");
-        var conditional = Cards.SharedHostedOnce(new View(root), "minigmz.utils", "ConfigureMinigmzServices", ["game-dice", "game-coinflip"], root);
+        // arcade (round 4, 2.6): what the first caller passes decides for every module, and a conditional registration may never guard.
+        await File.WriteAllTextAsync(file, "public static class StartupExtension\n{\n    public static IServiceCollection ConfigureArcadeServices(this IServiceCollection services, string serviceName)\n    {\n        services.AddAuthentication().AddJwtBearer();\n        if (redis is not null)\n        {\n            services.AddHostedService<AccessListSubscriber>();\n        }\n        return services;\n    }\n}\n");
+        var conditional = Cards.SharedHostedOnce(new View(root), "arcade.utils", "ConfigureArcadeServices", ["game-dice", "game-coinflip"], root);
         await Assert.That(conditional!.Choice).Contains("its other parameters (serviceName) is the first caller's for every module")
             .And.Contains("AccessListSubscriber is registered only when redis is not null: where it is not, the guard does not return");
     }
@@ -470,7 +470,7 @@ public class ConvertTests
     [Test]
     public async Task OneMethodOfTheSolutions_EachServiceCallsWithItsOwnValues_IsAMarkerAtTheCallsAndTheMethod_TheSameValuesAreNot()
     {
-        // mgms: each game calls AddFairRounds(configuration, "<game>") of shared/fair, whose
+        // arcade: each game calls AddFairRounds(configuration, "<game>") of shared/fair, whose
         // AddFairSeedProtection(game) registers CreateProtector(Purpose(game)) as IDataProtector: the same
         // lambda in each, its captured game the service's own. One host keeps the last game's protector.
         // AddPlatformDefaults("verify-full") in each holds the same values: no collision.
@@ -492,15 +492,15 @@ public class ConvertTests
             {
                 Services =
                 [
-                    new ProbeService { ServiceType = "Microsoft.AspNetCore.DataProtection.IDataProtector", ServiceAssembly = "Mgms.Protection", Lifetime = "Singleton", Implementation = "factory", Factory = "Fair.FairSeedProtection.<AddFairSeedProtection>b__0_0", Assembly = "minigmz.fair", Values = $"game = {game}" },
-                    new ProbeService { ServiceType = "Platform.PlatformSettings", ServiceAssembly = "minigmz.utils", Lifetime = "Singleton", Implementation = "instance", ImplementationType = "Platform.PlatformSettings", Assembly = "minigmz.utils", Values = "Tls = verify-full" },
+                    new ProbeService { ServiceType = "Microsoft.AspNetCore.DataProtection.IDataProtector", ServiceAssembly = "Arcade.Protection", Lifetime = "Singleton", Implementation = "factory", Factory = "Fair.FairSeedProtection.<AddFairSeedProtection>b__0_0", Assembly = "arcade.fair", Values = $"game = {game}" },
+                    new ProbeService { ServiceType = "Platform.PlatformSettings", ServiceAssembly = "arcade.utils", Lifetime = "Singleton", Implementation = "instance", ImplementationType = "Platform.PlatformSettings", Assembly = "arcade.utils", Values = "Tls = verify-full" },
                 ],
             },
         };
 
         var collisions = Collisions.Services([Game("coinflip"), Game("dice")], null);
         var info = new CollisionsInfo { Services = collisions };
-        Collisions.Split(info, new HashSet<string>(["minigmz.fair", "minigmz.utils", "coinflip", "dice"], StringComparer.OrdinalIgnoreCase));
+        Collisions.Split(info, new HashSet<string>(["arcade.fair", "arcade.utils", "coinflip", "dice"], StringComparer.OrdinalIgnoreCase));
 
         var collision = await Assert.That(info.Services).HasSingleItem();
         await Assert.That(collision!.OwnValues).IsTrue();
@@ -521,7 +521,7 @@ public class ConvertTests
     [Test]
     public async Task AnOwnValuesSingleton_TheSharedCodeReadsItself_IsOneMarkerOfOnePerProcess_EveryCallAndRegistration_NoKey()
     {
-        // mgms (round 4, 2.6): FairGame's marker named 9 of 13 AddFairRounds calls and offered a key by module, which
+        // arcade (round 4, 2.6): FairGame's marker named 9 of 13 AddFairRounds calls and offered a key by module, which
         // FairRoundService<,> — the shared code, taking FairGame — rules out; IGameHealthChecker (AddGameHealthChecker("dice")
         // in each program), the seed protector and SetApplicationName in the nested AddFairSeedProtection were named nowhere.
         using var temporary = TemporaryDirectory.Create();
@@ -544,7 +544,7 @@ public class ConvertTests
 
                 private static IServiceCollection AddFairSeedProtection(this IServiceCollection services, string game)
                 {
-                    services.AddDataProtection().SetApplicationName("minigmz-" + game);
+                    services.AddDataProtection().SetApplicationName("arcade-" + game);
                     services.AddSingleton(sp => sp.GetRequiredService<IDataProtectionProvider>().CreateProtector(game + ":fair-seed"));
                     return services;
                 }
@@ -570,7 +570,7 @@ public class ConvertTests
             }
         }
 
-        // mgms 8 (rounds 5 and 6, 3.1): "159 call(s)", most of them a test's or a project's that calls no AddFairRounds.
+        // arcade 8 (rounds 5 and 6, 3.1): "159 call(s)", most of them a test's or a project's that calls no AddFairRounds.
         foreach (var (project, file) in new[] { ("DICE.Tests", "GameTests.cs"), ("REPORTS", "Program.cs") })
         {
             Directory.CreateDirectory(Path.Combine(root, project));
@@ -578,11 +578,11 @@ public class ConvertTests
             await File.WriteAllTextAsync(Path.Combine(root, project, file), $"class Calls\n{{\n    void Make(IServiceCollection services) => services.AddGameHealthChecker(\"{project.ToLowerInvariant()}\");\n}}\n");
         }
 
-        // mgms 9 (round 7, 3.4): fair.Testing — a library of tests, not named "Tests" — called AddFairRounds, a fixture of
+        // arcade 9 (round 7, 3.4): fair.Testing — a library of tests, not named "Tests" — called AddFairRounds, a fixture of
         // admin.IntegrationTests registered a singleton of its value, and mines' autotest called MinesRoundEngine.Reveal,
         // its own method, beside the shared code's Reveal: each was counted.
         Directory.CreateDirectory(Path.Combine(root, "fair.Testing"));
-        await File.WriteAllTextAsync(Path.Combine(root, "fair.Testing", "minigmz-fair.Testing.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"TUnit.Core\" />\n  </ItemGroup>\n</Project>\n");
+        await File.WriteAllTextAsync(Path.Combine(root, "fair.Testing", "arcade-fair.Testing.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"TUnit.Core\" />\n  </ItemGroup>\n</Project>\n");
         await File.WriteAllTextAsync(Path.Combine(root, "fair.Testing", "FairPostgresFixture.cs"), "class FairPostgresFixture\n{\n    void Make(IServiceCollection services) => services.AddFairRounds(\"test\");\n}\n");
         Directory.CreateDirectory(Path.Combine(root, "admin.Fixtures"));
         await File.WriteAllTextAsync(Path.Combine(root, "admin.Fixtures", "admin.Fixtures.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"Testcontainers.PostgreSql\" />\n  </ItemGroup>\n</Project>\n");
@@ -599,12 +599,12 @@ public class ConvertTests
             Service = game,
             Runtime = new ProbeOutput
             {
-                Services = [new ProbeService { ServiceType = "Fair.FairGame", ServiceAssembly = "minigmz.fair", Lifetime = "Singleton", Implementation = "instance", ImplementationType = "Fair.FairGame", Assembly = "minigmz.fair", Values = $"Code = {game}" }],
+                Services = [new ProbeService { ServiceType = "Fair.FairGame", ServiceAssembly = "arcade.fair", Lifetime = "Singleton", Implementation = "instance", ImplementationType = "Fair.FairGame", Assembly = "arcade.fair", Values = $"Code = {game}" }],
             },
         };
 
         var info = new CollisionsInfo { Services = Collisions.Services([Game("coinflip"), Game("dice")], null) };
-        Collisions.Split(info, new HashSet<string>(["minigmz.fair", "coinflip", "dice"], StringComparer.OrdinalIgnoreCase));
+        Collisions.Split(info, new HashSet<string>(["arcade.fair", "coinflip", "dice"], StringComparer.OrdinalIgnoreCase));
         var collision = await Assert.That(info.Services).HasSingleItem();
         await Assert.That(collision!.OwnValues).IsTrue();
 
@@ -622,7 +622,7 @@ public class ConvertTests
             .Because(string.Join(", ", places));
         await Assert.That(card.Choice).Contains("leave all but one of them out of the join").And.DoesNotContain("keyed");
 
-        // mgms 9 (round 5, 2.7): "take FusionModules' reference out" alone broke the build — convert had written them Module.cs.
+        // arcade 9 (round 5, 2.7): "take FusionModules' reference out" alone broke the build — convert had written them Module.cs.
         await Assert.That(card.Choice).Contains("and with it what convert wrote them: their Module.cs and the statements it moved out of their programs");
     }
 

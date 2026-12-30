@@ -201,7 +201,7 @@ public class MarkerTests
     {
         // simple-store (round 7, 3.1): the MultiBus marker read "(simple-store D5, round 6, 3.4)" — a reference of the tool's
         // own rounds, nothing to the solution's owner. The tool's string literals hold none; its comments may.
-        var reference = new System.Text.RegularExpressions.Regex(@"\bround \d+\b|\b(?:mgms|eShop|progcoder|run-aspnetcore|simple-store|MultiShop|ms-sample) (?:D|Д)\d+");
+        var reference = new System.Text.RegularExpressions.Regex(@"\bround \d+\b|\b(?:arcade|eShop|progcoder|run-aspnetcore|simple-store|MultiShop|ms-sample) (?:D|Д)\d+");
         var found = Directory.EnumerateFiles(Path.Combine(Fixture.RepositoryRoot, "src", "FusionModules.Tool"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .SelectMany(file => Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantTokens()

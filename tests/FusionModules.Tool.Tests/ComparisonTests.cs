@@ -326,7 +326,7 @@ public class ComparisonTests
     [Test]
     public async Task APathThatTimedOutOnOneSide_IsANote_NotADifference()
     {
-        // mgms dice: /state timed out before convert and answered 402 after a comment was deleted.
+        // arcade dice: /state timed out before convert and answered 402 after a comment was deleted.
         static HostInfo Answering(params string[] responses)
         {
             var host = Host("dice", []);
