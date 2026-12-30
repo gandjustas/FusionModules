@@ -25,7 +25,7 @@ internal sealed partial class Joiner
         var probed = movers.Where(mover => mover.Host.Runtime?.Services is not null).ToList();
 
         // One the probe did not read is not checked, said: run-aspnetcore's basket.api came into the
-        // collisions only on the run it first started, a new problem after four runs (D4).
+        // collisions only on the run it first started, a new problem after four runs.
         foreach (var (service, _) in movers.Except(probed))
         {
             report.Notes.Add($"{service.Service}: not probed after convert ({service.Runtime?.Status ?? "no probe"}) — what its program registers is not checked against the other modules' registrations: a collision of it shows on the run it starts");
@@ -53,7 +53,7 @@ internal sealed partial class Joiner
 
             // What a method join makes once in the host's program registers for every module there, a sequence:
             // AddCarter()'s ICarterModule and IValidator were problems asking for AllowedServiceCollisions, and the
-            // host had one AddCarter() (run-aspnetcore 6, progcoder 8; round 5, 2.8).
+            // host had one AddCarter() (run-aspnetcore, progcoder).
             if (OncePerHostTypes.TryGetValue(type, out var registrar) && ProgramParts.OncePerHost.Contains(registrar))
             {
                 report.Steps.Add($"{type}: registered by {registrar}(), which join makes once in the host's program for every module — one sequence of every module's, no collision");
@@ -69,16 +69,16 @@ internal sealed partial class Joiner
                     continue;
                 }
 
-                // run-aspnetcore D8, progcoder 9: ICarterModule is registered by AddCarter(), IValidator by
+                // run-aspnetcore, progcoder: ICarterModule is registered by AddCarter(), IValidator by
                 // AddValidatorsFromAssembly — no line names the type, and the problem stood at Program.cs(1,1).
                 var reach = ProjectReferences.Reach(Path.Combine(root, project.Path));
                 var place = RegistrationPlace(ShortType(type), reach) ??
                             RegisteringCallOf(ShortType(type), reach) ??
                             new CardPlace { File = Relative(Path.Combine(root, Path.GetDirectoryName(project.Path) ?? "", "Program.cs")), Line = 1 };
-                // progcoder 9 (round 7, 1.7): Discount.Infrastructure, called by discount-api and discount-grpc, was told to key
-                // it "by the module" — the library's code does not know which module it serves; round 6 said "by the library".
+                // progcoder: Discount.Infrastructure, called by discount-api and discount-grpc, was told to key
+                // it "by the module" — the library's code does not know which module it serves.
                 var library = Cards.SharedLibrary(site, collision.Sites);
-                // arcade (round 7, 1.6): "a statement of its program that goes into its module" — it went into the host's program.
+                // arcade: "a statement of its program that goes into its module" — it went into the host's program.
                 places.Add((site.Service, site.Implementations, place,
                     library is not null
                         ? $"Make {library}'s code resolve its own {ShortType(type)} in the host, for {string.Join(" and ", collision.Sites.Where(other => Cards.SharedLibrary(other, collision.Sites) == library).Select(other => other.Service))}; then run join again."
@@ -128,7 +128,7 @@ internal sealed partial class Joiner
     ];
 
     /// <summary>
-    /// Marten's separate store for this call, said with what the call has — run-aspnetcore 1 (round 6, 2.6): the Do named
+    /// Marten's separate store for this call, said with what the call has — run-aspnetcore: the Do named
     /// no InitializeWith for InitializeMartenWith&lt;T&gt;, gave UseLightweightSessions() to AddMartenStore that has none, named
     /// none of the IDocumentSession takers, and not where a store still in the program goes.
     /// </summary>
@@ -160,7 +160,7 @@ internal sealed partial class Joiner
             foreach (var (host, project) in movers)
             {
                 // The probe lists the solution's registrations; a package's own — Marten's IDocumentStore,
-                // made by its factory — are a count by assembly (run-aspnetcore, round 4: a filter on the
+                // made by its factory — are a count by assembly (run-aspnetcore: a filter on the
                 // list skipped every service, and two stores came to exit 0). One the probe read with
                 // nothing of the package's assembly does not register it.
                 var assembly = service[..service.IndexOf('.', StringComparison.Ordinal)];
@@ -172,8 +172,7 @@ internal sealed partial class Joiner
                 }
 
                 // The program as it was, too: join deleted it in memory once its statements moved, and Catalog's
-                // AddMarten, bound for the host's program, was no call of any service's — one store left, silent
-                // (run-aspnetcore, round 5, 1.1; the test of round 4 called this before the programs moved).
+                // AddMarten, bound for the host's program, was no call of any service's — one store left, silent (run-aspnetcore).
                 var reach = ProjectReferences.Reach(Path.Combine(root, project.Path));
                 var programs = programTexts.Where(program => !Files.Exists(program.Key) &&
                                                              reach.Any(directory => string.Equals(Path.GetDirectoryName(program.Key), Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase)))
@@ -203,7 +202,7 @@ internal sealed partial class Joiner
                     calls.AddRange(StoreCalls(text, method).Select(call => (host.Service, file, call.Line, call.Text)));
                 }
 
-                // What takes the store's sessions: each a place, the store's interface its type now (run-aspnetcore 1, round 6, 2.6:
+                // What takes the store's sessions: each a place, the store's interface its type now (run-aspnetcore:
                 // six of Catalog's handlers and BasketRepository were found by hand).
                 sessions[host.Service] = [.. SourceTree.Files(reach).Where(Files.Exists)
                     .SelectMany(file => Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line)))

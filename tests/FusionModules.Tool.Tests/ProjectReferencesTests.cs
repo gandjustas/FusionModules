@@ -5,7 +5,7 @@ public class ProjectReferencesTests
 {
     private const string Library = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n";
 
-    /// <summary>The review of 0.25: an Exclude and a Remove were not read, and a pattern that covers the project itself gave it as its own reference.</summary>
+    /// <summary>An Exclude and a Remove were not read, and a pattern that covers the project itself gave it as its own reference.</summary>
     [Test]
     [Arguments("<ProjectReference Include=\"../**/*.csproj\" Exclude=\"../Shop/Shop.csproj\" />", "")]
     [Arguments("<ProjectReference Include=\"../**/*.csproj\" Exclude=\"../Shop/Shop.csproj;..\\**\\*Tests.csproj\" />", "")]
@@ -29,7 +29,7 @@ public class ProjectReferencesTests
         await Assert.That(ProjectReferences.Direct(fixture["Shop/Shop.csproj"]).Select(reference => Path.GetFileNameWithoutExtension(reference)!)).IsEquivalentTo(expected);
     }
 
-    /// <summary>The review of 0.27: a reference that a condition takes away counted as there in every build, and a Release host had no module.</summary>
+    /// <summary>A reference that a condition takes away counted as there in every build, and a Release host had no module.</summary>
     [Test]
     [Arguments("<ProjectReference Include=\"../A/A.csproj\" /><ProjectReference Remove=\"../A/A.csproj\" Condition=\"'$(Configuration)' == 'Release'\" />", false, true)]
     [Arguments("<ProjectReference Include=\"../A/A.csproj\" /><ProjectReference Remove=\"@(ProjectReference)\" Condition=\"'$(Configuration)' == 'Release'\" />", false, true)]

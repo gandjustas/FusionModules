@@ -22,7 +22,7 @@ internal sealed class InventoryDocument
 
     /// <summary>
     /// The C# sources under the root when the inventory was taken, by relative path and SHA-256: an
-    /// inventory older than the sources is not the solution's any more (R2.14).
+    /// inventory older than the sources is not the solution's any more.
     /// </summary>
     public SortedDictionary<string, string>? Sources { get; set; }
 

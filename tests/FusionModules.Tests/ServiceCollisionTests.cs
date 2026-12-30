@@ -385,7 +385,7 @@ public class ServiceCollisionTests
     [Test]
     public async Task AFactorysClosure_HoldingAValueOnlyAnotherLambdaReads_IsNotTwoSingletons()
     {
-        // arcade (round 7, 1.6): AddJwtBearerTokenValidator(serviceName) registered one factory over the authority, and
+        // arcade: AddJwtBearerTokenValidator(serviceName) registered one factory over the authority, and
         // another lambda of the method read serviceName; C# put both into one closure, and four modules' validators
         // "differed" by a value their factory never reads.
         var assembly = typeof(CatalogEventLog).Assembly;

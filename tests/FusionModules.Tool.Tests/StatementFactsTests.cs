@@ -5,7 +5,7 @@ using static FusionModules.Tool.Tests.TopologyTests;
 
 namespace FusionModules.Tool.Tests;
 
-/// <summary>0.5.0's stage 2b in the tool: the instrumented program, the pipeline and the registration order compared.</summary>
+/// <summary>The instrumented program, the pipeline and the registration order compared.</summary>
 public class StatementFactsTests
 {
     /// <summary>

@@ -372,7 +372,7 @@ internal static partial class ProgramConversion
                         return true;
 
                     // An own method as a link of a chain, on what the head returned — eShop's
-                    // AddRabbitMqEventBus(…).AddEventBusSubscriptions() — subscribes the service (R1.07).
+                    // AddRabbitMqEventBus(…).AddEventBusSubscriptions() — subscribes the service.
                     case IMethodSymbol link when isOwn(link.ContainingAssembly) &&
                                                  name.Parent is MemberAccessExpressionSyntax { Expression: InvocationExpressionSyntax } access &&
                                                  access.Name == name:

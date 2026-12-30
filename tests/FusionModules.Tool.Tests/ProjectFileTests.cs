@@ -28,7 +28,7 @@ public class ProjectFileTests
         await Assert.That(edited.EndsWith('\n')).IsEqualTo(text.EndsWith('\n'));
     }
 
-    /// <summary>The review of 0.25: two tags that differ in the spaces of a value were one, and the first one's text stood for both.</summary>
+    /// <summary>Two tags that differ in the spaces of a value were one, and the first one's text stood for both.</summary>
     [Test]
     [Arguments("<ProjectReference Include=\"..\\A  B\\X.csproj\" />\n    <ProjectReference Include=\"..\\A B\\X.csproj\"/>")]
     [Arguments("<Compile Include=\"A.cs\" Condition=\"'$(Kind)' == 'one  two'\" />\n    <Compile Include=\"A.cs\" Condition=\"'$(Kind)' == 'one two'\" />")]

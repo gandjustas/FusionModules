@@ -236,14 +236,14 @@ internal sealed partial class Joiner
 
             // The host's resource made where the first service's is, when the AppHost has none yet.
             var withHost = AppHostEdit.AppHostResource(hostType, resource).IsMatch(text) ? text : AppHostEdit.AddHost(text, joined, hostType, resource)?.Text ?? text;
-            // The endpoints the AppHost's code names itself — arcade's WithHttpEndpoint(name: "grpc") beside the http one (round 7, 1.5).
+            // The endpoints the AppHost's code names itself — arcade's WithHttpEndpoint(name: "grpc") beside the http one.
             var declaredEndpoints = AppHostEdit.DeclaredEndpoints(string.Concat(sources.Select(source => source.Text)));
             var edit = AppHostEdit.Edit(withHost, joined, hostType, resource, [.. modules.Select(module => module.Project.AssemblyName ?? module.Project.Name)], GrpcEndpointOf, declaredEndpoints);
             if (edit.Refused is { } why)
             {
                 // At the resource the refusal names — arcade's "arcade-level-generator-mock's resource …" stood at line 72,
-                // auth's resource; the mock's was at 110 (round 6, 1.2) —, else at the first joined resource.
-                // Two modules' resources given one call of other arguments: a problem at each (round 6, question 1).
+                // auth's resource; the mock's was at 110 —, else at the first joined resource.
+                // Two modules' resources given one call of other arguments: a problem at each.
                 var lines = Files.ReadAllLines(file);
                 var places = Regex.Matches(why, @"(?<service>[^\s']+)'s resource").Select(named => Array.FindIndex(lines, candidate => candidate.Contains($"\"{named.Groups["service"].Value}\"", StringComparison.Ordinal)))
                     .Where(at => at >= 0).Select(at => at + 1).Distinct().ToList();
@@ -264,7 +264,7 @@ internal sealed partial class Joiner
             // A module's resource the edit did not make the host's — arcade's admin, promo, l18n and dice, each a
             // Service<TProject>/Game<TProject> of the AppHost's own helpers —: a resource of a library now, its
             // references, endpoints and databases the host's resource has not. A problem at each, at its line as the
-            // file is — nothing is written (round 5, 1.8).
+            // file is — nothing is written.
             var afterEdit = edit.Text ?? withHost;
             var left = modules.Select(module => (module, Type: ProjectType(module.Project.Name)))
                 .Select(item => (item.module, item.Type, Places: sources
@@ -277,7 +277,7 @@ internal sealed partial class Joiner
                 var place = places[0];
                 Problem("apphost", Relative(place.File), $"the AppHost runs {type} still — {module.Project.Name} is a library of {hostName} now, its module runs in the host: the resource runs a library, and what it had (references, endpoints, health checks, environment) the host's resource ({resource}) has not", "apphost", place.Line,
                     // Not "give the host's resource what it had": the host's resource is not there before join writes, and arcade's
-                    // moved waits made a cycle; what worked was the helper written out as one AddProject chain (round 6, 1.2).
+                    // moved waits made a cycle; what worked was the helper written out as one AddProject chain.
                     doing: $"Make the resource of {type} one chain on the AppHost's builder{(places.Count > 1 ? $" (also at {string.Join(", ", places.Skip(1).Select(other => $"{Relative(other.File)}:{other.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))})" : string.Empty)}, so that join gives what it had to {resource}; then run join again.");
                 held = false;
             }
@@ -323,8 +323,8 @@ internal sealed partial class Joiner
     /// <summary>
     /// The AppHost asks the host's resource for an endpoint by a name its Kestrel:Endpoints has none of — eShop's
     /// GetEndpoint("http")/GetEndpoint(launchProfileName), the host's entries Http and Grpc: with Kestrel:Endpoints Aspire
-    /// makes the resource's endpoints of those entries, by their names, and the launch profile's no longer apply (round 6,
-    /// 2.12). A line at each call.
+    /// makes the resource's endpoints of those entries, by their names, and the launch profile's no longer apply.
+    /// A line at each call.
     /// </summary>
     private void EndpointNames(string appHostFile, string text, string hostType, string hostPath)
     {
@@ -358,7 +358,7 @@ internal sealed partial class Joiner
                 var name = call.Groups["name"].Value;
 
                 // A constant's value, where the AppHost's code declares it: arcade's ArcadeResourceExtensions.RestEndpoint is "http",
-                // an entry of the host's, and the line said "a name of a variable may be none of them" (round 7, 2.1).
+                // an entry of the host's, and the line said "a name of a variable may be none of them".
                 var literal = name.StartsWith('"') ? name.Trim('"') : ConstantValue(appHostFile, name.Split('.')[^1]);
                 if (literal is not null && names.Contains(literal, StringComparer.OrdinalIgnoreCase))
                 {
@@ -551,14 +551,14 @@ internal sealed partial class Joiner
                    name.StartsWith("ocelot", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
                    name.StartsWith("appsettings", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
         });
-        // ms-sample D6 (round 4, 3.4): commented-out addresses are not lines that point; a module's own
+        // ms-sample: commented-out addresses are not lines that point; a module's own
         // Dockerfile builds the service that is not run now, said by the not-built lines, not here.
         var moduleDirectories = modules.Select(module => Path.GetFullPath(Path.Combine(root, Path.GetDirectoryName(module.Project.Path) ?? "")) + Path.DirectorySeparatorChar).ToList();
         bool InModule(string file) => moduleDirectories.Any(directory => Path.GetFullPath(file).StartsWith(directory, StringComparison.OrdinalIgnoreCase));
         var hostDirectory = Path.GetFullPath(Path.GetDirectoryName(hostPath)!) + Path.DirectorySeparatorChar;
 
         // The addresses the host serves at — its Kestrel endpoints, at the modules' old ports —: a key of the host's files at
-        // one points at the host, which serves the module there (progcoder 6, round 6, 2.11: GrpcClients:*:Url = localhost:600x).
+        // one points at the host, which serves the module there (progcoder: GrpcClients:*:Url = localhost:600x).
         var served = files.Where(file => Path.GetFullPath(file).StartsWith(hostDirectory, StringComparison.OrdinalIgnoreCase) && file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             .Select(Read).OfType<System.Text.Json.Nodes.JsonObject>()
             .SelectMany(json => Leaves(json).Where(leaf => leaf.Key.StartsWith("Kestrel:", StringComparison.OrdinalIgnoreCase) && leaf.Key.EndsWith(":Url", StringComparison.OrdinalIgnoreCase)))
@@ -570,7 +570,7 @@ internal sealed partial class Joiner
             var lines = Files.ReadAllLines(file);
 
             // The host's own Kestrel endpoints — join wrote them, or its Do did — serve the modules: they point at
-            // no other service (progcoder 12, round 5, 3.4).
+            // no other service (progcoder).
             var hostsEndpoints = Path.GetFullPath(file).StartsWith(hostDirectory, StringComparison.OrdinalIgnoreCase) && file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && Read(file) is { } json
                 ? Leaves(json).Where(leaf => leaf.Key.StartsWith("Kestrel:", StringComparison.OrdinalIgnoreCase)).Select(leaf => SettingsPlace(file, leaf.Key) - 1).ToHashSet()
                 : [];
@@ -594,7 +594,7 @@ internal sealed partial class Joiner
         bool Resolved(string service, string line) => given.Any(key => key.StartsWith($"services:{service}:", StringComparison.OrdinalIgnoreCase)) && Regex.IsMatch(line, $@"(?i)""(http|https\+http|http\+https)://{Regex.Escape(service)}(?=[""/])");
 
         // C#'s addresses — MultiShop's WebUI calls https://localhost:7070/api/… in
-        // 25 files (D8), eShop's host MapForwarder("/product-images/{id}", "https+http://catalog-api", …): one
+        // 25 files, eShop's host MapForwarder("/product-images/{id}", "https+http://catalog-api", …): one
         // line per file and service, at its first line, with how many more. In a module's code, the other services'.
         foreach (var file in SourceTree.Files(root, "*.cs"))
         {
@@ -609,7 +609,7 @@ internal sealed partial class Joiner
                     var more = at.Count > 1 ? $"; {(at.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} more line(s) of the file too" : string.Empty;
                     // A forwarder to a module is the host forwarding to itself: out of the process and back in, by the module's
                     // name, which is the host's endpoint now. The module's own path answers in the process (eShop's manual
-                    // migration pointed the storefront's image links at /api/catalog/items/{id}/pic; 0.12's trial).
+                    // migration pointed the storefront's image links at /api/catalog/items/{id}/pic).
                     var forwarder = Forwarder().Match(lines[at[0]]);
                     var said = forwarder.Success
                         ? $"MapForwarder to {service}, which is a module of {hostName} now: {forwarder.Groups["from"].Value} leaves the process and comes back in to {forwarder.Groups["to"].Value}, which the module answers in the process; where the links point at {forwarder.Groups["to"].Value}, the forwarder goes"

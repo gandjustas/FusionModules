@@ -160,7 +160,7 @@ internal static class AppHostEdit
                 var shown = Regex.Replace(CallText(call), @"\s+", " ");
                 var names = call.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Select(identifier => identifier.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
 
-                // An endpoint or a health check is the host's own: its process serves at its endpoints (round 6, question 1).
+                // An endpoint or a health check is the host's own: its process serves at its endpoints.
                 if (HostsOwn.IsMatch(name))
                 {
                     left.Add($"{shown} (endpoints and health checks are the host's own)");
@@ -182,7 +182,7 @@ internal static class AppHostEdit
 
                 // A call of the resource's own (arcade's WithRelaxedLimits(), WithFastTimeouts() — environment by an
                 // extension of the AppHost's) is the host's once; another module's of the same name and other
-                // arguments is one process with two values — the owner's (round 6, question 1).
+                // arguments is one process with two values — the owner's.
                 if (!Carried.Contains(name))
                 {
                     if (ownCalls.TryGetValue(name, out var before) && before.Text != Normal(CallText(call)))
@@ -196,7 +196,7 @@ internal static class AppHostEdit
                 if (names.FirstOrDefault(later.ContainsKey) is { } declaredLater)
                 {
                     // A reference — the service's calls to it by name — goes after its declaration, as a
-                    // statement of its own (simple-store, round 6, 7: web's and admin's API clients call
+                    // statement of its own (simple-store: web's and admin's API clients call
                     // https+http://gateway, and the host had no reference to it). A WaitFor stays out:
                     // the gateway waits for the host already, and each would wait for the other.
                     if (name == "WithReference" && !deferred.Any(item => item.Variable == declaredLater && Normal(item.Call) == Normal(CallText(call))))
@@ -237,7 +237,7 @@ internal static class AppHostEdit
                 }
             }
 
-            // Each call left, by its text: nothing goes unsaid (round 6, question 1).
+            // Each call left, by its text: nothing goes unsaid.
             steps.Add($"{service.Service}'s resource removed{(left.Count > 0 ? $"; not given the host's resource: {string.Join("; ", left)}" : "")}");
         }
 
@@ -341,7 +341,7 @@ internal static class AppHostEdit
             if (redundant is not null)
             {
                 // A reference of the host's resource to itself, said: arcade's dice.WithReference(dice) — services__arcade-game-dice__…,
-                // dice's own address — went without a line (round 7, 1.5).
+                // dice's own address — went without a line.
                 if (redundant.ArgumentList.Arguments is [{ Expression: IdentifierNameSyntax self }] && self.Identifier.ValueText == hostVariable &&
                     Receiver(((MemberAccessExpressionSyntax)redundant.Expression).Expression) == hostVariable)
                 {
@@ -377,7 +377,7 @@ internal static class AppHostEdit
 
         // A module that called another by its name (arcade's games call https+http://arcade-auth, and auth is a module of
         // the host now): the host calls itself there — the name's variables at the host's own endpoints, a statement
-        // after the host's resource is made (round 6, question 1).
+        // after the host's resource is made.
         var selfServices = found.Where(pair => pair.Statement is LocalDeclarationStatementSyntax local && selfNamed.Contains(local.Declaration.Variables[0].Identifier.ValueText))
             .Select(pair => pair.Service.Service).Distinct(StringComparer.Ordinal).ToList();
         if (selfServices.Count > 0)
@@ -409,12 +409,12 @@ internal static class AppHostEdit
     /// <summary>
     /// What a service's name answers at on the host: services__&lt;service&gt;__http__0 at the endpoint, and for a gRPC
     /// module also services__&lt;service&gt;__&lt;endpoint&gt;__0 — what Aspire's reference to it had given, its gRPC clients
-    /// reading the named one (arcade's services:arcade-auth:grpc, round 6, question 1).
+    /// reading the named one (arcade's services:arcade-auth:grpc).
     /// </summary>
     private static List<string> ServiceVariables(string service, string variable, string endpoint, IReadOnlySet<string>? declaredEndpoints = null) =>
     [
         // Where the AppHost made the gRPC endpoint a named one of its own (arcade's WithHttpEndpoint(name: "grpc")), its http was
-        // another, HTTP/1.1 — services__arcade-auth__http__0, JWT's authority, went to the Http2 endpoint (round 7, 1.5).
+        // another, HTTP/1.1 — services__arcade-auth__http__0, JWT's authority, went to the Http2 endpoint.
         $".WithEnvironment(\"services__{service}__http__0\", {variable}.GetEndpoint(\"{(declaredEndpoints?.Contains(endpoint) == true ? "http" : endpoint)}\"))",
         .. endpoint == "http" ? (string[])[] : [$".WithEnvironment(\"services__{service}__{endpoint}__0\", {variable}.GetEndpoint(\"{endpoint}\"))"],
         // And its https, where the host has one: eShop's storefront called https://basket-api, which with an http entry alone
@@ -433,8 +433,8 @@ internal static class AppHostEdit
 
     /// <summary>
     /// The host's resource waiting for a resource that waits for it — arcade's admin and promo waited for the seed's completion,
-    /// and the seed for every game, dice the host now, in a foreach over the games' dictionary —: Aspire starts neither
-    /// (round 6, 1.3). The host's wait goes, and a line says so; the other's stays, as a resource declared after the host's
+    /// and the seed for every game, dice the host now, in a foreach over the games' dictionary —: Aspire starts neither.
+    /// The host's wait goes, and a line says so; the other's stays, as a resource declared after the host's
     /// does not get the host's waits either.
     /// </summary>
     private static string WithoutWaitCycles(string text, string hostVariable, List<string> steps)

@@ -86,7 +86,7 @@ public class ConvertTests
     [Test]
     public async Task APolicyBuiltBeforeTheRegistrations_DoesNotBuildTheApplication()
     {
-        // MultiShop's Basket (round 6, 3.4): new AuthorizationPolicyBuilder()…Build() before its registrations, and
+        // MultiShop's Basket: new AuthorizationPolicyBuilder()…Build() before its registrations, and
         // convert told them as "the pipeline: AddAuthentication" — the other services' same calls "configures the whole application".
         var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
             var requireAuthorizePolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
@@ -116,7 +116,7 @@ public class ConvertTests
         await Assert.That(exception.Message).StartsWith($"convert does not take {option}:");
     }
 
-    /// <summary>R2.14: an inventory older than the sources names the file that changed, and never bin or obj.</summary>
+    /// <summary>An inventory older than the sources names the file that changed, and never bin or obj.</summary>
     [Test]
     public async Task TheFingerprint_NamesWhatChanged_AddedAndRemoved()
     {
@@ -140,7 +140,7 @@ public class ConvertTests
     [Test]
     public async Task KeepContexts_AfterAConvertWithoutIt_SaysTheContextsWerePreparedAlready()
     {
-        // ms-sample in round 6, README §6: convert without --keep-contexts made Basket's DbSets
+        // ms-sample: convert without --keep-contexts made Basket's DbSets
         // extension members, then join --keep-contexts said "left as they are (no MOD0016)".
         using var temporary = TemporaryDirectory.Create();
         var root = temporary.FullPath.Value;
@@ -234,7 +234,7 @@ public class ConvertTests
         await Assert.That(card.Why).Contains("once however often");
         await Assert.That(card.Choice).DoesNotContain("other parameters").And.DoesNotContain("is registered only when");
 
-        // arcade (round 4, 2.6): what the first caller passes decides for every module, and a conditional registration may never guard.
+        // arcade: what the first caller passes decides for every module, and a conditional registration may never guard.
         await File.WriteAllTextAsync(file, "public static class StartupExtension\n{\n    public static IServiceCollection ConfigureArcadeServices(this IServiceCollection services, string serviceName)\n    {\n        services.AddAuthentication().AddJwtBearer();\n        if (redis is not null)\n        {\n            services.AddHostedService<AccessListSubscriber>();\n        }\n        return services;\n    }\n}\n");
         var conditional = Cards.SharedHostedOnce(new View(root), "arcade.utils", "ConfigureArcadeServices", ["game-dice", "game-coinflip"], root);
         await Assert.That(conditional!.Choice).Contains("its other parameters (serviceName) is the first caller's for every module")
@@ -310,11 +310,11 @@ public class ConvertTests
 
         await Assert.That(card!.Choice).Contains("A bus per module — MassTransit's MultiBus").And.Contains("AddMassTransit<I<Module>Bus>").And.Contains("AddEntityFrameworkOutbox<I<Module>Bus, TDb>").And.Contains("Bind<I<Module>Bus, IPublishEndpoint>").And.Contains("CatalogDbContext");
 
-        // simple-store D5 (round 6, 3.4): where to declare I<Module>Bus — its program's using depends on it.
+        // simple-store: where to declare I<Module>Bus — its program's using depends on it.
         await Assert.That(card.Choice).Contains("declared in the service's own project, in the namespace of its Module class, beside it");
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Catalog/Program.cs:2", "Order/Program.cs:2", "Catalog/CatalogService.cs:1", "Order/OrderService.cs:1"]);
 
-        // simple-store D4 (round 7, 3.3): the field the constructor's IPublishEndpoint is kept in was a place beside the
+        // simple-store: the field the constructor's IPublishEndpoint is kept in was a place beside the
         // constructor, and alone on the rerun with the constructor done. A place is where the publisher is taken: a
         // constructor's parameter, a handler's, GetRequiredService<IBus>() — the field may stay IPublishEndpoint.
         await File.WriteAllTextAsync(Path.Combine(root, "Catalog", "CatalogService.cs"), "using MassTransit;\n\npublic sealed class CatalogService\n{\n    private readonly IPublishEndpoint _publishEndpoint;\n    private readonly MassTransit.IBus? _bus = null;\n\n    public CatalogService(CatalogDbContext db,\n        IPublishEndpoint publishEndpoint)\n    {\n        _publishEndpoint = publishEndpoint;\n    }\n\n    public static void Map(WebApplication app) => app.MapPost(\"/\", ([FromServices] IBus bus) => bus.ToString());\n\n    public static object Of(IServiceProvider services) => services.GetRequiredService<IPublishEndpoint>();\n}\n");
@@ -352,7 +352,7 @@ public class ConvertTests
     [Test]
     public async Task TheHostJoinMade_ItsProgramRoutingTheModules_IsNoServiceOfConverts()
     {
-        // progcoder 2: convert after join edited src/Monolith/Program.cs and Module.cs and could not compile
+        // progcoder: convert after join edited src/Monolith/Program.cs and Module.cs and could not compile
         // them (UseModuleRouting, CS1061) — every convert after the first join was 2.
         using var temporary = TemporaryDirectory.Create();
         var root = temporary.FullPath.Value;
@@ -398,7 +398,7 @@ public class ConvertTests
     [Test]
     public async Task ACollisionOfALibrarySharedByTwoModules_ItsDoKeysItByTheLibrary_AndNamesTheServicesSettingsForTheAllowList()
     {
-        // progcoder 5–6 (round 4, 2.5): IMongoClient by Notification.Infrastructure for two modules — a key "of the
+        // progcoder: IMongoClient by Notification.Infrastructure for two modules — a key "of the
         // module" its code cannot know; and AllowedServiceCollisions "in the host's settings" before there is a host.
         using var temporary = TemporaryDirectory.Create();
         var collision = new ServiceCollision { ServiceType = "MongoDB.Driver.IMongoClient", ServiceAssembly = "MongoDB.Driver" };
@@ -521,7 +521,7 @@ public class ConvertTests
     [Test]
     public async Task AnOwnValuesSingleton_TheSharedCodeReadsItself_IsOneMarkerOfOnePerProcess_EveryCallAndRegistration_NoKey()
     {
-        // arcade (round 4, 2.6): FairGame's marker named 9 of 13 AddFairRounds calls and offered a key by module, which
+        // arcade: FairGame's marker named 9 of 13 AddFairRounds calls and offered a key by module, which
         // FairRoundService<,> — the shared code, taking FairGame — rules out; IGameHealthChecker (AddGameHealthChecker("dice")
         // in each program), the seed protector and SetApplicationName in the nested AddFairSeedProtection were named nowhere.
         using var temporary = TemporaryDirectory.Create();
@@ -570,7 +570,7 @@ public class ConvertTests
             }
         }
 
-        // arcade 8 (rounds 5 and 6, 3.1): "159 call(s)", most of them a test's or a project's that calls no AddFairRounds.
+        // arcade (rounds 5 and 6, 3.1): "159 call(s)", most of them a test's or a project's that calls no AddFairRounds.
         foreach (var (project, file) in new[] { ("DICE.Tests", "GameTests.cs"), ("REPORTS", "Program.cs") })
         {
             Directory.CreateDirectory(Path.Combine(root, project));
@@ -578,7 +578,7 @@ public class ConvertTests
             await File.WriteAllTextAsync(Path.Combine(root, project, file), $"class Calls\n{{\n    void Make(IServiceCollection services) => services.AddGameHealthChecker(\"{project.ToLowerInvariant()}\");\n}}\n");
         }
 
-        // arcade 9 (round 7, 3.4): fair.Testing — a library of tests, not named "Tests" — called AddFairRounds, a fixture of
+        // arcade: fair.Testing — a library of tests, not named "Tests" — called AddFairRounds, a fixture of
         // admin.IntegrationTests registered a singleton of its value, and mines' autotest called MinesRoundEngine.Reveal,
         // its own method, beside the shared code's Reveal: each was counted.
         Directory.CreateDirectory(Path.Combine(root, "fair.Testing"));
@@ -622,7 +622,7 @@ public class ConvertTests
             .Because(string.Join(", ", places));
         await Assert.That(card.Choice).Contains("leave all but one of them out of the join").And.DoesNotContain("keyed");
 
-        // arcade 9 (round 5, 2.7): "take FusionModules' reference out" alone broke the build — convert had written them Module.cs.
+        // arcade: "take FusionModules' reference out" alone broke the build — convert had written them Module.cs.
         await Assert.That(card.Choice).Contains("and with it what convert wrote them: their Module.cs and the statements it moved out of their programs");
     }
 
@@ -636,7 +636,7 @@ public class ConvertTests
     [Test]
     public async Task TwoServicesThatEachMapABlazorApp_AreALineOfConvert_BeforeItConvertsThem()
     {
-        // eShop D2 (round 6, 1.6): convert made WebhookClient — a second Blazor application — a module with markers, and
+        // eShop: convert made WebhookClient — a second Blazor application — a module with markers, and
         // join then said to leave it out of the join.
         using var fixture = new Fixture(
             ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -658,7 +658,7 @@ public class ConvertTests
     [Test]
     public async Task APackagesRegistrationInEachProgram_IsThePackagesByRule11_NotToReconcile()
     {
-        // simple-store D7: MassTransit's IAgentRegistration — EntityFrameworkInboxCleanupRegistration of each
+        // simple-store: MassTransit's IAgentRegistration — EntityFrameworkInboxCleanupRegistration of each
         // service's DbContext — printed "collides … (programs: to reconcile …)", though README §5 calls it no collision.
         var inventory = new InventoryDocument();
         inventory.Collisions.Services.Add(new ServiceCollision
@@ -693,7 +693,7 @@ public class ConvertTests
         });
         await Assert.That(Converter.CollisionPlaces(inventory)).Contains(line => line.StartsWith("service Shop.Messaging.IOutboxStore (programs: to reconcile", StringComparison.Ordinal));
 
-        // round 6, 3.2: convert's "to reconcile" for Carter.ICarterModule, where join says "no collision" — now as join says it.
+        // convert's "to reconcile" for Carter.ICarterModule, where join says "no collision" — now as join says it.
         inventory.Collisions.Services.Add(new ServiceCollision
         {
             ServiceType = "Carter.ICarterModule",
@@ -706,7 +706,7 @@ public class ConvertTests
     [Test]
     public async Task OneBusPerProcess_SaysWhatTheCallsConfigureBesidesConsumers()
     {
-        // simple-store 3: the block said "consumers … and the transport settings of one of them" —
+        // simple-store: the block said "consumers … and the transport settings of one of them" —
         // nothing of the five EF outboxes, checkout's saga and its EF repository, or Quartz.
         var extras = Cards.BusExtras([
             ("checkout", CheckoutBus),

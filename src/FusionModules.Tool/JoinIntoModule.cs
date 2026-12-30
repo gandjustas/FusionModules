@@ -31,7 +31,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// A statement with each local of the program that only names a member of its builder — progcoder's
     /// `var cfg = builder.Configuration;` — written as that member: moved into the module, `cfg` was
-    /// "does not exist in the current context" (round 5, 1.5), and two programs' AddX(cfg) and
+    /// "does not exist in the current context", and two programs' AddX(cfg) and
     /// AddX(builder.Configuration) were "other arguments". A local assigned again is not such a name.
     /// </summary>
     private static StatementSyntax WithBuilderMembers(StatementSyntax statement, ProgramParts parts)
@@ -207,7 +207,7 @@ internal sealed partial class Joiner
         var newLine = Markers.NewLineOf(text);
         var parameter = target?.ParameterList.Parameters[0].Identifier.ValueText ?? parameterName;
         var renames = new Dictionary<string, string>(StringComparer.Ordinal) { [builder] = parameter };
-        // Every line at the method's level, as it stood under the statement's first (simple-store D6, round 6, 3.4:
+        // Every line at the method's level, as it stood under the statement's first (simple-store:
         // only the first line moved — AddMassTransit<ICartBus>'s lambda stayed at four spaces, its "});" too).
         string Indented(StatementSyntax statement)
         {

@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace FusionModules.Tool.Tests;
 
-/// <summary>A program of local functions, read by convert as the statements they hold (the trial of 0.19: eShopLite's services became empty modules).</summary>
+/// <summary>A program of local functions, read by convert as the statements they hold (eShopLite's services became empty modules).</summary>
 public class LocalFunctionsTests
 {
     private const string Stubs = """

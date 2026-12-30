@@ -54,7 +54,7 @@ internal sealed class ProgramParts
     /// A package's registration that is once per host however many call it: each scans every assembly
     /// it can — Carter's AddCarter() registers every module's ICarterModule, and a second call maps each
     /// endpoint twice (run-aspnetcore, progcoder). In a method join moved into a module while the host's
-    /// program calls it too, join takes it out of the method, in a line (round 4, 2.1).
+    /// program calls it too, join takes it out of the method, in a line.
     /// </summary>
     public static readonly HashSet<string> OncePerHost = new(StringComparer.Ordinal) { "AddCarter" };
 

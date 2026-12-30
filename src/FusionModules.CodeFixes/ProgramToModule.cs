@@ -47,7 +47,7 @@ internal static class ProgramToModule
     /// <summary>
     /// Whether the conversion under way sees the whole solution and may edit a method of a shared
     /// project when every caller can take the edit: set by dotnet modules convert, never by the IDE,
-    /// where decision 3 keeps MOD0015 to the service's own projects.
+    /// where MOD0015 keeps to the service's own projects.
     /// </summary>
     internal static readonly System.Threading.AsyncLocal<bool> SolutionWide = new();
 
@@ -68,7 +68,7 @@ internal static class ProgramToModule
         var compilations = new Dictionary<string, Compilation>(System.StringComparer.OrdinalIgnoreCase);
 
         // The other projects of the solution are read, never edited: what a shared method that stays
-        // registers decides whether a registration after it may move (R1.09). Compiled when asked.
+        // registers decides whether a registration after it may move. Compiled when asked.
         var others = document.Project.Solution.Projects
             .Where(project => project.Id != document.Project.Id && !ownProjects.Contains(project.Id))
             .GroupBy(project => project.AssemblyName, System.StringComparer.OrdinalIgnoreCase)
@@ -748,7 +748,7 @@ internal static class ProgramToModule
             // column it stood at, as its later lines are.
             // Each statement is outdented on its own: they come from different places — progcoder's MapHub from UseApi's
             // body, eight columns in, its MapGet from the program, at none — and the least of them all left MapHub
-            // indented past MapGet in the module (round 7, 3.5).
+            // indented past MapGet in the module.
             var text = statement.Node is ExpressionSyntax
                 ? "\n" + new string(' ', statement.Node.GetLocation().GetLineSpan().StartLinePosition.Character) + rewritten.ToString() + ";\n"
                 : rewritten.ToFullString();

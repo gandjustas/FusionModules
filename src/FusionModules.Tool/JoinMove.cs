@@ -97,7 +97,7 @@ internal sealed partial class Joiner
 
         // The host's locals by the name each program wrote, with the name each has in the host, its value and its place: a program's
         // declaration of the same value — the same text, the same methods — is that local, not a renamed second (eShop's
-        // withApiVersioning in three programs; 0.12's trial).
+        // withApiVersioning in three programs).
         var declaredAs = new Dictionary<string, List<(string Name, string Value, string Origin)>>(StringComparer.Ordinal);
         void Declares(LocalDeclarationStatementSyntax declaration, IReadOnlyDictionary<string, string> renamed, IReadOnlyList<string> reached, string origin)
         {
@@ -115,7 +115,7 @@ internal sealed partial class Joiner
         var ownCalls = new Dictionary<string, (string Normalized, string Original, string Arguments, string Origin, string File, int Line, string Text)>(StringComparer.Ordinal);
 
         // Each program's statements of a section in its order, the ones another program placed first among them: the
-        // host's sections keep every program's order (round 5, question 5).
+        // host's sections keep every program's order.
         var placed = new Dictionary<string, Moved>(StringComparer.Ordinal);
         var sequences = new List<(List<Moved> Section, string Service, List<Moved> Items)>();
         var firstCalled = new HashSet<string>(StringComparer.Ordinal);
@@ -130,7 +130,7 @@ internal sealed partial class Joiner
 
         // What a service had between routing and authentication (eShop's UseIdentityServer): its module's ConfigureRouting,
         // which the host's UseModuleRouting() calls while the module is in the process. In the host's program, a host
-        // started with other modules alone — join's own test fixtures — failed for want of its services (0.12).
+        // started with other modules alone — join's own test fixtures — failed for want of its services.
         var routingIntoModule = new List<(string Directory, string App, StatementSyntax Statement, Moved Moved, IReadOnlyList<UsingDirectiveSyntax> Usings, string Service)>();
         // The one Blazor app of the host, where a service brings it and the host has none: two are left to the owner.
         var blazor = hostStatements.Any(MapsBlazor) ? [] : modules.Select(module => Path.Combine(root, Path.GetDirectoryName(module.Project.Path) ?? "", "Program.cs"))
@@ -258,7 +258,7 @@ internal sealed partial class Joiner
 
                     // A local that only names a member of the builder is that member, in a call of the solution's own method:
                     // progcoder's Discount.Grpc `var cfg = builder.Configuration; … AddDistributedTracing(cfg)` against Catalog.Api's
-                    // AddDistributedTracing(builder.Configuration) was "called here with other arguments", four times (round 6, 2.2).
+                    // AddDistributedTracing(builder.Configuration) was "called here with other arguments", four times.
                     if (name is not null && Own(statement, parts, own, origin))
                     {
                         statement = WithBuilderMembers(statement, parts);
@@ -278,10 +278,10 @@ internal sealed partial class Joiner
                     // A method of the solution's own that another module's code declares too — progcoder's
                     // AddApplicationServices of Basket.Application and of Catalog.Application —: in the host's
                     // program, which reaches every module, the call is ambiguous (CS0121 at verify, after "make
-                    // the two statements one"). Each module calls its own, in its ConfigureServices (round 4, 2.4).
+                    // the two statements one"). Each module calls its own, in its ConfigureServices.
                     if (section == registrations && Ambiguous(statement, reach, allReach, own) is { } ambiguous)
                     {
-                        // A local of the program the module has not: the statement would not build there (round 5, 1.5).
+                        // A local of the program the module has not: the statement would not build there.
                         statement = WithBuilderMembers(statement, parts);
                         var programLocals = Declared(parts.Kept).ToHashSet(StringComparer.Ordinal);
                         var usedLocals = statement.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken) && programLocals.Contains(token.ValueText))
@@ -310,7 +310,7 @@ internal sealed partial class Joiner
                     }
 
                     // The service's Blazor app, whose root component the host's program cannot name: a frontend made a module met
-                    // "'App' could not be found" and a Do that says this by hand (eShopLite, the first run of 0.21).
+                    // "'App' could not be found" and a Do that says this by hand (eShopLite).
                     if (blazor is [var only] && only == program && MapsBlazor(statement) && OwnComponent(statement, Path.GetDirectoryName(program)!) &&
                         !statement.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText != parts.App && Declared(parts.Kept).Contains(token.ValueText, StringComparer.Ordinal)))
                     {
@@ -336,7 +336,7 @@ internal sealed partial class Joiner
                                 report.Notes.Add(BeforeRoutingNote(origin, name, service.Service));
                             }
 
-                            // arcade Д6 (c9): one place in one host's pipeline — where two services had it on two sides of
+                            // arcade: one place in one host's pipeline — where two services had it on two sides of
                             // routing and authentication, which one the host keeps is the owner's choice.
                             if (section == pipeline && ProgramParts.Stage(earlier.Text) == 0 && ProgramParts.Middleware(earlier.Text) && pipelineSides.TryGetValue(earlier, out var was) && sideOf(original) is var now && now != was)
                             {
@@ -366,7 +366,7 @@ internal sealed partial class Joiner
 
                     // A name of the service's own that the host's code declares too: in the host's program it
                     // is the host's — eShop's WebhookClient app.MapRazorComponents<App>() mapped the store's App
-                    // twice, its own not at all, and join said nothing (round 4, 1.7).
+                    // twice, its own not at all, and join said nothing.
                     if (section != registrations || !IntoModule(statement, parts, ownNames))
                     {
                         var shadowed = statement.DescendantTokens().Where(token => token.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.IdentifierToken) && token.ValueText != "Program" && DeclaredIn(Path.GetDirectoryName(program)!).ContainsKey(token.ValueText))
@@ -375,11 +375,11 @@ internal sealed partial class Joiner
                             .FirstOrDefault(item => item.Host.Count > 0);
                         // A second Blazor Web App (eShop's WebhookClient beside WebApp): into Configure, its
                         // MapRazorComponents<App> mapped a second /_blazor hub over the host's, and the next join made
-                        // seven join-endpoint markers no one could do (round 5, 2.2). One host is one Blazor app.
+                        // seven join-endpoint markers no one could do. One host is one Blazor app.
                         if (shadowed.Name is not null && name is "MapRazorComponents" or "MapBlazorHub")
                         {
                             Problem("program", Relative(program), $"{Shown(statement)} maps {service.Service}'s Blazor app ({shadowed.Name}), and the host maps its own ({string.Join(", ", shadowed.Host.Select(Relative))}): one host is one Blazor app — in Configure, the module's would map a second /_blazor hub and its pages over the host's", "program", statement.Line(),
-                                // eShop D3 (round 6, 1.6): "remove its FusionModules reference" alone did not build — convert had written
+                                // eShop: "remove its FusionModules reference" alone did not build — convert had written
                                 // WebhookClient its Module.cs, moved its statements and renamed its schemes.
                                 doing: "Make the host map one Blazor app; then run join again.");
                             held = false;
@@ -428,7 +428,7 @@ internal sealed partial class Joiner
                         var originalText = Normalize(statement.ToString());
 
                         // The call's own arguments, not the statement's: progcoder's workers called AddApplicationServices
-                        // with the same, each chaining its own calls after it — "other arguments" was not so (6).
+                        // with the same, each chaining its own calls after it — "other arguments" was not so.
                         var arguments = SyntaxFactory.ParseStatement(text).DescendantNodes().OfType<InvocationExpressionSyntax>()
                             .FirstOrDefault(call => call.Expression is MemberAccessExpressionSyntax access && access.Name.Identifier.ValueText == name) is { } ownCall
                             ? Normalize(ownCall.ArgumentList.ToString())
@@ -506,9 +506,9 @@ internal sealed partial class Joiner
                         called.Add(name);
                     }
 
-                    // run-aspnetcore D12: Shopping.Web's UseExceptionHandler("/Error") and UseHsts, in the host's
+                    // run-aspnetcore: Shopping.Web's UseExceptionHandler("/Error") and UseHsts, in the host's
                     // pipeline, answered the APIs' errors with /Error too — not a line said so.
-                    // MultiShop 1 (round 7, 3.5): Basket's `if (IsDevelopment()) { app.MapOpenApi(); app.MapScalarApiReference(); }`
+                    // MultiShop: Basket's `if (IsDevelopment()) { app.MapOpenApi(); app.MapScalarApiReference(); }`
                     // was "the host's pipeline now — every module's requests go through it": a block that only maps endpoints
                     // runs no module's requests; its endpoints are the host's.
                     if (section == pipeline && modules.Count > 1 && statement is IfStatementSyntax && OnlyMaps(statement, parts.App) is { Count: > 0 } maps)
@@ -526,7 +526,7 @@ internal sealed partial class Joiner
                     {
                         // What is no middleware — endpoints (simple-store), a log line (arcade) —: where it stood is all one. It
                         // stays on its side, but never between routing and authentication, which would ask the host for the
-                        // three-part form (c9 fixes).
+                        // three-part form.
                         var middleware = ProgramParts.Middleware(text);
                         pipelineSides[made] = sideOf(original) is var side && !middleware && side == 1 ? 2 : side;
                         if (authenticatedFirst && middleware && pipelineSides[made] == 0 && ProgramParts.Stage(text) == 0)
@@ -542,7 +542,7 @@ internal sealed partial class Joiner
             var intoModuleWritten = 0;
             if (intoModule.Count > 0)
             {
-                // simple-store D1 (c9): a statement moved into ConfigureServices by hand — `var jwt` and AddAuthentication
+                // simple-store: a statement moved into ConfigureServices by hand — `var jwt` and AddAuthentication
                 // with Bearer defaults, as verify's Do said — and AddIdentity, from earlier in the program, written after
                 // it: Identity.Application the default, exit 0. Where the moved statement stood in the program join does
                 // not know; where the order decides the default scheme, it says so with both places.
@@ -570,7 +570,7 @@ internal sealed partial class Joiner
                     // Each method of the solution's the statement calls, not its first: progcoder's
                     // builder.Services.AddApplicationServices().AddInfrastructureServices(cfg).AddApiServices(cfg)
                     // was AddApplicationServices only — AddApiServices' AddCarter() and AddSwaggerServices, the host's
-                    // too, went unseen in 7 modules: 69 join-endpoint markers, SwaggerDoc("v1") eight times (round 5, 1.3, 1.4).
+                    // too, went unseen in 7 modules: 69 join-endpoint markers, SwaggerDoc("v1") eight times.
                     movedOwn.AddRange(intoModule.SelectMany(item => item.Statement.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
                         .Select(call => call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.ValueText : null)
                         .OfType<string>().Where(own.ContainsKey).Distinct(StringComparer.Ordinal).Select(called => (service.Service, called, reach)));
@@ -614,7 +614,7 @@ internal sealed partial class Joiner
 
         // With a statement's problem the host's program is written all the same, in memory, without it:
         // the copy is built and probed, so that what only the build and the start find comes in this run
-        // too (progcoder 16–19, simple-store 4: verify's problems a run after the program's; round 4, 3.3).
+        // too (progcoder, simple-store: verify's problems a run after the program's).
         foreach (var section in new[] { before, registrations, pipeline, after })
         {
             KeepEachOrder(section, [.. sequences.Where(item => ReferenceEquals(item.Section, section)).Select(item => (item.Service, item.Items))]);
@@ -624,7 +624,7 @@ internal sealed partial class Joiner
 
         // And the solution's own methods each module's ConfigureServices calls already — moved there by hand, as a Do said:
         // run-aspnetcore's AddApiServices, its AddCarter() a second time in one host (16 join-endpoint markers at the
-        // endpoints, none at the cause) and AddExceptionHandler twice, silent (round 7, 1.2).
+        // endpoints, none at the cause) and AddExceptionHandler twice, silent.
         // The modules joined now and before, each once.
         var joined = modules.Concat(joining).DistinctBy(module => module.Project.Path, StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var (service, project) in joined)
@@ -680,7 +680,7 @@ internal sealed partial class Joiner
     /// A service's call that a method of the solution's, called by the host's program, makes itself:
     /// eShop's AddServiceDefaults calls AddBasicServiceDefaults first, which basket-api's and
     /// order-processor's programs called — in one host twice, a second health check "self", and join's
-    /// own false join-health-check (Д1). It goes, a note says why.
+    /// own false join-health-check. It goes, a note says why.
     /// </summary>
     private void Covered(List<Moved> registrations, IReadOnlyList<string> hostTexts)
     {
@@ -792,11 +792,11 @@ internal sealed partial class Joiner
         }
 
         // A rerun's schemes are the host's own statements: each at its line, not "at the host's program"
-        // five times (ms-sample D9, MultiShop D3). And what the modules register themselves — the statements
+        // five times (ms-sample, MultiShop). And what the modules register themselves — the statements
         // join put into a module, a module's ConfigureServices — and the bodies of the solution's methods
         // these call: eShop's AddDefaultAuthentication (Bearer), WebApp's AddApplicationServices (cookies,
-        // OIDC) and Identity's AddIdentity were three defaults in one host, and not a line (round 5, 1.9).
-        // In the order they run (round 6, 1.5): the modules' registrations by their HostingStartup, when the builder is
+        // OIDC) and Identity's AddIdentity were three defaults in one host, and not a line.
+        // In the order they run: the modules' registrations by their HostingStartup, when the builder is
         // made — before every statement of the host's program —, then the program's; a method's body where it is called.
         // eShop's line had Identity's AddIdentity after WebApp's AddApplicationServices, "challenged with
         // IdentityConstants.ApplicationScheme", where WebApp's DefaultChallengeScheme came last. And the modules a run
@@ -809,7 +809,7 @@ internal sealed partial class Joiner
             .Where(item => item.Scheme.Success).ToList();
 
         // Two branches of one if/else are one call — one of them runs (arcade's StartupExtension.cs:82 and :146, "the last
-        // of 2 AddAuthentication calls", round 6, 1.5): the later stands for both, and the line names the other.
+        // of 2 AddAuthentication calls"): the later stands for both, and the line names the other.
         var branches = new List<string>();
         for (var i = schemes.Count - 2; i >= 0; i--)
         {
@@ -826,7 +826,7 @@ internal sealed partial class Joiner
         if (schemes.Count + identities.Count + bare.Count > 1)
         {
             // DefaultAuthenticateScheme and DefaultChallengeScheme come before DefaultScheme, the last set of
-            // each (simple-store D2, round 4: Identity's set both — the line named Payment's DefaultScheme).
+            // each (simple-store: Identity's set both — the line named Payment's DefaultScheme).
             // AddIdentity<,> sets both to Identity.Application.
             var withOptions = texts.Select(item => IdentityDefaults().IsMatch(item.Text)
                 ? (Text: "DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme; DefaultChallengeScheme = IdentityConstants.ApplicationScheme;", item.Origin)
@@ -867,7 +867,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// The host's default scheme against each module's service's: where they differ, the module's endpoints that name no
     /// scheme ([Authorize], RequireAuthorization()) authenticate in the host with another — eShop's Basket gRPC,
-    /// Ordering.API/Module.cs:21 under WebApp's cookies (round 6, 1.5, question 2 (b)). A marker at the host's registration
+    /// Ordering.API/Module.cs:21 under WebApp's cookies. A marker at the host's registration
     /// that decides it, naming those endpoints; a policy scheme of the host's own code forwards per request and is the
     /// host's decision — a line, no marker.
     /// </summary>
@@ -882,7 +882,7 @@ internal sealed partial class Joiner
         // Where the host makes it, as its text says: a statement of a program join deletes is the line it wrote in the host's
         // — a later run reads it there ("BetaCookies (Beta/Program.cs:4)" was "(Host/Program.cs:8)" a run after).
         // Its line there as written, not as now: the fix loop takes out the usings join added and the host does not use, and the
-        // markers go in above — simple-store D3 (c9): every place 24 lines down, the line of the next service's statement.
+        // markers go in above — simple-store: every place 24 lines down, the line of the next service's statement.
         // A place of the host's own program is one too: on a rerun, the marker above it moves it down.
         string InHost(string origin) => moved.Any(item => item.Origin == origin) && hostOrigins.Any(item => item.Value.Origin == origin)
             ? HostPlaceToken(origin)
@@ -904,7 +904,7 @@ internal sealed partial class Joiner
 
         // The host's own code, where it registered a default of its own (eShop's WebApp: WebAppCookies, its pages' [Authorize]
         // and the storefront's GetTokenAsync("access_token") of the default scheme — under AddIdentity's Identity.Application in
-        // one host, silent; round 7, 1.3): compared as a module's service is.
+        // one host, silent): compared as a module's service is.
         var hostOwn = new List<(string Text, string Origin)>();
         if (Files.Exists(hostProgram))
         {
@@ -927,7 +927,7 @@ internal sealed partial class Joiner
             var runtime = serviceHost?.Runtime;
             var prefix = Relative(directory).TrimEnd('/') + "/";
             // The service's program as join read it, each statement: one that another program had too is one statement of the
-            // host's, at the other's origin — eShop's Basket and Webhooks AddDefaultAuthentication, Ordering's (round 7, 1.3).
+            // host's, at the other's origin — eShop's Basket and Webhooks AddDefaultAuthentication, Ordering's.
             var program = Path.GetFullPath(Path.Combine(directory, "Program.cs"));
             var programOwn = programTexts.TryGetValue(program, out var programText)
                 ? CSharpSyntaxTree.ParseText(programText).GetCompilationUnitRoot().Members.OfType<GlobalStatementSyntax>()
@@ -942,7 +942,7 @@ internal sealed partial class Joiner
             var service = EffectiveScheme(own);
 
             // Its place as the host has it: a statement of the program join deletes is the line it wrote in the host's; kept
-            // in the baseline for a later run, which reads the service's program no more (eShop's rerun, round 8: "its service
+            // in the baseline for a later run, which reads the service's program no more (eShop's rerun: "its service
             // as convert's inventory read it" for AuthenticationExtensions.cs:33, each marker's text rewritten).
             if (service.Origin is { } origin)
             {
@@ -1080,7 +1080,7 @@ internal sealed partial class Joiner
         foreach (var (text, origin) in texts)
         {
             // AddAuthentication() and one handler: the service's one scheme is its default — eShop's AddDefaultAuthentication,
-            // AddAuthentication().AddJwtBearer(…), was no scheme at all, and its modules were never compared (round 7, 1.3).
+            // AddAuthentication().AddJwtBearer(…), was no scheme at all, and its modules were never compared.
             foreach (Match handler in OneHandler().Matches(text))
             {
                 handlers++;
@@ -1129,7 +1129,7 @@ internal sealed partial class Joiner
     /// A middleware or a mapping the host's program makes twice — once in a method of the solution's that one program's
     /// statement calls, once as another program's own statement —: arcade's UseArcadeGameDefaults runs UseCors, UseSwagger,
     /// MapControllerRoute("default"), and admin's and promo's programs ran the same beside it; and two ConfigureResource of
-    /// AddOpenTelemetry, each its service's name. In the host each runs twice, and join said nothing (round 6, 1.8). A line each.
+    /// AddOpenTelemetry, each its service's name. In the host each runs twice, and join said nothing. A line each.
     /// </summary>
     private void TwiceInThePipeline(List<StatementSyntax> host, List<Moved> pipeline, List<Moved> registrations, string hostProgram, List<(string Text, string Origin)> configures)
     {
@@ -1141,7 +1141,7 @@ internal sealed partial class Joiner
 
         var hostTexts = host.Select(statement => (Text: statement.ToString(), Origin: $"{Relative(hostProgram)}:{statement.Line().ToString(CultureInfo.InvariantCulture)}")).ToList();
         // A module's Configure runs in the host's pipeline too, at UseModuleRouting(): run-aspnetcore's UseApiServices, moved there by
-        // hand, ran UseHealthChecks("/health") beside the host program's — a line on the run before the move, none after (narrow pass, 1.4).
+        // hand, ran UseHealthChecks("/health") beside the host program's — a line on the run before the move, none after.
         var inModules = configures.Select(item => item.Origin).ToHashSet(StringComparer.Ordinal);
         foreach (var (items, take, needsBody) in new (List<(string Text, string Origin)> Items, Func<string, bool> Take, bool NeedsBody)[]
                  {
@@ -1156,16 +1156,16 @@ internal sealed partial class Joiner
             {
                 // Two programs' own UseCors are one statement of the host's already; a body's beside a statement is what is unseen.
                 // So are two different statements of a middleware in the host's program: on a later run, what the first saw
-                // through a body is the host's own — run-aspnetcore's two UseExceptionHandler, a line on 03 and none on 04–06
-                // (round 7, 2.2). A mapping or a branch (MapGet, UseWhen) is many by design.
+                // through a body is the host's own — run-aspnetcore's two UseExceptionHandler, a line on 03 and none on 04–06.
+                // A mapping or a branch (MapGet, UseWhen) is many by design.
                 var places = group.DistinctBy(found => found.Origin, StringComparer.Ordinal).ToList();
                 var manyByDesign = group.Key.StartsWith("Map", StringComparison.Ordinal) || group.Key is "UseWhen" or "UseMiddleware" or "UseEndpoints";
                 var twoOwn = group.Key.StartsWith("Use", StringComparison.Ordinal) && !manyByDesign &&
                              places.Select(found => Normalize(found.Text)).Distinct(StringComparer.Ordinal).Count() > 1;
-                // simple-store D2 (c9): each module's own app.UseEndpoints(e => e.Map<X>Endpoints()), which convert writes in its
+                // simple-store: each module's own app.UseEndpoints(e => e.Map<X>Endpoints()), which convert writes in its
                 // Configure, was "UseEndpoints runs twice … keep one" — six modules' endpoints, not one thing twice.
-                // eShop (c10): MapGet, MapPut, MapPost, MapDelete of Catalog's, Ordering's and Webhooks' own Map…Api methods, called in
-                // their modules' Configure (read since c9), "runs twice … keep one" — the modules' APIs, not one thing twice. By design
+                // eShop: MapGet, MapPut, MapPost, MapDelete of Catalog's, Ordering's and Webhooks' own Map…Api methods, called in
+                // their modules' Configure (read since), "runs twice … keep one" — the modules' APIs, not one thing twice. By design
                 // many, through a method's body too.
                 if (places.Count < 2 || manyByDesign || (needsBody && places.All(found => found.Via is null) && !twoOwn && !places.Any(found => inModules.Contains(found.Origin))))
                 {
@@ -1179,7 +1179,7 @@ internal sealed partial class Joiner
             }
         }
 
-        // arcade 10 (round 7, 3.5): UseArcadeGameDefaults runs UseRouting, UseAuthentication, UseAuthorization, and stood before the
+        // arcade: UseArcadeGameDefaults runs UseRouting, UseAuthentication, UseAuthorization, and stood before the
         // host's app.UseModuleRouting(), which makes them — a program's own UseRouting is a line ("the host's UseModuleRouting()
         // makes it"), the same calls in a method of the solution's were none.
         foreach (var item in hostTexts.Concat(pipeline.Select(item => (item.Text, item.Origin))).DistinctBy(PlaceOf, StringComparer.Ordinal))
@@ -1199,7 +1199,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// How two calls of the solution's own method differ: each parameter whose value is not the same, with each call's
-    /// value and place — arcade Д2 (c9): "ConfigureArcadeServices is called here with other arguments than at
+    /// value and place — arcade: "ConfigureArcadeServices is called here with other arguments than at
     /// game-dice/Program.cs:10" named neither serviceName nor its values, and the session compared the calls by hand.
     /// </summary>
     private string ArgumentsDiffer(string name, string here, string hereOrigin, string there, string thereOrigin)
@@ -1270,7 +1270,7 @@ internal sealed partial class Joiner
     /// Whether a method body's statement at an origin ("file:line") is under an `if` of one of the method's bool parameters
     /// that the call in a caller's text turns off — a literal false (true for `!parameter`), or the parameter's default so:
     /// arcade's UseArcadeGameDefaults runs `if (rateLimiting) app.UseRPS();`, dice passes rateLimiting: false, and the line
-    /// said UseRPS runs twice (round 7, 2.1).
+    /// said UseRPS runs twice.
     /// </summary>
     private bool OffForTheCall(string origin, string caller)
     {
@@ -1296,7 +1296,7 @@ internal sealed partial class Joiner
         var parameters = method.ParameterList.Parameters;
         var calls = SyntaxFactory.ParseStatement(caller).DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
             .Where(call => call.Expression is MemberAccessExpressionSyntax access && access.Name.Identifier.ValueText == method.Identifier.ValueText).ToList();
-        // arcade Д3 (c9): `if (!inModuleHost && app.Environment.IsDevelopment())` with inModuleHost: true — a condition of `&&`
+        // arcade: `if (!inModuleHost && app.Environment.IsDevelopment())` with inModuleHost: true — a condition of `&&`
         // is off where one of its operands is: each operand read as an `if` of its own.
         static IEnumerable<ExpressionSyntax> Operands(ExpressionSyntax condition) => condition switch
         {
@@ -1339,13 +1339,13 @@ internal sealed partial class Joiner
     /// A method of the solution's that two modules call in their ConfigureServices runs twice in one host: what it adds
     /// that is not idempotent — progcoder's Basket.Infrastructure AddInfrastructure, of basket-api's and
     /// basket-worker-outbox's, decorated the repository's cache with the cache again, and gave one gRPC client its
-    /// interceptor twice; the comparison put a marker at a consumer, without the cause (round 6, 1.9). A line at each.
+    /// interceptor twice; the comparison put a marker at a consumer, without the cause. A line at each.
     /// </summary>
     private void LibraryTwice(IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
     {
         var own = OwnExtensionMethods();
         // By the declaration each module's project reaches, not by the name: progcoder's AddInfrastructureServices is a method of
-        // each module's own library, and the line about Basket.Infrastructure's listed 23 modules for two (round 7, 2.1).
+        // each module's own library, and the line about Basket.Infrastructure's listed 23 modules for two.
         var callers = new Dictionary<string, (string Name, string File, List<string> Services)>(StringComparer.OrdinalIgnoreCase);
         foreach (var module in modules)
         {
@@ -1382,7 +1382,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// Assembly.GetEntryAssembly() in the modules' code or the code they reach is the host's assembly in one host, not the
     /// service's: arcade's ArcadeDataSource read its CA bundle from it — embedded in auth's assembly, not in the host's —, and
-    /// neither tool said so (round 6, 2.12). A line at each, for a run that stops on a problem; the end of one that does not
+    /// neither tool said so. A line at each, for a run that stops on a problem; the end of one that does not
     /// puts a join-entry-assembly marker in its place (<see cref="EntryAssemblyUses"/>).
     /// </summary>
     private void EntryAssembly(IReadOnlyList<string> reach)
@@ -1402,7 +1402,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// What one container or one bus has once by a name, two modules' classes of one name or one type give twice — found by
-    /// reading progcoder's code, silent in join (round 6, 2.12): MassTransit's ConfigureEndpoints names a consumer's queue by
+    /// reading progcoder's code, silent in join: MassTransit's ConfigureEndpoints names a consumer's queue by
     /// its class name, so two modules' OrderCreatedConsumer are one receive endpoint; AddGrpcClient&lt;T&gt; adds the typed
     /// client T with TryAddTransient, so a second module's T is the first's client — its name, its address. A line each.
     /// </summary>
@@ -1425,7 +1425,7 @@ internal sealed partial class Joiner
                 NameKeyedScan(service.Service, file, whole);
 
                 // A class's declaration by its syntax, not a line: progcoder's consumers have their primary constructor's
-                // parameters on lines of their own, ": IConsumer<…>" on the next — two pairs of one name, silent (round 7, 1.4).
+                // parameters on lines of their own, ": IConsumer<…>" on the next — two pairs of one name, silent.
                 if (whole.Contains("IConsumer<", StringComparison.Ordinal))
                 {
                     foreach (var type in CSharpSyntaxTree.ParseText(whole).GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
@@ -1447,7 +1447,7 @@ internal sealed partial class Joiner
                     foreach (Match client in Regex.Matches(lines[index], @"\.AddGrpcClient<(?<name>[\w.]+)>\s*\("))
                     {
                         // A client its own project generates from a .proto (<Protobuf Include=…>) is that assembly's type: progcoder's
-                        // five CatalogGrpcClient are five types, TryAddTransient keeps each, and the line was false (round 7, 2.1).
+                        // five CatalogGrpcClient are five types, TryAddTransient keeps each, and the line was false.
                         var name = client.Groups["name"].Value.Split('.')[^1];
                         clients.Add((GeneratedBy(file) is { } generator ? $"{name}|{generator}" : name, place, service.Service));
                     }
@@ -1504,7 +1504,7 @@ internal sealed partial class Joiner
             found.DistinctBy(item => (item.Name, item.Place)).GroupBy(item => item.Name, StringComparer.Ordinal)
                 .Where(group => group.Select(item => item.Place).Distinct(StringComparer.Ordinal).Count() > 1 && group.Select(item => item.Module).Distinct(StringComparer.Ordinal).Count() > 1);
 
-        // Round 6, question 6 (b): a marker at both classes, exit 1 — the endpoint's messages are shared between them as
+        // A marker at both classes, exit 1 — the endpoint's messages are shared between them as
         // between competing consumers, each module gets some of its own. A consumer whose module names its endpoint —
         // AddConsumer<T>(…).Endpoint(e => e.Name = …), a ConsumerDefinition<T>, ConfigureConsumer<T> on a ReceiveEndpoint
         // of its own — is no longer one of them.
@@ -1612,7 +1612,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// UseHttpsRedirection in the host's program while the host serves no https address — MultiShop, three rounds: "Failed
-    /// to determine the https port for redirect" in the log, and the request is not redirected (round 6, 2.12). A line.
+    /// to determine the https port for redirect" in the log, and the request is not redirected. A line.
     /// </summary>
     internal void HttpsRedirection(string hostProgram)
     {
@@ -1624,7 +1624,7 @@ internal sealed partial class Joiner
         }
 
         // An address the host serves — a launch profile's applicationUrl, Kestrel's, Urls, an https port —, not any https:// of its
-        // settings: the modules' settings moved in on a later run (an authority, a client's address), and the line was gone (round 7, 2.2).
+        // settings: the modules' settings moved in on a later run (an authority, a client's address), and the line was gone.
         var directory = Path.GetDirectoryName(hostProgram)!;
         var https = new[] { Path.Combine(directory, "Properties", "launchSettings.json") }.Concat(SettingsFiles(directory))
             .Any(file => Files.Exists(file) && ServedHttps().IsMatch(Files.ReadAllText(file)));
@@ -1694,7 +1694,7 @@ internal sealed partial class Joiner
         var current = texts.ToList();
 
         // Deep: the bodies of the methods those bodies call, in turn — eShop's WebApp program calls AddApplicationServices,
-        // which calls AddAuthenticationServices, where the host's AddAuthentication is: one level did not see it (round 7, 1.3).
+        // which calls AddAuthenticationServices, where the host's AddAuthentication is: one level did not see it.
         for (var level = 0; level < (deep ? 6 : 1) && current.Count > 0; level++)
         {
             var next = new List<(string Text, string Origin)>();
@@ -1705,7 +1705,7 @@ internal sealed partial class Joiner
                     .OfType<string>().Where(own.ContainsKey).ToHashSet(StringComparer.Ordinal);
 
                 // The method its own project reaches, not every one of the name: progcoder's modules each have a UseApi of their
-                // own, and Basket's statement was bound to Search's, "runs twice … in the method at Search.Api/…" (round 7, 2.1).
+                // own, and Basket's statement was bound to Search's, "runs twice … in the method at Search.Api/…".
                 var reach = ReachOf(item.Origin);
                 foreach (var name in names)
                 {
@@ -1819,7 +1819,7 @@ internal sealed partial class Joiner
                 {
                     // A local of the method is a value of the module's own: progcoder's AddSqlServer(connectionString: conn!),
                     // each module's conn its own database, was "called here and in the host's program" 21 times, as
-                    // catalog-api's block with a conn of its own was in the host's program (round 4, 2.2).
+                    // catalog-api's block with a conn of its own was in the host's program.
                     var methodLocals = method.DescendantNodes().OfType<VariableDeclaratorSyntax>().Select(variable => variable.Identifier.ValueText)
                         .Concat(method.DescendantNodes().OfType<SingleVariableDesignationSyntax>().Select(variable => variable.Identifier.ValueText))
                         .ToHashSet(StringComparer.Ordinal);
@@ -1833,10 +1833,10 @@ internal sealed partial class Joiner
                         }
 
                         // The head of a chain — AddHealthChecks() of AddHealthChecks().AddSqlServer(…) — is the
-                        // builder the chain adds to: taken out, the chain's own goes too (run-aspnetcore D9); a call in
+                        // builder the chain adds to: taken out, the chain's own goes too (run-aspnetcore); a call in
                         // an argument — GetConnectionString("Database") — is a value, not a registration.
                         // A method of the solution's own the host's program calls too: by its name, its arguments each
-                        // program's spelling of the same configuration (progcoder 20–21: AddSwaggerServices in eight
+                        // program's spelling of the same configuration (progcoder: AddSwaggerServices in eight
                         // modules' AddApiServices and in the host's program, SwaggerDoc("v1") nine times, silent).
                         // So is a read anywhere — var connection = configuration.GetConnectionString("Database"), IsDevelopment() —:
                         // it registers nothing, and made twice it is no different (run-aspnetcore's Ordering, the second case).
@@ -1856,7 +1856,7 @@ internal sealed partial class Joiner
                             continue;
                         }
 
-                        // A call that is once per host (round 4, 2.1: Carter's AddCarter() scans every assembly — a
+                        // A call that is once per host (Carter's AddCarter() scans every assembly — a
                         // second maps each endpoint twice): taken out of the method, said in a line; its program, which
                         // called the method, is deleted — the host's program makes the call for every module.
                         if (!own.ContainsKey(access.Name.Identifier.ValueText) && ProgramParts.OncePerHost.Contains(access.Name.Identifier.ValueText))
@@ -1878,7 +1878,7 @@ internal sealed partial class Joiner
                             Places = [new CardPlace { File = Relative(file), Line = line, Quote = Files.ReadAllLines(file).ElementAtOrDefault(line - 1)?.Trim() ?? string.Empty }],
                         });
                         // With what to do: on a run that stops on a problem the marker is not written, and run-aspnetcore's
-                        // AddExceptionHandler was a line without a Do, a marker one run later (round 6, 2.5).
+                        // AddExceptionHandler was a line without a Do, a marker one run later.
                         report.Notes.Add($"{Relative(file)}:{line.ToString(CultureInfo.InvariantCulture)}: {called} in {name}, which {service}'s module calls — the host's program calls it too: take {called} out of {name} (a join-twice marker says so where join writes)");
                     }
                 }
@@ -1913,7 +1913,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// Where a call is not on its line as the file is — it is in the body of the program's own builder method, which
     /// join writes in place of the call there —, what says so: arcade's "AddArcadeServiceDefaults is called here" stood on
-    /// `var builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);` (arcade 11, round 5).
+    /// `var builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);` (arcade).
     /// </summary>
     private string InBuilder(string file, int line, string name)
     {
@@ -1929,7 +1929,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// A section of the host's program in an order every program's keeps: a statement after all that came before it in any
     /// program — arcade's dice called AddGameHealthChecker("dice") before ConfigureArcadeServices, which admin's program had
-    /// placed first, and the shared method, which reads the collection, took the host for no game (round 5, question 5).
+    /// placed first, and the shared method, which reads the collection, took the host for no game.
     /// Programs that agree give the order they gave before; where two put statements in opposite orders, the first
     /// program's stands and a line names them.
     /// </summary>
@@ -1965,7 +1965,7 @@ internal sealed partial class Joiner
             {
                 // Opposite orders: the earlier of the order before stands, said with the two statements and whose programs
                 // put them how — MultiShop's line named two places of one program and not the other; run-aspnetcore's said
-                // "keeps the first program's" of an order that was not (round 6, 2.3, 2.4).
+                // "keeps the first program's" of an order that was not.
                 var stuck = left.Select(i => section[i]).ToList();
                 free = left.Min;
                 var first = section[free.Value];
@@ -1975,7 +1975,7 @@ internal sealed partial class Joiner
                         Behind: sequences.FirstOrDefault(sequence => Before(sequence.Items, other, first)).Service))
                     .FirstOrDefault(candidate => candidate.Ahead is not null && candidate.Behind is not null);
                 // The one the host's program has first as written: what handles every module's errors goes to the front of the
-                // pipeline after this — run-aspnetcore's line said MapCarter() first, and UseExceptionHandler stood ahead (round 7, 2.3).
+                // pipeline after this — run-aspnetcore's line said MapCarter() first, and UseExceptionHandler stood ahead.
                 var hostFirst = pair.Other is not null && ProgramParts.Stage(pair.Other.Text) < ProgramParts.Stage(first.Text) ? pair.Other : first;
                 report.Notes.Add(pair.Other is not null
                     ? $"{Short(first)} and {Short(pair.Other)}: {pair.Ahead}'s program has the first ahead, {pair.Behind}'s the second — opposite orders; the host's program has {Short(hostFirst)} first; see that it is the order the shared code needs"
@@ -2099,7 +2099,7 @@ internal sealed partial class Joiner
         // the services' middleware as they had it, the modules' routing, and last what ends the
         // pipeline or needs routing before it (Ocelot, UseEndpoints, a SPA) — MultiShop's gateway
         // answered every request before the modules' endpoints.
-        // arcade Д6 (c9): UseModuleRouting() — routing, authentication, authorization — was written after every service's
+        // arcade: UseModuleRouting() — routing, authentication, authorization — was written after every service's
         // middleware, and promo's UseRPS, after UseAuthentication in its program, limited by IP, not by the player. Each
         // statement goes on the side of them it stood on in its program.
         var front = pipeline.Where(statement => ProgramParts.Stage(statement.Text) < 0).ToList();
@@ -2118,7 +2118,7 @@ internal sealed partial class Joiner
 
         // The host's own UseAntiforgery(), in a program that leaves routing to WebApplication: before the UseModuleRouting()
         // join writes, it sees no endpoint and checks nothing, and UseModuleRouting() — or the three-part form's — adds
-        // antiforgery after authentication. eShop's WebApp (0.12's trial): two UseAntiforgery() in the joined pipeline.
+        // antiforgery after authentication. eShop's WebApp: two UseAntiforgery() in the joined pipeline.
         var ownAntiforgery = routing is null && !hostStatements.Any(statement => ProgramParts.Called(statement) == "UseRouting")
             ? hostStatements.Where(statement => statement.ToString().Trim() == $"{host.App}.UseAntiforgery();").ToList()
             : [];
@@ -2342,7 +2342,7 @@ internal sealed partial class Joiner
     private static partial Regex GlobalAuthorizeFilter();
 
     /// <summary>
-    /// What to write in place of a global AuthorizeFilter, by its places (MultiShop D2, round 4, 3.2):
+    /// What to write in place of a global AuthorizeFilter, by its places (MultiShop):
     /// the attribute with the policy's schemes — known from the policy's builder, not "..." —, the
     /// service's controllers that lack one, the line of the filter, and the policy's local that only
     /// the filter read, which would go into the host's program dead.
@@ -2447,7 +2447,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// The Do of one call text with a local each program declares: eShop's AddDefaultOpenApi(withApiVersioning) in three programs,
     /// each 'withApiVersioning' the same AddApiVersioning(…) — c8 said "in place of 'withApiVersioning', the expression it holds",
-    /// c10 said only "with what every module needs of it", and the session wrote a method of its own for it (c10, eShop 8).
+    /// c10 said only "with what every module needs of it", and the session wrote a method of its own for it (eShop).
     /// The same expression in each program: that it is, and the expression; other ones: each value and its place.
     /// </summary>
     private string LocalsDo(string name, List<string> locals, string program, string firstProgram)
@@ -2577,7 +2577,7 @@ internal sealed partial class Joiner
         var receiver = access.Expression.ToString();
         // The application's Services are its provider, the builder's a collection: progcoder's
         // `await host.Services.RegisterJobsAsync()` (this IServiceProvider) was "a package's", went into
-        // the host's program and failed its build a run later (round 5, 1.6).
+        // the host's program and failed its build a run later.
         string[]? receivers = receiver == $"{parts.App}.Services" ? ["IServiceProvider"]
             : receiver.EndsWith(".Services", StringComparison.Ordinal) ? ["IServiceCollection"]
             : receiver == parts.Builder ? ["WebApplicationBuilder", "IHostApplicationBuilder"]
@@ -2590,7 +2590,7 @@ internal sealed partial class Joiner
         }
 
         var arguments = call.ArgumentList.Arguments.Count;
-        // simple-store D8: AddServiceDefaults<TBuilder>(this TBuilder builder) is the solution's — its receiver a type parameter.
+        // simple-store: AddServiceDefaults<TBuilder>(this TBuilder builder) is the solution's — its receiver a type parameter.
         if (declared.Any(method => (receivers.Contains(method.Receiver, StringComparer.Ordinal) || TypeParameter().IsMatch(method.Receiver)) && arguments <= method.Parameters))
         {
             return true;

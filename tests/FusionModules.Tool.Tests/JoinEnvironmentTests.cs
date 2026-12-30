@@ -57,7 +57,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task AHostsResourceWithNoVariable_IsGivenOne_AndTheModulesReferences()
     {
-        // The trial of 0.19: the storefront taken as the host, builder.AddProject<Projects.Store>("store")… — a statement, as nothing
+        // The storefront taken as the host, builder.AddProject<Projects.Store>("store")… — a statement, as nothing
         // named it —, and join said the AppHost had no resource for the host.
         using var fixture = new Fixture(
             ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
@@ -96,7 +96,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task AGrpcModulesName_AnswersAtTheHostsHttp2Endpoint_TheOthersAtHttp()
     {
-        // eShop (round 4, 1.3): join pointed services__basket-api__http__0 at the host's "http" endpoint,
+        // eShop: join pointed services__basket-api__http__0 at the host's "http" endpoint,
         // HTTP/1.1, and the storefront's gRPC client of http://basket-api reached no Http2. Aspire makes the
         // host's resource an endpoint of each Kestrel:Endpoints entry — "grpc", Http2 — and that is where it goes.
         using var fixture = new Fixture(
@@ -141,7 +141,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task TheModulesResourcesOwnCalls_AreTheHostsOnce_TheirEndpointsNot_AndANameTheyCalled_AnswersAtTheHost()
     {
-        // arcade (round 6, 1.3, question 1): WithRelaxedLimits()/WithFastTimeouts() — environment, by the AppHost's own
+        // arcade: WithRelaxedLimits()/WithFastTimeouts() — environment, by the AppHost's own
         // extensions — went as "endpoints and checks"; the games' auth address was services__arcade-auth__http__0 alone,
         // no grpc; dice called auth by its name, and the host had no variable of it.
         using var fixture = new Fixture(
@@ -185,7 +185,7 @@ public class JoinEnvironmentTests
         await Assert.That(OneLine(text)).Contains("monolith.WithEnvironment(\"services__arcade-auth__http__0\", monolith.GetEndpoint(\"grpc\"))");
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("arcade-auth's resource removed; not given the host's resource: .WithArcadeEndpoints() (endpoints and health checks are the host's own); .WithHttpHealthCheck(\"/health\") (endpoints and health checks are the host's own)", StringComparison.Ordinal));
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("arcade-game-dice's resource removed; not given the host's resource: .WithReference(auth) (a module's of the host now: one process)", StringComparison.Ordinal));
-        // Each call on a line of its own: they were one line of 600 characters (0.19's trial).
+        // Each call on a line of its own: they were one line of 600 characters.
         await Assert.That(text.Split('\n')).DoesNotContain(line => System.Text.RegularExpressions.Regex.Count(line, "services__") > 1);
         await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("the host's resource monolith calls arcade-auth by name", StringComparison.Ordinal));
     }
@@ -193,7 +193,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task AServiceTheAppHostGaveANamedGrpcEndpoint_ItsHttpAddressIsTheHostsHttp_AndAReferenceToItselfIsSaid()
     {
-        // Round 7, 1.5 (arcade): WithArcadeEndpoints(grpc: true) gave arcade-auth an endpoint "grpc" of its own beside http —
+        // arcade: WithArcadeEndpoints(grpc: true) gave arcade-auth an endpoint "grpc" of its own beside http —
         // services__arcade-auth__http__0, JWT's authority, went to the host's Http2 endpoint "grpc"; and dice.WithReference(dice),
         // a statement of its own, was taken out without a line.
         using var fixture = new Fixture(
@@ -249,7 +249,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task GetEndpointOfTheHostsResource_ByANameItsKestrelEndpointsHaveNot_IsALine()
     {
-        // eShop (round 6, 2.12): GetEndpoint("http") and GetEndpoint(launchProfileName) of webApp, whose Kestrel:Endpoints
+        // eShop: GetEndpoint("http") and GetEndpoint(launchProfileName) of webApp, whose Kestrel:Endpoints
         // are Http and Grpc — with them Aspire makes the resource's endpoints of the entries, the launch profile's go.
         using var fixture = new Fixture(
             ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
@@ -268,7 +268,7 @@ public class JoinEnvironmentTests
                 builder.Build().Run();
 
                 """),
-            // arcade (round 7, 2.1): GetEndpoint(ArcadeResourceExtensions.RestEndpoint), a constant "http": the line said "a name
+            // arcade: GetEndpoint(ArcadeResourceExtensions.RestEndpoint), a constant "http": the line said "a name
             // of a variable may be none of them" — its value is read where the AppHost's code declares it.
             ("AppHost/Names.cs", "internal static class Names\n{\n    public const string RestEndpoint = \"http\";\n    public const string AdminEndpoint = \"admin\";\n}\n"),
             ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -297,7 +297,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task TwoModulesResources_GivenOneOwnCallOfOtherArguments_IsAProblemAtEach()
     {
-        // Round 6, question 1: one process gets one — which is the owner's.
+        // One process gets one — which is the owner's.
         using var fixture = new Fixture(
             ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
             ("AppHost/Program.cs", """
@@ -425,7 +425,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task AModulesResource_TheEditLeft_ByTheAppHostsOwnHelper_IsAProblemAtItsLine()
     {
-        // arcade 5 (round 5, 1.8): join made auth's resource the host's; admin's — Service<Projects.arcade_admin>, a
+        // arcade: join made auth's resource the host's; admin's — Service<Projects.arcade_admin>, a
         // helper of the AppHost's own — stayed a resource of a library, its references the host's had not: exit 1,
         // no apphost problem. Now a problem at each such resource, nothing written.
         using var fixture = new Fixture(
@@ -466,7 +466,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task TheHostsResource_DoesNotWaitForAResourceThatWaitsForIt_ThroughAForeachOverItsGames()
     {
-        // arcade 14 (round 6, 1.3): the seed waits for every game — dice among them, the host now — and admin waited for the
+        // arcade: the seed waits for every game — dice among them, the host now — and admin waited for the
         // seed's completion; join wrote monolith.WaitForCompletion(seed) and seed.WaitFor(monolith): Aspire starts neither.
         using var fixture = new Fixture(
             ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
@@ -516,7 +516,7 @@ public class JoinEnvironmentTests
         await Assert.That(written).DoesNotContain("WaitForCompletion(seed)").Because(written!);
         await Assert.That(written).Contains("seed.WaitFor(game);");
 
-        // arcade on a copy (round 6, 1.3): admin.WaitForCompletion(seed) without its wait was "monolith;", which does not
+        // arcade on a copy: admin.WaitForCompletion(seed) without its wait was "monolith;", which does not
         // build (CS0201) — the statement goes; and a local function given the host's resource and returning it waits as it.
         await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(written!, @"(?m)^\s*monolith;\s*$")).IsFalse().Because(written!);
         await Assert.That(written).Contains("WithGenerator(monolith, waitFor: false);").Because(written!);
@@ -526,7 +526,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task AResourceTheEditRefuses_IsAProblemAtThatResourcesLine_NotTheFirstModules()
     {
-        // arcade 9 (round 6, 1.2): "arcade-level-generator-mock's resource is not made by one Add…Project call" stood at
+        // arcade: "arcade-level-generator-mock's resource is not made by one Add…Project call" stood at
         // apphost/AppHost.cs(72,1), auth's resource; the mock's, assigned in an if, was at line 110.
         using var fixture = new Fixture(
             ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
@@ -611,8 +611,8 @@ public class JoinEnvironmentTests
         await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("WebUI/appsettings.json:2 — points at catalog", StringComparison.Ordinal));
         await Assert.That(joiner.Report.Said()).DoesNotContain(note => note.StartsWith("Catalog/Properties/launchSettings.json", StringComparison.Ordinal));
 
-        // progcoder 12 (round 5, 3.4): the host's own Kestrel endpoint — join's, at the module's address — points at no
-        // service; progcoder 6 (round 6, 2.11): nor does another key of the host's files at that address — the host serves it.
+        // progcoder: the host's own Kestrel endpoint — join's, at the module's address — points at no
+        // service; progcoder: nor does another key of the host's files at that address — the host serves it.
         await Assert.That(joiner.Report.Said()).DoesNotContain(note => note.StartsWith("ModulesHost/appsettings.json:4", StringComparison.Ordinal));
         await Assert.That(joiner.Report.Said()).DoesNotContain(note => note.StartsWith("ModulesHost/appsettings.json:7", StringComparison.Ordinal));
     }
@@ -620,7 +620,7 @@ public class JoinEnvironmentTests
     [Test]
     public async Task CSharpAddresses_AreNamedOncePerFile_CommentsAndTheModulesOwnDockerfileNot()
     {
-        // Round 4, 3.4: MultiShop's WebUI C# (https://localhost:7070/api/… in 25 files), eShop's MapForwarder to
+        // MultiShop's WebUI C# (https://localhost:7070/api/… in 25 files), eShop's MapForwarder to
         // https+http://catalog-api, ms-sample's commented-out "Uri", the modules' own Dockerfiles.
         using var fixture = new Fixture(
             ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -646,7 +646,7 @@ public class JoinEnvironmentTests
         await Assert.That(points).IsEquivalentTo(["WebUI/Services/CatalogService.cs:4", "ModulesHost/Program.cs:1"]);
         await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("WebUI/Services/CatalogService.cs:4", StringComparison.Ordinal) && note.Contains("1 more line(s) of the file too", StringComparison.Ordinal));
 
-        // The forwarder is the host's to itself (0.12's trial): what the module's own path answers.
+        // The forwarder is the host's to itself: what the module's own path answers.
         await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("ModulesHost/Program.cs:1 — MapForwarder to catalog, which is a module of ModulesHost now: /product-images/{id} leaves the process and comes back in to /api/items/{id}/pic, which the module answers in the process; where the links point at /api/items/{id}/pic, the forwarder goes", StringComparison.Ordinal))
             .Because(string.Join("\n", joiner.Report.Said()));
     }

@@ -46,7 +46,7 @@ internal sealed class ConvertOptions
 
     /// <summary>
     /// join's overlay: convert's result held there, not written — join writes it with its own, or,
-    /// when join does not hold, nothing (progcoder 19: convert's 30 files on disk after join's 2).
+    /// when join does not hold, nothing (progcoder: convert's 30 files on disk after join's 2).
     /// </summary>
     public Overlay? Into { get; set; }
 
@@ -371,7 +371,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
             // A service that does not start under the probe, before convert: its failure compared with
             // its failure after is no proof — run-aspnetcore's and simple-store's 0 with services failed.
             // One convert does not take is no service of its, and its start proves nothing of a conversion:
-            // a line (ms-sample's net6.0 gateway stopped convert with exit 2, round 4, 1.5).
+            // a line (ms-sample's net6.0 gateway stopped convert with exit 2).
             var services = Services(before);
             // Those a filter leaves out are probed as they were last built, whatever the sources say since: one line for all.
             var leftOut = options.Inventory.Path is var given && InputResolver.Resolve(given).Solution is { } filter ? await SolutionReader.LeftOutAsync(filter, cancellationToken) : null;
@@ -386,10 +386,10 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 report.Notes.Add($"{host.Service} does not start under the probe{WhyNotStarted(host)} — not taken by convert ({WhyNotTaken(before, host)}), so not a failure");
             }
 
-            // simple-store 3 (round 4, 3.3): Checkout.API left out of the .slnx's Debug build — convert took it
+            // simple-store: Checkout.API left out of the .slnx's Debug build — convert took it
             // with 0, and join stopped on it at input, a run later. Said now, a line.
             report.Notes.AddRange(NotBuiltBySolution(before, services.Where(host => Takes(before, host))));
-            // eShop 4 (round 7, 2.5): the line came among the notes after the run, the service converted by then — said as the run
+            // eShop: the line came among the notes after the run, the service converted by then — said as the run
             // starts too, before convert writes.
             foreach (var line in BlazorApps(before.Root, services.Where(host => Takes(before, host))))
             {
@@ -458,7 +458,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    // ms-sample D10, simple-store: "Wrote 0 files." beside "(nothing written)".
+                    // ms-sample, simple-store: "Wrote 0 files." beside "(nothing written)".
                     var written = overlay.WriteToDisk().Select(Path.GetFullPath).Union(packages?.Changed ?? [], StringComparer.OrdinalIgnoreCase).Count();
                     report.Written = written > 0;
                     if (written > 0)
@@ -519,7 +519,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
     private List<string> NotBuilt(InventoryDocument before) =>
         [.. Services(before).Where(host => host.BuildError is not null).GroupBy(host => host.BuildError!.Split('\n')[0], host => host.Service, StringComparer.Ordinal)
             // As the tree is now, edits after convert's last run included: eShop's CS9113 came of convert's own content-root
-            // marker done to the letter, and "before convert" read as the solution's own fault (round 6, 1.11).
+            // marker done to the letter, and "before convert" read as the solution's own fault.
             // What fails for every service alike is one reason: food-delivery's nine told one package's error nine times.
             .Select(same => $"{Listed([.. same])} {(same.Count() == 1 ? "does" : "do")} not build as the tree is now — before this run of convert, with what was edited since its last (a marker done, say): {same.Key}")];
 
@@ -556,7 +556,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
     /// <summary>
     /// Services that each map a Blazor application (MapRazorComponents&lt;App&gt;): one host runs one, and join leaves the
-    /// others out — eShop D2 (round 6, 1.6): convert made WebhookClient a module with markers, and join then said to
+    /// others out — eShop: convert made WebhookClient a module with markers, and join then said to
     /// leave it out of the join, the work done for nothing. Said by convert, before it converts: a line.
     /// </summary>
     internal static List<string> BlazorApps(string root, IEnumerable<HostInfo> services)
@@ -586,7 +586,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
     /// <summary>
     /// The services convert takes that the solution's Debug configuration does not build — join stops on
-    /// each at input (simple-store 3: Checkout.API left out of the .slnx's Debug build, convert said nothing).
+    /// each at input (simple-store: Checkout.API left out of the .slnx's Debug build, convert said nothing).
     /// </summary>
     internal static List<string> NotBuiltBySolution(InventoryDocument before, IEnumerable<HostInfo> taken)
     {
@@ -622,7 +622,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
     /// <summary>
     /// The projects of the solution a filter leaves out that reference one convert changed: neither edited nor compiled
-    /// here. The trial of 0.19: a filter of four services, exit 1, and three test projects outside it no longer built.
+    /// here. A filter of four services: exit 1, and three test projects outside it no longer built.
     /// </summary>
     internal static string? UsersOutside(string root, (string Solution, List<string> Projects) leftOut, IEnumerable<string> changed)
     {
@@ -993,7 +993,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         Phase(report, "compile");
 
         // A card whose first place is no C# — eShop's route-collision of two `@page "/"`, Home.razor:1 first — stands at its
-        // first place in C# (Program.cs:24), naming the others: a real collision was a line of the summary (round 6, 1.10).
+        // first place in C# (Program.cs:24), naming the others: a real collision was a line of the summary.
         Markers.CodeFirst(settling.Marked);
         Markers.Insert(before.Root, settling.Marked, settling.Found);
         foreach (var card in settling.Marked.Where(card => card.Places.FirstOrDefault() is not { Line: > 0 } place || !place.File.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
@@ -1288,9 +1288,9 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
         cards.AddRange(Cards.ConvertStatements(report));
         cards.AddRange(Compatibility.Find(before, converted, view, before.Root));
 
-        // arcade (round 7, 2.6): "keep it so only where that one scheme is right" read as a way out — the guard kept, the comment
+        // arcade: "keep it so only where that one scheme is right" read as a way out — the guard kept, the comment
         // deleted, and the next run wrote the marker again. It says it is none.
-        // arcade (round 4, 2.6): convert's own guard in ConfigureArcadeServices returns before its AddJwtBearer for
+        // arcade: convert's own guard in ConfigureArcadeServices returns before its AddJwtBearer for
         // every caller after the first, while the auth-scheme marker in that file said "a guard … is not seen".
         foreach (var guard in cards.Where(card => card.Kind == "one-per-process" && card.Places.Count == 1 && card.Places[0].Became is not null).ToList())
         {
@@ -1318,7 +1318,7 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
 
     /// <summary>
     /// An auth-scheme marker below a one-per-process guard convert wrote a run before — in the file now, no card —
-    /// says that guard, as the run that wrote it did (arcade 7, round 6, 2.9: "a guard … is not seen" the next run).
+    /// says that guard, as the run that wrote it did (arcade: "a guard … is not seen" the next run).
     /// </summary>
     internal static void GuardsWritten(List<Card> cards, string root)
     {

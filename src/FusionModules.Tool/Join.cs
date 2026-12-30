@@ -299,7 +299,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         // references them and does not build as it is is left as it is (ms-sample's ContractTests and
         // its AppHost of a deprecated workload) — each a line.
         await ScopeAsync(solution, hostPath, cancellationToken);
-        // From the current directory, as the headers are: MultiShop's "Building MultiShop.sln" ran from the repository's root (round 6, 3.3).
+        // From the current directory, as the headers are: MultiShop's "Building MultiShop.sln" ran from the repository's root.
         log($"Building {Path.GetRelativePath(Environment.CurrentDirectory, solution).Replace('\\', '/')}{(scope is null ? string.Empty : $" ({scope.Count.ToString(CultureInfo.InvariantCulture)} projects: the services, the host, and what references them)")}");
         if (!await BuildAsync(solution, root, null, workspace, "build", cancellationToken))
         {
@@ -462,7 +462,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                    report.Problems.All(problem => problem.Stage != "deployment");
 
         // A statement's or a setting's problem stops the join, but not before the copy is built and probed:
-        // what only those find comes in this run too (round 4, 3.3). A host program join could not write,
+        // what only those find comes in this run too. A host program join could not write,
         // or a problem of another stage, stops it here.
         if (!held && (!hostProgramWritten ||
                       report.Problems.Any(problem => problem.Stage is not ("program" or "settings" or "deployment"))))
@@ -473,7 +473,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         if (!held)
         {
             // Those of the programs and settings by their count, not every problem's so far: arcade's "9 problem(s)" stood over
-            // ten lines, an apphost problem among them (round 6, 3.3).
+            // ten lines, an apphost problem among them.
             report.Notes.Add($"{report.Problems.Count(problem => problem.Stage is "program" or "settings" or "deployment").ToString(System.Globalization.CultureInfo.InvariantCulture)} problem(s) of the programs and settings stop the join; the copy is built and probed all the same — without what they hold back — for what only the build and the start find: nothing is compared, nothing written");
         }
 
@@ -517,7 +517,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         Phase("fix", "rules and fixes");
 
         // Over the host's program as written: the fixes above change it after the programs' step — ms-sample's line said
-        // Program.cs:70 for the call at 64 (round 7, 2.2).
+        // Program.cs:70 for the call at 64.
         HttpsRedirection(Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs"));
 
         // 8. Built and probed in a copy of the sources with join's changes; compared with the services after convert.
@@ -613,7 +613,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         report.Markers = [.. Markers.Read(root).Where(marker => Markers.IsJoins(marker.Kind))];
 
         // Where each service's default scheme was made, as this run read it before deleting its program: kept in the baseline,
-        // so that a later run's default-scheme marker names that place too, word for word (eShop's rerun, round 8).
+        // so that a later run's default-scheme marker names that place too, word for word (eShop's rerun).
         if (modules.Count > 0 && modules.Any(module => module.Host.DefaultSchemeOrigin is not null))
         {
             var kept = JsonSerializer.Deserialize<InventoryDocument>(Files.ReadAllText(baselinePath), JsonFormat.Options)!;
@@ -628,7 +628,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         }
 
         // Written once, here, and only now — in the tree's line endings: a file that was there keeps its
-        // own, a new one takes the solution file's (MultiShop D5, simple-store 7: the host's files LF, or
+        // own, a new one takes the solution file's (MultiShop, simple-store: the host's files LF, or
         // mixed, in CRLF repositories).
         var solutionFile = File.Exists(options.Inventory.Path) ? options.Inventory.Path
             : Directory.Exists(options.Inventory.Path) ? Directory.EnumerateFiles(options.Inventory.Path, "*.sln*").FirstOrDefault() : null;
@@ -671,7 +671,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
                 log($"Wrote {written.Count} files.");
 
                 // A line's place at a service's program join deleted is the line it wrote in the host's program: arcade's
-                // "UseArcadeForwardedHeaders runs twice — at admin/Program.cs:32", a file no longer there (narrow pass, 2).
+                // "UseArcadeForwardedHeaders runs twice — at admin/Program.cs:32", a file no longer there.
                 report.Notes = [.. report.Notes.Select(InWrittenHost)];
                 report.Steps = [.. report.Steps.Select(InWrittenHost)];
             }
@@ -1309,14 +1309,14 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         // The copy was probed without what the settings problems hold back: a start that throws may be their
         // consequence — ms-sample's AddPolicy(null) without the host's appsettings.json, eShop's "Section 'Scopes'
-        // not found" without the Identity keys; both passed once those were done (round 5, 2.3).
+        // not found" without the Identity keys; both passed once those were done.
         if (stage == "start" && code == "start" && report.Problems.Any(known => known.Stage == "settings"))
         {
             message += " — the copy was probed without the settings the settings problems hold back, so this may be their consequence";
             doing = "After the settings problems: " + (doing ?? "Make this work in the joined host; then run join again.");
         }
 
-        // One error reported twice — two target frameworks, two passes — is one problem (simple-store D4).
+        // One error reported twice — two target frameworks, two passes — is one problem (simple-store).
         var problem = new Problem(stage, file, line is > 0 ? line : 1, column, code, message, doing ?? "Do what the message says, then run join again.");
         if (!report.Problems.Any(known => known.OneLine == problem.OneLine && known.Do == problem.Do))
         {
@@ -1346,7 +1346,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
             return $"{into.Split(' ').First(word => word.Contains("Configure", StringComparison.Ordinal))} has no {method.Receiver}, which {method.Name} takes: write the statements of {method.Name} ({method.Place}) in the service's program, in place of its call at {origin} — join puts each where it belongs —; then run join again.";
         }
 
-        // simple-store D1 (c9): "at its end" — and join wrote AddIdentity (Program.cs:18, earlier in the program) after
+        // simple-store: "at its end" — and join wrote AddIdentity (Program.cs:18, earlier in the program) after
         // what was moved there by hand: Identity's defaults became Identity.Application, exit 0. What join moves into the
         // same method from earlier lines of the program goes with it, ahead, in one move.
         var ahead = Ahead(origin, into);
@@ -1407,7 +1407,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
     /// <summary>
     /// Where in a module's ConfigureServices the moved statements go: after its last statement, which convert moved there
-    /// from earlier in the program — simple-store D2 (round 7, 3.2): "into Module.ConfigureServices in Module.cs:16", the
+    /// from earlier in the program — simple-store: "into Module.ConfigureServices in Module.cs:16", the
     /// method's header, said nothing of the four statements already in it.
     /// </summary>
     internal string AtItsEnd(string into)
@@ -1438,7 +1438,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     {
         var colon = origin.LastIndexOf(':');
         // The program as join read it: by verify, join has taken it out of the service (simple-store's
-        // Identity, round 4, 1.8: "Do" moved `var jwt = …` alone, its AddAuthentication left without it).
+        // Identity: "Do" moved `var jwt = …` alone, its AddAuthentication left without it).
         if (colon <= 0 || !int.TryParse(origin[(colon + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var line) ||
             Path.GetFullPath(Path.Combine(root, origin[..colon])) is var file &&
             (programTexts.TryGetValue(file, out var read) ? read : Files.Exists(file) ? Files.ReadAllText(file) : null) is not { } text)
@@ -1517,7 +1517,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     /// <summary>The text with every line ending <paramref name="ending"/>.</summary>
     private static string WithEnding(string text, string ending) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", ending, StringComparison.Ordinal);
 
-    // Exit 2 after convert had a result: held with join's, not written either (progcoder 19: "Wrote 30 files", then 2).
+    // Exit 2 after convert had a result: held with join's, not written either (progcoder: "Wrote 30 files", then 2).
     private static string ConvertHeld(JoinReport report) =>
         report.Convert is { Written: false, Changed.Count: > 0 } converted && report.ConvertExitCode == 0
             ? $"; nor convert's result, {converted.Changed.Count.ToString(CultureInfo.InvariantCulture)} files: the next run converts again"
@@ -1594,7 +1594,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         var headline = Headline(report);
 
-        // Exit 2: the last line, after the problems it is about (run-aspnetcore 7, ms-sample D5: README §4 says so).
+        // Exit 2: the last line, after the problems it is about (run-aspnetcore, ms-sample: README §4 says so).
         var last = report.ExitCode is not (0 or 1 or 4);
         if (!last)
         {

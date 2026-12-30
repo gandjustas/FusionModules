@@ -7,7 +7,7 @@ namespace FusionModules.Tool;
 /// <summary>
 /// FusionModules' packages of a solution at this tool's version, before convert and join read it: what they write needs
 /// that version — a solution of FusionModules 0.5 got a <c>ConfigureRouting</c> no package of it has, CS0115 of join's own
-/// code (0.16's trial solutions). MSBuild loads the projects from disk, so the edit is on disk while the run works;
+/// code. MSBuild loads the projects from disk, so the edit is on disk while the run works;
 /// <see cref="Undo"/> puts every file back, byte for byte, when the run writes nothing — but for one the user changed meanwhile.
 /// </summary>
 internal sealed partial class FusionPackages

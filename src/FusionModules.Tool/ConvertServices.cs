@@ -691,7 +691,7 @@ internal sealed partial class Converter
 
     /// <summary>
     /// The statement builds the application: Build() of the host's builder — not any Build(): MultiShop's Basket made an
-    /// AuthorizationPolicyBuilder's policy before its registrations, and they were told as "the pipeline" (round 6, 3.4).
+    /// AuthorizationPolicyBuilder's policy before its registrations, and they were told as "the pipeline".
     /// </summary>
     internal static bool BuildsTheApplication(StatementSyntax statement, SemanticModel model, CancellationToken cancellationToken) =>
         statement.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call =>

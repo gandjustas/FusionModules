@@ -25,7 +25,7 @@ internal static class HeldValues
     /// <summary>
     /// What a factory's closure holds that the factory reads: C# puts every variable a method's lambdas capture into one
     /// closure — arcade's JwtBearerTokenValidator factory held serviceName, which another lambda of the method read, and four
-    /// modules' one factory differed by it (round 7, 1.6). All of them where the method's code cannot be read.
+    /// modules' one factory differed by it. All of them where the method's code cannot be read.
     /// </summary>
     public static List<(string Name, string Value)> Of(object? value, System.Reflection.MethodInfo? reader) =>
         Of(value, 0, reader is null ? null : FieldsRead(reader));

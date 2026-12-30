@@ -24,7 +24,7 @@ public class FusionPackagesTests
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.5.0-join.c8\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Version=\"0.15.0\" Include=\"FusionModules.Testing\" />", "<PackageReference Version=\"0.17.0\" Include=\"FusionModules.Testing\" />")]
     [Arguments("<PackageReference Include=\"FusionModules.EntityFrameworkCore\">\n      <Version>0.15.0</Version>\n    </PackageReference>", "<PackageReference Include=\"FusionModules.EntityFrameworkCore\">\n      <Version>0.17.0</Version>\n    </PackageReference>")]
-    // The review of 0.25: single quotes, and a Version that is not the first element, were not read.
+    // Single quotes, and a Version that is not the first element, were not read.
     [Arguments("<PackageReference Include='FusionModules' Version='0.15.0' />", "<PackageReference Include='FusionModules' Version='0.17.0' />")]
     [Arguments("<PackageReference Include=\"FusionModules\"\n      Condition=\"'$(A)' > '1'\" Version = \"0.15.0\" />", "<PackageReference Include=\"FusionModules\"\n      Condition=\"'$(A)' > '1'\" Version = \"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\">\n      <PrivateAssets>all</PrivateAssets>\n      <Version><!-- was 0.1 --> 0.15.0 </Version>\n    </PackageReference>", "<PackageReference Include=\"FusionModules\">\n      <PrivateAssets>all</PrivateAssets>\n      <Version><!-- was 0.1 -->0.17.0</Version>\n    </PackageReference>")]
@@ -37,7 +37,7 @@ public class FusionPackagesTests
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.0\" />", null)]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.15.0, 1.0.0)\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.*\" />", null)]
-    // The review of 0.27: a range without its lower end, a value in pieces or written with an entity.
+    // A range without its lower end, a value in pieces or written with an entity.
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"(0.17.0,)\" />", null)]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"[0.17.0,)\" />", "<PackageReference Include=\"FusionModules\" Version=\"0.17.0\" />")]
     [Arguments("<PackageReference Include=\"FusionModules\" Version=\"0.18.&#48;\" />", null)]
@@ -85,7 +85,7 @@ public class FusionPackagesTests
 
     private static string WithProperty(string properties, string items) => $"<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    {properties}\n  </PropertyGroup>\n  <ItemGroup>\n    {items}\n  </ItemGroup>\n</Project>\n";
 
-    /// <summary>The review of 0.23: the property was raised, and the file written over from the text read before.</summary>
+    /// <summary>The property was raised, and the file written over from the text read before.</summary>
     [Test]
     public async Task APropertyAndALiteralInOneFile_AreBothRaised()
     {
@@ -101,10 +101,10 @@ public class FusionPackagesTests
         await Assert.That(await File.ReadAllTextAsync(fixture["Shop/Shop.csproj"])).Contains("0.2.0").And.Contains("0.1.0");
     }
 
-    /// <summary>The review of 0.23: a property another package reads, or the solution's own version, was raised to FusionModules' version.</summary>
+    /// <summary>A property another package reads, or the solution's own version, was raised to FusionModules' version.</summary>
     [Test]
     [Arguments("SharedVersion", "<PackageReference Include=\"Other\" Version=\"$(SharedVersion)\" />", "Shop/Shop.csproj reads it too, for Other")]
-    // The review of 0.26: another's package whose name starts as ours do.
+    // another's package whose name starts as ours do.
     [Arguments("SharedVersion", "<PackageReference Include=\"FusionModules.Custom\" Version=\"$(SharedVersion)\" />", "Shop/Shop.csproj reads it too, for FusionModules.Custom")]
     [Arguments("SharedVersion", "<Compile Include=\"New.cs\" Condition=\"'$(sharedVersion)' == '0.2.0'\" />", "Shop/Shop.csproj reads it too, for another setting")]
     [Arguments("Version", "", "the version of what the solution builds")]
@@ -119,7 +119,7 @@ public class FusionPackagesTests
         await Assert.That(packages.Notes).Contains(note => note.Contains(reader, StringComparison.Ordinal)).Because(string.Join("\n", packages.Notes));
     }
 
-    /// <summary>The review of 0.26: a version written with a property of a property, or of parts, was taken for a lower one, and a newer package lowered.</summary>
+    /// <summary>A version written with a property of a property, or of parts, was taken for a lower one, and a newer package lowered.</summary>
     [Test]
     [Arguments("0.30.0", "$(Base)", "$(Indirect)", null, null, "newer than this tool")]
     [Arguments("0.30.0", "$(Base)", "$(Base)-rc.1", null, null, "newer than this tool")]
@@ -142,7 +142,7 @@ public class FusionPackagesTests
         await Assert.That(note is null || packages.Notes[0].Contains(note, StringComparison.Ordinal)).IsTrue().Because(string.Join("\n", packages.Notes));
     }
 
-    /// <summary>The review of 0.27: a version of properties, lower in Debug, was written over in every build, and Release got a lower package.</summary>
+    /// <summary>A version of properties, lower in Debug, was written over in every build, and Release got a lower package.</summary>
     [Test]
     [Arguments("Condition=\"'$(Configuration)' == 'Release'\"", "", "0.30.0-rc.1 in Release")]
     [Arguments("Condition=\"'$(Configuration)' == 'Staging'\"", "<Configurations>Debug;Staging</Configurations>", "0.30.0-rc.1 in Staging")]
@@ -225,7 +225,7 @@ public class FusionPackagesTests
         await Assert.That(await File.ReadAllTextAsync(alone["Shop/Shop.csproj"])).Contains("$(SharedVersion)");
     }
 
-    /// <summary>The review of 0.27 and 0.28: a property two projects read, higher in one of them, was judged by the project that came first, for both.</summary>
+    /// <summary>A property two projects read, higher in one of them, was judged by the project that came first, for both.</summary>
     [Test]
     [Arguments("A/A.csproj", "B/B.csproj")]
     [Arguments("B/B.csproj", "A/A.csproj")]

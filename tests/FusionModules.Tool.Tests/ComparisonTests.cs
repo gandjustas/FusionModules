@@ -168,7 +168,7 @@ public class ComparisonTests
         await Assert.That(host.Differences).IsEquivalentTo(["- endpoint GET /basket (minimal, Basket; no authorization)"]);
         await Assert.That(() => Comparison.CompareMerged(before, ["basket"], after, "webapp")).Throws<InventoryInputException>();
 
-        // One a service composed, the host twice: said so — not "which no service composed" (round 5, 2.5: /alive, /health).
+        // One a service composed, the host twice: said so — not "which no service composed" (/alive, /health).
         after.Hosts[0].Runtime!.Endpoints = [.. before.Hosts[1].Runtime!.Endpoints!, .. before.Hosts[1].Runtime!.Endpoints!];
         var twice = Comparison.CompareMerged(before, ["catalog-api", "basket-api"], after, "webapp").Hosts.Single();
         await Assert.That(twice.Differences).IsEquivalentTo(["+ endpoint GET /basket (minimal, Basket; no authorization)" + Comparison.MoreOften]);
@@ -244,7 +244,7 @@ public class ComparisonTests
     [Test]
     public async Task AServicesLambdaJoinMovedIntoTheHostsProgram_OnALaterRun_TheHostComposedItBefore_IsNoDifference()
     {
-        // simple-store D2: the second join on an unchanged tree compared the host with Inventory as the
+        // simple-store: the second join on an unchanged tree compared the host with Inventory as the
         // first run found it and with the host as it is — the host's KurrentDBClient was expected, and
         // Inventory's was gone: exit 1 and a marker on KurrentEventStore's constructor.
         static ProbeService Kurrent(string assembly) => new() { ServiceType = "KurrentDB.Client.KurrentDBClient", Factory = "Program.<Main>$b__0_3", Assembly = assembly, Lifetime = "Singleton" };

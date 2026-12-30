@@ -24,8 +24,8 @@ internal sealed record ComposedProject(string Name, ProjectRole Role, List<strin
 
 /// <summary>
 /// The modules as the code already draws them: a module is a project with a ModuleBase and the libraries it references that no
-/// other module does. The boundary is in the project references, so nobody writes it down a second time (a review of 0.13:
-/// Orders.Module over Orders.Infrastructure and Orders.Application was three modules to every command, one for each project).
+/// other module does. The boundary is in the project references, so nobody writes it down a second time:
+/// Orders.Module over Orders.Infrastructure and Orders.Application was three modules to every command, one for each project.
 /// That a library has one user is what the references say today, not a decision: a second user makes it shared, and check says so.
 /// </summary>
 internal sealed class ModuleComposition

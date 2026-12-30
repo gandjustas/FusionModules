@@ -95,7 +95,7 @@ public class MeasuresTests
     [Test]
     public async Task ARowOverTheCeiling_IsNeverOnTheFront_AndBeatsNothing()
     {
-        // Review D: the second is better than the first on every axis, but a module of it is over the ceiling.
+        // The second is better than the first on every axis, but a module of it is over the ceiling.
         var rows = new[] { Row(10, 2, 0.5, 3, 1), Row(0, 0, 0.9, 1, 0, overCeiling: 1) };
 
         Measures.MarkFront(rows);

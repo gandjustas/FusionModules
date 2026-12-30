@@ -74,7 +74,7 @@ internal sealed partial class Joiner
 
             // The Web SDK's Content items — every .json, .config — are None items of Microsoft.NET.Sdk: a <Content Update> of
             // one updates nothing then, and eShop's Setup\catalog.json, copied by convert's content-root edit, was not in
-            // the host's output (round 6, 1.4). They are Content of the Razor SDK, as they were: a None update of one
+            // the host's output. They are Content of the Razor SDK, as they were: a None update of one
             // would update nothing there.
             var retyped = razor ? [] : edit.RetypeUpdates("Content", "None");
             if (retyped.Count > 0)
@@ -303,7 +303,7 @@ internal sealed partial class Joiner
                     keep[type.Identifier.ValueText] = "MassTransit's MultiBus implements a bus interface in a type of its own, from another assembly";
                 }
 
-                // run-aspnetcore's IBasketStore (round 5, 1.2): AddMartenStore<T>'s store is code Marten generates
+                // run-aspnetcore's IBasketStore: AddMartenStore<T>'s store is code Marten generates
                 // at run time — an internal interface was CS0122 there, at the first session, and join said exit 0.
                 if (type.BaseList?.Types.Any(item => item.Type.ToString() is "IDocumentStore" or "Marten.IDocumentStore") == true)
                 {

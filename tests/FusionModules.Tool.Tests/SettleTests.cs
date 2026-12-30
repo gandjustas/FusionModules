@@ -12,7 +12,7 @@ public class SettleTests
     [Test]
     public async Task WhatHadALiteralEdit_IsTheTools_OfEveryKind()
     {
-        // The kinds whose markers and blocks said "Was → Make it" in round 4: the tool makes them now.
+        // The kinds whose markers and blocks said "Was → Make it" in: the tool makes them now.
         foreach (var kind in new[] { "grpc-client", "user-secrets", "auth-scheme", "one-per-process", "settings-key", "service-collision", "host-statement", "route-collision" })
         {
             var card = new Card { Kind = kind, Key = $"{kind}|x", Title = "t", Places = [Place("A.cs", 1, "services.AddGrpcClient<CatalogClient>(o => { });", "services.AddGrpcClient<CatalogClient>(\"basket.CatalogClient\", o => { });")] };

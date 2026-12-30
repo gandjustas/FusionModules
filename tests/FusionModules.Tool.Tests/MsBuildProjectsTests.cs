@@ -134,7 +134,7 @@ public class MsBuildProjectsTests
         await Assert.That(build.Properties["V"] + build.Properties["W"]).IsEqualTo("78");
     }
 
-    /// <summary>The review of 0.28: a file that is no project any more was read as the one before it, and join decided on what was gone.</summary>
+    /// <summary>A file that is no project any more was read as the one before it, and join decided on what was gone.</summary>
     [Test]
     [Arguments("Shop/Shop.csproj", true)]
     [Arguments("Shop/Shop.csproj", false)]
@@ -180,7 +180,7 @@ public class MsBuildProjectsTests
         await Assert.That(MsBuildProjects.ReadEvery(shop, "V").Builds[0].Properties["V"]).IsEqualTo("again");
     }
 
-    /// <summary>The review of 0.28: Release's net10.0, which Debug has not, was no build.</summary>
+    /// <summary>Release's net10.0, which Debug has not, was no build.</summary>
     [Test]
     public async Task TheFrameworks_AreThoseOfEachConfiguration()
     {
@@ -301,7 +301,7 @@ public class MsBuildProjectsTests
         await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"]).IsEqualTo("");
     }
 
-    /// <summary>The review of 0.30: what only the project without a framework imports, its list of them, was no file of the project's, and a change of it was not seen.</summary>
+    /// <summary>What only the project without a framework imports, its list of them, was no file of the project's, and a change of it was not seen.</summary>
     [Test]
     public async Task AnImportOfTheOuterBuildAlone_IsReadAgain()
     {
@@ -314,7 +314,7 @@ public class MsBuildProjectsTests
         await Assert.That(Read()).IsEquivalentTo(["net8.0", "net9.0", "net10.0"]);
     }
 
-    /// <summary>The review of 0.30: a broken file three imports down, mended by an import taken out above it: MSBuild kept the files between as they were. By itself: with others at work MSBuild may drop them of its own.</summary>
+    /// <summary>A broken file three imports down, mended by an import taken out above it: MSBuild kept the files between as they were. By itself: with others at work MSBuild may drop them of its own.</summary>
     [Test]
     [NotInParallel]
     [Arguments("A.props")]
@@ -330,7 +330,7 @@ public class MsBuildProjectsTests
         await Assert.That(read.Builds[0].Properties["V"]).IsEqualTo("mended");
     }
 
-    /// <summary>The review of 0.30: a file made where a pattern of an import finds it, in a folder that was there. Each framework's patterns, and one that a pattern of items looked through before it.</summary>
+    /// <summary>A file made where a pattern of an import finds it, in a folder that was there. Each framework's patterns, and one that a pattern of items looked through before it.</summary>
     [Test]
     [Arguments("<Import Project=\"parts/*.props\" />", "Shop/parts/new.props")]
     [Arguments("<Import Project=\"parts/**/*.props\" />", "Shop/parts/deep/new.props")]

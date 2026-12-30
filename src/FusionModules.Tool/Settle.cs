@@ -159,7 +159,7 @@ internal static class Settle
         var what = card.Title.TrimEnd('.', ' ');
         var main = Instruction(card.Choice);
         // An edit recommended, not made — said so, so that the line does not read as done (eShop,
-        // arcade, progcoder in round 6: "X's own key … in the host's settings").
+        // arcade, progcoder in: "X's own key … in the host's settings").
         return main is null ? $"{card.Kind}: {what}." : card.OwnersEdit ? $"{card.Kind}: {what}. Not made by convert; recommended: {main}" : $"{card.Kind}: {what}. {main}";
     }
 

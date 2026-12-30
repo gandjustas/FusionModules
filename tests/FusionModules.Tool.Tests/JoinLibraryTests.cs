@@ -2,8 +2,8 @@ namespace FusionModules.Tool.Tests;
 
 /// <summary>
 /// join's step 3 over files, in an overlay, nothing built: a service's project made a library, and the
-/// wave a library needs that no rule reports. Cases from the seven solutions (release/0.5.0's
-/// JoinTests): ms-sample's FluentValidation, run-aspnetcore's protobuf and Carter, eShop's tests with
+/// wave a library needs that no rule reports. Cases from the seven solutions:
+/// ms-sample's FluentValidation, run-aspnetcore's protobuf and Carter, eShop's tests with
 /// their mocks, MultiShop's wwwroot.
 /// </summary>
 public class JoinLibraryTests
@@ -149,7 +149,7 @@ public class JoinLibraryTests
     [Test]
     public async Task AContentUpdateOfTheWebSdk_IsANoneUpdate_InTheLibrary()
     {
-        // eShop D4 (round 6, 1.4): convert's content-root edit copied Setup\catalog.json by <Content Update>; join made
+        // eShop: convert's content-root edit copied Setup\catalog.json by <Content Update>; join made
         // Catalog.API a Microsoft.NET.Sdk library, where the file is a None item — the update updated nothing, and the
         // host's output had no Setup/catalog.json.
         using var fixture = new Fixture(
@@ -245,7 +245,7 @@ public class JoinLibraryTests
     [Test]
     public async Task AMartenStoreInterface_StaysPublic_MartenGeneratesItsStore()
     {
-        // run-aspnetcore D4 (round 5, 1.2): MOD0001's fix made IBasketStore (AddMartenStore<IBasketStore>) internal —
+        // run-aspnetcore: MOD0001's fix made IBasketStore (AddMartenStore<IBasketStore>) internal —
         // "CS0122: IBasketStore is inaccessible" in Marten's code generation at run time; join exit 0.
         using var fixture = new Fixture(
             ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <PackageReference Include=\"Marten\" />\n  </ItemGroup>\n</Project>\n"),

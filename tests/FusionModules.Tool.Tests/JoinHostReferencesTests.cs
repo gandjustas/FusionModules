@@ -11,7 +11,7 @@ public class JoinHostReferencesTests
         XDocument.Parse(text).Descendants().Where(item => item.Name.LocalName is "ProjectReference" or "PackageReference")
             .Select(item => $"{(string?)item.Attribute("Include")} {(string?)item.Attribute("Aliases") ?? "-"}{(item.Attribute("Condition") is null ? "" : " on a condition")}{(item.Name.Namespace == XNamespace.None ? "" : " in a namespace")}");
 
-    /// <summary>The review of 0.25: a folder called R&amp;D made a host that is no XML.</summary>
+    /// <summary>A folder called R&amp;D made a host that is no XML.</summary>
     [Test]
     public async Task AModulesPathWithAnAmpersand_IsWrittenAsXml_InAHostMade_AndInOneGiven()
     {
@@ -61,7 +61,7 @@ public class JoinHostReferencesTests
             .WithMessageContaining($"Say --host {fixture["src/MonolithHost"].Replace('\\', '/')}", StringComparison.Ordinal);
     }
 
-    /// <summary>The review of 0.25: a module referenced in Debug only was one referenced, and the Release build of the host had no module.</summary>
+    /// <summary>A module referenced in Debug only was one referenced, and the Release build of the host had no module.</summary>
     [Test]
     [Arguments("<ProjectReference Include=\"../Orders/Orders.csproj\" Condition=\"'$(Configuration)' == 'Debug'\" />", new[] { "../Orders/Orders.csproj - on a condition", "../Orders/Orders.csproj -" })]
     [Arguments("<ProjectReference Include=\"../Orders/Orders.csproj\" /><ProjectReference Remove=\"../Orders/Orders.csproj\" Condition=\"'$(Configuration)' == 'Release'\" />", new[] { "../Orders/Orders.csproj -", " - on a condition", "../Orders/Orders.csproj -" })]

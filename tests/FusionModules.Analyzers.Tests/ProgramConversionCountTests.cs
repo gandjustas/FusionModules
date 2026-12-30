@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis;
 namespace FusionModules.Analyzers.Tests;
 
 /// <summary>
-/// The price of stage 1's speed, pinned: MOD0015's message counts what the analyzer reads cheaply —
+/// The price of the analyzer's speed, pinned: MOD0015's message counts what the analyzer reads cheaply —
 /// a mixed method splits by whose code its statements register, without the fix's check that what
 /// leaves can be written in the program; startup work only when nothing else moves — and the fix,
 /// with the solution in view, moves what it finds. Per fixture: the count the diagnostic says and

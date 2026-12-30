@@ -320,7 +320,7 @@ internal static partial class Compatibility
 
     /// <summary>
     /// Where each module calls the shared code that registers a scheme — progcoder's seven calls of
-    /// AddAuthenticationAndAuthorization, unnamed by the marker (round 6, 2.9).
+    /// AddAuthenticationAndAuthorization, unnamed by the marker.
     /// </summary>
     private static List<string> ModuleCalls(ISolutionView view, SourceFiles files, List<CardPlace> registrations, List<string> services) =>
         SharedMethods(view, files, registrations) is not { } methods ? []

@@ -58,7 +58,7 @@ internal static class OwnBuilder
 
         // A worker's Host.CreateApplicationBuilder(args): WebApplication.CreateBuilder(args) sets up the same
         // configuration, logging and services, and a web host besides — join reads it so, on the call's line
-        // (progcoder 2, round 4: "write what Host.CreateApplicationBuilder does … every statement of it" was
+        // (progcoder: "write what Host.CreateApplicationBuilder does … every statement of it" was
         // not the solution's code to write, eleven times).
         if (call.Expression.ToString() is "Host.CreateApplicationBuilder" or "Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder" &&
             call.ArgumentList.Arguments is { Count: 0 } or [{ NameColon: null, Expression: IdentifierNameSyntax }])
@@ -107,7 +107,7 @@ internal static class OwnBuilder
 
         // A method the body calls that only its own assembly reaches — arcade's internal AddArcadeServiceDefaults —:
         // in the program, another assembly, the body does not build; verify said so a run later, "the module's own
-        // code", and its Do moved the builder's line into a module (round 5, 1.7).
+        // code", and its Do moved the builder's line into a module.
         if (Hidden(method, sources()) is { } hidden)
         {
             return new(text, null, (

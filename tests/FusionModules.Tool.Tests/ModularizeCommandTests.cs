@@ -113,7 +113,7 @@ public class ModularizeCommandTests
         // The run that verifies a step is this run again.
         await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(first.Md, @"dotnet modules modularize Shop\.slnx --variant \S+", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))).IsTrue();
 
-        // The edits, not the titles only (review D): what each step does, where, and what is left to move after it.
+        // The edits, not the titles only: what each step does, where, and what is left to move after it.
         string? Of(System.Text.Json.JsonElement e, string name) => e.TryGetProperty(name, out var value) ? value.ToString() : null;
         var steps = json.RootElement.GetProperty("steps").EnumerateArray().ToDictionary(s => s.GetProperty("id").GetString()!, s => s, StringComparer.Ordinal);
         List<string> Edits(string id) => [.. steps[id].GetProperty("edits").EnumerateArray().Select(e => string.Join(" ", new[] { Of(e, "do"), Of(e, "project"), Of(e, "file"), Of(e, "path"), Of(e, "to") }.OfType<string>()))];

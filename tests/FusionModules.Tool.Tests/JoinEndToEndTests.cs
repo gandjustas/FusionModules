@@ -144,7 +144,7 @@ public class JoinEndToEndTests
     [Test]
     public async Task Join_OfServicesNotConverted_AFailureAfterConvert_Is2_AndGitStatusIsEmpty()
     {
-        // progcoder 19: join ran convert ("Wrote 30 files"), then ended 2 — convert's files stayed on
+        // progcoder: join ran convert ("Wrote 30 files"), then ended 2 — convert's files stayed on
         // disk. Now convert's result is held with join's: on 2 nothing is written, convert's neither.
         using var fixture = TwoServices();
         var workDirectory = WorkDirectory("join-held");
@@ -267,7 +267,7 @@ public class JoinEndToEndTests
         var module = await File.ReadAllTextAsync(fixture["Alpha/Module.cs"]);
         await Assert.That(System.Text.RegularExpressions.Regex.Count(module, @"AddApplicationPart\(")).IsEqualTo(1).Because(module);
 
-        // arcade (round 8, Д6; narrow pass 2): "UseArcadeForwardedHeaders runs twice — at admin/Program.cs:32", a program join
+        // arcade: "UseArcadeForwardedHeaders runs twice — at admin/Program.cs:32", a program join
         // had deleted; its statement stood in the host's program join wrote.
         var notes = System.Text.Json.JsonElement.Parse(await File.ReadAllTextAsync(reportFile)).GetProperty("notes").EnumerateArray().Select(note => note.GetString()!).ToList();
         var line = notes.Single(note => note.Contains("UseHttpsRedirection is the host's pipeline now", StringComparison.Ordinal));
@@ -360,7 +360,7 @@ public class JoinEndToEndTests
     [Test]
     public async Task Join_ItsMarkers_NameTheHostsPlaces_AndTheRerunWritesThemWordForWord()
     {
-        // eShop (round 8's regression, run 2): the services' programs deleted, the rerun named basket-api's Bearer at "its
+        // eShop, a second run: the services' programs deleted, the rerun named basket-api's Bearer at "its
         // service as convert's inventory read it" instead of its file and line, and rewrote each default-scheme marker.
         using var fixture = TwoServices();
         await File.WriteAllTextAsync(fixture["Alpha/Program.cs"], """
@@ -375,7 +375,7 @@ public class JoinEndToEndTests
             app.Run();
 
             """);
-        // Usings the host does not use: join gives them to its program and takes them out — simple-store D3 (c9): each
+        // Usings the host does not use: join gives them to its program and takes them out — simple-store: each
         // service's place in the baseline was its line before that, 24 lines down.
         await File.WriteAllTextAsync(fixture["Beta/Program.cs"], """
             using System.Globalization;
@@ -401,7 +401,7 @@ public class JoinEndToEndTests
         var first = (await RunToolAsync(fixture.Root, "markers", "--json")).Output;
         await Assert.That(first).Contains("\"kind\": \"join-default-scheme\"");
 
-        // arcade, progcoder (round 8's regression, run 2): the rerun's convert probes the host the first run made — a
+        // arcade, progcoder, a second run: the rerun's convert probes the host the first run made — a
         // program of its own now — and took what it composes for a service's, so "more often than any service did"
         // no longer held: the markers went (arcade's /alive and /health, progcoder's IBasketRepository), arcade was 0.
         await Assert.That(first).Contains("\"kind\": \"join-endpoint\"").And.Contains("/health");
@@ -438,7 +438,7 @@ public class JoinEndToEndTests
     [Test]
     public async Task Join_WhatItMovesIntoTheModule_AfterAStatementThatChangesItsScheme_Is2_NamingBoth_AndTheDoNamesItAhead()
     {
-        // simple-store D1 (c9): verify's Do put `var jwt` and AddAuthentication(Bearer defaults) "at its end" of Identity's
+        // simple-store: verify's Do put `var jwt` and AddAuthentication(Bearer defaults) "at its end" of Identity's
         // ConfigureServices; the next join wrote AddIdentity (Program.cs:18, before them in the program) after them, and
         // Identity's default scheme became Identity.Application — exit 0, not a line.
         using var fixture = TwoServices();
@@ -565,8 +565,8 @@ public class JoinEndToEndTests
             await File.WriteAllTextAsync(fixture[$"{name}/Module.cs"], module.Insert(body, "\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        " + block.Replace("\n", "\n        ", StringComparison.Ordinal) + "\n    }\n"));
         }
 
-        // And a key of two values: a settings problem, which does not keep the start's from this run (round 4, 3.3:
-        // progcoder 16–19, simple-store 4 — the build's and the start's problems came a run later).
+        // And a key of two values: a settings problem, which does not keep the start's from this run (3.3:
+        // progcoder, simple-store — the build's and the start's problems came a run later).
         await File.WriteAllTextAsync(fixture["Alpha/appsettings.json"], "{\n  \"Site\": { \"Title\": \"Alpha\" }\n}\n");
         await File.WriteAllTextAsync(fixture["Beta/appsettings.json"], "{\n  \"Site\": { \"Title\": \"Beta\" }\n}\n");
         await CommitAsync(fixture.Root, "the registrations in the modules");
@@ -661,7 +661,7 @@ public class JoinEndToEndTests
         await Assert.That(rolled + rolledError).DoesNotContain("holds files and no project");
 
         // Nor one of the host's settings written ahead of it — appsettings.json, Properties/launchSettings.json —:
-        // the host is made around them (run-aspnetcore, progcoder, round 4: exit 4 after a Do put Kestrel there).
+        // the host is made around them (run-aspnetcore, progcoder: exit 4 after a Do put Kestrel there).
         Directory.CreateDirectory(fixture["src/Ahead/Properties"]);
         await File.WriteAllTextAsync(fixture["src/Ahead/appsettings.json"], "{}\n");
         await File.WriteAllTextAsync(fixture["src/Ahead/Properties/launchSettings.json"], "{}\n");
@@ -681,7 +681,7 @@ public class JoinEndToEndTests
         fixture.Write("Alpha.ContractTests/Alpha.ContractTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Alpha/Alpha.csproj\" />\n  </ItemGroup>\n</Project>\n");
         fixture.Write("Alpha.ContractTests/Pact.cs", "internal sealed class Pact\n{\n    private PactNet.IPactBuilder? builder;\n}\n");
 
-        // run-aspnetcore, progcoder (round 4): a host made by hand and not in the solution was
+        // run-aspnetcore, progcoder: a host made by hand and not in the solution was
         // "no host of this project" at verify, after a whole build and probe.
         fixture.Write("Gate/Gate.csproj", Fixture.Executable());
         fixture.Write("Gate/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");

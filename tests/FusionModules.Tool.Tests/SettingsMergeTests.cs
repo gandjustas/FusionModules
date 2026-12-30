@@ -25,7 +25,7 @@ public class SettingsMergeTests
     [Arguments("{ \"Items\": null }", "{ \"Items\": { \"Sub\": 2 } }", "Items is null here (A); a section in B/appsettings.json:1 (B)")]
     [Arguments("{ \"Sinks\": [{ \"Name\": \"Console\" }] }", "{ \"Sinks\": [{ \"Name\": \"Console\", \"Args\": { \"theme\": \"x\" } }] }", "Sinks is a list of 1 here (A); a list of 1 with 0:Args:theme in B/appsettings.json:1 (B)")]
     [Arguments("{ \"Items\": [1, 2] }", "{ \"Items\": [1, 3] }", "Items:1 is '2' here (A); '3' in B/appsettings.json:1 (B)")]
-    // The review of 0.26: a section of comments alone had no key, so the lists passed for alike — ArgumentOutOfRangeException, or an item lost.
+    // A section of comments alone had no key, so the lists passed for alike — ArgumentOutOfRangeException, or an item lost.
     [Arguments("{ \"Items\": [1, { \"//note\": 1 }] }", "{ \"Items\": [1] }", "Items is a list of 2 here (A); a list of 1 in B/appsettings.json:1 (B)")]
     [Arguments("{ \"Items\": [{ \"//note\": 1 }] }", "{ \"Items\": [[1]] }", "Items is a list of 1 with 0 here (A); a list of 1 with 0:0 in B/appsettings.json:1 (B)")]
     [Arguments("{ \"Items\": [1, {}] }", "{ \"Items\": [1, 5] }", "Items:1 is a section here (A); '5' in B/appsettings.json:1 (B)")]

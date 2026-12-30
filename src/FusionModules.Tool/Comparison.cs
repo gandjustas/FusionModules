@@ -78,7 +78,7 @@ internal static partial class Comparison
 
     /// <summary>
     /// The message of the error a line names — its first line, compared by stage and type alone —
-    /// so that the line says what failed (arcade, round 6, D8: "- error build: System.InvalidOperationException").
+    /// so that the line says what failed (arcade: "- error build: System.InvalidOperationException").
     /// </summary>
     private static string ErrorMessage(string line, IEnumerable<ProbeOutput> runtimes)
     {
@@ -158,7 +158,7 @@ internal static partial class Comparison
 
         // What a host mapped after the statement it stopped at — a migration without its database — was not
         // there to read before; in a module it is. Neither that nor what a host that did not start in time
-        // showed is a change (0.19's trial: two solutions of seven refused, one of them by its time alone).
+        // showed is a change (two solutions of seven refused, one of them by its time alone).
         var stopped = before.Where(source => source.Runtime!.EndpointsReadFrom is { } from && !from.StartsWith("pipeline", StringComparison.Ordinal)).ToList();
         var late = !merged && before[0].Runtime!.Status == "timeout" && after.Runtime.Status != "timeout";
         if (late && before[0].Runtime is { EnvironmentName: null, Services: null or { Count: 0 } } && after.Runtime.EnvironmentName is not null)
@@ -270,7 +270,7 @@ internal static partial class Comparison
                 var ofTheStop = section.Name == "error" && (late || (stopped.Count > 0 && line.Split(':')[0] is "endpoints" or "output"));
                 for (var i = 0; i < added; i++)
                 {
-                    // One the services composed, the host more often (round 5, 2.5: /alive, /health, Carter's endpoints —
+                    // One the services composed, the host more often (/alive, /health, Carter's endpoints —
                     // "which no service composed after convert" was untrue of each).
                     (section.AddedIsNote || ofTheStop ? host.Notes : host.Differences).Add($"+ {section.Name} {line}{(section.Name == "error" ? ErrorMessage(line, [after.Runtime]) : "")}{(merged && was > 0 ? MoreOften : "")}");
                 }

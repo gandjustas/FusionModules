@@ -21,7 +21,7 @@ internal static class EvaluateSummary
         var summary = new ReportSummary
         {
             Size = $"{Plural(totals.Projects, "project")}, {Plural(totals.Types, "type")} reached from {Plural(entries, "entry", "entries")}"
-                // Without the inventory no host runs: the hosts are found in the source, not probed (a review of 0.12: "1 host probed
+                // Without the inventory no host runs: the hosts are found in the source, not probed ("1 host probed
                 // (no inventory: the source alone)" said the one thing that is not done without --probe).
                 + (document.Inventory.Hosts.Count == 0 ? ""
                     : document.Inventory.Source == "none" ? $", {Plural(document.Inventory.Hosts.Count, "host")} found and not run"

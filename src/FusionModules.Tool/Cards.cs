@@ -217,7 +217,7 @@ internal static partial class Cards
 
         // The shared code reads the type itself (arcade's FairRoundService<,> takes FairGame): made for one
         // value per process, not keyable by a module. One marker names every call and every registration
-        // of the callers' values, and no key (round 4, 2.6).
+        // of the callers' values, and no key.
         if (registered is not null && (collision.Method ?? called) is { } makerName && root.Length > 0 &&
             PerProcessValues.ReadByTheSharedCode(root, registered, shortName, view.Relative) is { } reader)
         {
@@ -286,7 +286,7 @@ internal static partial class Cards
             : "not in a line of the services' own code: a shared library's method or a package's call does, for each";
 
         var byLibrary = ByLibrary(sites);
-        // Before join there is no host: the services' own settings, which join carries into the host's (progcoder 6).
+        // Before join there is no host: the services' own settings, which join carries into the host's (progcoder).
         var allowedIn = $"in the appsettings.json of {string.Join(", ", sites.Select(site => site.Service))} — `\"FusionModules\": {{ \"AllowedServiceCollisions\": [ \"{type.Split('.')[^1]}\" ] }}`, which join carries into the host's settings —";
         return new Card
         {
@@ -312,7 +312,7 @@ internal static partial class Cards
     }
 
     /// <summary>
-    /// progcoder 5 (round 4, 2.5): Notification.Infrastructure registers IMongoClient for two modules — its code
+    /// progcoder: Notification.Infrastructure registers IMongoClient for two modules — its code
     /// does not know which module it serves, so a key "of the module" is no edit; one key of the library is,
     /// and the two modules' one registration is a repeat, not a collision. Empty where no library serves two.
     /// </summary>
@@ -522,7 +522,7 @@ internal static partial class Cards
     /// to a DbContext of its own (an EF outbox) or a saga, a bus per module (MultiBus); else one bus,
     /// its registration the same statement in each program — which join makes once in the host — adding
     /// every module's consumers the process has. Either way each service still starts alone, so join's
-    /// comparison asks nothing back (run-aspnetcore D2, progcoder 3–5). The places are the calls of the
+    /// comparison asks nothing back (run-aspnetcore, progcoder). The places are the calls of the
     /// method that calls AddMassTransit itself — AddMessageBroker, not the layer's AddInfrastructureServices
     /// around it —, not an overload's forwarding return; null where the programs make it one already.
     /// </summary>
@@ -623,7 +623,7 @@ internal static partial class Cards
                     }
 
                     // Where the publisher is taken — a parameter (a constructor's, a primary constructor's, a method's) or
-                    // GetRequiredService<IPublishEndpoint>() —, not the field it is kept in: simple-store D4 (round 7, 3.3),
+                    // GetRequiredService<IPublishEndpoint>() —, not the field it is kept in: simple-store,
                     // "At …CatalogService.cs:16, now: private readonly IPublishEndpoint _publishEndpoint;" beside the
                     // constructors, and alone on the rerun, the constructors done: the field may stay IPublishEndpoint.
                     var lines = text.Split((char)10);
@@ -729,7 +729,7 @@ internal static partial class Cards
             var indent = lines[line - 1][..(lines[line - 1].Length - lines[line - 1].TrimStart().Length)];
             var guard = $"if ({collection}.Any(d => d.{test}))\n{indent}{{\n{indent}    return{(returned is null ? "" : " " + returned)};\n{indent}}}\n{indent}";
 
-            // arcade (round 4, 2.6): the guard decided for every module what the first caller passed — its
+            // arcade: the guard decided for every module what the first caller passed — its
             // serviceName, its isGame — and AccessListSubscriber is registered only with two connection strings.
             var others = declaration.ParameterList.Parameters.Skip(1).Select(item => item.Identifier.ValueText).ToList();
             var firstDecides = others.Count == 0 ? string.Empty

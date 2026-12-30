@@ -45,7 +45,7 @@ internal static partial class Compatibility
                 described.Add($"{site.Service}: {string.Join(",", site.Methods ?? ["*"])} {(ownLambda ? "a lambda of its own" : site.Handler)}");
             }
 
-            // arcade (round 6, 3.1): /metrics of four services' one OTel handler — one statement in one host — and of the games'
+            // arcade: /metrics of four services' one OTel handler — one statement in one host — and of the games'
             // prometheus-net read as seventeen services' collision. The handlers collide; the services that share one are one.
             var handlers = sites.GroupBy(site => $"{site.Assembly}|{site.Handler}", StringComparer.Ordinal)
                 .Select(group => (Handler: group.First().Handler ?? group.Key, Services: group.Select(site => site.Service).Distinct(StringComparer.OrdinalIgnoreCase).ToList())).ToList();
@@ -72,7 +72,7 @@ internal static partial class Compatibility
     }
 
     /// <summary>
-    /// What one host does with the request (eShop D10, round 6, 3.4): a conventional route — MapDefaultControllerRoute's
+    /// What one host does with the request (eShop): a conventional route — MapDefaultControllerRoute's
     /// "{controller=Home}/{action=Index}/{id?}" — has a higher Order than an endpoint mapped to the path itself (MapGet,
     /// @page, [Route]), which wins: identity-api's HomeController.Index lost "/" to the Blazor page without an error. Two
     /// endpoints of one order fail the request.
@@ -213,7 +213,7 @@ internal static partial class Compatibility
 
         return null;
 
-        // eShop (round 4, 3.1): api.MapGet("/") of OrdersApi, api a MapGroup("api/orders") — not the route "/".
+        // eShop: api.MapGet("/") of OrdersApi, api a MapGroup("api/orders") — not the route "/".
         static bool InGroup(string line, string text) =>
             Regex.Match(line, @"(?<receiver>\w+)\s*\.Map\w*\s*\(") is { Success: true } call &&
             Regex.IsMatch(text, $@"(\b{call.Groups["receiver"].Value}\s*=[^;]*\.MapGroup\s*\(|RouteGroupBuilder\s+{call.Groups["receiver"].Value}\b)");

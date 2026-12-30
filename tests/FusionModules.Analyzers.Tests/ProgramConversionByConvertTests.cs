@@ -5,11 +5,11 @@ using static FusionModules.Analyzers.Tests.Fixtures.FixtureSolution;
 namespace FusionModules.Analyzers.Tests;
 
 /// <summary>
-/// What dotnet modules convert does beyond the IDE's fix, in 0.5.0's stage 2b: it decides the
+/// What dotnet modules convert does beyond the IDE's fix: it decides the
 /// application-wide lists by the inventory's facts, and it edits a method of a shared project when
 /// every caller in the solution can take the edit. Both are set around one service by convert.
 /// </summary>
-public class ProgramConversionStage2bTests
+public class ProgramConversionByConvertTests
 {
     private static FixtureProject Program(string name, string program, params string[] references) => new(name, true, references, ("Program.cs", program));
 
@@ -58,7 +58,7 @@ public class ProgramConversionStage2bTests
 
     /// <summary>
     /// <c>using (var scope = app.Services.CreateScope()) { … }</c>, the way a program creates its database: startup work as a call is.
-    /// It stayed in the program, and join then moved it into a host that names none of the module's types (the trial of 0.19).
+    /// It stayed in the program, and join then moved it into a host that names none of the module's types.
     /// </summary>
     [Test]
     [Arguments("using (var scope = app.Services.CreateScope())\n{\n    var thing = scope.ServiceProvider.GetRequiredService<IThing>();\n    try\n    {\n        await thing.CreateAsync();\n    }\n    catch (Exception)\n    {\n        throw;\n    }\n}", true)]
@@ -178,7 +178,7 @@ public class ProgramConversionStage2bTests
         }
     }
 
-    /// <summary>Decision 3 for the IDE: without convert's view of the solution, the shared method is not the fix's to edit.</summary>
+    /// <summary>In the IDE, without convert's view of the solution, the shared method is not the fix's to edit.</summary>
     [Test]
     public async Task ASharedStartupMethod_StaysForTheIde()
     {

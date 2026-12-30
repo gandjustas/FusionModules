@@ -305,7 +305,7 @@ public class ConstructionTests
     [Test]
     public async Task AFloorMerge_JoinsAVerticalUnderTheFloor_AndStopsAtTheCeiling()
     {
-        // Review D: three verticals share only the clock, so merge joins nothing; each is under the floor (3). The floor joins two (3
+        // Three verticals share only the clock, so merge joins nothing; each is under the floor (3). The floor joins two (3
         // types), and the third stays: joined to them it would hold 6, over the ceiling of 3.
         var facts = FactsOf([Program("App", [], [.. TwoFeatures,
             ("Tiny/TinyController.cs", "namespace App.Tiny; public class TinyController : Microsoft.AspNetCore.Mvc.ControllerBase { public string Get() => App.Core.Clock.Now(); }")])],

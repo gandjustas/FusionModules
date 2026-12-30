@@ -3,7 +3,7 @@ using Meziantou.Framework;
 namespace FusionModules.Tool.Tests;
 
 /// <summary>
-/// What the commands print names files from the current folder (round 4, 3.5): run-aspnetcore's join
+/// What the commands print names files from the current folder: run-aspnetcore's join
 /// problems were from src/, the solution's folder, its markers from the repository's root.
 /// </summary>
 public class ShownPathsTests

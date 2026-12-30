@@ -174,7 +174,7 @@ public class StepsTests
         var contracts = steps.Single(s => s.Kind == "contracts");
         var library = contracts.Edits.Single(e => e.Do == "create-project").Project!;
         await Assert.That(library).IsEqualTo("App.Contracts");
-        // The contracts step moves them itself: a module step that moved them left the library empty until then (round 2).
+        // The contracts step moves them itself: a module step that moved them left the library empty until then.
         var moves = contracts.Edits.Where(e => e.Do == "move").ToList();
         await Assert.That(moves.Select(e => $"{e.File} {e.To}")).IsEquivalentTo(["Orders/OrderDto.cs App.Contracts", "Orders/OrderService.cs App.Contracts"]);
         await Assert.That(moves.Single(e => e.File == "Orders/OrderDto.cs").Text!).Contains("named by the contract App.Orders.OrderService");
@@ -273,7 +273,7 @@ public class StepsTests
         await Assert.That(invert).IsGreaterThanOrEqualTo(0);
         var edit = steps[invert].Edits.Single();
         await Assert.That($"{edit.Project} {edit.Type} → {edit.To}").IsEqualTo("App App.Core.Clock → App.Orders.OrdersController");
-        // The clock leaves App for a library of its own: the interface goes with it, and the step says where (round 2, kind 8).
+        // The clock leaves App for a library of its own: the interface goes with it, and the step says where (kind 8).
         await Assert.That(edit.Text!).Contains("the file moves to App.Core in its step, the interface with it");
         await Assert.That(invert).IsLessThan(steps.FindIndex(s => s.Kind == "library"));
         // Nothing else moves: the library still comes before every module that uses it.
@@ -380,14 +380,14 @@ public class StepsTests
         var project = module.Edits.Single(e => e.Do == "create-project").Project!;
         await Assert.That(module.Edits.Select(e => e.Do)).Contains("add-to-solution");
         await Assert.That(module.Edits.Single(e => e.Do == "add-to-solution").Text).IsEqualTo($"dotnet sln Code.slnx add --include-references false src/{project}/{project}.csproj");
-        // One way, and the hand edit of the .slnx where the command fails (round 2, kind 10).
+        // One way, and the hand edit of the .slnx where the command fails (kind 10).
         await Assert.That(module.Edits.Single(e => e.Do == "add-to-solution").Why!).Contains($"add <Project Path=\"src/{project}/{project}.csproj\" />");
         await Assert.That(module.Edits.Single(e => e.Do == "module-class").Text).Contains("app.UseEndpoints");
         var reference = module.Edits.Single(e => e.Do == "host-reference");
         await Assert.That($"{reference.Project} {reference.To} {reference.Rule}").IsEqualTo($"App {project} MOD0004");
         await Assert.That(module.Edits.Single(e => e.Do == "activate").Text).IsEqualTo(project);
         await Assert.That(module.Edits.Single(e => e.Do == "mvc").Text).Contains("AllowInternalControllers()");
-        // AllowInternalControllers is FusionModules' extension: the Module's file imports it (round 3: CS1061 on MyWarehouse).
+        // AllowInternalControllers is FusionModules' extension: the Module's file imports it (CS1061 on MyWarehouse).
         await Assert.That(module.Edits.Single(e => e.Do == "mvc").Text).Contains("using FusionModules;");
         // A project not restored has no packages to read: the step says so rather than list none.
         await Assert.That(module.Unknown).Contains("the packages: App is not restored (no obj/project.assets.json), so the packages its moved code needs are not listed — restore the solution and run modularize again");
@@ -543,7 +543,7 @@ public class StepsTests
         var use = calls.Single(c => c.Text!.StartsWith("App.Orders.OrdersSetup.UseOrders", StringComparison.Ordinal));
         await Assert.That(use.Why!).StartsWith("its method calls app.UseAuthentication(): the host's pipeline");
         await Assert.That(use.Items![0]).StartsWith("UseOrders extends WebApplication: make it extend IApplicationBuilder, the type Module.Configure has, and call its Map… inside app.UseEndpoints(endpoints => …)");
-        // Round 3 (fitnet): the flag check read app.Configuration, which IApplicationBuilder has not.
+        // fitnet: the flag check read app.Configuration, which IApplicationBuilder has not.
         await Assert.That(use.Items![0]).Contains("app.ApplicationServices.GetRequiredService<IConfiguration>()");
         var map = calls.Single(c => c.Text!.StartsWith("App.Orders.OrdersEndpoints.MapOrders", StringComparison.Ordinal));
         await Assert.That(string.Join(" ", map.Items!)).Contains("App.Modules.Orders is App's and internal: pass \"Orders\"");
@@ -745,7 +745,7 @@ public class StepsTests
     [Test]
     public async Task CodeNoEntryReachesInAPlainLibrary_NamingTwoModules_ReachesThemByContracts()
     {
-        // Round 2's open item 11: such code stays where it is; what it names of each module is a contract, and its project references them.
+        // Such code stays where it is; what it names of each module is a contract, and its project references them.
         var (_, _, _, steps) = StepsOf(
             Program("App", [], ("Program.cs", "return;"), OrdersEntry, BillingEntry, InvoicesFile,
                 ("Orders/OrderService.cs", "namespace App.Orders; public class OrderService { public string Run() => \"o\"; }")),
@@ -760,7 +760,7 @@ public class StepsTests
     [Test]
     public async Task AScanTheMovedCodeMakesOfAMovingType_IsNotMadeAgain()
     {
-        // fitnet, round 3 in Docker: MediationModule moved into the module scans typeof(IContractsModule).Assembly, now the module's; the
+        // fitnet: MediationModule moved into the module scans typeof(IContractsModule).Assembly, now the module's; the
         // scan edit added AddMediator(typeof(Module).Assembly) too, and each handler was registered twice.
         var (_, _, _, steps) = StepsOf(Program("App", [],
             ("Program.cs", DI + "IServiceCollection services = null!; App.Setup.AddApp(services); App.Orders.Mediation.AddMediation(services);"), OrdersEntry, BillingEntry, InvoicesFile,
