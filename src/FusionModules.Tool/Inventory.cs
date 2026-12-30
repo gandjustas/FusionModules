@@ -302,22 +302,9 @@ internal sealed partial class Inventory(InventoryOptions options, Action<string>
         }
 
         var answers = options.OnlyRead ? await MsBuildAnswers.ForAsync(workspace.Directory, input.Root, options.NoCache, cancellationToken) : null;
-        using var gate = new SemaphoreSlim(Math.Max(2, Environment.ProcessorCount));
         while (pending.Count > 0)
         {
-            var evaluated = await Task.WhenAll(pending.Select(async path =>
-            {
-                await gate.WaitAsync(cancellationToken);
-                try
-                {
-                    return await ProjectEvaluator.EvaluateAsync(path, workspace.GlobalProperties, options.Framework, cancellationToken, answers);
-                }
-                finally
-                {
-                    gate.Release();
-                }
-            }));
-
+            var evaluated = await ProjectEvaluator.EvaluateAsync(pending, workspace.GlobalProperties, options.Framework, workspace.Directory, cancellationToken, answers);
             foreach (var project in evaluated)
             {
                 project.InSolution = inSolution.Contains(project.FullPath);

@@ -380,9 +380,9 @@ public class EvaluateTests
         var build = new Workspace(fixture.Root, "Release");
         var project = new ProjectInfo { Path = "A/A.csproj", Name = "A", FullPath = Path.Combine(fixture.Root, "A", "A.csproj") };
 
-        await Assert.That(SourceLoader.ArgumentsOf(project, analysis, framework: null)).Contains("-p:NuGetAudit=false");
+        await Assert.That(SourceLoader.QuestionOf(project, analysis, framework: null).Arguments).Contains("-p:NuGetAudit=false");
         await Assert.That(HostBuilder.RestoreArguments(Path.Combine(fixture.Root, "A.slnx"), analysis)).Contains("-p:NuGetAudit=false");
-        await Assert.That(SourceLoader.ArgumentsOf(project, build, framework: null)).DoesNotContain("-p:NuGetAudit=false");
+        await Assert.That(SourceLoader.QuestionOf(project, build, framework: null).Arguments).DoesNotContain("-p:NuGetAudit=false");
         await Assert.That(HostBuilder.RestoreArguments(Path.Combine(fixture.Root, "A.slnx"), build)).DoesNotContain("-p:NuGetAudit=false");
     }
 

@@ -290,44 +290,63 @@ internal static class ProjectEvaluator
     /// management included. Multi-targeted projects are evaluated twice, the second time for one
     /// target framework, because item conditions on the framework only apply there.
     /// </summary>
-    public static async Task<ProjectInfo> EvaluateAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, CancellationToken cancellationToken, MsBuildAnswers? answers = null)
+    /// <param name="directory">Where the tool keeps what is its own.</param>
+    public static async Task<IReadOnlyList<ProjectInfo>> EvaluateAsync(
+        IReadOnlyList<string> paths, IReadOnlyList<string> globalProperties, string? framework, string directory, CancellationToken cancellationToken, MsBuildAnswers? answers = null)
     {
-        var project = new ProjectInfo
+        var projects = paths.Select(path => new ProjectInfo { FullPath = path, Name = Path.GetFileNameWithoutExtension(path), Sdk = ReadSdk(path) }).ToList();
+        var chosen = new Dictionary<ProjectInfo, string>();
+        foreach (var (project, result) in projects.Zip(await AskAsync([.. projects.Select(project => (project, (string?)null))])))
         {
-            FullPath = projectPath,
-            Name = Path.GetFileNameWithoutExtension(projectPath),
-            Sdk = ReadSdk(projectPath),
-        };
-
-        try
-        {
-            var outer = await EvaluateOnceAsync(projectPath, globalProperties, null, answers, cancellationToken);
-            var properties = outer.Properties;
-            var frameworks = Split(properties.GetValueOrDefault("TargetFrameworks"));
-            if (frameworks.Count == 0 && properties.GetValueOrDefault("TargetFramework") is { Length: > 0 } single)
+            Read(project, result, evaluation =>
             {
-                frameworks = [single];
-            }
+                var frameworks = Split(evaluation.Properties.GetValueOrDefault("TargetFrameworks"));
+                if (frameworks.Count == 0 && evaluation.Properties.GetValueOrDefault("TargetFramework") is { Length: > 0 } single)
+                {
+                    frameworks = [single];
+                }
 
-            project.TargetFrameworks = frameworks;
-            var items = outer.Items;
-            if (string.IsNullOrEmpty(properties.GetValueOrDefault("TargetFramework")) && frameworks.Count > 0)
-            {
-                project.CrossTargeting = frameworks.Count == 1 ? true : null;
-                var chosen = Frameworks.Choose(frameworks, framework)!;
-                var inner = await EvaluateOnceAsync(projectPath, globalProperties, chosen, answers, cancellationToken);
-                properties = inner.Properties;
-                items = inner.Items;
-            }
+                project.TargetFrameworks = frameworks;
+                if (string.IsNullOrEmpty(evaluation.Properties.GetValueOrDefault("TargetFramework")) && frameworks.Count > 0)
+                {
+                    project.CrossTargeting = frameworks.Count == 1 ? true : null;
+                    chosen[project] = Frameworks.Choose(frameworks, framework)!;
+                    return;
+                }
 
-            Apply(project, properties, items);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            project.Error = exception.Message;
+                Apply(project, evaluation.Properties, evaluation.Items);
+            });
         }
 
-        return project;
+        var inner = projects.Where(chosen.ContainsKey).ToList();
+        foreach (var (project, result) in inner.Zip(await AskAsync([.. inner.Select(project => (project, (string?)chosen[project]))])))
+        {
+            Read(project, result, evaluation => Apply(project, evaluation.Properties, evaluation.Items));
+        }
+
+        return projects;
+
+        async Task<IReadOnlyList<ProcessResult>> AskAsync(IReadOnlyList<(ProjectInfo Project, string? Framework)> asked)
+        {
+            var questions = asked.Select(a => new ProjectQuestion(a.Project.FullPath, globalProperties, a.Framework, Target: null, Properties, Items)).ToList();
+            var timeout = TimeSpan.FromMinutes(3);
+            // The properties a package gives (a test project's) come with what an earlier restore generated in obj.
+            return answers is null
+                ? await MsBuildQuestions.AskAsync(questions, directory, timeout, cancellationToken)
+                : await answers.AskAsync(questions, project => Path.Combine(Path.GetDirectoryName(project)!, "obj") is var obj && Directory.Exists(obj) ? Directory.EnumerateFiles(obj, "*.nuget.g.*") : [], timeout, cancellationToken);
+        }
+
+        static void Read(ProjectInfo project, ProcessResult result, Action<Evaluation> then)
+        {
+            try
+            {
+                then(Parse(result));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or JsonException or KeyNotFoundException or ArgumentException)
+            {
+                project.Error = exception.Message;
+            }
+        }
     }
 
     /// <summary>Whether MSBuild evaluates <c>IsPackable</c> of the project to true; null when it cannot be evaluated.</summary>
@@ -354,42 +373,8 @@ internal static class ProjectEvaluator
 
     private sealed record Evaluation(Dictionary<string, string> Properties, Dictionary<string, List<Dictionary<string, string>>> Items);
 
-    /// <summary>
-    /// One evaluation, tried a second time when the first fails: of many `dotnet msbuild` processes
-    /// started at once, one now and then fails or prints something that is not its JSON, and does
-    /// not the second time. A project that really cannot be evaluated fails the same way twice,
-    /// and its error is recorded.
-    /// </summary>
-    private static async Task<Evaluation> EvaluateOnceAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, MsBuildAnswers? answers, CancellationToken cancellationToken)
+    private static Evaluation Parse(ProcessResult result)
     {
-        try
-        {
-            return await TryEvaluateAsync(projectPath, globalProperties, framework, answers, cancellationToken);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or JsonException)
-        {
-            return await TryEvaluateAsync(projectPath, globalProperties, framework, answers, cancellationToken);
-        }
-    }
-
-    private static async Task<Evaluation> TryEvaluateAsync(string projectPath, IReadOnlyList<string> globalProperties, string? framework, MsBuildAnswers? answers, CancellationToken cancellationToken)
-    {
-        var arguments = new List<string> { "msbuild", projectPath, "-nologo" };
-        arguments.AddRange(globalProperties.Select(p => $"-p:{p}"));
-        if (framework is not null)
-        {
-            arguments.Add($"-p:TargetFramework={framework}");
-        }
-
-        arguments.AddRange(Properties.Select(p => $"-getProperty:{p}"));
-        arguments.AddRange(Items.Select(i => $"-getItem:{i}"));
-
-        var timeout = TimeSpan.FromMinutes(3);
-        var folder = Path.GetDirectoryName(projectPath)!;
-        // The properties a package gives (a test project's) come with what an earlier restore generated in obj.
-        var result = answers is null
-            ? await MsBuild.RunAsync(arguments, folder, timeout, cancellationToken)
-            : await answers.AskAsync(projectPath, arguments, Directory.Exists(Path.Combine(folder, "obj")) ? Directory.EnumerateFiles(Path.Combine(folder, "obj"), "*.nuget.g.*") : [], timeout, cancellationToken);
         if (!result.Succeeded || MsBuild.JsonOf(result.StandardOutput) is not { } json)
         {
             throw new InvalidOperationException($"Evaluation failed: {ProcessRunner.Tail(result.Output, 6)}");

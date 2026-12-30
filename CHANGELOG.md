@@ -37,6 +37,8 @@ names answer "Unknown command" in the installed tool until the next release.
   of 12,700 types they took two and a half hours. The variants are the same.
 - evaluate, modularize: the copy of the whole model that each EF migration carries (`BuildTargetModel`) is read for the types
   it names alone. With 1,300 migrations it was most of the time an analysis took.
+- evaluate, modularize, check, inventory: all projects are read by one run of MSBuild, which evaluates each once. A run for every
+  project evaluated its references again each time: the 236 projects of OrchardCore take 30 seconds, and 32 of them took 96.
 
 ## 0.29.0 — 2026-12-29
 

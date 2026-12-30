@@ -55,6 +55,7 @@
     <Compile Include="../FusionModules.Tool.Probe/ProbeModel.cs" Link="Probe/ProbeModel.cs" />
     <Compile Include="../FusionModules.Tool.Probe/Secrets.cs" Link="Probe/Secrets.cs" />
     <Compile Include="../FusionModules.Tool.Evaluator/Questions.cs" Link="Evaluation/Questions.cs" />
+    <Compile Include="../FusionModules.Tool.Evaluator/ResponseFile.cs" Link="Evaluation/ResponseFile.cs" />
     <InternalsVisibleTo Include="FusionModules.Tool.Tests" />
   </ItemGroup>
 

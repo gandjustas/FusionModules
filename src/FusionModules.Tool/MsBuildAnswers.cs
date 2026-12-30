@@ -8,8 +8,7 @@ namespace FusionModules.Tool;
 
 /// <summary>
 /// What MSBuild answered about a project — its evaluation, its compiler's arguments —, kept in the work directory between
-/// the commands that only read a solution: evaluate, then modularize, baseline create, check. A process of `dotnet msbuild`
-/// starts for each question, two a project, and that was most of such a command's time.
+/// the commands that only read a solution: evaluate, then modularize, baseline create, check.
 /// </summary>
 /// <remarks>
 /// The key has all that an answer can depend on, or more: the tool, the SDK, the command line, the environment variables the
@@ -26,6 +25,8 @@ internal sealed partial class MsBuildAnswers
 
     private readonly string directory;
 
+    private readonly string work;
+
     private readonly string top;
 
     /// <summary>What every answer depends on, hashed.</summary>
@@ -35,6 +36,7 @@ internal sealed partial class MsBuildAnswers
 
     private MsBuildAnswers(string directory, string root)
     {
+        work = directory;
         this.directory = Path.Combine(directory, "msbuild-cache");
         top = Path.GetFullPath(Markers.Base(root));
     }
@@ -61,38 +63,58 @@ internal sealed partial class MsBuildAnswers
     }
 
     /// <summary>
-    /// MSBuild's answer to these arguments about a project, kept or asked now. <paramref name="restored"/>: the files the
-    /// restore wrote for the project, which the answer depends on besides the sources'.
+    /// MSBuild's answers to one question about each of some projects, kept or asked now. <paramref name="restored"/>: the files the
+    /// restore wrote for a project, which its answer depends on besides the sources'.
     /// </summary>
-    public async Task<ProcessResult> AskAsync(string project, IReadOnlyList<string> arguments, IEnumerable<string> restored, TimeSpan timeout, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProcessResult>> AskAsync(
+        IReadOnlyList<ProjectQuestion> questions, Func<string, IEnumerable<string>> restored, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var folder = Path.GetDirectoryName(Path.GetFullPath(project))!;
-        if (!folder.StartsWith(top, StringComparison.OrdinalIgnoreCase))
+        var answers = new ProcessResult?[questions.Count];
+        var paths = new string?[questions.Count];
+        await Parallel.ForAsync(0, questions.Count, cancellationToken, async (i, token) =>
         {
-            // Its own files are not among those the key has.
-            return await MsBuild.RunAsync(arguments, folder, timeout, cancellationToken);
+            // Of a project elsewhere its own files are not among those the key has.
+            if (Path.GetFullPath(questions[i].Project).StartsWith(top + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                paths[i] = await PathOfAsync(questions[i].Arguments, restored(questions[i].Project), token);
+                answers[i] = Take(paths[i]!);
+            }
+        });
+
+        var left = Enumerable.Range(0, questions.Count).Where(i => answers[i] is null).ToList();
+        foreach (var (i, result) in left.Zip(await MsBuildQuestions.AskAsync([.. left.Select(i => questions[i])], work, timeout, cancellationToken)))
+        {
+            answers[i] = result;
+            if (paths[i] is { } path && result.Succeeded && MsBuild.JsonOf(result.StandardOutput) is { } json)
+            {
+                Write(path, new Kept(json, FilesOf(json, Path.GetDirectoryName(questions[i].Project)!)));
+            }
         }
 
+        return answers!;
+    }
+
+    /// <summary>Where the answer to these arguments is kept.</summary>
+    private async Task<string> PathOfAsync(IReadOnlyList<string> arguments, IEnumerable<string> restored, CancellationToken cancellationToken)
+    {
         var text = new StringBuilder(inputs).Append('\n').AppendJoin('\n', arguments).Append('\n');
         foreach (var file in restored.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
         {
             text.Append(file).Append('=').Append(Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(file, cancellationToken)))).Append('\n');
         }
 
-        var path = Path.Combine(directory, Hash(text.ToString())[..32].ToLowerInvariant() + ".json");
-        if (Read(path) is { } kept && kept.Files.All(file => StateOf(file.Key) == file.Value))
+        return Path.Combine(directory, Hash(text.ToString())[..32].ToLowerInvariant() + ".json");
+    }
+
+    private ProcessResult? Take(string path)
+    {
+        if (Read(path) is not { } kept || !kept.Files.All(file => StateOf(file.Key) == file.Value))
         {
-            Interlocked.Increment(ref taken);
-            return new ProcessResult(0, kept.Answer, string.Empty, TimedOut: false, TimeSpan.Zero);
+            return null;
         }
 
-        var result = await MsBuild.RunAsync(arguments, folder, timeout, cancellationToken);
-        if (result.Succeeded && MsBuild.JsonOf(result.StandardOutput) is { } json)
-        {
-            Write(path, new Kept(json, FilesOf(json, folder)));
-        }
-
-        return result;
+        Interlocked.Increment(ref taken);
+        return new ProcessResult(0, kept.Answer, string.Empty, TimedOut: false, TimeSpan.Zero);
     }
 
     private static Kept? Read(string path)
