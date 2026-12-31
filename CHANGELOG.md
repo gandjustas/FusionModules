@@ -26,6 +26,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Fixed
 
+- inventory, and what starts a host: a program that catches its own failure and ends is said to fail with it every time. Now and then it
+  was only "exited without ever building an IHost".
 - topology `--modules`, evaluate: a service whose class is in a shared library is given by the module that registers it. It was
   taken to be in every deployment, and "nothing is missing" was said of a list of modules that answers 500. So is an entity whose
   configuration is in a shared library, by the module that applies it.

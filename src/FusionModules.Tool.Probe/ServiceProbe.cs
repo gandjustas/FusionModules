@@ -19,6 +19,9 @@ internal static class ServiceProbe
     private const string GenericWebHostService = "Microsoft.AspNetCore.Hosting.GenericWebHostService";
     private const string ServerInterface = "Microsoft.AspNetCore.Hosting.Server.IServer";
 
+    /// <summary>How HostFactoryResolver begins what it says of a program that returned, and threw nothing, with no host built.</summary>
+    private const string ExitedWithNoHost = "The entry point exited";
+
     public static void Run(Assembly target, string[] args, TimeSpan timeout, HashSet<string> application, bool allServices, ProbeOutput result)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -90,11 +93,11 @@ internal static class ServiceProbe
         {
             host = factory(args);
         }
-        catch (InvalidOperationException exception) when (!buildStarted && entryPointCompleted.Task is { IsCompletedSuccessfully: true, Result: null } && caught.Last is { } own)
+        catch (InvalidOperationException exception) when (!buildStarted && exception.Message.StartsWith(ExitedWithNoHost, StringComparison.Ordinal) && caught.Last is { } own)
         {
             // try { … } catch (Exception e) { Log.Fatal(e); return 1; } around the whole program, ABP's template: "exited without ever
-            // building an IHost" said nothing of what stopped it.
-            _ = exception;
+            // building an IHost" said nothing of what stopped it. Known by the resolver's message and not by entryPointCompleted: the
+            // resolver throws first and completes that after, so it was now and then not complete here, and the cause was lost.
             result.Errors.Add(ProbeError.From("program", own));
         }
         catch (Exception exception)
@@ -136,7 +139,7 @@ internal static class ServiceProbe
         private void OnThrown(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
         {
             if (args.Exception is not (OperationCanceledException or System.Reflection.TargetInvocationException or AggregateException) &&
-                !args.Exception.Message.StartsWith("The entry point exited", StringComparison.Ordinal))
+                !args.Exception.Message.StartsWith(ExitedWithNoHost, StringComparison.Ordinal))
             {
                 Last = args.Exception;
             }
