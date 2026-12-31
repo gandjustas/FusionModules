@@ -19,10 +19,10 @@ names answer "Unknown command" in the installed tool until the next release.
   checked with `--probe`, or made again.
 - The help of a command lists its own options first, then those for starting hosts, then those seldom needed.
 - The references of evaluate, inventory, join and modularize are half as long or less.
-
 - check: a library with another user is on the console too, not in the report alone, and says which of its types the new user's
   code uses, and where, or that only the reference is there. The JSON has them in `uses`.
-- topology `--modules`: a missing service whose class is not in the module that gives it has the place it is registered in; `registeredAt` in the JSON, and in evaluate's.
+- topology `--modules`: a missing service whose class is not in the module that gives it has the place it is registered in. The JSON
+  has it for every service in `registeredAt`, and so has evaluate's.
 
 ### Fixed
 
