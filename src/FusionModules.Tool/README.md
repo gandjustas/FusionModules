@@ -61,8 +61,9 @@ A new cycle between modules fails it. Other news is only reported:
 ```text
 ### Libraries with another user
 
-- Orders.Infrastructure: only Orders used it, and Catalog uses it now.
+- Orders.Infrastructure: only Orders used it, and Catalog uses it now. Its code uses OrderStore.Read.
   - `Catalog.Application/Catalog.Application.csproj:10`
+  - `Catalog.Application/CatalogService.cs:14`
 ```
 
 **Check a deployment before it runs.** What does this list of modules lack?

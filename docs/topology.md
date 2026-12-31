@@ -1,8 +1,8 @@
 # `dotnet modules topology --modules`
 
 One build of a modular application can run as several deployments, each with its own list of modules
-in `HOSTINGSTARTUPASSEMBLIES`. A module often needs another one: it calls a contract the other
-implements, or queries an entity the other maps. Leave that one out, and the deployment fails,
+in `HOSTINGSTARTUPASSEMBLIES`. A module often needs another one: it calls a service the other
+registers, or queries an entity the other maps. Leave that one out, and the deployment fails,
 sometimes only at the first request.
 
 `topology --modules` reads the code and says **what a list of modules lacks, before you deploy it**.
@@ -64,10 +64,15 @@ Put the list in quotes: `;` ends a command in most shells.
 | A module… | Without the other one |
 |---|---|
 | uses another module's types in its own project | does not start, and says which module is missing |
-| calls an interface that only other modules implement | fails when the service is resolved |
-| queries an entity that only another module configures | the query fails |
+| takes a service that only other modules register | fails when the service is resolved |
+| queries an entity that only another module puts in the model | the query fails |
 
-- **Several modules implement the interface**: any one is enough. The list has the one that brings the
+- **The class is in a shared library**: that does not register it. What counts is the module whose
+  `ConfigureServices` does, itself or by a method of the library, and the line of the
+  report says where. The same goes for an entity's configuration.
+- **No registration in the code** (a package scans assemblies, another container): the module that has the class
+  is taken for the one that gives it.
+- **Several modules register the service**: any one is enough. The list has the one that brings the
   fewest others; which is right for a deployment is yours to say.
 - **The module can do without the service**: it asks by `GetService<T>()`, takes `IEnumerable<T>` or has a
   default for the parameter. That is listed apart and is not missing.
@@ -92,5 +97,5 @@ A module is named by its project or its assembly.
   network. "Nothing is missing" is not a promise that the deployment works: [test each
   list](testing.md) as well.
 - A minimal API handler that takes a missing service breaks every endpoint of the host, not only its own.
-- A class, not an interface, that another module registers is seen only where the module's own project
-  uses it.
+- It reads the usual registrations: `AddScoped` and the like, keyed ones, `ServiceDescriptor`, `AddHttpClient`,
+  `AddDbContext`, and a method of yours that is given the contract and the class. One under an `if` counts as made.

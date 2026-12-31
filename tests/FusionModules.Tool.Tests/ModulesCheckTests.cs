@@ -42,7 +42,8 @@ public class ModulesCheckTests
         await Assert.That(report.Passed).IsTrue();
         await Assert.That(report.Findings).IsEmpty();
         var change = report.Libraries!.Single();
-        await Assert.That(change.Text).IsEqualTo("Orders.Infra: only Orders.Module used it, and Catalog.Module uses it now; Legacy comes with it.");
+        await Assert.That(change.Text).IsEqualTo("Orders.Infra: only Orders.Module used it, and Catalog.Module uses it now; Legacy comes with it. Only the reference is there: no code uses it.");
+        await Assert.That(change.Uses).IsEmpty();
         await Assert.That(change.Was).IsEquivalentTo(["Orders.Module"]);
 
         using var writer = new StringWriter();
@@ -50,6 +51,30 @@ public class ModulesCheckTests
         await Assert.That(writer.ToString()).Contains("### Libraries with another user").And.Contains(change.Text);
         var result = JsonNode.Parse(CheckWriters.Sarif(report))!["runs"]![0]!["results"]!.AsArray().Single()!;
         await Assert.That(((string?)result["ruleId"], (string?)result["level"])).IsEqualTo(("library-user", "note"));
+    }
+
+    [Test]
+    public async Task WhatTheNewUsersCodeUses_IsSaid_OnTheConsoleToo()
+    {
+        var after = ModuleCompositionTests.Shop("Orders.Infra");
+        var app = Array.FindIndex(after, p => p.Name == "Catalog.App");
+        after[app] = after[app] with { Files = [("Items.cs", "public class Items {\n public int All() => new Clock().Now() + new OrderStore().All(); }")] };
+
+        var report = Check(Of(ModuleCompositionTests.Shop()), Of(after));
+
+        var change = report.Libraries!.Single();
+        await Assert.That(change.Text).EndsWith("Legacy comes with it. Its code uses OrderStore.All.");
+        await Assert.That(change.Uses.Select(u => $"{u.Type}: {string.Join(", ", u.Members)}")).IsEquivalentTo(["OrderStore: All"]);
+        await Assert.That(change.Uses.Single().Places).HasSingleItem();
+
+        using var writer = new StringWriter { NewLine = "\n" };
+        CheckWriters.Summary(writer, report);
+        await Assert.That(writer.ToString()).StartsWith("Architecture check passed: 0 error(s), 0 warning(s), 0 dependencies added, 1 library with another user.\n  note: Orders.Infra: only Orders.Module used it")
+            .And.Contains("Catalog.App/Items.cs:2");
+
+        using var quiet = new StringWriter { NewLine = "\n" };
+        CheckWriters.Summary(quiet, Check(Of(after), Of(after)));
+        await Assert.That(quiet.ToString()).IsEqualTo("Architecture check passed: 0 error(s), 0 warning(s), 0 dependencies added.\n");
     }
 
     [Test]
@@ -65,7 +90,7 @@ public class ModulesCheckTests
         ];
 
         var grown = Check(Of(Solution(more: false, fresh: false)), Of(Solution(more: true, fresh: false)));
-        await Assert.That(grown.Libraries!.Single().Text).IsEqualTo("Common, shared by A, B, has another user: C.");
+        await Assert.That(grown.Libraries!.Single().Text).IsEqualTo("Common, shared by A, B, has another user: C. Only the reference is there: no code uses it.");
 
         var added = Check(Of(Solution(more: true, fresh: false)), Of(Solution(more: true, fresh: true)));
         await Assert.That(added.Libraries).IsNull();

@@ -170,8 +170,9 @@ With two projects or more that have a `ModuleBase`, the report opens with them:
 - A **host** is a program that is not a module and has endpoints or loads modules. What only it uses is in no module. Tests,
   client programs and tools are not users.
 
-**What a module needs of another** is a service that only another module implements, or an entity (`Set<T>()`, a
-`DbSet`) that another configures. *Checked at startup* is yes where the module's own project uses the types of the
+**What a module needs of another** is a service that only another module registers, or an entity (`Set<T>()`, a
+`DbSet`) that another puts in the model. Where the class is does not matter: one in a shared library is given by the
+module that registers it. A service with no registration in the code goes by the module that implements it. *Checked at startup* is yes where the module's own project uses the types of the
 one that gives it; otherwise the failure comes when the service is resolved or the query runs. *Optional* is a service it
 can do without (`GetService<T>()`, `IEnumerable<T>`, a parameter with a default). `check` does not fail on these;
 [`topology --modules`](../topology.md) says what a chosen list of modules lacks.

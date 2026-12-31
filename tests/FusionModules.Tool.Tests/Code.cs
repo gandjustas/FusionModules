@@ -57,6 +57,7 @@ internal static class Code
                 public virtual void OnActionExecuting(object context) { }
             }
             public sealed class NonActionAttribute : Attribute { }
+            public sealed class FromServicesAttribute : Attribute { }
             public abstract class ViewComponent { }
         }
         namespace Microsoft.AspNetCore.Mvc.Filters
@@ -85,11 +86,13 @@ internal static class Code
         {
             public abstract class ModuleBase
             {
+                protected virtual void ConfigureServices(Microsoft.Extensions.Hosting.IHostApplicationBuilder builder) { }
                 protected virtual void Configure(Microsoft.AspNetCore.Builder.WebApplication app) { }
             }
         }
         namespace Microsoft.Extensions.Hosting
         {
+            public interface IHostApplicationBuilder { Microsoft.Extensions.DependencyInjection.IServiceCollection Services { get; } }
             public interface IHostedService { Task StartAsync(CancellationToken cancellationToken); Task StopAsync(CancellationToken cancellationToken); }
             public abstract class BackgroundService : IHostedService
             {
@@ -143,6 +146,24 @@ internal static class Code
         namespace Microsoft.Extensions.DependencyInjection
         {
             public interface IServiceCollection { }
+            public static class ServiceCollectionServiceExtensions
+            {
+                public static IServiceCollection AddSingleton<TService, TImplementation>(this IServiceCollection services) where TImplementation : TService => services;
+                public static IServiceCollection AddSingleton<TService>(this IServiceCollection services) => services;
+                public static IServiceCollection AddSingleton<TService>(this IServiceCollection services, Func<IServiceProvider, TService> implementationFactory) => services;
+                public static IServiceCollection AddScoped(this IServiceCollection services, Type serviceType, Type implementationType) => services;
+                public static IServiceCollection AddHostedService<THostedService>(this IServiceCollection services) => services;
+                public static IServiceCollection Scan(this IServiceCollection services, Action<object> action) => services;
+                public static T GetRequiredService<T>(this IServiceProvider provider) => default!;
+            }
+            public class ServiceDescriptor
+            {
+                public ServiceDescriptor(Type serviceType, Type implementationType, int lifetime) { }
+            }
+            public static class ServiceCollectionDescriptorExtensions
+            {
+                public static IServiceCollection Add(this IServiceCollection services, ServiceDescriptor descriptor) => services;
+            }
             public interface IMvcBuilder { IServiceCollection Services { get; } }
             public static class AssemblyScanExtensions
             {

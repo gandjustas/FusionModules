@@ -102,6 +102,13 @@ internal sealed class ModuleNeed
     /// <summary>For a service: whether a host of the inventory had it registered. Absent without a probed host: the source alone says who implements it, not who registers it.</summary>
     public bool? Registered { get; set; }
 
+    /// <summary>For a service: where the source registers it, at most five. Absent where it is known by who implements it alone.</summary>
+    public List<string>? RegisteredAt { get; set; }
+
+    /// <summary>A module gives it with a class it does not have: what a reader would look for is where it registers it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ClassElsewhere { get; set; }
+
     /// <summary>Where the module uses it, at most five: Project/File.cs:line.</summary>
     public List<string> Places { get; set; } = [];
 
@@ -196,9 +203,9 @@ internal static class ModulesMeasure
     }
 
     /// <summary>
-    /// What a module uses and only other modules give. A service: an interface of the solution's that its code calls, with no implementation
-    /// in the module itself, in a shared library or in a host. An entity: a type it takes from a context by <c>Set&lt;E&gt;()</c> or a
-    /// <c>DbSet&lt;E&gt;</c> property and that only other modules configure. Both compile, and fail when the module that gives them is
+    /// What a module uses and only other modules give (<see cref="Provision"/>). A service: an interface of the solution's that its code
+    /// calls, or a type it takes from the container, that neither the module itself nor a host registers; one with no registration in the source goes by where it is
+    /// implemented. An entity: a type it takes from a context by <c>Set&lt;E&gt;()</c> or a <c>DbSet&lt;E&gt;</c> property and that only other modules configure. Both compile, and fail when the module that gives them is
     /// left out: the service when it is resolved, the entity at the query.
     /// </summary>
     public static Dictionary<string, List<ModuleNeed>> Needs(Analysis analysis, ModuleComposition composition) =>
@@ -219,78 +226,74 @@ internal static class ModulesMeasure
         var graph = analysis.Graph;
         var reached = analysis.Reach.Reached;
         var names = composition.Modules;
-        var moduleOf = composition.Assign(graph);
+        var provision = new Provision(analysis, composition);
         var found = new Dictionary<(int Module, string Kind, int Type), (SortedSet<string> By, List<(int Weight, string Place)> Places)>();
 
         // Everyone who gives it, and none but modules other than this one: a host, a shared library or the module itself is always there with it.
-        void Need(int from, string kind, int type, IReadOnlyCollection<int> givers, int weight, IEnumerable<int> lines)
+        void Need(int consumer, int from, string kind, int type, List<string> givers, int weight, IEnumerable<int> lines)
         {
-            var module = consumerOf[from];
-            if (module < 0 || !reached[from] || givers.Count == 0 || givers.Any(giver => consumerOf[giver] == module || (moduleOf[giver] < 0 && !IsOutside(giver))))
+            if (consumer < 0 || !reached[from] || givers.Any(giver => provision.PartOf(giver) == consumers[consumer] || provision.IsAlwaysThere(giver)))
             {
                 return;
             }
 
-            var by = givers.Where(giver => moduleOf[giver] >= 0).Select(giver => names[moduleOf[giver]]).ToList();
+            var by = givers.Select(composition.ModuleOf).OfType<string>().ToList();
             if (by.Count == 0)
             {
                 return;
             }
 
-            if (!found.TryGetValue((module, kind, type), out var need))
+            if (!found.TryGetValue((consumer, kind, type), out var need))
             {
-                found[(module, kind, type)] = need = (new SortedSet<string>(StringComparer.Ordinal), []);
+                found[(consumer, kind, type)] = need = (new SortedSet<string>(StringComparer.Ordinal), []);
             }
 
             need.By.UnionWith(by);
             need.Places.AddRange(lines.Where(line => line > 0).Select(line => (weight, CycleLinks.Place(graph, from, line))));
         }
 
-        bool IsOutside(int node) => composition.Projects.GetValueOrDefault(graph[node].Project) is null or { Role: ProjectRole.Outside };
-
         // By the type and not by the member: what is registered is the service, whichever of its members this module calls.
-        var implementers = graph.Implementations.Where(i => graph[graph[i.Key].Type].IsInterface)
-            .GroupBy(i => graph[i.Key].Type)
-            .ToDictionary(g => g.Key, g => g.SelectMany(i => i.Value).Select(i => i.Type).Where(type => !graph[type].IsContract).Distinct().ToList());
         foreach (var ((from, to), count) in graph.Links)
         {
-            if (graph[to].Kind != NodeKind.Type && implementers.TryGetValue(graph[to].Type, out var givers))
+            if (graph[to].Kind != NodeKind.Type && graph[graph[to].Type].IsInterface && consumerOf[from] >= 0)
             {
-                Need(from, "service", graph[to].Type, givers, count, graph.Sites.GetValueOrDefault((from, to)) ?? []);
+                Need(consumerOf[from], from, "service", graph[to].Type, provision.OfService(graph[to].Type), count, graph.Sites.GetValueOrDefault((from, to)) ?? []);
             }
         }
 
-        // Taken by a constructor and called by nothing an entry reaches: the container still has to give it, at the start where it
-        // checks its services (Development). Said to lack nothing, and the host did not start. A type the
-        // code creates itself is given its arguments there, by nobody's registration.
+        // Taken and called by nothing an entry reaches: the container still has to give it, at the start where it checks its services
+        // (Development). Said to lack nothing, and the host did not start. A type the code creates itself is given its arguments there, by nobody's
+        // registration. One of a shared library is constructed for whoever registers it, and what it takes is that one's to have.
         var created = graph.Links.Keys.Where(l => graph[l.To].Kind == NodeKind.Constructor).Select(l => l.To).ToHashSet();
         var called = found.Keys.ToHashSet();
-        foreach (var (constructor, service, line) in graph.ConstructorServices)
+        var consumerIndex = consumers.Select((name, i) => (name, i)).ToDictionary(x => x.name, x => x.i, StringComparer.Ordinal);
+        foreach (var taken in graph.ServicesTaken)
         {
-            if (consumerOf[constructor] is var consumer and >= 0 && !called.Contains((consumer, "service", service)) && !created.Contains(constructor) && implementers.TryGetValue(service, out var givers))
+            var constructor = graph[taken.By].Kind == NodeKind.Constructor;
+            if (constructor && created.Contains(taken.By))
             {
-                Need(constructor, "service", service, givers, 1, [line]);
+                continue;
+            }
+
+            IEnumerable<int> takers = consumerOf[taken.By] >= 0 ? [consumerOf[taken.By]]
+                : constructor && !taken.HasDefault ? provision.ConstructedFor(graph[taken.By].Type).Select(name => consumerIndex.GetValueOrDefault(name, -1))
+                : [];
+            foreach (var consumer in takers.Where(c => c >= 0 && !called.Contains((c, "service", taken.Service))))
+            {
+                Need(consumer, taken.By, "service", taken.Service, provision.OfService(taken.Service), 1, [taken.Line]);
             }
         }
 
-        // A module may add to what another configures (sample 03's OrderCustomerConfiguration): the entity is the declaring module's to give, where it does.
-        List<int> GiversOf(int entity, List<int> givers) =>
-            moduleOf[entity] >= 0 && givers.Where(giver => moduleOf[giver] == moduleOf[entity]).ToList() is { Count: > 0 } own ? own : givers;
-
-        var configured = graph.EntityConfigurations.Select(c => (Giver: c.Configuration, c.Entity))
-            .Concat(graph.EntityMappings.Select(m => (Giver: m.From, m.Entity)))
-            .Concat(graph.EntitySets.Select(s => (Giver: s.Context, s.Entity)))
-            .GroupBy(c => c.Entity).ToDictionary(g => g.Key, g => GiversOf(g.Key, [.. g.Select(c => c.Giver).Distinct()]));
         foreach (var (from, entity, line) in graph.EntityUses)
         {
-            Need(from, "entity", entity, configured.GetValueOrDefault(entity) ?? [], 1, [line]);
+            Need(consumerOf[from], from, "entity", entity, provision.OfEntity(entity), 1, [line]);
         }
 
         foreach (var ((from, to), count) in graph.Links)
         {
-            if (graph.EntitySetProperties.TryGetValue(to, out var entity))
+            if (consumerOf[from] >= 0 && graph.EntitySetProperties.TryGetValue(to, out var entity))
             {
-                Need(from, "entity", entity, configured.GetValueOrDefault(entity) ?? [], count, graph.Sites.GetValueOrDefault((from, to)) ?? []);
+                Need(consumerOf[from], from, "entity", entity, provision.OfEntity(entity), count, graph.Sites.GetValueOrDefault((from, to)) ?? []);
             }
         }
 
@@ -313,6 +316,9 @@ internal static class ModulesMeasure
                 Consumer = g.Key,
                 OnlyTaken = f.Key.Kind == "service" && !called.Contains(f.Key),
                 Registered = f.Key.Kind != "service" || registered.Count == 0 ? null : registered.Contains(CodeGraph.Normalize(graph[f.Key.Type].Name)),
+                ClassElsewhere = f.Key.Kind == "service" && !f.Value.By.All(module => provision.HasClass(module, f.Key.Type)),
+                RegisteredAt = f.Key.Kind == "service" && provision.RegistrationsOf(f.Key.Type) is { Count: > 0 } at
+                    ? [.. at.Where(r => r.Line > 0).Select(r => CycleLinks.Place(graph, r.From, r.Line)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MostPlaces)] : null,
                 Places = [.. f.Value.Places.OrderByDescending(p => p.Weight).ThenBy(p => p.Place, StringComparer.Ordinal).Select(p => p.Place).Distinct(StringComparer.Ordinal).Take(MostPlaces)],
             }).ToList(),
             StringComparer.Ordinal);

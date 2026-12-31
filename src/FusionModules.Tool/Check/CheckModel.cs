@@ -190,7 +190,28 @@ internal sealed class LibraryChange
     /// <summary>The project files with the reference, relative to the repository's root.</summary>
     public List<CodePlace> Places { get; set; } = [];
 
+    /// <summary>The types of the library, and of those that came with it, that the user's own code names, the most used first. Empty when there is only the reference.</summary>
+    public List<LibraryTypeUse> Uses { get; set; } = [];
+
+    /// <summary>Where the code does, for a reader: one place of each of the first types.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<CodePlace> UsedAt => Uses.SelectMany(u => u.Places.Take(1)).DistinctBy(p => (p.File, p.Line)).Take(3);
+
     public string Text { get; set; } = "";
+}
+
+/// <summary>A type of a library as its new user's code uses it.</summary>
+internal sealed class LibraryTypeUse
+{
+    public string Type { get; set; } = "";
+
+    /// <summary>What of it is called, read or written, at most five; none where only the type is named.</summary>
+    public List<string> Members { get; set; } = [];
+
+    public long Links { get; set; }
+
+    /// <summary>At most five.</summary>
+    public List<CodePlace> Places { get; set; } = [];
 }
 
 internal sealed class DependencyChange

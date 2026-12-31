@@ -490,11 +490,7 @@ internal static class Program
         }
 
         // The report went to files: the verdict and the findings on the console.
-        Console.WriteLine($"Architecture check {(report.Passed ? "passed" : "failed")}: {report.Findings.Count(f => f.Severity == "error")} error(s), {report.Findings.Count(f => f.Severity == "warning")} warning(s), {report.Added.Count} dependencies added.");
-        foreach (var finding in report.Findings)
-        {
-            Console.WriteLine($"  {finding.Severity}: {finding.Text}");
-        }
+        Check.CheckWriters.Summary(Console.Out, report);
     }
 
     private static (Action<string> Log, Action<string> Verbose) Logs(EvaluateOptions options) =>

@@ -40,13 +40,14 @@ A solution with fewer than two such projects is compared project by project.
 ## When a library gets another user
 
 Suppose Catalog starts to reference `Orders.Infrastructure`. No analyzer objects, because that library
-is not a module. `check` says so, even before anything is called:
+is not a module. `check` says so, even before anything is called, and names what is:
 
 ```text
 ### Libraries with another user
 
-- Orders.Infrastructure: only Orders.Module used it, and Catalog.Module uses it now.
+- Orders.Infrastructure: only Orders.Module used it, and Catalog.Module uses it now. Its code uses OrderStore.Read.
   - `Catalog.Application/Catalog.Application.csproj:8`
+  - `Catalog.Application/CatalogService.cs:14`
 ```
 
 This does not fail the check, because sharing a library is often right. Look at what it holds:
@@ -125,8 +126,8 @@ warning on every run, so it is not forgotten.
 ### library-user
 
 A library that one module used has another user, or a shared one has a new user. Only reported: a note
-in SARIF, never a failure. It names the reference in the `.csproj`, and what else comes with it. At the
-level `modules` only.
+in SARIF, a line on the console, never a failure. It names the reference in the `.csproj`, what else comes
+with it, and the types the new user's code uses, or that none does. At the level `modules` only.
 
 ### threshold
 

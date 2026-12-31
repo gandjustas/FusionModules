@@ -20,8 +20,20 @@ names answer "Unknown command" in the installed tool until the next release.
 - The help of a command lists its own options first, then those for starting hosts, then those seldom needed.
 - The references of evaluate, inventory, join and modularize are half as long or less.
 
+- check: a library with another user is on the console too, not in the report alone, and says which of its types the new user's
+  code uses, and where, or that only the reference is there. The JSON has them in `uses`.
+- topology `--modules`: a missing service whose class is not in the module that gives it has the place it is registered in; `registeredAt` in the JSON, and in evaluate's.
+
 ### Fixed
 
+- topology `--modules`, evaluate: a service whose class is in a shared library is given by the module that registers it. It was
+  taken to be in every deployment, and "nothing is missing" was said of a list of modules that answers 500. So is an entity whose
+  configuration is in a shared library, by the module that applies it.
+- topology `--modules`, evaluate: a class without an interface is a service once it is registered; `[FromServices]`, `[Inject]`,
+  a mapped handler's parameters and `GetRequiredService<T>()` ask for one; and what a shared library's class takes in its
+  constructor is needed by the module that registers it.
+- topology `--modules`, evaluate: a module that adds a relationship or an index to an entity of a shared library does not give the
+  table that another module names (`ToTable`).
 - evaluate, modularize, check, baseline create, topology --modules: an `--inventory` file taken before the code changed is said to be
   older, with the files that changed. It was used without a word.
 - evaluate, modularize: a source generator of the solution that takes its texts from a `.resx` (`StronglyTypedClassName`) or embeds a

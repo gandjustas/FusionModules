@@ -138,10 +138,23 @@ internal static class Checker
                         ? $"{change.Library}: only {change.Was[0]} used it, and {change.User} uses it now"
                         : $"{change.Library}, shared by {string.Join(", ", change.Was)}, has another user: {change.User}")
                     + (change.With.Count > 0 ? $"; {string.Join(", ", change.With)} {(change.With.Count == 1 ? "comes" : "come")} with it" : "") + ".";
+                change.Uses = libraries.UsesOf(of.Key, [change.Library, .. change.With]);
+                change.Text += change.Uses.Count == 0
+                    ? " Only the reference is there: no code uses it."
+                    : $" Its code uses {string.Join(", ", change.Uses.Take(MostUses).Select(Named))}{(change.Uses.Count > MostUses ? $" and {change.Uses.Count - MostUses} more" : "")}.";
             }
         }
 
         return changes;
+    }
+
+    private const int MostUses = 3;
+
+    /// <summary>The type by its own name, and the member when it is the only one.</summary>
+    private static string Named(LibraryTypeUse use)
+    {
+        var name = use.Type.Split('<')[0];
+        return name[(name.LastIndexOf('.') + 1)..] + (use.Members is [var member] ? $".{member}" : "");
     }
 
     /// <summary>Whether a library is behind another in the references, as a user of both reaches them.</summary>
