@@ -44,13 +44,13 @@ If the report was useful, install the tool and keep what it shows:
 
 ```bash
 dotnet tool install --global FusionModules.Tool
-dotnet modules baseline create MySolution.slnx --level folders
+dotnet modules baseline create MySolution.slnx
 ```
 
 This records the solution as it is today, and [`check`](docs/check.md) in CI fails a pull request that adds
-a cycle between folders. The cycles you already have do not fail it. Leave `--level` out in a solution with
-modules, and in one whose projects have no folders: there `check` holds the
-[rules you write](docs/check.md#the-configuration-fusionmodulescheckjson).
+a cycle between modules. The cycles you already have do not fail it. In a solution without modules, add
+`--level folders` to watch for cycles between the folders inside the projects; the command says so when that
+is what your solution needs.
 
 ## Write a modular application
 

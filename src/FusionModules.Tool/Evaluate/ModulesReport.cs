@@ -396,7 +396,7 @@ internal static class ModulesMeasure
         writer.WriteLine();
         writer.WriteLine("### What a module needs of another");
         writer.WriteLine();
-        writer.WriteLine("A deployment that leaves out the module that gives it has a module that does not work: a service fails when it is resolved, an entity at the query. Where the module's own project uses the other's types, the module says so at startup; where it does not, nothing does. `dotnet modules topology --modules` says what a chosen set of modules lacks.");
+        writer.WriteLine($"A deployment that leaves out the module that gives it has a module that does not work: a service fails when it is resolved, an entity at the query. Where the module's own project uses the other's types, the module says so at startup; where it does not, nothing does. `{Invocation.Tool} topology --modules` says what a chosen set of modules lacks.");
         writer.WriteLine();
         writer.WriteLine("| Module | Needs | Kind | Given by | Checked at startup | Where |");
         writer.WriteLine("|---|---|---|---|---|---|");

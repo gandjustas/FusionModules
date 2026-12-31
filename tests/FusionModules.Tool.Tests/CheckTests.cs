@@ -52,6 +52,12 @@ public class CheckTests
         var cycle = Baseline(Snapshot(("A", "B", 1), ("B", "A", 1)));
         cycle.Level = "projects";
         await Assert.That(Checker.LittleToFail(cycle, new CheckConfig(), hasFolders: true)).IsNull();
+
+        // One project: there is no other for a rule to name.
+        var one = Baseline(Snapshot());
+        one.Level = "projects";
+        await Assert.That(Checker.LittleToFail(one, new CheckConfig(), hasFolders: false)).StartsWith("There is one project").And.DoesNotContain("orbid").And.DoesNotContain("--level");
+        await Assert.That(Checker.LittleToFail(one, new CheckConfig(), hasFolders: true)).StartsWith("There is one project").And.Contains("--level folders");
     }
 
     [Test]
@@ -223,7 +229,7 @@ public class CheckTests
         var broken = await TestSupport.RunToolAsync(fixture.Root, ["check", .. input, "-o", fixture["out"]]);
 
         await Assert.That(broken.ExitCode).IsEqualTo(1).Because(broken.Output + broken.Error);
-        await Assert.That(broken.Output).Contains("Architecture check failed: 1 error(s)");
+        await Assert.That(broken.Output).Contains("Architecture check failed: 1 error, 0 warnings, 1 dependency added.");
         var sarif = JsonNode.Parse(await File.ReadAllTextAsync(fixture["out/check.sarif"]))!;
         var uri = (string?)sarif["runs"]![0]!["results"]![0]!["locations"]![0]!["physicalLocation"]!["artifactLocation"]!["uri"];
         await Assert.That(uri).IsEqualTo("Shop/Pricing/Prices.cs");

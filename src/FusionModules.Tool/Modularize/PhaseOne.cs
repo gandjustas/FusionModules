@@ -143,14 +143,14 @@ internal static class PhaseOnes
                      "convert takes a service only when its project references FusionModules; one left without it stays out of join"]));
             }
 
-            phase.Path.Add(new PhaseOneStep(order++, $"dotnet modules convert {solution} --dry-run", Expected(phase.Topology)));
-            phase.Path.Add(new PhaseOneStep(order++, $"dotnet modules convert {solution}", ["exit code 1 while MODULE-JOIN markers are left: resolve each, run again until exit code 0"]));
+            phase.Path.Add(new PhaseOneStep(order++, $"{Invocation.Command("convert", solution)} --dry-run", Expected(phase.Topology)));
+            phase.Path.Add(new PhaseOneStep(order++, Invocation.Command("convert", solution), ["exit code 1 while MODULE-JOIN markers are left: resolve each, run again until exit code 0"]));
         }
 
-        phase.Path.Add(new PhaseOneStep(order++, $"dotnet modules join {solution} --host {host}",
+        phase.Path.Add(new PhaseOneStep(order++, $"{Invocation.Command("join", solution)} --host {host}",
             [.. phase.Topology?.Collisions?.ConfigurationKeys.Count > 0 ? ["exit code 2, nothing written: a configuration key with two values (problem key-conflict) — give it one value or move each under a section first"] : Array.Empty<string>(),
              "join-* markers where the programs differ: resolve each", .. hostProposed ? [$"{host} is a proposed name: the choice of the host is yours (--host)"] : Array.Empty<string>()]));
-        phase.Path.Add(new PhaseOneStep(order, $"dotnet modules modularize {solution}", ["one host: phase 2 runs on the joined solution"]));
+        phase.Path.Add(new PhaseOneStep(order, Invocation.Command("modularize", solution), ["one host: phase 2 runs on the joined solution"]));
     }
 
     /// <summary>What convert will do and leave, by what topology found: a prediction that --dry-run checks.</summary>

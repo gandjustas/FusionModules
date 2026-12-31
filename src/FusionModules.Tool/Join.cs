@@ -1617,7 +1617,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
     {
         if (report.ExitCode == 0 && report.Written && report.Modules.Count > 1 && !File.Exists(Path.Combine(Check.Checker.Folder(report.Solution), Check.Checker.BaselineFile)))
         {
-            await writer.WriteLineAsync($"Next: record what the modules use of each other, commit it, and let CI compare: dotnet modules baseline create {Converter.FromHere(report.Solution)} --level modules, then dotnet modules check {Converter.FromHere(report.Solution)}");
+            await writer.WriteLineAsync($"Next: record what the modules use of each other, commit it, and let CI compare: {Invocation.Command("baseline create", Converter.FromHere(report.Solution))} --level modules, then {Invocation.Command("check", Converter.FromHere(report.Solution))}");
         }
     }
 

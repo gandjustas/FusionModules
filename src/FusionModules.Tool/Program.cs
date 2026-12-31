@@ -176,7 +176,7 @@ internal static class Program
         catch (UsageException exception)
         {
             await Console.Error.WriteLineAsync(exception.Message);
-            await Console.Error.WriteLineAsync($"Run 'dotnet modules {(root.Subcommands.Any(command => command.Name == args[0]) ? args[0] + " " : "")}--help' for {(root.Subcommands.Any(command => command.Name == args[0]) ? "its options" : "the commands")}.");
+            await Console.Error.WriteLineAsync($"Run '{Invocation.Tool} {(root.Subcommands.Any(command => command.Name == args[0]) ? args[0] + " " : "")}--help' for {(root.Subcommands.Any(command => command.Name == args[0]) ? "its options" : "the commands")}.");
             return InputError;
         }
         catch (Exception exception) when (exception is InventoryInputException or AnalysisException or Check.CheckInputException)
@@ -210,7 +210,7 @@ internal static class Program
         {
             var file = Path.Combine(Path.GetTempPath(), "fusion-modules", $"error-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.txt");
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, $"dotnet modules {string.Join(' ', args)}\nFusionModules.Tool {Version}, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSDescription}\n\n{exception}\n");
+            File.WriteAllText(file, $"{Invocation.Tool} {string.Join(' ', args)}\nFusionModules.Tool {Version}, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSDescription}\n\n{exception}\n");
             return $"{what}\nPlease report it, with {file}: https://github.com/gandjustas/FusionModules/issues";
         }
         catch (Exception unwritten) when (unwritten is IOException or UnauthorizedAccessException)
@@ -410,7 +410,7 @@ internal static class Program
         var file = options.Output ?? Path.Combine(Check.Checker.Folder(input), Check.Checker.BaselineFile);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
         await File.WriteAllTextAsync(file, JsonSerializer.Serialize(baseline, JsonFormat.Options).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n", cancellationToken);
-        Console.WriteLine($"Baseline written to {file}: {baseline.Level}, {baseline.Modules.Count} modules, {baseline.Dependencies.Count} dependencies, {baseline.Cycles.Count} cycle(s).");
+        Console.WriteLine($"Baseline written to {file}: {baseline.Level}, {ReportText.Count(baseline.Modules.Count, "module")}, {ReportText.Count(baseline.Dependencies.Count, "dependency", "dependencies")}, {ReportText.Count(baseline.Cycles.Count, "cycle")}.");
         if (baseline.Level == Check.Snapshot.ModulesLevel && NotCompared(analysis) is { Count: > 0 } rest)
         {
             Console.WriteLine($"In no module, and not compared: {string.Join(", ", rest)}. --level projects compares every project.");
@@ -560,7 +560,7 @@ internal static class Program
             await using var stream = File.OpenRead(path);
             return await JsonSerializer.DeserializeAsync<InventoryDocument>(stream, JsonFormat.Options) is { Tool.Length: > 0 } document
                 ? document
-                : throw new InventoryInputException($"{path} is not an inventory: take one with `dotnet modules inventory -o {System.IO.Path.GetFileName(path)}`.");
+                : throw new InventoryInputException($"{path} is not an inventory: take one with `{Invocation.Tool} inventory -o {System.IO.Path.GetFileName(path)}`.");
         }
         catch (JsonException exception)
         {

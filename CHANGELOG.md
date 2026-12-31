@@ -17,16 +17,20 @@ names answer "Unknown command" in the installed tool until the next release.
   still says otherwise.
 - baseline create says so when check will have little to fail for: projects compared, no cycle among them and no rules. In a solution
   without modules `--level folders` is the useful one, and the documentation says it. In one whose projects have no folders it advises
-  rules instead, and `--level folders` says why it is refused.
+  rules instead, and `--level folders` says why it is refused. For a single project it says that there is nothing to compare.
+- Run by dnx, the tool advises commands of dnx: `dnx FusionModules.Tool modularize …`, where it advised `dotnet modules`, which is not
+  installed there. So do the reports and the help. A path with a space is in quotes in every command it advises.
 - The README starts with what the tool does for a solution that has no modules.
 
-- The action `check`: a comment that could not be posted is a warning on the run, and the job is not failed for it.
+- The action `check`: a comment that could not be posted is a warning on the run, and the job is not failed for it. The output
+  `comment-posted` says whether this run posted it.
 
 ### Fixed
 
 - The action `check` annotates the lines and comments on the pull request: since 0.10.0 both steps were skipped in every run, with nothing
   said. With `comment: true` the job needs `pull-requests: write`.
 - evaluate `--format html`: "Used by" of a shared library is aligned as text.
+- baseline create, check, evaluate and modularize say "1 module" and "1 dependency", not "1 modules".
 
 ## 0.30.0 — 2026-12-31
 

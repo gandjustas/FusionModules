@@ -110,6 +110,7 @@ jobs:
       - run: dotnet build src/FusionModules.Tool -c Release
 
       - uses: ./.github/actions/check
+        id: architecture
         with:
           solution: FusionModules.slnx
           tool: dotnet src/FusionModules.Tool/bin/Release/net10.0/dotnet-modules.dll
@@ -119,10 +120,8 @@ jobs:
       - name: The action commented on the pull request
         if: github.event.pull_request.head.repo.full_name == github.repository
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate --jq '.[].body' > comments.txt
-          grep -q '<!-- fusionmodules-check -->' comments.txt
+          POSTED: ${{ steps.architecture.outputs.comment-posted }}
+        run: test "$POSTED" = true
 
   skill:
     # The portable files are generated from skill/skills/fusion-modules. Regenerating them here and

@@ -43,6 +43,9 @@ outputs:
   report:
     description: The directory with check.md, check.json and check.sarif.
     value: ${{ steps.check.outputs.report }}
+  comment-posted:
+    description: true when this run posted the comment or updated it.
+    value: ${{ steps.comment.outputs.posted }}
 
 runs:
   using: composite
@@ -103,6 +106,7 @@ runs:
         ' "$REPORT/check.json"
 
     - name: Comment on the pull request
+      id: comment
       if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.check.outputs.markdown == 'true'
       shell: bash
       env:
@@ -122,7 +126,11 @@ runs:
           fi
         }
         # The verdict is the check's: a comment that was not posted does not fail the job.
-        post || echo "::warning title=Architecture check::The comment was not posted: the job needs pull-requests: write, which a pull request from a fork does not get. The summary is on the run's page."
+        if post; then
+          echo "posted=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=Architecture check::The comment was not posted: the job needs pull-requests: write, which a pull request from a fork does not get. The summary is on the run's page."
+        fi
 
     - name: Verdict
       shell: bash

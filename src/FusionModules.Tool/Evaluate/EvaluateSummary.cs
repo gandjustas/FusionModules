@@ -208,7 +208,7 @@ internal static class EvaluateSummary
         {
             return new FirstStep
             {
-                Text = "nothing here asks to be fixed first, and the solution has its modules: record what they use of each other, commit the file, and let dotnet modules check tell in each pull request what is new.",
+                Text = "nothing here asks to be fixed first, and the solution has its modules: record what they use of each other, commit the file, and let check tell in each pull request what is new.",
                 Command = NextCommand("baseline create", document),
             };
         }
@@ -227,8 +227,7 @@ internal static class EvaluateSummary
     internal static string NextCommand(string command, EvaluateDocument document)
     {
         var input = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetFullPath(document.Input));
-        return $"dotnet modules {command} {(input.Contains(' ', StringComparison.Ordinal) ? $"\"{input}\"" : input)}"
-            + (document.Inventory.Source == "probe" ? " --probe" : "");
+        return Invocation.Command(command, input) + (document.Inventory.Source == "probe" ? " --probe" : "");
     }
 
     private static IEnumerable<string> CycleEvidence(CycleBreakReport cycle) =>

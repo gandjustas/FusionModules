@@ -917,6 +917,14 @@ else
     fail "evaluate"; cat "$work/eval.log"
 fi
 
+# As dnx runs it, with nothing installed: what it advises next has to be a command that is there.
+log "The tool runs without installation"
+if dotnet tool exec "FusionModules.Tool@$version" --yes --configfile "$(native "$work/consumer/NuGet.config")" -- evaluate "$sample" -q --work-dir "$(native "$work/evaluate-work")" > "$work/exec.log" 2>&1; then
+    if grep -q 'dnx FusionModules.Tool ' "$work/exec.log" && ! grep -q 'dotnet modules ' "$work/exec.log"; then pass "advises commands of dnx"; else fail "advises a command that is not installed:"; grep 'dotnet modules ' "$work/exec.log" || cat "$work/exec.log"; fi
+else
+    fail "dotnet tool exec"; cat "$work/exec.log"
+fi
+
 log "Result"
 if [ "$failures" -eq 0 ]; then
     echo "  all checks passed"

@@ -206,7 +206,8 @@ release of the action's tag; the latest one for a branch, a commit, or a tag up 
 `tool` (a command instead of installing the tool); `annotate` (default `true`); `comment` (default
 `false`; a pull request from a fork gets no write permission: the run says that the comment was not
 posted, and does not fail for it); `token`. Up to `v0.30.0` the action neither annotated nor commented.
-Outputs: `passed`, `report` (the directory of the three files). To show the SARIF in code scanning
+Outputs: `passed`, `report` (the directory of the three files), `comment-posted` (`true` when this run
+posted the comment or updated it). To show the SARIF in code scanning
 as well, upload `${{ steps.<id>.outputs.report }}/check.sarif` with `github/codeql-action/upload-sarif`.
 
 This repository checks itself with the action, the tool built from the same commit: see the
