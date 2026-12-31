@@ -11,6 +11,21 @@ namespace FusionModules.Tool.Check;
 /// </summary>
 internal static class Checker
 {
+    /// <summary>
+    /// What baseline create says of a baseline check has nothing to fail for: a new cycle is the one rule without a configuration, and the
+    /// build does not take project references in a cycle. The level of folders is advised only where there is one: a solution with all
+    /// its code at the top of its projects refuses it. One project has no other to be forbidden. Null when there is something to fail for.
+    /// </summary>
+    internal static string? LittleToFail(BaselineDocument baseline, CheckConfig config, bool hasFolders) =>
+        baseline.Level != "projects" || baseline.Cycles.Count > 0 || config.Forbid.Count > 0 || config.Thresholds is not null
+            ? null
+            : baseline.Modules.Count < 2
+            ? "There is one project, so check has nothing to compare. "
+                + (hasFolders ? "Make the baseline with --level folders to watch for cycles between the folders inside it." : $"Its code is in no folders; {Invocation.Tool} modularize proposes ways to divide it.")
+            : "The build already keeps projects out of cycles, so check will find little to fail here. "
+                + (hasFolders ? "Make the baseline with --level folders to watch for cycles between the folders inside the projects, or forbid" : "Forbid")
+                + $" dependencies between projects in .fusionmodules/{ConfigFile}.";
+
     public const string ConfigFile = "check.json";
 
     public const string BaselineFile = "baseline.json";
@@ -59,7 +74,7 @@ internal static class Checker
         var file = path ?? Path.Combine(Folder(input), BaselineFile);
         if (!File.Exists(file))
         {
-            throw new CheckInputException($"{file}: no baseline. Make one with: dotnet modules baseline create {input}");
+            throw new CheckInputException($"{file}: no baseline. Make one with: {Invocation.Command("baseline create", input)}");
         }
 
         BaselineDocument? baseline;

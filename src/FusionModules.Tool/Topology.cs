@@ -157,7 +157,7 @@ internal sealed record TopologyReport(List<string> Hosts, List<string> WithoutRu
             collision => collision.Sites.Select(site => $"{site.Service}: {site.Provider ?? "?"}: {site.ConnectionString ?? "(no connection string)"}"));
 
         Section(writer, "One health check name, two checks",
-            "The health check service refuses duplicate names: name each (name: \"<check>-<service>\"); dotnet modules convert names those it finds in a service's own code.",
+            "The health check service refuses duplicate names: name each (name: \"<check>-<service>\"); convert names those it finds in a service's own code.",
             Collisions.HealthChecks, collision => collision.Name, collision => collision.Sites.Select(site => site.Service));
         Section(writer, "One authentication scheme, two services",
             "A scheme is added once per host: the second AddJwtBearer of one name throws at startup. Add it once, in the host, or give each module's its own name.",

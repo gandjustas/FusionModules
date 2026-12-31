@@ -33,13 +33,19 @@ internal sealed class Snapshot
         var found = analysis.Levels.FirstOrDefault(l => string.Equals(l.Level, level, StringComparison.OrdinalIgnoreCase));
         if (found.Modules is null && level == "folders")
         {
-            found = analysis.Levels.FirstOrDefault(l => l.Level.StartsWith("folders", StringComparison.Ordinal));
+            found = FoldersOf(analysis) is { } folders
+                ? analysis.Levels.First(l => l.Level == folders)
+                : throw new CheckInputException("There is no level 'folders': the code is all at the top of its projects, in no folder. --level projects compares the projects; " +
+                                                $"a new dependency between them fails where .fusionmodules/{Checker.ConfigFile} forbids it.");
         }
 
         return found.Modules is null
             ? throw new CheckInputException($"There is no level '{level}': the solution has {string.Join(", ", analysis.Levels.Select(l => l.Level))}.")
             : (found.Level, found.Modules);
     }
+
+    /// <summary>The name of the first level of folders; null where no project has its code in folders.</summary>
+    public static string? FoldersOf(Analysis analysis) => analysis.Levels.Select(l => l.Level).FirstOrDefault(name => name.StartsWith("folders", StringComparison.Ordinal));
 
     /// <summary>The level whose modules are the ones the code has: a ModuleBase and the libraries only it uses.</summary>
     public const string ModulesLevel = "modules";

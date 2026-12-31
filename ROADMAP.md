@@ -21,11 +21,12 @@ What is left before 1.0, and what 1.0 means. What has been done is in the [chang
 1. **Freeze the contracts** of the stable parts: the public API, the rules' IDs and severities, the commands with their exit codes and
    JSON, the files in `.fusionmodules/`.
 2. **Keep the documentation of each release** reachable, linked from the package's README.
-3. **Close the eShop case.** [eShopModules](https://github.com/gandjustas/eShopModules) is Microsoft's eShop as one modular application,
+3. **Show the result before the installation**: the HTML reports of a few public solutions as pages to open, eShop first.
+4. **Close the eShop case.** [eShopModules](https://github.com/gandjustas/eShopModules) is Microsoft's eShop as one modular application,
    migrated twice: by hand (`manual-migration`) and with these tools (`tool-migration`). Left: a run with the 1.0 packages from end to end,
-   start-up time and latency beside memory and threads, the way back to separate deployments, the HTML report published, and
+   start-up time and latency beside memory and threads, the way back to separate deployments, and
    `tool-migration` as `main`.
-4. **Watch a newcomer** go from nothing to a running application and to a report on a solution of their own, and fix what stops them.
+5. **Watch a newcomer** go from nothing to a running application and to a report on a solution of their own, and fix what stops them.
 
 ## Perhaps
 
@@ -33,6 +34,8 @@ None of these holds 1.0 up.
 
 - **Calls inside the process.** After `join` the services still call each other over HTTP. The tool could show each such call with the
   contract that would replace it; which are replaced is the owner's choice.
+- **`init`**: one command that pins the tool, makes the baseline at the level that suits the solution, and writes the workflow for `check`.
+- **`evaluate --open`**: the HTML report made and shown in the browser.
 - **A diagnostics endpoint**, off by default: the modules in the process, and whose each endpoint and hosted service is.
 - **An Aspire sample** that chooses the modules of a resource in the AppHost.
 - **A finding accepted in the code**, and the same findings in the IDE.

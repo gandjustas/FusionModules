@@ -38,6 +38,29 @@ public class CheckTests
     }
 
     [Test]
+    public async Task ABaselineOfProjectsWithNoRules_SaysThatCheckHasLittleToFailFor()
+    {
+        var projects = Baseline(Snapshot(("Web", "Core", 3)));
+        projects.Level = "projects";
+        await Assert.That(Checker.LittleToFail(projects, new CheckConfig(), hasFolders: true)).Contains("--level folders");
+
+        // A rule, a limit, a cycle to grow, or another level: check has something to fail for.
+        await Assert.That(Checker.LittleToFail(projects, new CheckConfig { Forbid = [new ForbiddenDependency { From = "Core", To = "*" }] }, hasFolders: true)).IsNull();
+        await Assert.That(Checker.LittleToFail(projects, new CheckConfig { Thresholds = new CheckThresholds() }, hasFolders: true)).IsNull();
+        projects.Level = "folders, depth 1";
+        await Assert.That(Checker.LittleToFail(projects, new CheckConfig(), hasFolders: true)).IsNull();
+        var cycle = Baseline(Snapshot(("A", "B", 1), ("B", "A", 1)));
+        cycle.Level = "projects";
+        await Assert.That(Checker.LittleToFail(cycle, new CheckConfig(), hasFolders: true)).IsNull();
+
+        // One project: there is no other for a rule to name.
+        var one = Baseline(Snapshot());
+        one.Level = "projects";
+        await Assert.That(Checker.LittleToFail(one, new CheckConfig(), hasFolders: false)).StartsWith("There is one project").And.DoesNotContain("orbid").And.DoesNotContain("--level");
+        await Assert.That(Checker.LittleToFail(one, new CheckConfig(), hasFolders: true)).StartsWith("There is one project").And.Contains("--level folders");
+    }
+
+    [Test]
     public async Task ANewDependency_IsADelta_NotAFailure()
     {
         var baseline = Baseline(Snapshot(("Web", "Core", 3)));
@@ -206,11 +229,53 @@ public class CheckTests
         var broken = await TestSupport.RunToolAsync(fixture.Root, ["check", .. input, "-o", fixture["out"]]);
 
         await Assert.That(broken.ExitCode).IsEqualTo(1).Because(broken.Output + broken.Error);
-        await Assert.That(broken.Output).Contains("Architecture check failed: 1 error(s)");
+        await Assert.That(broken.Output).Contains("Architecture check failed: 1 error, 0 warnings, 1 dependency added.");
         var sarif = JsonNode.Parse(await File.ReadAllTextAsync(fixture["out/check.sarif"]))!;
         var uri = (string?)sarif["runs"]![0]!["results"]![0]!["locations"]![0]!["physicalLocation"]!["artifactLocation"]!["uri"];
         await Assert.That(uri).IsEqualTo("Shop/Pricing/Prices.cs");
         await Assert.That(await File.ReadAllTextAsync(fixture["out/check.md"])).Contains("Shop/Pricing → Shop/Orders");
+    }
+
+    /// <summary>What baseline create advises is a command this solution takes: --level folders was advised, and refused, where there are none.</summary>
+    [Test]
+    [Arguments("Store/Code.cs", false)]
+    [Arguments("Store/Orders/Code.cs", true)]
+    [ParallelLimiter<EndToEndLimit>]
+    public async Task WhatBaselineCreateAdvises_IsTakenByTheSolution(string file, bool folders)
+    {
+        using var fixture = new Fixture(
+            ("Shop.slnx", Fixture.Solution("Store/Store.csproj", "Common/Common.csproj")),
+            ("Common/Common.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""),
+            ("Common/Price.cs", "namespace Common; public class Price { public decimal Value => 1m; }"),
+            ("Store/Store.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="../Common/Common.csproj" /></ItemGroup></Project>"""),
+            (file, "namespace Store; public class Order { public decimal Total => new Common.Price().Value; }"));
+        string[] create = ["baseline", "create", fixture["Shop.slnx"], "-q", "--work-dir", fixture["work"]];
+
+        var made = await TestSupport.RunToolAsync(fixture.Root, create);
+        var ofFolders = await TestSupport.RunToolAsync(fixture.Root, [.. create, "--level", "folders"]);
+
+        await Assert.That(made.ExitCode).IsEqualTo(0).Because(made.Error);
+        await Assert.That(made.Output).Contains("check will find little to fail here");
+        await Assert.That(made.Output.Contains("--level folders", StringComparison.Ordinal)).IsEqualTo(folders).Because(made.Output);
+        await Assert.That(ofFolders.ExitCode).IsEqualTo(folders ? 0 : 4).Because(ofFolders.Output + ofFolders.Error);
+        if (!folders)
+        {
+            await Assert.That(ofFolders.Error).Contains("the code is all at the top of its projects");
+        }
+    }
+
+    /// <summary>
+    /// hashFiles sees the files of the workspace alone, and the report is outside it: the steps that annotate and comment were
+    /// skipped in every run, with nothing said.
+    /// </summary>
+    [Test]
+    public async Task TheAction_DoesNotLookForItsReport_WithHashFiles()
+    {
+        var action = await File.ReadAllTextAsync(Path.Combine(Fixture.RepositoryRoot, ".github", "actions", "check", "action.yml"));
+
+        await Assert.That(action).DoesNotContain("hashFiles(");
+        await Assert.That(action).Contains("steps.check.outputs.json == 'true'");
+        await Assert.That(action).Contains("steps.check.outputs.markdown == 'true'");
     }
 
     [Test]

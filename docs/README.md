@@ -20,7 +20,7 @@ Each step is one command of the `dotnet modules` tool. You can stop after any of
 | Step | Command | Changes the code? |
 |---|---|---|
 | 1. See what the services are and do | [inventory](inventory.md) | no |
-| 2. See how the code hangs together | [evaluate](evaluate.md) | no |
+| 2. See what depends on what | [evaluate](evaluate.md) | no |
 | 3. See what modules it could have | [modularize](modularize.md) | no |
 | 4. Turn each service into a module | [convert](convert.md) | yes |
 | 5. Put the modules into one host | [join](join.md) | yes |

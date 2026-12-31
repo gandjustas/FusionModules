@@ -14,9 +14,9 @@ internal static partial class Steps
     private static readonly string[] Verifications =
     [
         "dotnet build <solution>",
-        "dotnet modules inventory <solution> -o after.json && dotnet modules compare before.json after.json",
+        $"{Invocation.Tool} inventory <solution> -o after.json && {Invocation.Tool} compare before.json after.json",
         "dotnet test <solution>",
-        "dotnet modules modularize <solution> --variant <id><options>",
+        $"{Invocation.Tool} modularize <solution> --variant <id><options>",
     ];
 
     private static readonly string[] KindOrder = ["library", "horizontal-module", "vertical"];

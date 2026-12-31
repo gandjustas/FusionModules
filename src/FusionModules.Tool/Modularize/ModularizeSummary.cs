@@ -13,7 +13,7 @@ internal static class ModularizeSummary
         var (facts, phase) = (document.Facts, document.Phase1);
         var summary = new ReportSummary
         {
-            Size = $"{facts.Types} types reached from {facts.Entries} entries, in {phase.Programs.Count} program(s) and {phase.Modules.Count} module(s); {document.Variants.Count} variants measured, {document.Variants.Count(v => v.OnFront)} on the front.",
+            Size = $"{ReportText.Count(facts.Types, "type")} reached from {ReportText.Count(facts.Entries, "entry", "entries")}, in {ReportText.Count(phase.Programs.Count, "program")} and {ReportText.Count(phase.Modules.Count, "module")}; {ReportText.Count(document.Variants.Count, "variant")} measured, {document.Variants.Count(v => v.OnFront)} on the front.",
         };
 
         var findings = summary.Findings;

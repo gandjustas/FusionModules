@@ -69,12 +69,12 @@ public class ModulesCheckTests
 
         using var writer = new StringWriter { NewLine = "\n" };
         CheckWriters.Summary(writer, report);
-        await Assert.That(writer.ToString()).StartsWith("Architecture check passed: 0 error(s), 0 warning(s), 0 dependencies added, 1 library with another user.\n  note: Orders.Infra: only Orders.Module used it")
+        await Assert.That(writer.ToString()).StartsWith("Architecture check passed: 0 errors, 0 warnings, 0 dependencies added, 1 library with another user.\n  note: Orders.Infra: only Orders.Module used it")
             .And.Contains("Catalog.App/Items.cs:2");
 
         using var quiet = new StringWriter { NewLine = "\n" };
         CheckWriters.Summary(quiet, Check(Of(after), Of(after)));
-        await Assert.That(quiet.ToString()).IsEqualTo("Architecture check passed: 0 error(s), 0 warning(s), 0 dependencies added.\n");
+        await Assert.That(quiet.ToString()).IsEqualTo("Architecture check passed: 0 errors, 0 warnings, 0 dependencies added.\n");
     }
 
     [Test]

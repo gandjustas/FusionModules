@@ -251,7 +251,7 @@ internal static class Evaluate
             await using var stream = File.OpenRead(file);
             return await JsonSerializer.DeserializeAsync<EvaluateDocument>(stream, JsonFormat.Options) is { Kind: "evaluate" } document
                 ? document
-                : throw new InventoryInputException($"{file} is not an evaluation: take one with `dotnet modules evaluate -o <directory>`.");
+                : throw new InventoryInputException($"{file} is not an evaluation: take one with `{Invocation.Tool} evaluate -o <directory>`.");
         }
         catch (JsonException exception)
         {

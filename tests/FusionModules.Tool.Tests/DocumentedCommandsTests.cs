@@ -54,10 +54,30 @@ public partial class DocumentedCommandsTests
         await Assert.That(count).IsGreaterThan(50);
     }
 
+    /// <summary>The versions a reader copies into CI are the last release's: they named 0.17 until 0.29 was out.</summary>
+    [Test]
+    public async Task TheVersionsInTheCIExamples_AreTheLastReleases()
+    {
+        var root = Fixture.RepositoryRoot;
+        var released = ReleaseHeading().Match(await File.ReadAllTextAsync(Path.Combine(root, "CHANGELOG.md"))).Groups["version"].Value;
+        var check = await File.ReadAllTextAsync(Path.Combine(root, "docs", "check.md"));
+        var named = CIVersion().Matches(check).Select(match => match.Groups["version"].Value).ToList();
+
+        await Assert.That(released).IsNotEmpty();
+        await Assert.That(named.Count).IsEqualTo(3);
+        await Assert.That(named.Distinct(StringComparer.Ordinal)).IsEquivalentTo([released]);
+    }
+
+    [GeneratedRegex(@"^## (?<version>[0-9]+\.[0-9]+\.[0-9]+\S*) ", RegexOptions.Multiline)]
+    private static partial Regex ReleaseHeading();
+
+    [GeneratedRegex(@"(?:actions/check@v|tool-version: |FusionModules\.Tool --version )(?<version>[0-9]+\.[0-9]+\.[0-9]+[-0-9A-Za-z.]*)")]
+    private static partial Regex CIVersion();
+
     [GeneratedRegex(@"[ \t]*[\\`]\r?\n[ \t]*")]
     private static partial Regex Continuation();
 
-    [GeneratedRegex(@"dotnet[ -]modules (?<command>baseline create|[a-z][a-z-]*)\b(?<rest>[^\r\n`#|&]*)")]
+    [GeneratedRegex(@"(?:dotnet[ -]modules|dnx FusionModules\.Tool) (?<command>baseline create|[a-z][a-z-]*)\b(?<rest>[^\r\n`#|&]*)")]
     private static partial Regex Command();
 
     [GeneratedRegex("\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'")]

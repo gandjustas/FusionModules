@@ -93,8 +93,8 @@ internal static class CheckWriters
     public static void Summary(TextWriter writer, CheckReport report)
     {
         var libraries = report.Libraries ?? [];
-        writer.WriteLine($"Architecture check {(report.Passed ? "passed" : "failed")}: {report.Findings.Count(f => f.Severity == "error")} error(s), {report.Findings.Count(f => f.Severity == "warning")} warning(s), "
-            + $"{report.Added.Count} dependencies added{(libraries.Count > 0 ? $", {Count(libraries.Select(l => l.Library).Distinct(StringComparer.Ordinal).Count(), "library", "libraries")} with another user" : "")}.");
+        writer.WriteLine($"Architecture check {(report.Passed ? "passed" : "failed")}: {Count(report.Findings.Count(f => f.Severity == "error"), "error")}, {Count(report.Findings.Count(f => f.Severity == "warning"), "warning")}, "
+            + $"{Count(report.Added.Count, "dependency", "dependencies")} added{(libraries.Count > 0 ? $", {Count(libraries.Select(l => l.Library).Distinct(StringComparer.Ordinal).Count(), "library", "libraries")} with another user" : "")}.");
         foreach (var finding in report.Findings)
         {
             writer.WriteLine($"  {finding.Severity}: {finding.Text}");

@@ -22,6 +22,11 @@ dotnet modules check MySolution.slnx
 | 1 | Failed: a new cycle, a new forbidden dependency, or a limit you set was passed |
 | 4 | Not compared: the command line, the configuration or the baseline is wrong |
 
+**No modules in the solution?** Make the baseline with `--level folders`: it watches for cycles between the
+folders inside the projects. Without it the projects are compared, and the build already keeps those out of cycles.
+Projects with no folders have no such level: say which project must not use which in
+[check.json](#the-configuration-fusionmodulescheckjson).
+
 When the architecture is meant to change, run `baseline create` again and commit the new baseline.
 To run it on GitHub or Azure DevOps, see [In CI](#in-ci).
 
@@ -77,7 +82,9 @@ unless `--level` or `check.json` names one, and `check` keeps the baseline's:
 - `modules`: the modules of the code, as [above](#what-it-takes-for-a-module). A link to a shared library is
   not a link between modules. `baseline create` says which projects are in no module and are not
   compared.
-- `projects`: each project is a module. The default with fewer than two projects with a `ModuleBase`.
+- `projects`: each project is a module. The default with fewer than two projects with a `ModuleBase`. The build
+  already keeps projects out of cycles, so give this level [rules](#the-configuration-fusionmodulescheckjson), or
+  choose `folders`.
 - `folders`: the first level of folders under the projects; a file at a project's top is a module
   of its own. Or a level's name as evaluate writes it — `folders, depth 2`.
 - `declared`: modules [you write down yourself](boundaries.md), for the rare case when the projects do
@@ -187,16 +194,20 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - uses: gandjustas/FusionModules/.github/actions/check@v0.17.0 # a release tag
+      - uses: gandjustas/FusionModules/.github/actions/check@v0.30.0 # a release tag
         with:
           solution: MySolution.slnx
+          tool-version: 0.30.0 # the tool of the same release
           comment: true
 ```
 
-Inputs: `solution`; `args` (check's other options); `tool-version` (default: the latest release);
+Inputs: `solution`; `args` (check's other options); `tool-version` (default: the
+release of the action's tag; the latest one for a branch, a commit, or a tag up to `v0.30.0`);
 `tool` (a command instead of installing the tool); `annotate` (default `true`); `comment` (default
-`false`; a pull request from a fork gets no write permission, so leave it off there); `token`.
-Outputs: `passed`, `report` (the directory of the three files). To show the SARIF in code scanning
+`false`; a pull request from a fork gets no write permission: the run says that the comment was not
+posted, and does not fail for it); `token`. Up to `v0.30.0` the action neither annotated nor commented.
+Outputs: `passed`, `report` (the directory of the three files), `comment-posted` (`true` when this run
+posted the comment or updated it). To show the SARIF in code scanning
 as well, upload `${{ steps.<id>.outputs.report }}/check.sarif` with `github/codeql-action/upload-sarif`.
 
 This repository checks itself with the action, the tool built from the same commit: see the
@@ -210,7 +221,7 @@ steps:
     inputs:
       version: 10.0.x
   - script: |
-      dotnet tool install --global FusionModules.Tool
+      dotnet tool install --global FusionModules.Tool --version 0.30.0
       echo "##vso[task.prependpath]$HOME/.dotnet/tools"
     displayName: Install dotnet-modules
   - script: dotnet-modules check MySolution.slnx -o "$(Agent.TempDirectory)/check"

@@ -57,7 +57,7 @@ internal static class EvaluateWriter
     {
         writer.WriteLine($"# Evaluation of {Path.GetFileName(document.Input)}");
         writer.WriteLine();
-        writer.WriteLine($"Step: {Format.Step(document.Step)}. {document.Totals.Projects} project(s), {document.Totals.Types} types and {document.Totals.Members} members reached, {document.Totals.Links} links.");
+        writer.WriteLine($"Step: {Format.Step(document.Step)}. {ReportText.Count(document.Totals.Projects, "project")}, {ReportText.Count(document.Totals.Types, "type")} and {ReportText.Count(document.Totals.Members, "member")} reached, {ReportText.Count(document.Totals.Links, "link")}.");
         if (document.Inventory.Partial)
         {
             writer.WriteLine();

@@ -110,10 +110,18 @@ jobs:
       - run: dotnet build src/FusionModules.Tool -c Release
 
       - uses: ./.github/actions/check
+        id: architecture
         with:
           solution: FusionModules.slnx
           tool: dotnet src/FusionModules.Tool/bin/Release/net10.0/dotnet-modules.dll
           comment: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+
+      # A skipped step fails nothing: the action of 0.10.0 to 0.30.0 posted no comment, and every run was green.
+      - name: The action commented on the pull request
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          POSTED: ${{ steps.architecture.outputs.comment-posted }}
+        run: test "$POSTED" = true
 
   skill:
     # The portable files are generated from skill/skills/fusion-modules. Regenerating them here and

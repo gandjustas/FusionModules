@@ -54,7 +54,7 @@ internal static class ReportText
     }
 
     /// <summary>"1 file", "3 files".</summary>
-    public static string Count(int count, string one, string? many = null) =>
+    public static string Count(long count, string one, string? many = null) =>
         $"{count.ToString(CultureInfo.InvariantCulture)} {(count == 1 ? one : many ?? one + "s")}";
 
     /// <summary>

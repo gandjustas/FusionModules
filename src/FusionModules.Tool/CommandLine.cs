@@ -527,8 +527,8 @@ internal static class CommandLine
             var output = parseResult.InvocationConfiguration.Output;
             var command = parseResult.CommandResult.Command as ToolCommand;
             var apart = command?.Sections.SelectMany(section => section.Options).ToHashSet() ?? [];
-            // As it is typed: the file is dotnet-modules, the command `dotnet modules`.
-            output.WriteLine(Text(option => !apart.Contains(option)).Replace("dotnet-modules", "dotnet modules", StringComparison.Ordinal).TrimEnd());
+            // As it is typed: the file is dotnet-modules, the command is not.
+            output.WriteLine(Text(option => !apart.Contains(option)).Replace("dotnet-modules", Invocation.Tool, StringComparison.Ordinal).TrimEnd());
             foreach (var (title, options) in command?.Sections ?? [])
             {
                 var text = Text(options.Contains);
@@ -538,7 +538,7 @@ internal static class CommandLine
             }
 
             output.WriteLine();
-            output.WriteLine(command is { Details.Length: > 0 } ? command.Details : "Run 'dotnet modules <command> --help' for a command's options and exit codes.");
+            output.WriteLine(command is { Details.Length: > 0 } ? command.Details : $"Run '{Invocation.Tool} <command> --help' for a command's options and exit codes.");
             return 0;
 
             // The help of the command with these of its options.
