@@ -11,6 +11,10 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.31.0 — 2027-01-01
+
+The first minutes with the tool: a command that needs no installation, and next steps that work as advised. The action `check` annotates and comments.
+
 ### Changed
 
 - The action `check` installs the tool of the release it is used at: `check@v1.2.3` takes 1.2.3, where it took the latest. `tool-version`

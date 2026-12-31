@@ -194,10 +194,10 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - uses: gandjustas/FusionModules/.github/actions/check@v0.30.0 # a release tag
+      - uses: gandjustas/FusionModules/.github/actions/check@v0.31.0 # a release tag
         with:
           solution: MySolution.slnx
-          tool-version: 0.30.0 # the tool of the same release
+          tool-version: 0.31.0 # the tool of the same release
           comment: true
 ```
 
@@ -221,7 +221,7 @@ steps:
     inputs:
       version: 10.0.x
   - script: |
-      dotnet tool install --global FusionModules.Tool --version 0.30.0
+      dotnet tool install --global FusionModules.Tool --version 0.31.0
       echo "##vso[task.prependpath]$HOME/.dotnet/tools"
     displayName: Install dotnet-modules
   - script: dotnet-modules check MySolution.slnx -o "$(Agent.TempDirectory)/check"
