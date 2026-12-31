@@ -11,6 +11,10 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.30.0 — 2026-12-31
+
+The analysis reads the source and starts nothing unless asked to; a service or a table is given by the module that registers it; large solutions are read much faster.
+
 ### Changed
 
 - **evaluate, modularize, baseline create, check, topology --modules read the source only.** They built the solution and started
