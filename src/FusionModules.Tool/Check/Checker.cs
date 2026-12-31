@@ -13,12 +13,15 @@ internal static class Checker
 {
     /// <summary>
     /// What baseline create says of a baseline check has nothing to fail for: a new cycle is the one rule without a configuration, and the
-    /// build does not take project references in a cycle. Null when there is something to fail for.
+    /// build does not take project references in a cycle. The level of folders is advised only where there is one: a solution with all
+    /// its code at the top of its projects refuses it. Null when there is something to fail for.
     /// </summary>
-    internal static string? LittleToFail(BaselineDocument baseline, CheckConfig config) =>
-        baseline.Level == "projects" && baseline.Cycles.Count == 0 && config.Forbid.Count == 0 && config.Thresholds is null
-            ? $"The build already keeps projects out of cycles, so check will find little to fail here. Make the baseline with --level folders to watch for cycles between the folders inside the projects, or forbid dependencies between projects in .fusionmodules/{ConfigFile}."
-            : null;
+    internal static string? LittleToFail(BaselineDocument baseline, CheckConfig config, bool hasFolders) =>
+        baseline.Level != "projects" || baseline.Cycles.Count > 0 || config.Forbid.Count > 0 || config.Thresholds is not null
+            ? null
+            : "The build already keeps projects out of cycles, so check will find little to fail here. "
+                + (hasFolders ? "Make the baseline with --level folders to watch for cycles between the folders inside the projects, or forbid" : "Forbid")
+                + $" dependencies between projects in .fusionmodules/{ConfigFile}.";
 
     public const string ConfigFile = "check.json";
 

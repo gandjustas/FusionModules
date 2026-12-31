@@ -24,6 +24,8 @@ dotnet modules check MySolution.slnx
 
 **No modules in the solution?** Make the baseline with `--level folders`: it watches for cycles between the
 folders inside the projects. Without it the projects are compared, and the build already keeps those out of cycles.
+Projects with no folders have no such level: say which project must not use which in
+[check.json](#the-configuration-fusionmodulescheckjson).
 
 When the architecture is meant to change, run `baseline create` again and commit the new baseline.
 To run it on GitHub or Azure DevOps, see [In CI](#in-ci).
@@ -202,7 +204,8 @@ jobs:
 Inputs: `solution`; `args` (check's other options); `tool-version` (default: the
 release of the action's tag; the latest one for a branch, a commit, or a tag up to `v0.30.0`);
 `tool` (a command instead of installing the tool); `annotate` (default `true`); `comment` (default
-`false`; a pull request from a fork gets no write permission, so leave it off there); `token`.
+`false`; a pull request from a fork gets no write permission: the run says that the comment was not
+posted, and does not fail for it); `token`. Up to `v0.30.0` the action neither annotated nor commented.
 Outputs: `passed`, `report` (the directory of the three files). To show the SARIF in code scanning
 as well, upload `${{ steps.<id>.outputs.report }}/check.sarif` with `github/codeql-action/upload-sarif`.
 

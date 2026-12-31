@@ -115,6 +115,15 @@ jobs:
           tool: dotnet src/FusionModules.Tool/bin/Release/net10.0/dotnet-modules.dll
           comment: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
 
+      # A skipped step fails nothing: the action of 0.10.0 to 0.30.0 posted no comment, and every run was green.
+      - name: The action commented on the pull request
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate --jq '.[].body' > comments.txt
+          grep -q '<!-- fusionmodules-check -->' comments.txt
+
   skill:
     # The portable files are generated from skill/skills/fusion-modules. Regenerating them here and
     # failing on a diff is what stops them drifting from it, which they would otherwise do quietly

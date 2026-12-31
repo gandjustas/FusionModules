@@ -16,11 +16,16 @@ names answer "Unknown command" in the installed tool until the next release.
 - The action `check` installs the tool of the release it is used at: `check@v1.2.3` takes 1.2.3, where it took the latest. `tool-version`
   still says otherwise.
 - baseline create says so when check will have little to fail for: projects compared, no cycle among them and no rules. In a solution
-  without modules `--level folders` is the useful one, and the documentation says it.
+  without modules `--level folders` is the useful one, and the documentation says it. In one whose projects have no folders it advises
+  rules instead, and `--level folders` says why it is refused.
 - The README starts with what the tool does for a solution that has no modules.
+
+- The action `check`: a comment that could not be posted is a warning on the run, and the job is not failed for it.
 
 ### Fixed
 
+- The action `check` annotates the lines and comments on the pull request: since 0.10.0 both steps were skipped in every run, with nothing
+  said. With `comment: true` the job needs `pull-requests: write`.
 - evaluate `--format html`: "Used by" of a shared library is aligned as text.
 
 ## 0.30.0 — 2026-12-31

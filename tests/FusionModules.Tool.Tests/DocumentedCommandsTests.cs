@@ -77,7 +77,7 @@ public partial class DocumentedCommandsTests
     [GeneratedRegex(@"[ \t]*[\\`]\r?\n[ \t]*")]
     private static partial Regex Continuation();
 
-    [GeneratedRegex(@"dotnet[ -]modules (?<command>baseline create|[a-z][a-z-]*)\b(?<rest>[^\r\n`#|&]*)")]
+    [GeneratedRegex(@"(?:dotnet[ -]modules|dnx FusionModules\.Tool) (?<command>baseline create|[a-z][a-z-]*)\b(?<rest>[^\r\n`#|&]*)")]
     private static partial Regex Command();
 
     [GeneratedRegex("\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'")]

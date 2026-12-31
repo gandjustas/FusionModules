@@ -1,6 +1,6 @@
 # FusionModules.Tool
 
-`dotnet modules`: see how the code of a .NET solution hangs together, keep it from getting worse in
+`dotnet modules`: see what depends on what in a .NET solution, keep it from getting worse in
 CI, and move a set of services into one application of modules.
 
 ## Why
@@ -57,7 +57,7 @@ dotnet modules check MySolution.slnx
 ```
 
 A new cycle between modules fails it. In a solution without modules, make the baseline with
-`--level folders`: a new cycle between the folders inside a project fails it. Other news is only reported:
+`--level folders`, if its projects have folders: a new cycle between the folders inside a project fails it. Other news is only reported:
 
 ```text
 ### Libraries with another user

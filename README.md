@@ -4,8 +4,11 @@
 [![FusionModules on NuGet](https://img.shields.io/nuget/v/FusionModules?label=FusionModules)](https://www.nuget.org/packages/FusionModules)
 [![FusionModules.Tool on NuGet](https://img.shields.io/nuget/v/FusionModules.Tool?label=FusionModules.Tool)](https://www.nuget.org/packages/FusionModules.Tool)
 
-See how the code of a .NET solution hangs together, keep it from getting worse, and build or
-migrate to a modular monolith.
+Understand the architecture of a .NET solution: find its dependency cycles, see where it could be
+divided into modules, and stop new cycles in CI. Then, if you want one, write a modular ASP.NET Core
+application, or put the services you have into one.
+
+The analysis runs on your machine, on the source as it is: nothing in your application changes.
 
 There are two parts, and either is useful without the other:
 
@@ -15,6 +18,7 @@ There are two parts, and either is useful without the other:
 | find where it could be divided | [`dotnet modules modularize`](docs/modularize.md) | no |
 | stop new cycles between folders or modules in pull requests | [`dotnet modules check`](docs/check.md) | no |
 | write a modular application | [the package](#write-a-modular-application) | yes |
+| know before a deployment which module it lacks | [`dotnet modules topology`](docs/topology.md) | yes |
 | put several services into one application | [`convert` and `join`](#migrating-an-existing-system) | they add it |
 
 > This README describes `master`. What is on nuget.org is described by the README of its
@@ -23,9 +27,10 @@ There are two parts, and either is useful without the other:
 
 ## Look at your solution
 
+With the .NET 10 SDK or later there is nothing to install:
+
 ```bash
-dotnet tool install --global FusionModules.Tool
-dotnet modules evaluate MySolution.slnx --format html -o architecture.html
+dnx FusionModules.Tool evaluate MySolution.slnx --format html -o architecture.html
 ```
 
 It reads the source: your applications are not built or started. The page is one file that loads
@@ -35,12 +40,17 @@ picture is its next tab, for
 
 ![The projects of eShopModules by layer, with an arrow for each dependency between them](docs/images/evaluate.png)
 
-With the .NET 10 SDK or later you can try it without installing:
-`dnx FusionModules.Tool evaluate MySolution.slnx --format html -o architecture.html`.
+If the report was useful, install the tool and keep what it shows:
 
-If the report was useful, keep what it shows: `dotnet modules baseline create MySolution.slnx --level folders`
-records the solution as it is today, and [`check`](docs/check.md) in CI fails a pull request that adds a
-cycle between folders. The cycles you already have do not fail it. A solution with modules needs no `--level`.
+```bash
+dotnet tool install --global FusionModules.Tool
+dotnet modules baseline create MySolution.slnx --level folders
+```
+
+This records the solution as it is today, and [`check`](docs/check.md) in CI fails a pull request that adds
+a cycle between folders. The cycles you already have do not fail it. Leave `--level` out in a solution with
+modules, and in one whose projects have no folders: there `check` holds the
+[rules you write](docs/check.md#the-configuration-fusionmodulescheckjson).
 
 ## Write a modular application
 

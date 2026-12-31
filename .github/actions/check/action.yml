@@ -79,10 +79,15 @@ runs:
         echo "report=$REPORT" >> "$GITHUB_OUTPUT"
         echo "code=$code" >> "$GITHUB_OUTPUT"
         if [ "$code" = 0 ]; then echo "passed=true" >> "$GITHUB_OUTPUT"; else echo "passed=false" >> "$GITHUB_OUTPUT"; fi
-        if [ -f "$REPORT/check.md" ]; then cat "$REPORT/check.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        # What the steps below have to read. Said here: hashFiles in their conditions sees the workspace alone, and the
+        # report is outside it. A run that compared nothing wrote none: what is there is of an earlier use in the job.
+        if [ "$code" -le 1 ]; then
+          if [ -f "$REPORT/check.md" ]; then echo "markdown=true" >> "$GITHUB_OUTPUT"; cat "$REPORT/check.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f "$REPORT/check.json" ]; then echo "json=true" >> "$GITHUB_OUTPUT"; fi
+        fi
 
     - name: Annotate
-      if: inputs.annotate == 'true' && hashFiles(format('{0}/check.json', steps.check.outputs.report)) != ''
+      if: inputs.annotate == 'true' && steps.check.outputs.json == 'true'
       shell: bash
       env:
         REPORT: ${{ steps.check.outputs.report }}
@@ -98,7 +103,7 @@ runs:
         ' "$REPORT/check.json"
 
     - name: Comment on the pull request
-      if: inputs.comment == 'true' && github.event_name == 'pull_request' && hashFiles(format('{0}/check.md', steps.check.outputs.report)) != ''
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.check.outputs.markdown == 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
@@ -108,12 +113,16 @@ runs:
       run: |
         marker='<!-- fusionmodules-check -->'
         { echo "$marker"; cat "$REPORT/check.md"; } > "$REPORT/comment.md"
-        id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail -n 1)
-        if [ -n "$id" ]; then
-          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$REPORT/comment.md" > /dev/null
-        else
-          gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$REPORT/comment.md" > /dev/null
-        fi
+        post() {
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail -n 1) || return 1
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$REPORT/comment.md" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$REPORT/comment.md" > /dev/null
+          fi
+        }
+        # The verdict is the check's: a comment that was not posted does not fail the job.
+        post || echo "::warning title=Architecture check::The comment was not posted: the job needs pull-requests: write, which a pull request from a fork does not get. The summary is on the run's page."
 
     - name: Verdict
       shell: bash

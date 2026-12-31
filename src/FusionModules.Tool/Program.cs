@@ -416,7 +416,7 @@ internal static class Program
             Console.WriteLine($"In no module, and not compared: {string.Join(", ", rest)}. --level projects compares every project.");
         }
 
-        if (Check.Checker.LittleToFail(baseline, config) is { } hint)
+        if (Check.Checker.LittleToFail(baseline, config, Check.Snapshot.FoldersOf(analysis) is not null) is { } hint)
         {
             Console.WriteLine(hint);
         }
