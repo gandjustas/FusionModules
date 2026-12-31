@@ -12,7 +12,7 @@ public class SettleTests
     [Test]
     public async Task WhatHadALiteralEdit_IsTheTools_OfEveryKind()
     {
-        // The kinds whose markers and blocks said "Was → Make it" in round 4: the tool makes them now.
+        // The kinds whose markers and blocks said "Was → Make it" in: the tool makes them now.
         foreach (var kind in new[] { "grpc-client", "user-secrets", "auth-scheme", "one-per-process", "settings-key", "service-collision", "host-statement", "route-collision" })
         {
             var card = new Card { Kind = kind, Key = $"{kind}|x", Title = "t", Places = [Place("A.cs", 1, "services.AddGrpcClient<CatalogClient>(o => { });", "services.AddGrpcClient<CatalogClient>(\"basket.CatalogClient\", o => { });")] };
@@ -135,12 +135,12 @@ public class SettleTests
     [Test]
     public async Task AnEditConvertMade_SaysWhere_SharedCodeToo()
     {
-        // mgms: the guard in shared/utils' ConfigureMinigmzServices was in no service's "edited" list, nor in the "made" line.
+        // arcade: the guard in shared/utils' ConfigureArcadeServices was in no service's "edited" list, nor in the "made" line.
         var card = new Card
         {
             Kind = "one-per-process",
-            Key = "one-per-process|minigmz.utils.ConfigureMinigmzServices",
-            Title = "ConfigureMinigmzServices starts a hosted service for each caller",
+            Key = "one-per-process|arcade.utils.ConfigureArcadeServices",
+            Title = "ConfigureArcadeServices starts a hosted service for each caller",
             Choice = "The method returns at its start when AccessListSubscriber is registered already.",
             Places =
             [

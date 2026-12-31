@@ -51,13 +51,13 @@ internal sealed partial class Converter
         foreach (var collision in collisions.Services)
         {
             var serviceType = collision.ServiceType.Split(" [")[0];
-            // simple-store D7: MassTransit's IAgentRegistration, each program's — "to reconcile", though the
+            // simple-store: MassTransit's IAgentRegistration, each program's — "to reconcile", though the
             // package registers its own in each module and the startup check lets it be (rule 11).
             // Not by the first word of the name alone: Pitstop.Infrastructure.Messaging is a package to the services, and Pitstop.VehicleManagementAPI is one of them.
             var packages = !collision.ByModules && collision.ServiceAssembly is { Length: > 0 } declaring && !solution.Contains(declaring) &&
                            collision.Sites.All(site => site.Implementations.All(implementation => ImplementationAssembly(implementation) is { } assembly && !solution.Contains(assembly) &&
                                                                                                    assembly.Split('.')[0] == declaring.Split('.')[0]));
-            // As join says it (round 6, 3.2): convert's "to reconcile" for Carter.ICarterModule, join's "no collision".
+            // As join says it: convert's "to reconcile" for Carter.ICarterModule, join's "no collision".
             var why = !collision.ByModules && Joiner.OncePerHostTypes.TryGetValue(serviceType, out var registrar) && ProgramParts.OncePerHost.Contains(registrar)
                 ? $" (programs: registered by {registrar}(), which join makes once in the host's program for every module — one sequence of every module's, no collision)"
                 : collision.ByModules ? " (modules: fails startup in one host)"
@@ -96,8 +96,8 @@ internal sealed partial class Converter
 
     /// <summary>
     /// A path as the output shows it: from the current folder, as every other path of the output — the
-    /// solution's was absolute in Opening, Converted and Not joined (run-aspnetcore 7, ms-sample 6, round 5,
-    /// 3.3). A path outside the current folder stays as it is.
+    /// solution's was absolute in Opening, Converted and Not joined (run-aspnetcore, ms-sample).
+    /// A path outside the current folder stays as it is.
     /// </summary>
     internal static string FromHere(string? path)
     {

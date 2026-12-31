@@ -25,7 +25,7 @@ internal sealed class HistoryFacts
 }
 
 /// <summary>
-/// The independent check of design.md section 6. Each commit of the repository without merges, up to HEAD (the most recent
+/// The independent check of a variant. Each commit of the repository without merges, up to HEAD (the most recent
 /// <see cref="Most"/>): a file belongs to the module most of its types are in; a commit is in one module when all its counted files are.
 /// Chance is the same share with the same files spread over modules of the same sizes at random — a coarse division gathers more
 /// commits by itself. Only <c>git rev-parse</c> and <c>git log</c> are run; never a fetch.
@@ -151,8 +151,9 @@ internal static class History
         var counts = counted.Select(c => c.Select(f => fileModule[f]).Distinct().Count()).ToList();
         var sizes = fileModule.Values.Where(m => m >= 0).GroupBy(m => m).Select(g => g.Count()).ToList();
         var total = sizes.Sum();
-        double Chance(int k) => k <= 1 ? 1 : sizes.Sum(size => Choose(size, k)) / Choose(total, k);
-        return new HistoryShare(counts.Count, (double)counts.Count(n => n == 1) / counts.Count, counted.Average(c => Chance(c.Count)), counts.Average());
+        // By the size of the commit, once for each size: there are ten thousand commits and few sizes.
+        var chances = counted.Select(c => c.Count).Distinct().ToDictionary(k => k, k => k <= 1 ? 1 : sizes.Sum(size => Choose(size, k)) / Choose(total, k));
+        return new HistoryShare(counts.Count, (double)counts.Count(n => n == 1) / counts.Count, counted.Average(c => chances[c.Count]), counts.Average());
     }
 
     /// <summary>A path under the folder as git names it from the repository's top: the folder's prefix, then the path, its ".." resolved.</summary>

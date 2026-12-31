@@ -17,6 +17,16 @@ internal static class ModularizeSummary
         };
 
         var findings = summary.Findings;
+        if (ReportSummary.Unread(document.Notes) is { } unread)
+        {
+            findings.Add(unread);
+        }
+
+        if (ReportSummary.Stale(document.Notes) is { } stale)
+        {
+            findings.Add(stale);
+        }
+
         if (phase.Kind is "services" or "converted-services")
         {
             findings.Add(new Finding
@@ -76,6 +86,16 @@ internal static class ModularizeSummary
             {
                 Kind = "proposal",
                 Text = $"No variant built from the features is on the front: the code as it is ({front.Id}, {front.Modules.Count(m => m.Kind != "host")} modules) is as good as any on every axis.",
+                Evidence = [.. document.Notes.Where(n => n.StartsWith("nothing to propose", StringComparison.Ordinal)).Take(1)],
+            });
+        }
+        else if (document.Variants.Count > 0)
+        {
+            // None is on the front only when each has a module over the ceiling, the code as it is too.
+            findings.Add(new Finding
+            {
+                Kind = "proposal",
+                Text = $"Nothing to propose: every division measured, the code as it is too, has a module over the ceiling of {facts.Ceiling} types.",
                 Evidence = [.. document.Notes.Where(n => n.StartsWith("nothing to propose", StringComparison.Ordinal)).Take(1)],
             });
         }

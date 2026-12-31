@@ -103,7 +103,7 @@ internal static class Verification
             items[1] = new VerificationItem { Check = "host starts", Status = differencesFail ? "failed" : "differs", Detail = Count(start) };
         }
 
-        // A line of no check here is a difference all the same: "passed" beside it was wrong (0.19's trial: a model's line).
+        // A line of no check here is a difference all the same: "passed" beside it was wrong (a model's line).
         var others = lines.Except(start, StringComparer.Ordinal).Where(line => !Compared.Any(compared => compared.Categories.Any(category => Category(line).StartsWith(category, StringComparison.Ordinal)))).ToList();
         if (others.Count > 0)
         {

@@ -4,7 +4,7 @@ using static FusionModules.Tool.Tests.Code;
 namespace FusionModules.Tool.Tests;
 
 /// <summary>
-/// The steps to a variant (design.md section 7): each defect the stage-A probes found in improve's prose is a field a step
+/// The steps to a variant: what a plan in prose left out is a field a step
 /// carries — the validation and the activation, the project in the solution, the declarations with their lines, the
 /// scans, MVC, the tests, the namespace MOD0004 needs — and the steps come in an order in which what a module names exists.
 /// </summary>
@@ -174,7 +174,7 @@ public class StepsTests
         var contracts = steps.Single(s => s.Kind == "contracts");
         var library = contracts.Edits.Single(e => e.Do == "create-project").Project!;
         await Assert.That(library).IsEqualTo("App.Contracts");
-        // The contracts step moves them itself: a module step that moved them left the library empty until then (round 2).
+        // The contracts step moves them itself: a module step that moved them left the library empty until then.
         var moves = contracts.Edits.Where(e => e.Do == "move").ToList();
         await Assert.That(moves.Select(e => $"{e.File} {e.To}")).IsEquivalentTo(["Orders/OrderDto.cs App.Contracts", "Orders/OrderService.cs App.Contracts"]);
         await Assert.That(moves.Single(e => e.File == "Orders/OrderDto.cs").Text!).Contains("named by the contract App.Orders.OrderService");
@@ -208,8 +208,8 @@ public class StepsTests
                 App.Billing.BillingEndpoints.MapBilling(app);
                 _ = App.Orders.OrderService.Register("first");
                 """),
-            ("Config/IConfigurationBuilder.cs", "namespace App.Config; public interface IConfigurationBuilder { }"),
-            ("Orders/OrdersSetup.cs", "namespace App.Orders; public static class OrdersSetup { public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddOrders(Microsoft.Extensions.DependencyInjection.IServiceCollection s) => s; public static App.Config.IConfigurationBuilder AddOrdersSettings(this App.Config.IConfigurationBuilder c) => c; static OrderService Make() => new(); }"),
+            ("Config/IConfigurationBuilder.cs", "namespace Microsoft.Extensions.Configuration; public interface IConfigurationBuilder { }"),
+            ("Orders/OrdersSetup.cs", "namespace App.Orders; public static class OrdersSetup { public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddOrders(Microsoft.Extensions.DependencyInjection.IServiceCollection s) => s; public static Microsoft.Extensions.Configuration.IConfigurationBuilder AddOrdersSettings(this Microsoft.Extensions.Configuration.IConfigurationBuilder c) => c; static OrderService Make() => new(); }"),
             ("Orders/OrdersEndpoints.cs", "namespace App.Orders; public static class OrdersEndpoints { public static void RegisterOrders(Microsoft.AspNetCore.Builder.WebApplication app) { } public static void MapOrders(Microsoft.AspNetCore.Builder.WebApplication app) => Microsoft.AspNetCore.Builder.EndpointRouteBuilderExtensions.MapGet(app, \"/orders\", () => new OrderService().Run()); }"),
             ("Orders/OrderService.cs", "namespace App.Orders; public class OrderService { public string Run() => \"orders\"; public static OrderService Register(string name) => new(); }"),
             ("Billing/BillingEndpoints.cs", "namespace App.Billing; public static class BillingEndpoints { public static void MapBilling(Microsoft.AspNetCore.Builder.WebApplication app) => Microsoft.AspNetCore.Builder.EndpointRouteBuilderExtensions.MapGet(app, \"/billing\", () => new Invoices().Run()); }"),
@@ -273,7 +273,7 @@ public class StepsTests
         await Assert.That(invert).IsGreaterThanOrEqualTo(0);
         var edit = steps[invert].Edits.Single();
         await Assert.That($"{edit.Project} {edit.Type} → {edit.To}").IsEqualTo("App App.Core.Clock → App.Orders.OrdersController");
-        // The clock leaves App for a library of its own: the interface goes with it, and the step says where (round 2, kind 8).
+        // The clock leaves App for a library of its own: the interface goes with it, and the step says where (kind 8).
         await Assert.That(edit.Text!).Contains("the file moves to App.Core in its step, the interface with it");
         await Assert.That(invert).IsLessThan(steps.FindIndex(s => s.Kind == "library"));
         // Nothing else moves: the library still comes before every module that uses it.
@@ -380,14 +380,14 @@ public class StepsTests
         var project = module.Edits.Single(e => e.Do == "create-project").Project!;
         await Assert.That(module.Edits.Select(e => e.Do)).Contains("add-to-solution");
         await Assert.That(module.Edits.Single(e => e.Do == "add-to-solution").Text).IsEqualTo($"dotnet sln Code.slnx add --include-references false src/{project}/{project}.csproj");
-        // One way, and the hand edit of the .slnx where the command fails (round 2, kind 10).
+        // One way, and the hand edit of the .slnx where the command fails (kind 10).
         await Assert.That(module.Edits.Single(e => e.Do == "add-to-solution").Why!).Contains($"add <Project Path=\"src/{project}/{project}.csproj\" />");
         await Assert.That(module.Edits.Single(e => e.Do == "module-class").Text).Contains("app.UseEndpoints");
         var reference = module.Edits.Single(e => e.Do == "host-reference");
         await Assert.That($"{reference.Project} {reference.To} {reference.Rule}").IsEqualTo($"App {project} MOD0004");
         await Assert.That(module.Edits.Single(e => e.Do == "activate").Text).IsEqualTo(project);
         await Assert.That(module.Edits.Single(e => e.Do == "mvc").Text).Contains("AllowInternalControllers()");
-        // AllowInternalControllers is FusionModules' extension: the Module's file imports it (round 3: CS1061 on MyWarehouse).
+        // AllowInternalControllers is FusionModules' extension: the Module's file imports it (CS1061 on MyWarehouse).
         await Assert.That(module.Edits.Single(e => e.Do == "mvc").Text).Contains("using FusionModules;");
         // A project not restored has no packages to read: the step says so rather than list none.
         await Assert.That(module.Unknown).Contains("the packages: App is not restored (no obj/project.assets.json), so the packages its moved code needs are not listed — restore the solution and run modularize again");
@@ -499,7 +499,7 @@ public class StepsTests
 
     [Test]
     [Arguments("App.Contracts")]
-    // The solution's own, named otherwise than a run would: MySolution.Contracts was made beside Shop.Contracts (the first run of 0.21).
+    // The solution's own, named otherwise than a run would: MySolution.Contracts was made beside Shop.Contracts.
     [Arguments("Shared.Contracts")]
     public async Task AContractLibraryThatIsThere_IsUsed_NotMadeAgainNorAModule(string library)
     {
@@ -543,7 +543,7 @@ public class StepsTests
         var use = calls.Single(c => c.Text!.StartsWith("App.Orders.OrdersSetup.UseOrders", StringComparison.Ordinal));
         await Assert.That(use.Why!).StartsWith("its method calls app.UseAuthentication(): the host's pipeline");
         await Assert.That(use.Items![0]).StartsWith("UseOrders extends WebApplication: make it extend IApplicationBuilder, the type Module.Configure has, and call its Map… inside app.UseEndpoints(endpoints => …)");
-        // Round 3 (fitnet): the flag check read app.Configuration, which IApplicationBuilder has not.
+        // fitnet: the flag check read app.Configuration, which IApplicationBuilder has not.
         await Assert.That(use.Items![0]).Contains("app.ApplicationServices.GetRequiredService<IConfiguration>()");
         var map = calls.Single(c => c.Text!.StartsWith("App.Orders.OrdersEndpoints.MapOrders", StringComparison.Ordinal));
         await Assert.That(string.Join(" ", map.Items!)).Contains("App.Modules.Orders is App's and internal: pass \"Orders\"");
@@ -745,7 +745,7 @@ public class StepsTests
     [Test]
     public async Task CodeNoEntryReachesInAPlainLibrary_NamingTwoModules_ReachesThemByContracts()
     {
-        // Round 2's open item 11: such code stays where it is; what it names of each module is a contract, and its project references them.
+        // Such code stays where it is; what it names of each module is a contract, and its project references them.
         var (_, _, _, steps) = StepsOf(
             Program("App", [], ("Program.cs", "return;"), OrdersEntry, BillingEntry, InvoicesFile,
                 ("Orders/OrderService.cs", "namespace App.Orders; public class OrderService { public string Run() => \"o\"; }")),
@@ -760,7 +760,7 @@ public class StepsTests
     [Test]
     public async Task AScanTheMovedCodeMakesOfAMovingType_IsNotMadeAgain()
     {
-        // fitnet, round 3 in Docker: MediationModule moved into the module scans typeof(IContractsModule).Assembly, now the module's; the
+        // fitnet: MediationModule moved into the module scans typeof(IContractsModule).Assembly, now the module's; the
         // scan edit added AddMediator(typeof(Module).Assembly) too, and each handler was registered twice.
         var (_, _, _, steps) = StepsOf(Program("App", [],
             ("Program.cs", DI + "IServiceCollection services = null!; App.Setup.AddApp(services); App.Orders.Mediation.AddMediation(services);"), OrdersEntry, BillingEntry, InvoicesFile,
@@ -823,6 +823,25 @@ public class StepsTests
         var names = Enumerable.Range(0, variant.Modules.Count).Where(m => variant.Modules[m].Kind == "vertical").Select(m => Steps.ProposedNames(facts, variant)[m]);
         await Assert.That(names).IsEquivalentTo(["Admin.Lesson", "Courses.Lesson", "Users", "Journal"]);
         await Assert.That(steps.SelectMany(s => s.Edits).Where(e => e.Do == "create-project").Select(e => e.Project!).Any(p => p.Contains("cshtml", StringComparison.Ordinal))).IsFalse();
+    }
+
+    /// <summary>A name was taken up to its first space: Order, Edit, and My for every page of a project "My App".</summary>
+    [Test]
+    public async Task APageAFolderAndAProject_WithSpacesInTheirNames_NameTheirModules()
+    {
+        static (string, string) Page(string path, string type, string service) => ($"Pages/{path}.cshtml.cs",
+            $"namespace App.Pages.{type}s; public class {type} : Microsoft.AspNetCore.Mvc.RazorPages.PageModel {{ public string OnGet() => new App.{service}.{service}Service().Run(); }}");
+        static (string, string) Service(string name) => ($"{name}/{name}Service.cs", $"namespace App.{name}; public class {name}Service {{ public string Run() => App.Core.Clock.Now(); }}");
+        var (facts, variant, _, _) = StepsOf(Program("My App", [],
+            ("Program.cs", "return;"),
+            Page("Order History/Index", "HistoryModel", "Past"), Service("Past"),
+            Page("Admin/Edit Order", "EditModel", "Editing"), Service("Editing"),
+            Page("price-list/Index", "PricesModel", "Pricing"), Service("Pricing"),
+            Page("Users/Index", "UsersModel", "Accounts"), Service("Accounts"),
+            ("Core/Clock.cs", "namespace App.Core; public static class Clock { public static string Now() => \"now\"; }")));
+
+        var names = Enumerable.Range(0, variant.Modules.Count).Where(m => variant.Modules[m].Kind == "vertical").Select(m => Steps.ProposedNames(facts, variant)[m]);
+        await Assert.That(names).IsEquivalentTo(["OrderHistory", "EditOrder", "PriceList", "Users"]);
     }
 
     [Test]
@@ -928,6 +947,27 @@ public class StepsTests
 
         var registration = steps.SelectMany(s => s.Edits).Single(e => e.Do == "registration" && e.Text!.Contains("AddOrders", StringComparison.Ordinal));
         await Assert.That(registration.Items![0]).StartsWith("AddOrders extends WebApplicationBuilder: make it extend IHostApplicationBuilder");
+    }
+
+    /// <summary>Whatever ended in Builder was the application's: a call on a tag's moved into ConfigureServices; and whatever had Configuration in its name was the application's own. The solution's own builder is by its services.</summary>
+    [Test]
+    [Arguments("Microsoft.AspNetCore.Mvc.Rendering.TagBuilder", false)]
+    [Arguments("Microsoft.AspNetCore.Http.Extensions.QueryBuilder", false)]
+    [Arguments("App.Core.PlainBuilder", false)]
+    [Arguments("App.Core.PartsBuilder", true)]
+    [Arguments("Microsoft.Extensions.DependencyInjection.IMvcBuilder", true)]
+    [Arguments("Microsoft.Extensions.Configuration.IConfigurationBuilder", true)]
+    [Arguments("Serilog.LoggerConfiguration", false)]
+    [Arguments("App.Core.PaymentConfiguration", false)]
+    public async Task ACallOnABuilder_IsARegistration_WhereItIsTheApplications(string builder, bool registers)
+    {
+        var (_, _, _, steps) = StepsOf(Program("App", [], With(
+            ("Program.cs", $"{builder} builder = null!; App.Orders.OrdersSetup.AddOrders(builder);"),
+            ("Core/Configurations.cs", "namespace Serilog { public class LoggerConfiguration { } } namespace Microsoft.Extensions.Configuration { public interface IConfigurationBuilder { } }"),
+            ("Core/PartsBuilder.cs", "namespace App.Core; public class PlainBuilder { } public class PaymentConfiguration { } public class PartsBuilder { public Microsoft.Extensions.DependencyInjection.IServiceCollection Services { get; } = null!; }"),
+            ("Orders/OrdersSetup.cs", $"namespace App.Orders; public static class OrdersSetup {{ public static void AddOrders(this {builder} builder) {{ _ = new OrderService(); }} }}"))));
+
+        await Assert.That(steps.SelectMany(s => s.Edits).Any(e => e.Do == "registration" && e.Text!.Contains("AddOrders", StringComparison.Ordinal))).IsEqualTo(registers);
     }
 
     [Test]

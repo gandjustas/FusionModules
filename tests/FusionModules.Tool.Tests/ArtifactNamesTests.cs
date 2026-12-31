@@ -53,7 +53,7 @@ public class ArtifactNamesTests
         var workspace = new Workspace(work, "Debug", artifactsOutput: true, audit: false);
 
         await HostBuilder.RestoreAsync(fixture["Samples.slnx"], workspace, CancellationToken.None);
-        var project = await ProjectEvaluator.EvaluateAsync(fixture["a/Host/Host.csproj"], workspace.GlobalProperties, null, CancellationToken.None);
+        var project = (await ProjectEvaluator.EvaluateAsync([fixture["a/Host/Host.csproj"]], workspace.GlobalProperties, null, work, CancellationToken.None))[0];
 
         await Assert.That(project.ProjectAssetsFile).IsNotNull();
         await Assert.That(project.ProjectAssetsFile!.Replace('\\', '/')).Contains("/artifacts-named/obj/Host-");
@@ -93,7 +93,7 @@ public class ArtifactNamesTests
         var workspace = new Workspace(work, "Debug", artifactsOutput: true, audit: false);
 
         await HostBuilder.RestoreAsync(fixture["Shop.slnx"], workspace, CancellationToken.None);
-        var project = await ProjectEvaluator.EvaluateAsync(fixture["Web/Web.csproj"], workspace.GlobalProperties, null, CancellationToken.None);
+        var project = (await ProjectEvaluator.EvaluateAsync([fixture["Web/Web.csproj"]], workspace.GlobalProperties, null, work, CancellationToken.None))[0];
 
         await Assert.That(project.ProjectAssetsFile).IsNotNull();
         await Assert.That(project.ProjectAssetsFile!.Replace('\\', '/')).Contains("/own/Web/");

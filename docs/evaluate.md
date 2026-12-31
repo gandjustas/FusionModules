@@ -8,12 +8,12 @@ references are not needed, and where a cut into modules would break the fewest l
 ## Quick start
 
 ```
-dotnet modules evaluate MySolution.slnx --no-inventory --format html -o evaluation.html
+dotnet modules evaluate MySolution.slnx --format html -o evaluation.html
 ```
 
-`--no-inventory` reads the source alone. It is quick and never runs your code. Without it,
-`evaluate` also builds the services and starts them without their databases, to learn which class is
-behind each interface. That is more exact, but every service has to build and start.
+It reads the source: your services are not built or started. With `--probe` it also builds them and
+starts them without their databases, to learn which class is behind each interface. That is more exact,
+but every service has to build and start.
 
 ## Reading the report
 
@@ -33,9 +33,9 @@ The numbers after it, in plain words:
 There is no "good" value. Compare a solution with its earlier self, measured in the same way:
 
 ```
-dotnet modules evaluate MySolution.slnx --no-inventory -o steps/00
+dotnet modules evaluate MySolution.slnx -o steps/00
 # … a change …
-dotnet modules evaluate MySolution.slnx --no-inventory -o steps/01 --compare steps/00
+dotnet modules evaluate MySolution.slnx -o steps/01 --compare steps/00
 ```
 
 ## If the solution has modules
@@ -61,11 +61,11 @@ To keep it from getting worse, run [`check`](check.md) in CI.
 
 | Option | |
 |---|---|
-| `--no-inventory` | Read the source only |
 | `--format md\|json\|html`, `-o <path>` | What to write, and where |
 | `--compare <path>` | What changed since an earlier evaluation |
 | `--include <glob>`, `--exclude <glob>` | Choose the projects |
 | `--include-tests` | Read the test projects too |
+| `--probe` | Build and start the services too, for what they set up |
 
 Exit code 0: the report is written. 4: nothing is written, and the message says why.
 

@@ -419,7 +419,7 @@ global::System.StringComparer.Ordinal, "MapRazorComponents", "MapBlazorHub", "Ma
 
         /// <summary>
         /// Someone else's contracts it registers, by name, when known: what a statement that stays
-        /// before it must not register for it to move (R1.09). Empty when not known.
+        /// before it must not register for it to move. Empty when not known.
         /// </summary>
         public HashSet<string> Contracts { get; init; } = new(StringComparer.Ordinal);
 

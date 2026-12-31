@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs join on the seven trial solutions, each from its state after convert and the manual edits made
+# Runs join on the trial solutions, each from its state after convert and the manual edits made
 # before join first wrote, twice — the run and its rerun — and compares what decides the user's next step
 # (the exit code, whether join wrote, each marker's kind and file, each problem's stage, code and file)
 # with a reference kept outside the trial repositories.
@@ -44,14 +44,18 @@ if [ -n "$feed" ]; then
     export RestoreAdditionalProjectSources=$feed
 fi
 
+# Beside the script, join-regress.local (not in git) may hold more lines of the same form: solutions that are not public.
 # name | trial repository | state (before join first wrote) | solution | host
 solutions='multishop|D:/Projects/MultiShop|f7e9bb7|MultiShop.sln|ModulesHost
 run-aspnetcore|D:/Projects/run-aspnetcore-microservices|1e462db|src/eshop-microservices.sln|src/ModulesHost
 ms-sample|D:/Projects/.NET-Microservices-Sample|c240c24|MicroservicesSample.sln|ModulesHost
 eshop|D:/Projects/eShop|b2c034f|eShop.slnx|src/WebApp
 simple-store|D:/Projects/simple-store|3b2c58c|SimpleStore.slnx|src/SimpleStore.Host
-mgms|D:/Projects/mgms-mono|ac455a581|mgms.slnx|Monolith
 progcoder|D:/Projects/progcoder-shop-microservices|ca860234|progcoder-shop-microservices.sln|src/Monolith'
+more=$(dirname "$0")/join-regress.local
+if [ -f "$more" ]; then
+    solutions+=$'\n'$(tr -d '\r' < "$more")
+fi
 
 # The lines of one run's report that the comparison keeps.
 summarize() {
@@ -86,7 +90,7 @@ while IFS='|' read -r name repo state solution host; do
     echo "== $name: $repo at $rev"
     case $work in "$out"/*) rm -rf "$work";; *) echo "refusing to clear $work" >&2; exit 2;; esac
     mkdir -p "$work"
-    # A symbolic link Windows tar cannot make — mgms' ui/.claude/skills/pixijs-2d, whose target is not in the commit — is
+    # A symbolic link Windows tar cannot make — its target is not in the commit — is
     # left out and named; any other error of the copy stops this solution.
     git -C "$repo" archive "$rev" | tar -x -C "$work" 2> "$dir/copy.txt"
     if grep -v -e "Cannot create symlink" -e "Exiting with failure status due to previous errors" "$dir/copy.txt" | grep -q .; then

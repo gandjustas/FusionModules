@@ -5,7 +5,7 @@ namespace FusionModules.Tool;
 /// <summary>
 /// Where a method of the solution's is declared and where a module's code calls it, by the source:
 /// how join's start problems and convert's markers place one method of the solution's that each
-/// module calls with its own arguments (mgms' AddFairRounds(game)).
+/// module calls with its own arguments (arcade's AddFairRounds(game)).
 /// </summary>
 internal static partial class CallSites
 {

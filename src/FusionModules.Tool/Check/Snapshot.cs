@@ -239,11 +239,36 @@ internal sealed class SnapshotLibraries
     /// <summary>(user, library): the user's projects that name the library in their project files, each with the line.</summary>
     public required IReadOnlyDictionary<(string User, string Library), List<(string Project, CodePlace Place)>> Through { get; init; }
 
+    /// <summary>What a user's own code names of these libraries: read when a change asks, for most never are.</summary>
+    public required Func<string, IReadOnlyCollection<string>, List<LibraryTypeUse>> UsesOf { get; init; }
+
+    private static List<LibraryTypeUse> Uses(CodeGraph graph, ModuleComposition composition, Func<string, CodePlace> placeOf, string user, IReadOnlyCollection<string> libraries)
+    {
+        var projects = composition.Projects.Values
+            .Where(p => p.Name == user || (p.Role is ProjectRole.Library or ProjectRole.Host && p.UsedBy.Contains(user)))
+            .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        return [.. graph.Links.Where(l => libraries.Contains(graph[l.Key.To].Project, StringComparer.Ordinal) && projects.Contains(graph[l.Key.From].Project))
+            .GroupBy(l => graph[l.Key.To].Top)
+            .Select(g => new LibraryTypeUse
+            {
+                Type = graph[g.Key].Name,
+                Links = g.Sum(l => (long)l.Value),
+                Members = [.. g.Where(l => graph[l.Key.To].Kind is not (NodeKind.Type or NodeKind.Constructor)).GroupBy(l => graph[l.Key.To].Member, StringComparer.Ordinal)
+                    .OrderByDescending(m => m.Sum(l => l.Value)).ThenBy(m => m.Key, StringComparer.Ordinal).Select(m => m.Key).Take(MostUses)],
+                Places = [.. g.SelectMany(l => (graph.Sites.GetValueOrDefault(l.Key) ?? []).Where(line => line > 0).Select(line => CycleLinks.Place(graph, l.Key.From, line)))
+                    .Distinct(StringComparer.Ordinal).Select(placeOf).OrderBy(p => p.File, StringComparer.Ordinal).ThenBy(p => p.Line).Take(MostUses)],
+            })
+            .OrderByDescending(u => u.Links).ThenBy(u => u.Type, StringComparer.Ordinal)];
+    }
+
+    private const int MostUses = 5;
+
     public static SnapshotLibraries Of(Analysis analysis, ModuleComposition composition)
     {
         var root = Markers.Base(analysis.Inventory.Root);
         var files = analysis.Inventory.Projects.GroupBy(p => p.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => Path.GetFullPath(Path.Combine(analysis.Inventory.Root, g.First().Path)), StringComparer.Ordinal);
+        var directories = files.ToDictionary(f => f.Key, f => Path.GetDirectoryName(f.Value)!, StringComparer.Ordinal);
         var lines = new Dictionary<string, string[]>(StringComparer.Ordinal);
         CodePlace At(string project, string library)
         {
@@ -266,6 +291,7 @@ internal sealed class SnapshotLibraries
         return new SnapshotLibraries
         {
             UsedBy = new SortedDictionary<string, List<string>>(composition.Projects.Values.Where(p => p.UsedBy.Count > 0).ToDictionary(p => p.Name, p => p.UsedBy, StringComparer.Ordinal), StringComparer.Ordinal),
+            UsesOf = (user, libraries) => Uses(analysis.Graph, composition, place => Snapshot.PlaceOf(place, directories, root), user, libraries),
             Through = composition.Through.ToDictionary(t => t.Key, t => t.Value.Select(project => (project, At(project, t.Key.Library))).ToList()),
         };
     }

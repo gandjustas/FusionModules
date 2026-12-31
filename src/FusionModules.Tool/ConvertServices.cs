@@ -169,7 +169,7 @@ internal sealed partial class Converter
                 : "with what convert moves it composes something else, so its program keeps it";
 
             // A module all the same, empty, with its hosting startup: join takes the services that are
-            // modules — MultiShop's D1 and progcoder's 14 were not joined, and a class written by hand
+            // modules — MultiShop's and progcoder's were not joined, and a class written by hand
             // lacked the attribute (MOD0003). One with a module class already stays as it is.
             if (solution.GetProject(project.Id) is { } current && await ModuleEditing.FindAsync(current, cancellationToken) is null)
             {
@@ -691,7 +691,7 @@ internal sealed partial class Converter
 
     /// <summary>
     /// The statement builds the application: Build() of the host's builder — not any Build(): MultiShop's Basket made an
-    /// AuthorizationPolicyBuilder's policy before its registrations, and they were told as "the pipeline" (round 6, 3.4).
+    /// AuthorizationPolicyBuilder's policy before its registrations, and they were told as "the pipeline".
     /// </summary>
     internal static bool BuildsTheApplication(StatementSyntax statement, SemanticModel model, CancellationToken cancellationToken) =>
         statement.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call =>

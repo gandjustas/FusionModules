@@ -2584,7 +2584,7 @@ public class EntityConfigurationTests
     [Test]
     public async Task AGenericHelperThatNamesTheTable_IsTheTablesName_NotTheDbSets()
     {
-        // mgms: modelBuilder.ConfigureFairRoundLog<DiceRoundLog>("dice") names dice.fair_round_logs;
+        // arcade: modelBuilder.ConfigureFairRoundLog<DiceRoundLog>("dice") names dice.fair_round_logs;
         // a ToTable("RoundLogs") from the DbSet would be written, overridden, and read by MOD0017.
         const string Logs = """
             using Microsoft.EntityFrameworkCore;

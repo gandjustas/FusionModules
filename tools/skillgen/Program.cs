@@ -131,8 +131,9 @@ static string Linkify(string text, List<Reference> references)
 static string Demote(string text) =>
     Regex.Replace(text, @"^(?<hashes>#{1,5})\s", "#${hashes} ", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
+// As GitHub makes a heading's anchor: a dash between two spaces leaves both, "Phase 3 — data" is phase-3--data.
 static string Slug(string title) =>
-    Regex.Replace(title.ToLowerInvariant(), @"[^a-z0-9]+", "-").Trim('-');
+    Regex.Replace(title.ToLowerInvariant(), @"[^\w\s-]", "").Replace(' ', '-');
 
 static void Write(string path, string content)
 {

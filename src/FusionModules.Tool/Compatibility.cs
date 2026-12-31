@@ -164,7 +164,7 @@ internal static partial class Compatibility
     [GeneratedRegex(@"^\s*\)")]
     private static partial Regex ClosingParenthesis { get; }
 
-    // SignInScheme, ForwardChallenge… too (eShop D2, round 5, 1.11): OIDC's SignInScheme stayed "Cookies" after the
+    // SignInScheme, ForwardChallenge… too (eShop): OIDC's SignInScheme stayed "Cookies" after the
     // cookie scheme was named WebAppCookies — a scheme no longer there.
     [GeneratedRegex(@"\b(Default\w*Scheme|SignInScheme|SignOutScheme|Forward(Default|Authenticate|Challenge|Forbid|SignIn|SignOut))\s*=|AddAuthentication\s*\(|Challenge\w*\(|SignInAsync\(|SignOutAsync\(|AuthenticateAsync\(")]
     private static partial Regex SchemeUse { get; }

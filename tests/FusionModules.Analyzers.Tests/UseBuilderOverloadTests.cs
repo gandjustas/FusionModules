@@ -61,7 +61,7 @@ public class UseBuilderOverloadTests
 
     [Test]
     public Task BothOverloads_BecomeOne_InTheOrderThePackageRanThem() =>
-        // mgms's thirteen modules of fifteen: the database in one overload, everything else in the other.
+        // arcade's thirteen modules of fifteen: the database in one overload, everything else in the other.
         VerifyAsync(
             HeaderWithHosting + """
             sealed class Module : ModuleBase

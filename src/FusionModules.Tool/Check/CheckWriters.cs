@@ -37,7 +37,7 @@ internal static class CheckWriters
             foreach (var change in libraries)
             {
                 writer.WriteLine($"- {change.Text}");
-                foreach (var place in change.Places)
+                foreach (var place in change.Places.Concat(change.UsedAt))
                 {
                     writer.WriteLine($"  - `{place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)}`");
                 }
@@ -89,6 +89,27 @@ internal static class CheckWriters
         }
     }
 
+    /// <summary>On the console, where the report went to files.</summary>
+    public static void Summary(TextWriter writer, CheckReport report)
+    {
+        var libraries = report.Libraries ?? [];
+        writer.WriteLine($"Architecture check {(report.Passed ? "passed" : "failed")}: {report.Findings.Count(f => f.Severity == "error")} error(s), {report.Findings.Count(f => f.Severity == "warning")} warning(s), "
+            + $"{report.Added.Count} dependencies added{(libraries.Count > 0 ? $", {Count(libraries.Select(l => l.Library).Distinct(StringComparer.Ordinal).Count(), "library", "libraries")} with another user" : "")}.");
+        foreach (var finding in report.Findings)
+        {
+            writer.WriteLine($"  {finding.Severity}: {finding.Text}");
+        }
+
+        foreach (var change in libraries)
+        {
+            writer.WriteLine($"  note: {change.Text}");
+            foreach (var place in change.Places.Concat(change.UsedAt))
+            {
+                writer.WriteLine($"    {place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)}");
+            }
+        }
+    }
+
     private static void Places(TextWriter writer, DependencyChange dependency, string indent)
     {
         foreach (var place in dependency.Places)
@@ -123,7 +144,7 @@ internal static class CheckWriters
 
         foreach (var change in report.Libraries ?? [])
         {
-            results.Add(Result("library-user", "note", change.Text, change.Places));
+            results.Add(Result("library-user", "note", change.Text, change.Places.Concat(change.UsedAt)));
         }
 
         var sarif = new JsonObject

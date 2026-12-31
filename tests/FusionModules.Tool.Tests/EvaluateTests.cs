@@ -346,7 +346,7 @@ public class EvaluateTests
         var options = CommandLine.Evaluate().Of(
         [
             "src/Shop.slnx", "--objective", "mq", "--detail", "types", "--label", "step 1", "--compare", "before", "--format", "json", "-o", "out",
-            "--exclude", "*.Tests", "--include-tests", "--allow-partial-inventory", "-v", "--environment", "Staging", "--env", "A=1", "--timeout", "5", "-q",
+            "--exclude", "*.Tests", "--include-tests", "--probe", "--allow-partial-inventory", "-v", "--environment", "Staging", "--env", "A=1", "--timeout", "5", "-q",
         ]);
 
         await Assert.That((options.Objective, options.Detail, options.Label, options.Compare, options.Output)).IsEqualTo(("mq", "types", "step 1", "before", "out"));
@@ -359,7 +359,14 @@ public class EvaluateTests
         await Assert.That(options.Inventory.Environment["A"]).IsEqualTo("1");
         await Assert.That((options.Inventory.Output, options.Inventory.Compare)).IsEqualTo(((string?)null, (string?)null));
 
+        // The source alone, unless the hosts are asked for; what is for hosts that start is no option of a run that starts none.
+        await Assert.That(options.NoInventory).IsFalse();
+        await Assert.That(CommandLine.Evaluate().Of([]).NoInventory).IsTrue();
         await Assert.That(CommandLine.Evaluate().Of(["--no-inventory"]).NoInventory).IsTrue();
+        await Assert.That(CommandLine.Evaluate().Of(["--inventory", "a.json"]).NoInventory).IsFalse();
+        await Assert.That(() => CommandLine.Evaluate().Of(["--environment", "Staging"])).Throws<Program.UsageException>().WithMessageContaining("give --probe with it", StringComparison.Ordinal);
+        await Assert.That(() => CommandLine.Evaluate().Of(["--probe", "--no-inventory"])).Throws<Program.UsageException>();
+        await Assert.That(() => CommandLine.Evaluate().Of(["--probe", "--inventory", "a.json"])).Throws<Program.UsageException>();
         await Assert.That(() => CommandLine.Evaluate().Of(["--objective", "best"])).Throws<Program.UsageException>();
         await Assert.That(() => CommandLine.Evaluate().Of(["--inventory", "a.json", "--no-inventory"])).Throws<Program.UsageException>();
         await Assert.That(() => CommandLine.Evaluate().Of(["--label"])).Throws<Program.UsageException>();
@@ -380,9 +387,9 @@ public class EvaluateTests
         var build = new Workspace(fixture.Root, "Release");
         var project = new ProjectInfo { Path = "A/A.csproj", Name = "A", FullPath = Path.Combine(fixture.Root, "A", "A.csproj") };
 
-        await Assert.That(SourceLoader.ArgumentsOf(project, analysis, framework: null)).Contains("-p:NuGetAudit=false");
+        await Assert.That(SourceLoader.QuestionOf(project, analysis, framework: null).Arguments).Contains("-p:NuGetAudit=false");
         await Assert.That(HostBuilder.RestoreArguments(Path.Combine(fixture.Root, "A.slnx"), analysis)).Contains("-p:NuGetAudit=false");
-        await Assert.That(SourceLoader.ArgumentsOf(project, build, framework: null)).DoesNotContain("-p:NuGetAudit=false");
+        await Assert.That(SourceLoader.QuestionOf(project, build, framework: null).Arguments).DoesNotContain("-p:NuGetAudit=false");
         await Assert.That(HostBuilder.RestoreArguments(Path.Combine(fixture.Root, "A.slnx"), build)).DoesNotContain("-p:NuGetAudit=false");
     }
 

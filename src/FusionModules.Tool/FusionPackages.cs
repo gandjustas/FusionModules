@@ -7,7 +7,7 @@ namespace FusionModules.Tool;
 /// <summary>
 /// FusionModules' packages of a solution at this tool's version, before convert and join read it: what they write needs
 /// that version — a solution of FusionModules 0.5 got a <c>ConfigureRouting</c> no package of it has, CS0115 of join's own
-/// code (0.16's trial solutions). MSBuild loads the projects from disk, so the edit is on disk while the run works;
+/// code. MSBuild loads the projects from disk, so the edit is on disk while the run works;
 /// <see cref="Undo"/> puts every file back, byte for byte, when the run writes nothing — but for one the user changed meanwhile.
 /// </summary>
 internal sealed partial class FusionPackages
@@ -109,7 +109,7 @@ internal sealed partial class FusionPackages
 
     /// <summary>`dotnet restore` of a project, what it printed; <paramref name="fresh"/>: the sources asked, not NuGet's HTTP cache — by both its properties, the older SDKs' and the newer ones'.</summary>
     public static async Task<string> RestoreAsync(string project, bool fresh, CancellationToken cancellationToken) =>
-        (await ProcessRunner.RunAsync("dotnet", ["restore", project, "-nologo", .. fresh ? Fresh : []], Path.GetDirectoryName(project)!, TimeSpan.FromMinutes(10), cancellationToken: cancellationToken)).Output;
+        (await ProcessRunner.RunAsync("dotnet", ["restore", project, "-nologo", .. fresh ? Fresh : []], MsBuildProjects.BuildFolder(project), TimeSpan.FromMinutes(10), cancellationToken: cancellationToken)).Output;
 
     /// <summary>What makes a restore ask the sources themselves, not NuGet's HTTP cache.</summary>
     public static readonly string[] Fresh = ["-p:RestoreNoCache=true", "-p:RestoreNoHttpCache=true"];

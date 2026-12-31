@@ -38,7 +38,7 @@ public class JoinUnfoldTests
     [Test]
     public async Task AMethodGivenTheApplication_IsItsStatements_EachInItsPlace_AndIsGone()
     {
-        // run-aspnetcore's Ordering.API, the second case (0.15): 16 lines written by hand for 38.
+        // run-aspnetcore's Ordering.API, the second case: 16 lines written by hand for 38.
         var (host, extensions, report) = await JoinAsync("app.UseApiServices();", """
                 public static WebApplication UseApiServices(this WebApplication web)
                 {

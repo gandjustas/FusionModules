@@ -41,7 +41,7 @@ internal sealed partial class Joiner
     internal List<Card> DifferenceCards(IEnumerable<string> differences, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules, string hostPath)
     {
         var cards = new List<Card>();
-        // run-aspnetcore 16, progcoder 70: "+ endpoint …, which no service composed" — each service had
+        // run-aspnetcore, progcoder: "+ endpoint …, which no service composed" — each service had
         // composed it; the host composed it twice, as a moved method calls AddCarter() besides the host's
         // program. Such an endpoint is that join-twice marker's, said there, not a marker of its own.
         var carterTwice = LeftOut.Where(card => card.Kind == Markers.JoinKind + "twice" && card.Title.StartsWith("AddCarter(", StringComparison.Ordinal)).ToList();
@@ -58,7 +58,7 @@ internal sealed partial class Joiner
 
             // A registration a shared library makes names no module's assembly: the service that composed it is the one whose
             // probe after convert has it, where one has (eShop's HttpClientAuthorizationDelegatingHandler of ServiceDefaults,
-            // "which a service composed", was the host's own WebApp's; round 7, 2.5).
+            // "which a service composed", was the host's own WebApp's).
             if (module.Project is null && sign == '-' && section == "registration" && what.Split(' ') is [_, var registered, ..] &&
                 modules.Where(candidate => candidate.Host.Runtime?.Services?.Any(item => item.ServiceType == registered) == true).ToList() is [var only])
             {
@@ -69,7 +69,7 @@ internal sealed partial class Joiner
 
             // The host's own service — a service taken as the host, compared with what it composed before join —: what its own
             // code composes otherwise is the host owner's edit. eShop's WebApp moved to AddAuthToken(scheme), and a
-            // join-registration marker asked to undo it (round 7, 2.5). A line, with the difference.
+            // join-registration marker asked to undo it. A line, with the difference.
             if (module.Project is { } hostsOwn && string.Equals(Path.GetFullPath(Path.Combine(root, hostsOwn.Path)), Path.GetFullPath(hostPath), StringComparison.OrdinalIgnoreCase))
             {
                 report.Notes.Add($"{service}, the host's own service: {difference} — what the host's own code composes is its owner's decision, not compared with the service before join");
@@ -89,13 +89,13 @@ internal sealed partial class Joiner
             // CreateProductEndpoint's MapPost("/products") — 6 of 16 markers in another endpoint's file.
             var place = section == "endpoint" && MappedBy(what) is { } mapping ? Find(mapping, directories) : null;
 
-            // eShop 3 (round 7, 2.4): a gRPC method's endpoint is mapped by MapGrpcService<T>() — the marker stood at the class Module line.
+            // eShop: a gRPC method's endpoint is mapped by MapGrpcService<T>() — the marker stood at the class Module line.
             place ??= section == "endpoint" && what.Contains("(grpc,", StringComparison.Ordinal) ? Find(new Regex(@"\bMapGrpcService\s*<"), directories) : null;
             var reach = (module.Project is { } own ? [own] : modules.Select(item => item.Project))
                 .SelectMany(item => ProjectReferences.Reach(Path.Combine(root, item.Path))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-            // progcoder 14 (round 4, 3.1): Scrutor's Decorate<IBasketRepository, …> in Basket.Infrastructure, a library the module
-            // references — the marker stood at the host's UseModuleRouting; progcoder 5 (round 7, 2.4): and, the decorator found
+            // progcoder: Scrutor's Decorate<IBasketRepository, …> in Basket.Infrastructure, a library the module
+            // references — the marker stood at the host's UseModuleRouting; progcoder: and, the decorator found
             // after any line naming the type, at DeleteBasketCommandHandler's constructor. The Decorate first.
             if (place is null && section is "registration" or "framework registrations" && what.Contains("[Decorated]", StringComparison.Ordinal) && Needle(section, what) is { Length: > 1 } decorated)
             {
@@ -108,7 +108,7 @@ internal sealed partial class Joiner
                 place = Find(type, reach);
             }
 
-            // mgms (round 7, 2.4): /alive and /health, mapped by the host's own MapMinigmzHealthChecks() — the marker stood at
+            // arcade: /alive and /health, mapped by the host's own MapArcadeHealthChecks() — the marker stood at
             // UseModuleRouting. The host's statement that maps the path, itself or through a method of the solution's.
             place ??= section == "endpoint" && RouteOf().Match(what) is { Success: true } path ? HostStatementMapping(hostPath, path.Groups["path"].Value) : null;
             // Not a module's code: the host's line that maps it (MultiShop's Ocelot controllers by
@@ -312,7 +312,7 @@ internal sealed partial class Joiner
                 Key = $"{Markers.JoinKind}not-joined|{host.Service}",
                 Title = $"{host.Service} is not joined: it references FusionModules and has no module ({why})",
                 Why = $"join takes the services that are modules; {host.Service} stays a service of its own beside {Path.GetFileNameWithoutExtension(hostPath)}.",
-                // MultiShop D1, progcoder 14: without the assembly's HostingStartup the class is MOD0003, and a
+                // MultiShop, progcoder: without the assembly's HostingStartup the class is MOD0003, and a
                 // worker's project (Microsoft.NET.Sdk.Worker) imports neither namespace — two more convert runs.
                 Choice = $"Make {host.Service} a module (a Module class in {Relative(Path.GetDirectoryName(project)!)}); then run convert and join again.",
                 OwnersEdit = true,
@@ -324,9 +324,9 @@ internal sealed partial class Joiner
     }
 
     /// <summary>
-    /// A service with a module and FusionModules that the deployment does not run — mgms' admin, dice, l18n and veg once
+    /// A service with a module and FusionModules that the deployment does not run — arcade's admin, dice, l18n and promo once
     /// their resources were taken out of the AppHost by the letter of an apphost problem —: join takes the services the
-    /// deployment runs, and it was left out without a line, exit 0 with one module of five (round 6, 1.1). A problem at its
+    /// deployment runs, and it was left out without a line, exit 0 with one module of five. A problem at its
     /// program: nothing is written.
     /// </summary>
     internal void NotDeployed(InventoryDocument after, string hostPath)
@@ -495,7 +495,7 @@ internal sealed partial class Joiner
     /// An authentication scheme the host's own code registers is the host's decision, not a difference from the services:
     /// eShop's owner gave the host policy schemes after the first join, and the comparison put two join-authentication-scheme
     /// markers at UseModuleRouting with "Make the module add it only where the service did" — the host's edit could not be
-    /// taken, exit 1 for good (round 6, 1.5, question 2 (b)). Out of the comparison, a line each.
+    /// taken, exit 1 for good. Out of the comparison, a line each.
     /// </summary>
     internal void HostsOwnSchemes(string hostPath)
     {
@@ -510,7 +510,7 @@ internal sealed partial class Joiner
 
             // The scheme by its literal or by a constant of the host's code: the redo's policy schemes were
             // AddPolicyScheme(AuthenticateScheme, …), const string AuthenticateScheme = "eShop.Authenticate", and stood as
-            // two markers (0.12).
+            // two markers.
             var names = new List<string> { @"""" + Regex.Escape(scheme) + @"""" };
             names.AddRange(lines.Select(place => Regex.Match(place.Text, @"\bconst\s+string\s+(?<name>\w+)\s*=\s*""" + Regex.Escape(scheme) + @"""\s*;"))
                 .Where(match => match.Success).Select(match => @"(?:\w+\.)?" + match.Groups["name"].Value + @"\b").Distinct(StringComparer.Ordinal));
@@ -527,7 +527,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// Assembly.GetEntryAssembly() in the code a module reaches, not the host's own: in its service it was the service, in
-    /// one host it is the host. The redo (0.12): eShop's event log looked the event types up in the entry assembly, found
+    /// one host it is the host. The second migration: eShop's event log looked the event types up in the entry assembly, found
     /// none in WebApp, and placing an order failed; join had said it in one line of forty. A marker at each place, instead
     /// of that line. One compared with a name (Catalog's GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") asks
     /// which process runs, as convert reads it: neither.
@@ -705,7 +705,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// The empty module convert made a service that join takes as the host — eShop's WebApp: "an empty module made, for join to
     /// take" —: as the host's own it is no module of the join, its [assembly: HostingStartup] names a class that adds nothing,
-    /// and it stood without a line (round 7, 2.5). A line: what to delete.
+    /// and it stood without a line. A line: what to delete.
     /// </summary>
     internal void EmptyHostModule(string hostPath)
     {

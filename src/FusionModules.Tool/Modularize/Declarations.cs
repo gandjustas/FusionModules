@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -15,7 +16,7 @@ internal sealed class Declarations
     private readonly Dictionary<string, List<string>> globalUsings = new(StringComparer.Ordinal);
     private readonly HashSet<string> solutionAssemblies;
     private readonly IReadOnlyList<SourceProject> sources;
-    private readonly Dictionary<string, HashSet<string>> namedCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(string Project, string Name), (HashSet<string> All, HashSet<string> Code)> namesOf = new();
 
     private Declarations(Analysis analysis)
     {
@@ -132,37 +133,58 @@ internal sealed class Declarations
     /// </summary>
     public HashSet<string> Named(string project, string name, bool registrations = true)
     {
-        var key = $"{project}|{name}|{registrations}";
-        if (namedCache.TryGetValue(key, out var cached))
-        {
-            return cached;
-        }
+        var (all, code) = namesOf.GetOrAdd((project, name), key => NamedIn(key.Project, key.Name));
+        return registrations ? all : code;
+    }
 
-        var named = namedCache[key] = new HashSet<string>(StringComparer.Ordinal);
+    /// <summary>Reads what every top-level type names, all at once: the steps ask it of each, and the compiler's answers are most of their time.</summary>
+    public void ReadNames()
+    {
+        ownModuleNames ??= OwnModuleNames();
+        Parallel.ForEach(TopLevel().ToList(), type => Named(type.Project, type.Name));
+    }
+
+    private (HashSet<string> All, HashSet<string> Code) NamedIn(string project, string name)
+    {
+        var (all, code) = (new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
         if (!byName.TryGetValue($"{project}|{name}", out var found))
         {
-            return named;
+            return (all, code);
         }
 
         foreach (var reference in found.Symbol.DeclaringSyntaxReferences)
         {
             var model = found.Project.Compilation.GetSemanticModel(reference.SyntaxTree);
-            foreach (var simple in reference.GetSyntax().DescendantNodes().OfType<SimpleNameSyntax>())
+            foreach (var node in reference.GetSyntax().DescendantNodes(CodeFacts.IsRead))
             {
-                if (!registrations && (RegistrationOf(simple, model) is not null || IsMarker(simple, model, found.Project)))
+                if (node is MethodDeclarationSyntax method && !CodeFacts.IsRead(method))
+                {
+                    var ids = CodeFacts.TypesOfModel(method, model).Select(Outermost).Where(t => solutionAssemblies.Contains(t.ContainingAssembly?.Name ?? "")).Select(CodeFacts.Id).ToList();
+                    all.UnionWith(ids);
+                    code.UnionWith(ids);
+                }
+
+                if (node is not SimpleNameSyntax simple)
                 {
                     continue;
                 }
 
                 var type = NamedBy(simple, model);
-                if (type is not null && solutionAssemblies.Contains(type.ContainingAssembly?.Name ?? "") && !SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, found.Symbol))
+                if (type is null || !solutionAssemblies.Contains(type.ContainingAssembly?.Name ?? "") || SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, found.Symbol))
                 {
-                    named.Add(CodeFacts.Id(type.OriginalDefinition));
+                    continue;
+                }
+
+                var id = CodeFacts.Id(type.OriginalDefinition);
+                all.Add(id);
+                if (!code.Contains(id) && RegistrationOf(simple, model) is null && !IsMarker(simple, model, found.Project))
+                {
+                    code.Add(id);
                 }
             }
         }
 
-        return named;
+        return (all, code);
     }
 
     /// <summary>The top-level type a name is of, or whose member it is.</summary>
@@ -180,6 +202,8 @@ internal sealed class Declarations
     }
 
     private HashSet<string>? ownModuleNames;
+
+    private HashSet<string> OwnModuleNames() => OwnModules().Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Whether a name is how a program gives a module's assembly away and no use of the type: typeof(X).Assembly, a typeof in a list, or
@@ -201,7 +225,7 @@ internal sealed class Declarations
             return true;
         }
 
-        ownModuleNames ??= OwnModules().Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
+        ownModuleNames ??= OwnModuleNames();
         return ownModuleNames.Contains(symbol.OriginalDefinition.ToDisplayString(CodeGraphBuilder.TypeName));
     }
 
@@ -293,30 +317,16 @@ internal sealed class Declarations
             .OfType<InvocationExpressionSyntax>().FirstOrDefault(call => call.Expression.Span.Contains(simple.Span));
         return invocation is not null && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && (method.IsStatic || method.ReducedFrom is not null)
             && RegistrationPrefixes.Any(prefix => method.Name.StartsWith(prefix, StringComparison.Ordinal))
-            && Hosting((method.ReducedFrom ?? method).Parameters.FirstOrDefault()?.Type) is not null ? invocation : null;
+            // Pass.Register(customer, …) on fitnet is a factory.
+            && CodeFacts.HostingRoleOf((method.ReducedFrom ?? method).Parameters.FirstOrDefault()?.Type) is not null ? invocation : null;
     }
-
-    /// <summary>
-    /// What a registration's first parameter is, by its type: "services" (a service collection), "configuration" (a configuration or
-    /// its builder), "app" (the application, its builder or endpoints), "builder" (another builder) — or null, and the call is not
-    /// a registration: Pass.Register(customer, …) on fitnet is a factory.
-    /// </summary>
-    internal static string? Hosting(ITypeSymbol? type) => type?.Name switch
-    {
-        null => null,
-        "IServiceCollection" => "services",
-        var name when name.Contains("Configuration", StringComparison.Ordinal) => "configuration",
-        "WebApplication" or "IApplicationBuilder" or "IEndpointRouteBuilder" or "IHost" => "app",
-        var name when name.EndsWith("Builder", StringComparison.Ordinal) => "builder",
-        _ => null,
-    };
 
     /// <summary>
     /// A call outside a type to a static or extension method of it that registers or maps what it holds. Besides where and what: the type
     /// of the method's first parameter, the type the call is made in, the pipeline calls its method makes (UseAuthentication…), and the
     /// arguments that name what is internal to the caller's project, with their value where the source gives it.
     /// </summary>
-    internal sealed record RegistrationCall(string Project, string File, int Line, string Call, string Target, string Method, string Receiver)
+    internal sealed record RegistrationCall(string Project, string File, int Line, string Call, string Target, string Method, HostingRole? Receiver)
     {
         public string FirstType { get; init; } = "";
 
@@ -421,7 +431,7 @@ internal sealed class Declarations
                     }
 
                     var declared = method.ReducedFrom ?? method;
-                    var receiver = Hosting(declared.Parameters.FirstOrDefault()?.Type) ?? "";
+                    var receiver = CodeFacts.HostingRoleOf(declared.Parameters.FirstOrDefault()?.Type);
                     calls.Add(new RegistrationCall(project.Name, file.Display.Replace('\\', '/'), name.Line(), Written(invocation, name), CodeFacts.Id(target), method.Name, receiver)
                     {
                         FirstType = declared.Parameters.FirstOrDefault()?.Type.Name ?? "",
@@ -494,14 +504,14 @@ internal sealed class Declarations
     private static readonly string[] Places = ["ConfigureServices", "ConfigureAppConfiguration", "ConfigureHostConfiguration", "ConfigureWebHost", "ConfigureWebHostDefaults", "ConfigureContainer", "ConfigureLogging"];
 
     /// <summary>The nearest call on the host's services or application a name is a type argument or an argument of, and what it is on.</summary>
-    private static (InvocationExpressionSyntax Call, SimpleNameSyntax Method, string On)? HostRegistration(SimpleNameSyntax simple, SemanticModel model)
+    private static (InvocationExpressionSyntax Call, SimpleNameSyntax Method, HostingRole On)? HostRegistration(SimpleNameSyntax simple, SemanticModel model)
     {
         foreach (var call in simple.Ancestors().OfType<InvocationExpressionSyntax>())
         {
             if (call.Expression is MemberAccessExpressionSyntax { Name: var name, Expression: var receiver } && name != simple
                 && (call.ArgumentList.Span.Contains(simple.Span) || name.Span.Contains(simple.Span))
                 && RegistrationPrefixes.Any(prefix => name.Identifier.ValueText.StartsWith(prefix, StringComparison.Ordinal))
-                && !Places.Contains(name.Identifier.ValueText, StringComparer.Ordinal) && Hosting(model.GetTypeInfo(receiver).Type) is { } on)
+                && !Places.Contains(name.Identifier.ValueText, StringComparer.Ordinal) && CodeFacts.HostingRoleOf(model.GetTypeInfo(receiver).Type) is { } on)
             {
                 return (call, name, on);
             }
@@ -540,9 +550,9 @@ internal sealed class Declarations
     {
         static bool Takes(ISymbol member) => member switch
         {
-            IMethodSymbol { MethodKind: MethodKind.Ordinary } method => method.Parameters.Any(p => Hosting(p.Type) is not null),
+            IMethodSymbol { MethodKind: MethodKind.Ordinary } method => method.Parameters.Any(p => CodeFacts.HostingRoleOf(p.Type) is not null),
             // Action<ConfigurationManager, IServiceCollection> RegisterServices { get; }
-            IPropertySymbol { Type: INamedTypeSymbol type } => type.TypeArguments.Any(a => Hosting(a) is not null),
+            IPropertySymbol { Type: INamedTypeSymbol type } => type.TypeArguments.Any(a => CodeFacts.HostingRoleOf(a) is not null),
             _ => false,
         };
 

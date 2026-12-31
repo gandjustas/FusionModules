@@ -31,7 +31,7 @@ internal static partial class Compatibility
             foreach (var site in sites)
             {
                 // The line that maps the route — MapGet("/"), @page "/", [HttpGet("/")] — before the
-                // handler's class: mgms's and progcoder's markers stood at class Module, the route below.
+                // handler's class: arcade's and progcoder's markers stood at class Module, the route below.
                 var handled = HandlerPlace(view, site, files);
                 if ((MappingPlace(view, site.Service, collision.Route, files, ofAnAction: handled is not null && IsAction(site.Handler)) ?? handled ?? ModuleClass(view, site.Service)) is { } place &&
                     !places.Any(known => known.File == place.File && known.Line == place.Line))
@@ -45,7 +45,7 @@ internal static partial class Compatibility
                 described.Add($"{site.Service}: {string.Join(",", site.Methods ?? ["*"])} {(ownLambda ? "a lambda of its own" : site.Handler)}");
             }
 
-            // mgms (round 6, 3.1): /metrics of four services' one OTel handler — one statement in one host — and of the games'
+            // arcade: /metrics of four services' one OTel handler — one statement in one host — and of the games'
             // prometheus-net read as seventeen services' collision. The handlers collide; the services that share one are one.
             var handlers = sites.GroupBy(site => $"{site.Assembly}|{site.Handler}", StringComparer.Ordinal)
                 .Select(group => (Handler: group.First().Handler ?? group.Key, Services: group.Select(site => site.Service).Distinct(StringComparer.OrdinalIgnoreCase).ToList())).ToList();
@@ -72,7 +72,7 @@ internal static partial class Compatibility
     }
 
     /// <summary>
-    /// What one host does with the request (eShop D10, round 6, 3.4): a conventional route — MapDefaultControllerRoute's
+    /// What one host does with the request (eShop): a conventional route — MapDefaultControllerRoute's
     /// "{controller=Home}/{action=Index}/{id?}" — has a higher Order than an endpoint mapped to the path itself (MapGet,
     /// @page, [Route]), which wins: identity-api's HomeController.Index lost "/" to the Blazor page without an error. Two
     /// endpoints of one order fail the request.
@@ -157,7 +157,7 @@ internal static partial class Compatibility
         var directories = view.OwnDirectories(service);
         var own = files.Own(service).Concat(SourceTree.Files(directories, "*.razor")).Concat(SourceTree.Files(directories, "*.cshtml")).ToList();
 
-        // By its whole literal; by a mapper's default path (mgms' MapPrometheusScrapingEndpoint() and the shared
+        // By its whole literal; by a mapper's default path (arcade's MapPrometheusScrapingEndpoint() and the shared
         // GamePipeline's MapMetrics(), /metrics); by its last segments under a group's prefix (MapGroup("/api")
         // then MapGet("/products")) — the service's own code first, then the shared code it reaches.
         var segments = path.Split('/');
@@ -213,7 +213,7 @@ internal static partial class Compatibility
 
         return null;
 
-        // eShop (round 4, 3.1): api.MapGet("/") of OrdersApi, api a MapGroup("api/orders") — not the route "/".
+        // eShop: api.MapGet("/") of OrdersApi, api a MapGroup("api/orders") — not the route "/".
         static bool InGroup(string line, string text) =>
             Regex.Match(line, @"(?<receiver>\w+)\s*\.Map\w*\s*\(") is { Success: true } call &&
             Regex.IsMatch(text, $@"(\b{call.Groups["receiver"].Value}\s*=[^;]*\.MapGroup\s*\(|RouteGroupBuilder\s+{call.Groups["receiver"].Value}\b)");

@@ -3,7 +3,7 @@ using static FusionModules.Tool.Tests.Code;
 
 namespace FusionModules.Tool.Tests;
 
-/// <summary>The modules built from functions (design.md, section 4): each hard condition, and the three defects stage A found.</summary>
+/// <summary>The modules built from functions: each hard condition, and the three defects the first version had.</summary>
 public class ConstructionTests
 {
     private static readonly (string File, string Source)[] TwoFeatures =
@@ -18,6 +18,56 @@ public class ConstructionTests
 
     private static ConstructionFacts FactsOf(Project[] projects, ConstructionOptions? options = null) =>
         Construction.Facts(Analyze(projects), options ?? new ConstructionOptions());
+
+    /// <summary>The counts of two groups are kept from merge to merge: each choice is the one that counting every type and every two of its groups anew comes to.</summary>
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public async Task TheNextMerge_IsTheOneThatCountingAnewFinds(int seed)
+    {
+        var random = new Random(seed);
+        var types = string.Join("\n", Enumerable.Range(0, 40).Select(t => $"public class T{t} {{ public int Run() => 1; }}"));
+        var controllers = Enumerable.Range(0, 14).Select(c => ($"C{c}Controller.cs",
+            $"public class C{c}Controller : Microsoft.AspNetCore.Mvc.ControllerBase {{ public int Get() => {string.Join(" + ", Enumerable.Range(0, random.Next(1, 7)).Select(_ => $"new T{random.Next(40)}().Run()"))}; }}"));
+        var facts = FactsOf([Program("App", [], [("Types.cs", types), ("Program.cs", "return;"), .. controllers])], new ConstructionOptions { Ceiling = 25 });
+        await Assert.That(facts.Functions.Count).IsGreaterThan(8);
+
+        (int, int)? Anew(Merging merging, bool gainOnly, bool flooring)
+        {
+            var groups = Enumerable.Range(0, facts.Tops.Count).Select(t => merging.GroupsOf(t).ToList()).ToList();
+            int Alone(int g) => groups.Count(of => of.Count == 1 && of[0] == g);
+            return (from a in Enumerable.Range(0, facts.Functions.Count)
+                    from b in Enumerable.Range(a + 1, facts.Functions.Count - a - 1)
+                    let overlap = groups.Count(of => of.Contains(a) && of.Contains(b))
+                    let gain = groups.Count(of => of.Count == 2 && of.Contains(a) && of.Contains(b))
+                    let size = Alone(a) + Alone(b) + gain
+                    where overlap > 0 && size <= facts.Ceiling && (!gainOnly || gain > 0) && !facts.Functions[a].Host && !facts.Functions[b].Host
+                        && (!flooring || Math.Min(Alone(a), Alone(b)) < facts.Floor)
+                    orderby flooring ? 0 : gain descending, overlap descending, size, a, b
+                    select ((int, int)?)(a, b)).FirstOrDefault();
+        }
+
+        async Task<int> AllAsync(Merging merging, bool gainOnly, bool flooring)
+        {
+            var steps = 0;
+            for (; merging.Best(gainOnly, flooring) is { } pair; steps++)
+            {
+                await Assert.That(((int, int)?)pair).IsEqualTo(Anew(merging, gainOnly, flooring));
+                merging.Join(pair);
+            }
+
+            await Assert.That(Anew(merging, gainOnly, flooring)).IsNull();
+            return steps;
+        }
+
+        var merged = new Merging(facts);
+        var gaining = await AllAsync(merged, gainOnly: true, flooring: false);
+        var apart = new Merging(merged);
+        await Assert.That(gaining + await AllAsync(apart, gainOnly: false, flooring: false)).IsGreaterThan(2);
+        // Going on from the copy left the first as it was.
+        await AllAsync(merged, gainOnly: false, flooring: true);
+    }
 
     private static Dictionary<string, List<string>> Layout(ConstructionFacts facts, Variant variant) =>
         variant.Modules.Select((module, m) => (module, m)).ToDictionary(
@@ -72,6 +122,8 @@ public class ConstructionTests
             ("Startup.cs", $"namespace App; public class Startup {{ public void ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ {Registers} }} public static string Name() => Program.Version(); }}"),
             ("Core/Clock.cs", $"namespace App.Core; public static class Clock {{ public static string Now() => App.Startup.Name(); public static void AddClock(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ {Registers} }} "
                 + $"public static void MapClock<TApp>(TApp services) where TApp : class, Microsoft.AspNetCore.Routing.IEndpointRouteBuilder {{ {Registers} }} "
+                + $"public static void AddParts(Microsoft.Extensions.DependencyInjection.IMvcBuilder services) {{ {Registers} }} "
+                + $"public static void Build(Microsoft.AspNetCore.Builder.WebApplicationBuilder services) {{ {Registers} }} "
                 + $"extension(Microsoft.Extensions.DependencyInjection.IServiceCollection services) {{ public void AddClocks() {{ {Registers} }} }} "
                 + $"extension<TApp>(TApp services) where TApp : class, Microsoft.AspNetCore.Routing.IEndpointRouteBuilder {{ public void MapClocks() {{ {Registers} }} }} }}")])]);
         var invoices = facts.Graph.Node("App.Billing.Invoices");
@@ -79,6 +131,18 @@ public class ConstructionTests
         await Assert.That(facts.Pairs.Where(p => p.To == invoices).Select(p => facts.Graph[p.From].Name)).IsEquivalentTo(["App.Billing.BillingController"]);
         await Assert.That(facts.Tops.Select(t => facts.Graph[t].Name)).Contains("App.Startup");
         await Assert.That(facts.Tops.Select(t => facts.Graph[t].Name)).Contains("Program");
+    }
+
+    /// <summary>The framework's builders of a tag and of a query string: whatever ended in Builder was taken for the application's.</summary>
+    [Test]
+    [Arguments("Microsoft.AspNetCore.Mvc.Rendering.TagBuilder")]
+    [Arguments("Microsoft.AspNetCore.Http.Extensions.QueryBuilder")]
+    public async Task ABuilderOfSomethingElse_IsGivenToCodeLikeAnyOther(string builder)
+    {
+        var facts = FactsOf([Program("App", [], [.. TwoFeatures.Where(f => f.File is not "Core/Clock.cs"),
+            ("Core/Clock.cs", $"namespace App.Core; public static class Clock {{ public static string Now() => \"now\"; public static void Write({builder} to) {{ _ = new App.Billing.Invoices(); }} }}")])]);
+
+        await Assert.That(facts.Pairs).Contains((facts.Graph.Node("App.Core.Clock"), facts.Graph.Node("App.Billing.Invoices")));
     }
 
     [Test]
@@ -241,7 +305,7 @@ public class ConstructionTests
     [Test]
     public async Task AFloorMerge_JoinsAVerticalUnderTheFloor_AndStopsAtTheCeiling()
     {
-        // Review D: three verticals share only the clock, so merge joins nothing; each is under the floor (3). The floor joins two (3
+        // Three verticals share only the clock, so merge joins nothing; each is under the floor (3). The floor joins two (3
         // types), and the third stays: joined to them it would hold 6, over the ceiling of 3.
         var facts = FactsOf([Program("App", [], [.. TwoFeatures,
             ("Tiny/TinyController.cs", "namespace App.Tiny; public class TinyController : Microsoft.AspNetCore.Mvc.ControllerBase { public string Get() => App.Core.Clock.Now(); }")])],

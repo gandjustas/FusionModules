@@ -136,7 +136,7 @@ A ready object of the solution's own type is the solution's whatever the records
 
 A method of a shared library that each module calls with its own arguments registers, in each, the
 same lambda or the same type: "the same implementation", which two modules may register. But a
-singleton holds what it was made with, and one host keeps the last. mgms' 13 games each call
+singleton holds what it was made with, and one host keeps the last. In a solution of 13 games each calls
 `AddFairRounds(configuration, "<game>")`, which registers `CreateProtector(Purpose(game))` as
 `IDataProtector`, `new FairGame(game)` and a health checker over `game`: in one host every game
 would encrypt its seeds with the last game's purpose. So a singleton that a method of the solution's
@@ -159,7 +159,7 @@ build lists no solution assemblies does not judge whose method made a singleton.
 convert` finds the same from the probe, which records a singleton's values, and marks the calls;
 `join` places the start's message at each module's call and at the method.
 
-Where the shared library reads the type itself — mgms' `FairRoundService<,>` takes `FairGame` —,
+Where the shared library reads the type itself — those games' `FairRoundService<,>` takes `FairGame` —,
 a key by module is a rewrite of the shared code, not the module's edit: the services are made for
 one value per process. convert's one marker then says so and offers no key: it names every call of
 the method, in modules and programs; the other methods of the solution's that the same services call

@@ -6,10 +6,10 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace FusionModules.Tool;
 
 /// <summary>
-/// Shared code made for one value per process — mgms' AddFairRounds(game): FairGame, the seed
+/// Shared code made for one value per process — arcade's AddFairRounds(game): FairGame, the seed
 /// protector's purpose, Data Protection's application name, IGameHealthChecker, each a singleton of
 /// the caller's game, read by the shared code itself. Keyed by module it cannot be without rewriting
-/// that code (round 4, 2.6); one finding names every call and every such registration instead.
+/// that code; one finding names every call and every such registration instead.
 /// </summary>
 internal static partial class PerProcessValues
 {
@@ -59,7 +59,7 @@ internal static partial class PerProcessValues
         var projects = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string ProjectOf(string file) => projects.TryGetValue(file, out var known) ? known : projects[file] = Path.GetDirectoryName(ProcessFacts.NearestProject(file)) ?? file;
 
-        // mgms 9 (round 7, 3.4): "38 call(s)" with fair.Testing's FairPostgresFixture — a library of tests, TUnit.Core and
+        // arcade: "38 call(s)" with fair.Testing's FairPostgresFixture — a library of tests, TUnit.Core and
         // Testcontainers, not named "Tests" — and admin.IntegrationTests' fixture among the singletons: test code makes no
         // singleton of a process, its calls and its registrations alike.
         var tests = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -79,8 +79,8 @@ internal static partial class PerProcessValues
 
         var callers = calls.Where(item => Name(item.Call) == method).Select(item => ProjectOf(item.File)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // A call of a method its own project declares is that method's, not the shared one of the name — mgms' mines autotest,
-        // MinesRoundEngine.Reveal(state, index), was counted with FairRoundService's Reveal (round 7, 3.4).
+        // A call of a method its own project declares is that method's, not the shared one of the name — arcade's mines autotest,
+        // MinesRoundEngine.Reveal(state, index), was counted with FairRoundService's Reveal.
         bool Own((string File, InvocationExpressionSyntax Call) item) =>
             declared.TryGetValue(Name(item.Call)!, out var all) && all.Any(declaration => string.Equals(ProjectOf(declaration.File), ProjectOf(item.File), StringComparison.OrdinalIgnoreCase));
 
@@ -147,7 +147,7 @@ internal static partial class PerProcessValues
                 methods.Add(name);
             }
 
-            // mgms 8 (rounds 5 and 6, 3.1): "159 call(s)", ~120 of them MoveAsync and Reveal in tests and in projects
+            // arcade (rounds 5 and 6, 3.1): "159 call(s)", ~120 of them MoveAsync and Reveal in tests and in projects
             // that call no AddFairRounds — a test's call makes no singleton of a process, and another method's
             // calls count only in the projects that call the method.
             registrations.AddRange(found);

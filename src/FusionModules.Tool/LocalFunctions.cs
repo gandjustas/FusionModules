@@ -10,7 +10,7 @@ namespace FusionModules.Tool;
 /// <summary>
 /// A program written as local functions — <c>ConfigureServices(builder);</c>, <c>await ConfigureMiddlewareAsync(app);</c>, and
 /// below them the functions —, read as the statements they hold. MOD0015 takes a program's statements one by one, and a call of the
-/// program's own function given the builder is one statement that has everything in it: the trial of 0.19 (eShopLite) made
+/// program's own function given the builder is one statement that has everything in it: eShopLite got
 /// an empty module of each such service. A function called once, as a statement, with the builder or the application, goes in place of its call.
 /// </summary>
 internal static class LocalFunctions

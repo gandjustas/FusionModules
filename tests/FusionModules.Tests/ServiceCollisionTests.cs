@@ -346,13 +346,13 @@ public class ServiceCollisionTests
     [Test]
     public async Task OneMethodOfTheSolutions_CalledByEachModuleWithItsOwnValues_MakesSingletonsThatCollide_TheSameValuesDoNot()
     {
-        // mgms: each of 13 games calls AddFairRounds(configuration, "<game>") of shared/fair, which registers
+        // arcade: each of 13 games calls AddFairRounds(configuration, "<game>") of shared/fair, which registers
         // CreateProtector(Purpose(game)) as IDataProtector, new FairGame(game) and, through
         // AddGameHealthChecker(game), a lambda over game — one lambda, one type, so "the same
         // implementation" — but one host keeps the last game's. AddServiceDefaults with the same
         // arguments in each module is a repeat, not a collision.
         var assembly = typeof(CatalogEventLog).Assembly;
-        var solution = new HashSet<string>(["Mgms.Host", assembly.GetName().Name!], StringComparer.OrdinalIgnoreCase);
+        var solution = new HashSet<string>(["Arcade.Host", assembly.GetName().Name!], StringComparer.OrdinalIgnoreCase);
         var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
         var none = new HashSet<string>(StringComparer.Ordinal);
         List<ModuleRegistration> Calls(params (string Module, string Game)[] calls)
@@ -385,7 +385,7 @@ public class ServiceCollisionTests
     [Test]
     public async Task AFactorysClosure_HoldingAValueOnlyAnotherLambdaReads_IsNotTwoSingletons()
     {
-        // mgms (round 7, 1.6): AddJwtBearerTokenValidator(serviceName) registered one factory over the authority, and
+        // arcade: AddJwtBearerTokenValidator(serviceName) registered one factory over the authority, and
         // another lambda of the method read serviceName; C# put both into one closure, and four modules' validators
         // "differed" by a value their factory never reads.
         var assembly = typeof(CatalogEventLog).Assembly;
@@ -594,7 +594,7 @@ internal sealed class OutboxDeliveryRegistration<TContext> : IEntityFrameworkOut
 
 internal sealed class InboxCleanupRegistration<TContext> : IEntityFrameworkInboxCleanupRegistration;
 
-/// <summary>mgms' shared/fair and shared/utils, as their registrations go.</summary>
+/// <summary>arcade's shared/fair and shared/utils, as their registrations go.</summary>
 internal static class FairRounds
 {
     public static IServiceCollection AddFairRounds(this IServiceCollection services, string game)

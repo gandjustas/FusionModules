@@ -5,7 +5,7 @@ namespace FusionModules.Analyzers.Tests.Fixtures;
 /// <c>18f3941..ddb75c6</c> starts from): the programs and the services' own extension methods
 /// verbatim; the solution's shared projects with their real signatures and the parts of their
 /// bodies a fixture needs; the services' other types as empty declarations. The same at
-/// <c>669682e</c>, the base of the trial worktree: the one commit between them removes stored
+/// <c>669682e</c>, the one the runs start from: the one commit between them removes stored
 /// card data and touches none of the files cut here.
 /// </summary>
 internal static class EShop

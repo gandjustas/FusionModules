@@ -4,6 +4,7 @@ using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Evaluation.Context;
 using Microsoft.Build.Exceptions;
+using Microsoft.Build.Framework;
 
 namespace FusionModules.Tool.Evaluator;
 
@@ -14,7 +15,12 @@ internal sealed class Projects : IDisposable
 
     private static readonly string[] Metadata = ["Version", "VersionOverride", "Aliases"];
 
-    private readonly ProjectCollection collection = new();
+    private readonly ProjectCollection collection;
+
+    /// <summary>The files of the question at work.</summary>
+    private HeldFiles files = new(new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase));
+
+    public Projects() => collection = new ProjectCollection(null, [new Imports((file, missing) => files.Import(file, missing))], ToolsetDefinitionLocations.Default);
 
     /// <summary>The files read with a text that is not the disk's: the text, and what it was read into, referenced here, or MSBuild may drop one and read the disk again.</summary>
     private readonly Dictionary<string, (string Text, ProjectRootElement Root)> held = new(StringComparer.OrdinalIgnoreCase);
@@ -30,9 +36,9 @@ internal sealed class Projects : IDisposable
     public Answer Read(Question question)
     {
         Take(question.Held);
-        var context = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared, new HeldFiles(question.Held));
+        files = new HeldFiles(question.Held);
         var answers = new Evaluated[question.Projects.Count];
-        Parallel.For(0, answers.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) }, index => answers[index] = Evaluate(question.Projects[index], question.Held, context));
+        Parallel.For(0, answers.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) }, index => answers[index] = Evaluate(question.Projects[index], question.Held));
         return new Answer { Projects = [.. answers] };
     }
 
@@ -97,10 +103,10 @@ internal sealed class Projects : IDisposable
         }
     }
 
-    private Evaluated Evaluate(Asked asked, Dictionary<string, string?> now, EvaluationContext context)
+    private Evaluated Evaluate(Asked asked, Dictionary<string, string?> now)
     {
         var result = new Evaluated();
-        var imports = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = files.Record();
         try
         {
             if (now.TryGetValue(asked.Project, out var text) ? text is null : !File.Exists(asked.Project))
@@ -109,7 +115,7 @@ internal sealed class Projects : IDisposable
             }
 
             List<string> others = [];
-            var first = Open(asked.Project, asked.Configuration, null, context, imports);
+            var first = Open(asked, asked.Configuration, null, seen);
             try
             {
                 var configuration = asked.Configuration ?? first.GetPropertyValue("Configuration");
@@ -126,7 +132,7 @@ internal sealed class Projects : IDisposable
 
             foreach (var configuration in others)
             {
-                var other = Open(asked.Project, configuration, null, context, imports);
+                var other = Open(asked, configuration, null, seen);
                 try
                 {
                     AddBuilds(other, configuration);
@@ -142,21 +148,23 @@ internal sealed class Projects : IDisposable
             // Whatever it is, it is this project's: the others are answered, and MSBuild goes on.
             result.Error = exception is InvalidProjectFileException or FileNotFoundException or InvalidDataException ? exception.Message : exception.ToString();
             result.Builds.Clear();
-
-            // A file that is no project is among no one's imports: named here, it is read again once it changed.
             if (exception is InvalidProjectFileException { ProjectFile.Length: > 0 } invalid)
             {
-                imports.Add(Path.GetFullPath(invalid.ProjectFile));
+                seen.Imported.TryAdd(Path.GetFullPath(invalid.ProjectFile), true);
             }
         }
 
-        foreach (var file in imports.Append(asked.Project).Where(file => !now.ContainsKey(file)))
+        result.Imports = Own(seen.Imported.Keys);
+        foreach (var file in result.Imports.Append(asked.Project).Where(file => !now.ContainsKey(file)))
         {
             read.TryAdd(file, FileStamp.Of(file));
         }
 
-        result.Imports = [.. imports];
+        result.Looked = Own(seen.Looked.Keys.Where(file => !seen.Imported.ContainsKey(file)));
+        result.Listed = Own(seen.Listed.Keys);
         return result;
+
+        static List<string> Own(IEnumerable<string> paths) => [.. paths.Where(path => !path.StartsWith(Sdks, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase)];
 
         // A configuration has its own frameworks: a build for each, or the one.
         void AddBuilds(Project outer, string configuration)
@@ -164,15 +172,15 @@ internal sealed class Projects : IDisposable
             var frameworks = outer.GetPropertyValue("TargetFramework").Length > 0 ? [] : Each(outer.GetPropertyValue("TargetFrameworks"));
             if (frameworks.Length == 0)
             {
-                result.Builds.Add(Built(outer, configuration, null, asked, imports));
+                result.Builds.Add(Built(outer, configuration, null, asked));
             }
 
             foreach (var framework in frameworks)
             {
-                var inner = Open(asked.Project, configuration, framework, context, imports);
+                var inner = Open(asked, configuration, framework, seen);
                 try
                 {
-                    result.Builds.Add(Built(inner, configuration, framework, asked, imports));
+                    result.Builds.Add(Built(inner, configuration, framework, asked));
                 }
                 finally
                 {
@@ -182,11 +190,44 @@ internal sealed class Projects : IDisposable
         }
     }
 
-    private Project Open(string path, string? configuration, string? framework, EvaluationContext context, SortedSet<string> imports)
+    /// <summary>
+    /// MSBuild's word of each import as it comes to it, said in the evaluation's own flow: a file it has read, one that is not there, a pattern
+    /// that finds none. With MSBUILDLOGIMPORTS set, as the tool starts it: the list a project has once it is evaluated is none of a broken one's.
+    /// </summary>
+    private sealed class Imports(Action<string?, bool> found) : ILogger
     {
+        public LoggerVerbosity Verbosity { get; set; } = LoggerVerbosity.Quiet;
+
+        public string? Parameters { get; set; }
+
+        public void Initialize(IEventSource eventSource) => eventSource.AnyEventRaised += (_, raised) =>
+        {
+            if (raised is ProjectImportedEventArgs import)
+            {
+                found(import.ImportedProjectFile, import.ImportIgnored);
+            }
+        };
+
+        public void Shutdown()
+        {
+        }
+    }
+
+    private Project Open(Asked asked, string? configuration, string? framework, Seen seen)
+    {
+        seen.Next();
+        var path = asked.Project;
         var responses = new List<string>();
-        var properties = ResponseFile.Properties(path, responses);
-        imports.UnionWith(responses);
+        Dictionary<string, string> properties;
+        try
+        {
+            properties = ResponseFile.Properties(path, asked.Folder, responses, files.FileExists);
+        }
+        finally
+        {
+            responses.ForEach(file => seen.Imported.TryAdd(file, true));
+        }
+
         if (!string.IsNullOrEmpty(configuration))
         {
             properties["Configuration"] = configuration;
@@ -205,7 +246,8 @@ internal sealed class Projects : IDisposable
         var project = Project.FromFile(path, new Microsoft.Build.Definition.ProjectOptions
         {
             ProjectCollection = collection,
-            EvaluationContext = context,
+            // Its own: a folder that another evaluation has listed, for this project or the next, is not asked for again in a shared one.
+            EvaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared, files),
             GlobalProperties = properties,
             // An SDK that is not here, a package's props that no restore has written yet: what the project itself says stands, by its conditions. A file that is there and no project is an error, as it is of a build.
             LoadSettings = ProjectLoadSettings.IgnoreMissingImports,
@@ -213,7 +255,6 @@ internal sealed class Projects : IDisposable
         if (broken.Count > 0 && project.Imports.Select(import => import.ImportedProject.FullPath).FirstOrDefault(broken.ContainsKey) is { } import)
         {
             collection.UnloadProject(project);
-            imports.Add(import);
             throw new InvalidDataException(broken[import]);
         }
 
@@ -222,13 +263,8 @@ internal sealed class Projects : IDisposable
 
     private static string[] Each(string list) => list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private static EvaluatedBuild Built(Project project, string configuration, string? framework, Asked asked, SortedSet<string> imports)
+    private static EvaluatedBuild Built(Project project, string configuration, string? framework, Asked asked)
     {
-        foreach (var file in project.Imports.Select(import => import.ImportedProject.FullPath).Where(file => file.Length > 0 && !file.StartsWith(Sdks, StringComparison.OrdinalIgnoreCase)))
-        {
-            imports.Add(file);
-        }
-
         var conditions = new Conditions(project);
         var build = new EvaluatedBuild
         {

@@ -10,7 +10,7 @@ internal sealed record PhaseOneCheck(string Kind, string Where, string What);
 /// <summary>A command of the path to one host, and what it should show.</summary>
 internal sealed record PhaseOneStep(int Order, string Command, List<string> Expect);
 
-/// <summary>Phase 1 (design.md section 2): what kind of solution this is, and the way to one host.</summary>
+/// <summary>Phase 1: what kind of solution this is, and the way to one host.</summary>
 internal sealed class PhaseOne
 {
     /// <summary>libraries | services | converted-services | one-host-with-modules | one-host-without-modules</summary>
@@ -153,7 +153,7 @@ internal static class PhaseOnes
         phase.Path.Add(new PhaseOneStep(order, $"dotnet modules modularize {solution}", ["one host: phase 2 runs on the joined solution"]));
     }
 
-    /// <summary>What convert will do and leave, by what topology found (design.md section 2): a prediction that --dry-run checks.</summary>
+    /// <summary>What convert will do and leave, by what topology found: a prediction that --dry-run checks.</summary>
     internal static List<string> Expected(TopologyDocument? topology)
     {
         if (topology?.Collisions is not { } c)

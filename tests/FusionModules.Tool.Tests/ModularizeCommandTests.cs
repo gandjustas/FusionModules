@@ -37,9 +37,9 @@ public class ModularizeCommandTests
     {
         // VSA --ceiling 30 --variant merge-0: the verify command dropped --ceiling, and its merge-0 was another variant.
         await Assert.That(CommandLine.Modularized().Of(["Shop.slnx", "--host", "Shop Host", "--ceiling", "30", "--floor", "2", "--group-by", "folder", "--no-inventory", "--variants", "2"]).Rerun())
-            .IsEqualTo(" --host \"Shop Host\" --ceiling 30 --floor 2 --group-by folder --no-inventory");
+            .IsEqualTo(" --host \"Shop Host\" --ceiling 30 --floor 2 --group-by folder");
         await Assert.That(CommandLine.Modularized().Of(["Shop.slnx", "--ceiling", "0.3", "--inventory", "before.json"]).Rerun()).IsEqualTo(" --ceiling 0.3 --inventory after.json");
-        await Assert.That(CommandLine.Modularized().Of(["Shop.slnx"]).Rerun()).IsEqualTo("");
+        await Assert.That(CommandLine.Modularized().Of(["Shop.slnx", "--probe"]).Rerun()).IsEqualTo(" --probe");
     }
 
     [Test]
@@ -111,9 +111,9 @@ public class ModularizeCommandTests
         await Assert.That(first.Md).Contains("### 4. Web.Orders: a new project, 3 type(s) moved in, made a module");
         await Assert.That(first.Md).Contains("### 2. Web.Core: a new project, 1 type(s) moved in\n");
         // The run that verifies a step is this run again.
-        await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(first.Md, @"dotnet modules modularize Shop\.slnx --variant \S+ --no-inventory", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))).IsTrue();
+        await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(first.Md, @"dotnet modules modularize Shop\.slnx --variant \S+", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))).IsTrue();
 
-        // The edits, not the titles only (review D): what each step does, where, and what is left to move after it.
+        // The edits, not the titles only: what each step does, where, and what is left to move after it.
         string? Of(System.Text.Json.JsonElement e, string name) => e.TryGetProperty(name, out var value) ? value.ToString() : null;
         var steps = json.RootElement.GetProperty("steps").EnumerateArray().ToDictionary(s => s.GetProperty("id").GetString()!, s => s, StringComparer.Ordinal);
         List<string> Edits(string id) => [.. steps[id].GetProperty("edits").EnumerateArray().Select(e => string.Join(" ", new[] { Of(e, "do"), Of(e, "project"), Of(e, "file"), Of(e, "path"), Of(e, "to") }.OfType<string>()))];

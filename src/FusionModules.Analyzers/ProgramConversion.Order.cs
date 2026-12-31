@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace FusionModules.Analyzers;
 
 /// <summary>
-/// The order with what stays, read from the sources (R1.09): a registration of someone else's
+/// The order with what stays, read from the sources: a registration of someone else's
 /// contract may move although a registration before it stays, when what stays is the solution's
 /// own code and registers none of those contracts. A package's call, or code whose source is not in
 /// view, may register anything: it keeps the registration after it, as in 0.4.1.

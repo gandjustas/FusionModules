@@ -110,7 +110,7 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
         Parallel.ForEach(trees, new ParallelOptions { CancellationToken = cancellationToken }, tree =>
         {
             var model = models[tree] = compilation.GetSemanticModel(tree);
-            foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().Where(n => n is SimpleNameSyntax or InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax))
+            foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes(CodeFacts.IsRead).Where(n => n is SimpleNameSyntax or InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax))
             {
                 model.GetSymbolInfo(node, cancellationToken);
             }
@@ -314,12 +314,9 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             graph.RunsOnConstruction(typeNode, constructor);
         }
 
-        foreach (var parameter in type.InstanceConstructors.SelectMany(c => c.Parameters).Where(p => p.Type.TypeKind == TypeKind.Interface))
+        foreach (var parameter in type.InstanceConstructors.SelectMany(c => c.Parameters))
         {
-            if (Find(parameter.ContainingSymbol) is { } constructor && Find(parameter.Type.OriginalDefinition) is { } service)
-            {
-                graph.ConstructorServices.Add((constructor, service, parameter.Locations.FirstOrDefault() is { IsInSource: true } location ? LineOf(location) : 0));
-            }
+            Taken(Find(parameter.ContainingSymbol), parameter, parameter.Type, parameter.HasExplicitDefaultValue);
         }
 
         // An interface's member, wherever the type gets its implementation from — a base class too.
@@ -367,8 +364,18 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                 }
             }
 
+            if (member is IPropertySymbol { SetMethod: not null } injected && HasAttribute(injected, "InjectAttribute"))
+            {
+                Taken(node, injected, injected.Type, hasDefault: false);
+            }
+
             if (member is IMethodSymbol method)
             {
+                foreach (var parameter in method.Parameters.Where(p => HasAttribute(p, "FromServicesAttribute") || HasAttribute(p, "FromKeyedServicesAttribute")))
+                {
+                    Taken(node, parameter, parameter.Type, parameter.HasExplicitDefaultValue);
+                }
+
                 if (CodeFacts.IsMiddlewareInvoke(method))
                 {
                     graph.RunsOnConstruction(typeNode, node);
@@ -405,8 +412,14 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
         }
 
         // What data a type holds: a context's sets, and what configures an entity.
+        if (HasAttribute(type, "TableAttribute"))
+        {
+            graph.TabledEntities.Add(typeNode);
+        }
+
         if (CodeFacts.DerivesFrom(type, "Microsoft.EntityFrameworkCore.DbContext"))
         {
+            graph.Contexts.Add(typeNode);
             foreach (var property in type.GetMembers().OfType<IPropertySymbol>())
             {
                 if (property.Type is INamedTypeSymbol { Name: "DbSet", TypeArguments: [INamedTypeSymbol entity] } && Find(entity) is { } entityNode)
@@ -430,6 +443,17 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             {
                 graph.Messages.Add(messageNode);
             }
+        }
+    }
+
+    private static bool HasAttribute(ISymbol symbol, string name) => symbol.GetAttributes().Any(a => a.AttributeClass?.Name == name);
+
+    /// <summary>A class or an interface of the solution's that the container is asked for.</summary>
+    private void Taken(int? by, ISymbol at, ITypeSymbol type, bool hasDefault)
+    {
+        if (by is { } member && type is INamedTypeSymbol { TypeKind: TypeKind.Interface or TypeKind.Class } && Find(type.OriginalDefinition) is { } service)
+        {
+            graph.ServicesTaken.Add(new ServiceTaken(member, service, LineOf(at), hasDefault));
         }
     }
 
@@ -477,6 +501,8 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                 case TypeDeclarationSyntax type:
                     VisitType(type);
                     return;
+                case MethodDeclarationSyntax when !CodeFacts.IsRead(node):
+                    return;
                 case BaseTypeDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or EnumMemberDeclarationSyntax:
                     Within(Declared(node), () => base.DefaultVisit(node));
                     return;
@@ -496,9 +522,15 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                     Mapped(invocation);
                     Scanned(invocation);
                     Data(invocation);
+                    Tables(invocation);
+                    Registered(invocation);
                     break;
                 case SimpleNameSyntax name:
                     Named(name);
+                    break;
+                case ObjectCreationExpressionSyntax { Type: SimpleNameSyntax { Identifier.ValueText: "ServiceDescriptor" }, ArgumentList: { } described } descriptor:
+                    Use(model.GetSymbolInfo(node, cancellationToken).Symbol, node);
+                    Registers(descriptor, [], described, factory: described.Arguments.ElementAtOrDefault(1)?.Expression is not TypeOfExpressionSyntax);
                     break;
                 case BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax or AttributeSyntax or ElementAccessExpressionSyntax:
                     Use(model.GetSymbolInfo(node, cancellationToken).Symbol, node);
@@ -706,6 +738,123 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
             }
         }
 
+        /// <summary>The name a call is written with: the method's, whatever it is called on.</summary>
+        private static SimpleNameSyntax? NameOf(InvocationExpressionSyntax invocation) => invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax access => access.Name,
+            MemberBindingExpressionSyntax binding => binding.Name,
+            SimpleNameSyntax simple => simple,
+            _ => null,
+        };
+
+        /// <summary><c>ToTable("orders")</c> and the like on an entity's builder: who says it knows where the entity is.</summary>
+        private void Tables(InvocationExpressionSyntax invocation)
+        {
+            if (NameOf(invocation)?.Identifier.ValueText is "ToTable" or "ToView" or "ToSqlQuery" or "ToFunction" && Owner is { } from &&
+                invocation is { Expression: MemberAccessExpressionSyntax { Expression: var on }, ArgumentList.Arguments: [{ Expression: not AnonymousFunctionExpressionSyntax }, ..] } &&
+                model.GetTypeInfo(on, cancellationToken).Type is INamedTypeSymbol { Name: "EntityTypeBuilder", TypeArguments: [INamedTypeSymbol entity] } && builder.Find(entity) is { } node)
+            {
+                graph.EntityTables.Add((from, node));
+            }
+        }
+
+        /// <summary>
+        /// What a call puts in the container, or asks of it. By the call: a lifetime's method (<c>AddScoped</c>, <c>TryAddSingleton</c>, the
+        /// keyed ones), a typed client, a context, a <c>ServiceDescriptor</c>; and any other over the service collection that is given a
+        /// contract and what implements it. A name that says neither registers what this does not know, and is not guessed at.
+        /// </summary>
+        private void Registered(InvocationExpressionSyntax invocation)
+        {
+            if (NameOf(invocation) is not { } name || Owner is not { } from)
+            {
+                return;
+            }
+
+            var text = name.Identifier.ValueText;
+            if (text is "GetRequiredService" or "GetRequiredKeyedService")
+            {
+                if (name is GenericNameSyntax { TypeArgumentList.Arguments: [var asked] } && model.GetTypeInfo(asked, cancellationToken).Type is INamedTypeSymbol service && builder.Find(service.OriginalDefinition) is { } node)
+                {
+                    graph.ServicesTaken.Add(new ServiceTaken(from, node, builder.LineOf(name.GetLocation()), HasDefault: false));
+                }
+
+                return;
+            }
+
+            var descriptor = text is "Singleton" or "Scoped" or "Transient" or "KeyedSingleton" or "KeyedScoped" or "KeyedTransient" or "Describe" or "DescribeKeyed";
+            if (!descriptor && text != "Scan" && !text.StartsWith("Add", StringComparison.Ordinal) && !text.StartsWith("TryAdd", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol call)
+            {
+                return;
+            }
+
+            var method = call.ReducedFrom ?? call;
+            if (descriptor ? method.ContainingType.Name != "ServiceDescriptor"
+                : method.Parameters.FirstOrDefault()?.Type.Name is not ("IServiceCollection" or "IHostApplicationBuilder" or "WebApplicationBuilder"))
+            {
+                return;
+            }
+
+            if (text == "Scan")
+            {
+                graph.ScansForServices = true;
+                return;
+            }
+
+            var hosted = text == "AddHostedService";
+            var types = call.TypeArguments;
+            if (!hosted && !descriptor && !IsRegistration(text) &&
+                !(types is [INamedTypeSymbol contract, INamedTypeSymbol given] && given.AllInterfaces.Append<INamedTypeSymbol?>(given.BaseType).Any(b => SymbolEqualityComparer.Default.Equals(b?.OriginalDefinition, contract.OriginalDefinition))))
+            {
+                return;
+            }
+
+            Registers(invocation, types, invocation.ArgumentList, factory: call.Parameters.Any(p => p.Name is "implementationFactory" or "implementationInstance" or "factory"), hosted);
+            if (text.Contains("DbContext", StringComparison.Ordinal) && types is [_, INamedTypeSymbol context])
+            {
+                // AddDbContext<IOrders, OrdersContext>: the context itself is there too.
+                Registers(invocation, [context], invocation.ArgumentList, factory: false);
+            }
+        }
+
+        private static bool IsRegistration(string call)
+        {
+            var name = call.StartsWith("Try", StringComparison.Ordinal) ? call[3..] : call;
+            return name is "AddSingleton" or "AddScoped" or "AddTransient" or "AddKeyedSingleton" or "AddKeyedScoped" or "AddKeyedTransient" or "AddHttpClient" or "AddGrpcClient" or "AddRefitClient"
+                || name.Contains("DbContext", StringComparison.Ordinal);
+        }
+
+        private void Registers(ExpressionSyntax at, IReadOnlyList<ITypeSymbol> types, ArgumentListSyntax arguments, bool factory, bool hosted = false)
+        {
+            if (Owner is not { } from)
+            {
+                return;
+            }
+
+            // AddSingleton(typeof(IStore<>), typeof(Store<>)): the types are arguments.
+            var named = types.Count > 0 ? types : [.. arguments.Arguments.Select(a => a.Expression).OfType<TypeOfExpressionSyntax>().Select(t => model.GetTypeInfo(t.Type, cancellationToken).Type).OfType<ITypeSymbol>()];
+            int? Node(ITypeSymbol? type) => type is INamedTypeSymbol symbol ? builder.Find(symbol.OriginalDefinition) : null;
+            if (named.Count == 0)
+            {
+                return;
+            }
+
+            var service = hosted ? null : Node(named[0]);
+            var implementation = factory ? null : Node(named[^1]) is { } last && !graph[last].IsContract ? last : (int?)null;
+            var mentioned = named.Skip(hosted ? 0 : 1).Select(Node)
+                .Concat(arguments.Arguments.Select(a => Node(model.GetTypeInfo(a.Expression is LambdaExpressionSyntax { ExpressionBody: { } body } ? body : a.Expression, cancellationToken).Type)))
+                .Concat(arguments.DescendantNodes().OfType<SimpleNameSyntax>().Select(n => Node(model.GetSymbolInfo(n, cancellationToken).Symbol as INamedTypeSymbol)))
+                .Append(implementation).OfType<int>().Distinct().ToList();
+            if (service is not null || mentioned.Count > 0)
+            {
+                graph.Registrations.Add(new ServiceRegistration(from, service, implementation, mentioned, builder.LineOf(at.GetLocation())));
+            }
+        }
+
         private static bool IsAssembly(ITypeSymbol? type) => type?.ToDisplayString() == "System.Reflection.Assembly";
 
         private bool IsAssemblies(ExpressionSyntax expression) =>
@@ -780,11 +929,19 @@ internal sealed class CodeGraphBuilder(CodeGraph graph)
                     Role = CohesionRole.Method,
                     IsVisible = true,
                 });
+                foreach (var parameter in (model.GetSymbolInfo(lambda, cancellationToken).Symbol as IMethodSymbol)?.Parameters ?? [])
+                {
+                    builder.Taken(handlers[lambda], parameter, parameter.Type, parameter.HasExplicitDefaultValue);
+                }
             }
             else if (model.GetSymbolInfo(handler, cancellationToken) is var info && (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol method &&
                      builder.Find(method) is { } target)
             {
                 graph[target].Entry ??= "endpoint";
+                foreach (var parameter in method.Parameters)
+                {
+                    builder.Taken(target, parameter, parameter.Type, parameter.HasExplicitDefaultValue);
+                }
             }
         }
 

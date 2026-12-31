@@ -244,7 +244,7 @@ public class TopologyTests
     [Test]
     public async Task AProjectDeployedTwice_DoesNotCollideWithItself_AndIsNamedByTheShorterName()
     {
-        // The trial of 0.19: a compose file's replicated_catalog, an AppHost's "auth-other" — one module, two hosts of it, and each of its services a collision.
+        // A compose file's replicated_catalog, an AppHost's "auth-other" — one module, two hosts of it, and each of its services a collision.
         static HostInfo Deployed(string service, string implementation)
         {
             var host = Host(service, [], Service("Shop.IStore", implementation, assembly: "Catalog", serviceAssembly: "Shop.Contracts"));

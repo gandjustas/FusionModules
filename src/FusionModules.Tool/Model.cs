@@ -22,7 +22,7 @@ internal sealed class InventoryDocument
 
     /// <summary>
     /// The C# sources under the root when the inventory was taken, by relative path and SHA-256: an
-    /// inventory older than the sources is not the solution's any more (R2.14).
+    /// inventory older than the sources is not the solution's any more.
     /// </summary>
     public SortedDictionary<string, string>? Sources { get; set; }
 
@@ -169,6 +169,13 @@ internal sealed class ProjectInfo
     public string? OutputType { get; set; }
 
     public List<string> TargetFrameworks { get; set; } = [];
+
+    /// <summary>The project says its one framework in TargetFrameworks: built without one chosen it compiles nothing itself, as with several. Absent for any other.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CrossTargeting { get; set; }
+
+    /// <summary>The framework a target that compiles is asked for; null when the project has one and needs none named.</summary>
+    public string? FrameworkToAsk(string? framework) => TargetFrameworks.Count > 1 || CrossTargeting == true ? Frameworks.Choose(TargetFrameworks, framework) : null;
 
     public bool IsTestProject { get; set; }
 
@@ -345,7 +352,7 @@ internal sealed class ServiceCollision
 
     /// <summary>
     /// Each owner's singleton is the same lambda or type with values of its own (the probe's
-    /// <c>Values</c>): one method of the solution's each calls with its own arguments (mgms'
+    /// <c>Values</c>): one method of the solution's each calls with its own arguments (arcade's
     /// AddFairRounds(game)). The sites' implementations carry the values.
     /// </summary>
     public bool OwnValues { get; set; }

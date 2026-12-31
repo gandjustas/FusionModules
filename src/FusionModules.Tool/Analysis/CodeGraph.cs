@@ -148,11 +148,26 @@ internal sealed class CodeGraph
     /// <summary>A member that takes an entity from any context by its type, <c>db.Set&lt;E&gt;()</c>: (member, entity type, line). The context's model has it only if someone configures it.</summary>
     public List<(int From, int Entity, int Line)> EntityUses { get; } = [];
 
-    /// <summary>A constructor's parameter whose type is an interface of the solution's: (constructor, interface, line). The container gives it, whether or not the type calls it.</summary>
-    public List<(int Constructor, int Service, int Line)> ConstructorServices { get; } = [];
+    /// <summary>The solution's types the container is asked for: by a constructor's parameter, a mapped handler's, <c>[FromServices]</c>, <c>[Inject]</c>, <c>GetRequiredService&lt;T&gt;()</c>.</summary>
+    public List<ServiceTaken> ServicesTaken { get; } = [];
+
+    /// <summary>The registrations the source has, each where it is written.</summary>
+    public List<ServiceRegistration> Registrations { get; } = [];
+
+    /// <summary>A call that registers what it finds in assemblies (Scrutor's <c>Scan</c>): what has no registration of its own may still have one.</summary>
+    public bool ScansForServices { get; set; }
 
     /// <summary>A member that puts an entity in a model by hand, <c>modelBuilder.Entity&lt;E&gt;()</c>: (member, entity type).</summary>
     public List<(int From, int Entity)> EntityMappings { get; } = [];
+
+    /// <summary>A member that says where an entity is stored, <c>ToTable("…")</c>, <c>ToView</c>, <c>ToSqlQuery</c>, <c>ToFunction</c>: (member, entity type).</summary>
+    public List<(int From, int Entity)> EntityTables { get; } = [];
+
+    /// <summary>The entities that name their table themselves, by <c>[Table]</c>.</summary>
+    public HashSet<int> TabledEntities { get; } = [];
+
+    /// <summary>The solution's DbContext classes.</summary>
+    public HashSet<int> Contexts { get; } = [];
 
     /// <summary>Calls that register what an assembly holds: a move of such a type out of it needs the same call in its new assembly.</summary>
     public List<AssemblyScan> Scans { get; } = [];
@@ -241,6 +256,18 @@ internal sealed class CodeGraph
         return types;
     }
 }
+
+/// <summary>A type asked of the container.</summary>
+/// <param name="By">The constructor, the handler, the method or the property.</param>
+/// <param name="HasDefault">The parameter has a default value: the container does without.</param>
+internal sealed record ServiceTaken(int By, int Service, int Line, bool HasDefault);
+
+/// <summary>A registration in the container, as the source writes it.</summary>
+/// <param name="From">The member it is written in.</param>
+/// <param name="Service">What is registered; null when it is no type of the solution's (a hosted service, a framework's interface).</param>
+/// <param name="Implementation">The type the container constructs; null for a factory or an instance.</param>
+/// <param name="Named">Every type of the solution's the registration names: what a factory constructs too.</param>
+internal sealed record ServiceRegistration(int From, int? Service, int? Implementation, List<int> Named, int Line);
 
 /// <summary>
 /// A call that registers the types of an assembly — MediatR's RegisterServicesFromAssembly, FluentValidation's

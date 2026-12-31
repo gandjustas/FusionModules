@@ -208,7 +208,7 @@ internal sealed partial class Joiner
 
         // What references a project that failed builds it too, whether the filter names it or not: eShop's
         // eShop.ServiceDefaults, which every service references, failed (AV0015) — left out of the filter, the
-        // services built it again, and join built 1,861 times in four hours, never returning (c10).
+        // services built it again, and join built 1,861 times in four hours, never returning.
         var leaving = new HashSet<string>(failing, StringComparer.OrdinalIgnoreCase);
         for (var queue = new Queue<string>(failing); queue.Count > 0;)
         {

@@ -18,7 +18,7 @@ internal static partial class Compatibility
         {
             var places = new List<CardPlace>();
             // The program's too: join moves its statements into the host's program or the module, where the content root is the
-            // host's — eShop's Catalog pictures at Program.cs:20 were join's problem, after convert's round (0.12's trial). Not
+            // host's — eShop's Catalog pictures at Program.cs:20 were join's problem, after convert's round. Not
             // the configuration's SetBasePath, which join takes as the host's configuration.
             foreach (var file in files.Own(module.Service))
             {
@@ -39,9 +39,9 @@ internal static partial class Compatibility
                 continue;
             }
 
-            // eShop (round 4, 3.1): typeof(Module) did not compile in eShop.Catalog.API.Infrastructure, the module
+            // eShop: typeof(Module) did not compile in eShop.Catalog.API.Infrastructure, the module
             // being Catalog.API.Module; and Setup/catalog.json was not copied to the output, said nowhere. With global::
-            // (round 5, eShop D4): Catalog.API.Module in namespace eShop.Catalog.API.Infrastructure looks in eShop.Catalog first.
+            // (eShop): Catalog.API.Module in namespace eShop.Catalog.API.Infrastructure looks in eShop.Catalog first.
             var moduleClass = SourceTree.Files(view.OwnDirectories(module.Service).Take(1)).Select(Files.ReadAllText)
                 .Where(text => ProcessFacts.ModuleClassLine(text) >= 0)
                 .Select(text => Regex.Match(text, @"^\s*namespace\s+(?<name>[\w.]+)", RegexOptions.Multiline))

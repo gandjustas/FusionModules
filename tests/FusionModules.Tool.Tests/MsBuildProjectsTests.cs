@@ -134,16 +134,18 @@ public class MsBuildProjectsTests
         await Assert.That(build.Properties["V"] + build.Properties["W"]).IsEqualTo("78");
     }
 
-    /// <summary>The review of 0.28: a file that is no project any more was read as the one before it, and join decided on what was gone.</summary>
+    /// <summary>A file that is no project any more was read as the one before it, and join decided on what was gone.</summary>
     [Test]
     [Arguments("Shop/Shop.csproj", true)]
     [Arguments("Shop/Shop.csproj", false)]
     [Arguments("Directory.Build.props", true)]
     [Arguments("Directory.Build.props", false)]
+    [Arguments("Shop/Own.props", true)]
+    [Arguments("Shop/Own.props", false)]
     public async Task AFileThatIsNoProjectAnyMore_IsAnError_UntilItIsOneAgain(string file, bool held)
     {
         static string Text(string file, string value) => file.EndsWith(".props", StringComparison.Ordinal) ? $"<Project><PropertyGroup><V>{value}</V></PropertyGroup></Project>" : With($"<PropertyGroup><V>{value}</V></PropertyGroup>");
-        using var fixture = new Fixture(("Shop/Shop.csproj", Library), (file, Text(file, "disk")));
+        using var fixture = new Fixture(("Shop/Shop.csproj", With("<Import Project=\"Own.props\" />")), (file, Text(file, "disk")));
         var shop = fixture["Shop/Shop.csproj"];
         if (held)
         {
@@ -178,7 +180,7 @@ public class MsBuildProjectsTests
         await Assert.That(MsBuildProjects.ReadEvery(shop, "V").Builds[0].Properties["V"]).IsEqualTo("again");
     }
 
-    /// <summary>The review of 0.28: Release's net10.0, which Debug has not, was no build.</summary>
+    /// <summary>Release's net10.0, which Debug has not, was no build.</summary>
     [Test]
     public async Task TheFrameworks_AreThoseOfEachConfiguration()
     {
@@ -217,6 +219,173 @@ public class MsBuildProjectsTests
         await Assert.That(project.Builds[0].Properties["B"]).IsEqualTo(b);
     }
 
+    /// <summary>`dotnet msbuild` looks for the file a Directory.Build.rsp names in the folder it is started in.</summary>
+    [Test]
+    public async Task AResponseFileNamedInAnother_IsTheOneOfTheFolderTheBuildIsStartedIn()
+    {
+        using var fixture = new Fixture(("flags.rsp", "-p:V=root"), ("Shop/flags.rsp", "-p:V=beside"), ("Shop/Directory.Build.rsp", "@flags.rsp"), ("Shop/Shop.csproj", Library));
+        string Value() => MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"];
+
+        await Assert.That(Value()).IsEqualTo("beside");
+        MsBuildProjects.For(null, fixture.Root);
+        await Assert.That(Value()).IsEqualTo("root");
+    }
+
+    /// <summary>`dotnet msbuild` starts no build then: MSB1022, MSB1013.</summary>
+    [Test]
+    public async Task AResponseFileThatIsNotThere_OrIsNamedTwice_IsAnError()
+    {
+        using var fixture = new Fixture(("Directory.Build.rsp", "@flags.rsp"), ("Shop/Shop.csproj", Library));
+        MsBuildProjects.For(null, fixture.Root);
+        FusionModules.Tool.Evaluator.Evaluated Shop() => MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V");
+        await Assert.That(Shop().Error).Contains("MSB1022");
+
+        fixture.Write("flags.rsp", "-p:V=made");
+        await Assert.That(Shop().Error).IsNull();
+        await Assert.That(Shop().Builds[0].Properties["V"]).IsEqualTo("made");
+        fixture.Write("flags.rsp", "@Directory.Build.rsp");
+        await Assert.That(Shop().Error).Contains("MSB1013");
+    }
+
+    /// <summary>An import of a file that is not there, on a condition or not: it is looked for again.</summary>
+    [Test]
+    [Arguments("<Import Project=\"Local.props\" Condition=\"Exists('Local.props')\" />")]
+    [Arguments("<Import Project=\"$(MSBuildThisFileDirectory)Local.props\" />")]
+    [Arguments("<ImportGroup Condition=\"Exists('$(MSBuildThisFileDirectory)Local.props')\"><Import Project=\"$(MSBuildThisFileDirectory)Local.props\" /></ImportGroup>")]
+    public async Task AFileThatAnImportNames_AndAnotherProgramMakesLater_IsImported(string import)
+    {
+        using var fixture = new Fixture(("Directory.Build.props", $"<Project>{import}</Project>"), ("Shop/Shop.csproj", Library));
+        string Value() => MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"];
+        await Assert.That(Value()).IsEqualTo("");
+
+        // The first condition is relative to the project's folder, its import to the file's.
+        fixture.Write("Shop/Local.props", "<Project />");
+        fixture.Write("Local.props", "<Project><PropertyGroup><V>made</V></PropertyGroup></Project>");
+        await Assert.That(Value()).IsEqualTo("made");
+    }
+
+    /// <summary>An import only one framework has, one whose name is another by the end of the project, and files a condition asks for: each is looked for as MSBuild does.</summary>
+    [Test]
+    [Arguments("<TargetFrameworks>net8.0;net10.0</TargetFrameworks>", "<Import Project=\"$(TargetFramework).props\" Condition=\"Exists('$(TargetFramework).props')\" />", "Shop/net8.0.props")]
+    [Arguments("<TargetFramework>net10.0</TargetFramework><F>Local.props</F>", "<Import Project=\"$(F)\" Condition=\"Exists('$(F)')\" /><PropertyGroup><F>Other.props</F></PropertyGroup>", "Shop/Local.props")]
+    [Arguments("<TargetFramework>net10.0</TargetFramework>", "<PropertyGroup><V Condition=\"Exists('made.flag')\">made</V></PropertyGroup>", "Shop/made.flag")]
+    [Arguments("<TargetFramework>net10.0</TargetFramework>", "<PropertyGroup><V Condition=\"Exists('made')\">made</V></PropertyGroup>", "Shop/made/file.txt")]
+    [Arguments("<TargetFramework>net10.0</TargetFramework>", "<PropertyGroup><P>$([MSBuild]::GetPathOfFileAbove('made.flag', '$(MSBuildThisFileDirectory)'))</P><V Condition=\"'$(P)' != ''\">made</V></PropertyGroup>", "made.flag")]
+    public async Task AFileTheEvaluationLooksFor_IsLookedForAgain(string properties, string looks, string made)
+    {
+        using var fixture = new Fixture((".git/HEAD", "ref\n"), ("Shop/Shop.csproj", $"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>{properties}</PropertyGroup>{looks}</Project>"));
+        string Value() => MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"];
+        await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Error).IsNull();
+        await Assert.That(Value()).IsEqualTo("");
+        fixture.Write(made, "<Project><PropertyGroup><V>made</V></PropertyGroup></Project>");
+        await Assert.That(Value()).IsEqualTo("made");
+        File.Delete(fixture[made]);
+        if (Path.GetDirectoryName(fixture[made]) is { } folder && !Directory.EnumerateFileSystemEntries(folder).Any())
+        {
+            Directory.Delete(folder);
+        }
+
+        await Assert.That(Value()).IsEqualTo("");
+    }
+
+    /// <summary>A condition asks whether a file is there, not what is in it: the answer kept stands when a restore writes the file again. By itself: a project another test makes is one that any may import.</summary>
+    [Test]
+    [NotInParallel]
+    public async Task AFileOnlyLookedFor_WrittenAgain_ChangesNothing()
+    {
+        using var fixture = new Fixture(("Shop/made.flag", "1"), ("Shop/Shop.csproj", With("<PropertyGroup><V Condition=\"Exists('made.flag')\">made</V></PropertyGroup>")));
+        var first = MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V");
+        fixture.Write("Shop/made.flag", "another");
+        await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V")).IsSameReferenceAs(first);
+        File.Delete(fixture["Shop/made.flag"]);
+        await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"]).IsEqualTo("");
+    }
+
+    /// <summary>What only the project without a framework imports, its list of them, was no file of the project's, and a change of it was not seen.</summary>
+    [Test]
+    public async Task AnImportOfTheOuterBuildAlone_IsReadAgain()
+    {
+        static string Frameworks(string list) => $"<Project><PropertyGroup><TargetFrameworks>{list}</TargetFrameworks></PropertyGroup></Project>";
+        using var fixture = new Fixture(("Shop/outer.props", Frameworks("net8.0;net10.0")),
+            ("Shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><Import Project=\"outer.props\" Condition=\"'$(TargetFramework)' == ''\" /></Project>"));
+        List<string> Read() => [.. MsBuildProjects.Read(fixture["Shop/Shop.csproj"]).Builds.Select(build => build.Framework ?? "")];
+        await Assert.That(Read()).IsEquivalentTo(["net8.0", "net10.0"]);
+        fixture.Write("Shop/outer.props", Frameworks("net8.0;net9.0;net10.0"));
+        await Assert.That(Read()).IsEquivalentTo(["net8.0", "net9.0", "net10.0"]);
+    }
+
+    /// <summary>A broken file three imports down, mended by an import taken out above it: MSBuild kept the files between as they were. By itself: with others at work MSBuild may drop them of its own.</summary>
+    [Test]
+    [NotInParallel]
+    [Arguments("A.props")]
+    [Arguments("B.props")]
+    public async Task AnImportThatIsBroken_TakenOutAbove_IsNoError(string mended)
+    {
+        using var fixture = new Fixture(("Shop/Shop.csproj", With("<Import Project=\"A.props\" />")), ("Shop/A.props", "<Project><Import Project=\"B.props\" /></Project>"),
+            ("Shop/B.props", "<Project><Import Project=\"C.props\" /></Project>"), ("Shop/C.props", "<Project><bad"));
+        await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Error).Contains("C.props");
+        fixture.Write("Shop/" + mended, "<Project><PropertyGroup><V>mended</V></PropertyGroup></Project>");
+        var read = MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V");
+        await Assert.That(read.Error).IsNull();
+        await Assert.That(read.Builds[0].Properties["V"]).IsEqualTo("mended");
+    }
+
+    /// <summary>A file made where a pattern of an import finds it, in a folder that was there. Each framework's patterns, and one that a pattern of items looked through before it.</summary>
+    [Test]
+    [Arguments("<Import Project=\"parts/*.props\" />", "Shop/parts/new.props")]
+    [Arguments("<Import Project=\"parts/**/*.props\" />", "Shop/parts/deep/new.props")]
+    [Arguments("<Import Project=\"parts/*/own.settings\" />", "Shop/parts/deep/own.settings")]
+    [Arguments("<PropertyGroup><P>parts</P></PropertyGroup><Import Project=\"$(P)/*.props\" /><PropertyGroup><P>other</P></PropertyGroup>", "Shop/parts/new.props")]
+    [Arguments("<Import Project=\"parts/*.props\" Condition=\"'$(TargetFramework)' == 'net8.0'\" />", "Shop/parts/new.props")]
+    [Arguments("", "Shop/obj/Shop.csproj.own.props")]
+    public async Task AFileThatAPatternOfAnImportFinds_IsImported(string import, string made)
+    {
+        using var fixture = new Fixture(("Shop/parts/readme.txt", ""), ("Shop/obj/readme.txt", ""), ("Shop/Shop.csproj", With(import, "<TargetFrameworks>net8.0;net10.0</TargetFrameworks>")));
+        string Value() => MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V").Builds[0].Properties["V"];
+        await Assert.That(Value()).IsEqualTo("");
+        fixture.Write(made, "<Project><PropertyGroup><V>made</V></PropertyGroup></Project>");
+        await Assert.That(Value()).IsEqualTo("made");
+        fixture.Write(made, "<Project><PropertyGroup><V>changed</V></PropertyGroup></Project>");
+        await Assert.That(Value()).IsEqualTo("changed");
+        File.Delete(fixture[made]);
+        await Assert.That(Value()).IsEqualTo("");
+    }
+
+    /// <summary>Projects read together share a pattern of the file above them: each has its folder.</summary>
+    [Test]
+    public async Task APatternThatProjectsShare_IsEachOnes()
+    {
+        using var fixture = new Fixture(("parts/readme.txt", ""), ("Directory.Build.props", "<Project><Import Project=\"$(MSBuildThisFileDirectory)parts/*.props\" /></Project>"),
+            ("A/A.csproj", Library), ("B/B.csproj", Library), ("C/C.csproj", Library));
+        string[] projects = [fixture["A/A.csproj"], fixture["B/B.csproj"], fixture["C/C.csproj"]];
+        List<string> Names() => [.. MsBuildProjects.Read(projects).Select(project => project.Builds[0].Properties["AssemblyName"])];
+        await Assert.That(Names()).IsEquivalentTo(["A", "B", "C"]);
+        fixture.Write("parts/new.props", "<Project><PropertyGroup><AssemblyName>Shop.$(MSBuildProjectName)</AssemblyName></PropertyGroup></Project>");
+        await Assert.That(Names()).IsEquivalentTo(["Shop.A", "Shop.B", "Shop.C"]);
+    }
+
+    /// <summary>A source file made is no import's: the SDK's patterns look through the whole project for one. By itself: a project another test makes is one that any may import.</summary>
+    [Test]
+    [NotInParallel]
+    public async Task ASourceFileMade_ChangesNothing()
+    {
+        using var fixture = new Fixture(("Shop/Code/One.cs", ""), ("Shop/Shop.csproj", With("", "<TargetFrameworks>net8.0;net10.0</TargetFrameworks>")));
+        var first = MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V");
+        fixture.Write("Shop/Code/Two.cs", "");
+        fixture.Write("Shop/More/Three.cs", "");
+        await Assert.That(MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"], "V")).IsSameReferenceAs(first);
+    }
+
+    /// <summary>What a condition leaves out is not asked for: its name may be a function that makes a file.</summary>
+    [Test]
+    public async Task AnImportItsConditionLeavesOut_IsNotLookedFor()
+    {
+        using var fixture = new Fixture(("Shop/Shop.csproj", Library.Replace("</Project>", "<Import Project=\"Off.props\" Condition=\"false\" /><Import Project=\"On.props\" /></Project>", StringComparison.Ordinal)));
+        var looked = MsBuildProjects.ReadEvery(fixture["Shop/Shop.csproj"]).Looked.Select(Path.GetFileName).ToList();
+        await Assert.That(looked).Contains("On.props");
+        await Assert.That(looked).DoesNotContain("Off.props");
+    }
+
     /// <summary>Another program makes, changes and deletes them while a run works: no file read before tells of it.</summary>
     [Test]
     public async Task AFileAnotherProgramMade_IsImported_AndOneItDeleted_IsNot()
@@ -232,7 +401,7 @@ public class MsBuildProjectsTests
         File.Delete(fixture["Directory.Build.rsp"]);
         await Assert.That(Value()).IsEqualTo("");
 
-        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", "Shop/Directory.Build.props" })
+        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", "Shop/Directory.Build.props", "Directory.Packages.props" })
         {
             fixture.Write(name, $"<Project><PropertyGroup><V>{name}</V></PropertyGroup></Project>");
             await Assert.That(Value()).IsEqualTo(name);

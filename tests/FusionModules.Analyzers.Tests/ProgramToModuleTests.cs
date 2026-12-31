@@ -248,8 +248,8 @@ public class ProgramToModuleTests
         test.FixedState.Sources.Add(OwnCode);
         // MOD0015 alone moves what its project shows is the service's. Whether
         // Ordering.Infrastructure — whose OrderingContext AddDbContext names — is the service's
-        // alone, and whether a chain on ServiceDefaults' head with the service's subscription is
-        // (R1.07), only the rest of the solution says: dotnet modules convert moves both.
+        // alone, and whether a chain on ServiceDefaults' head with the service's subscription is,
+        // only the rest of the solution says: dotnet modules convert moves both.
         test.FixedState.Sources.Add(("Module.cs", """
             using FusionModules;
             using Microsoft.AspNetCore.Builder;

@@ -36,7 +36,7 @@ public class SolutionFileTests
     [Test]
     public async Task ConvertSaysOfAServiceTheSolutionsDebugBuildLeavesOut()
     {
-        // simple-store 3 (round 4, 3.3): convert took Checkout with 0; join stopped on it at input, a run later.
+        // simple-store: convert took Checkout with 0; join stopped on it at input, a run later.
         using var fixture = new Fixture(("Shop.slnx", "<Solution>\n  <Project Path=\"src/Catalog/Catalog.csproj\" />\n  <Project Path=\"src/Checkout/Checkout.csproj\">\n    <Build Solution=\"Debug|*\" Project=\"false\" />\n  </Project>\n</Solution>\n"));
         var before = new InventoryDocument { Root = fixture.Root, Input = new InputInfo { Solution = "Shop.slnx" } };
 
@@ -48,7 +48,7 @@ public class SolutionFileTests
     [Test]
     public async Task ConvertOnAFilter_SaysWhichProjectsOutsideItUseWhatItChanged_AndOfTheAppHost()
     {
-        // The trial of 0.19: a filter of a few services — exit 1, and three test projects outside it no longer built.
+        // A filter of a few services — exit 1, and three test projects outside it no longer built.
         const string Library = "<Project Sdk=\"Microsoft.NET.Sdk\" />";
         static string Referencing(string to, string sdk = "Microsoft.NET.Sdk") => $"<Project Sdk=\"{sdk}\">\n  <ItemGroup>\n    <ProjectReference Include=\"{to}\" />\n  </ItemGroup>\n</Project>";
         using var fixture = new Fixture(

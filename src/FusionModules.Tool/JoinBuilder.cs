@@ -5,8 +5,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace FusionModules.Tool;
 
 /// <summary>
-/// A program whose builder a method of the solution's makes — mgms' <c>var builder =
-/// MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);</c>, which calls
+/// A program whose builder a method of the solution's makes — arcade's <c>var builder =
+/// ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);</c>, which calls
 /// <c>WebApplication.CreateBuilder(args)</c> and then sets the console's encoding, adds configuration
 /// sources, turns on ValidateOnBuild and adds the service defaults. join reads a program that makes its
 /// builder with <c>WebApplication.CreateBuilder</c>; the method's statements are what the builder is,
@@ -58,7 +58,7 @@ internal static class OwnBuilder
 
         // A worker's Host.CreateApplicationBuilder(args): WebApplication.CreateBuilder(args) sets up the same
         // configuration, logging and services, and a web host besides — join reads it so, on the call's line
-        // (progcoder 2, round 4: "write what Host.CreateApplicationBuilder does … every statement of it" was
+        // (progcoder: "write what Host.CreateApplicationBuilder does … every statement of it" was
         // not the solution's code to write, eleven times).
         if (call.Expression.ToString() is "Host.CreateApplicationBuilder" or "Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder" &&
             call.ArgumentList.Arguments is { Count: 0 } or [{ NameColon: null, Expression: IdentifierNameSyntax }])
@@ -89,7 +89,7 @@ internal static class OwnBuilder
 
         // A body whose text in the program would not mean what it means in the method — a parameter assigned,
         // passed by ref or out, or captured by a lambda; a local of its own beside the program's —: join does not
-        // write it. mgms' sharedDbTls = builder.Configuration.GetValue(…, sharedDbTls) became
+        // write it. arcade's sharedDbTls = builder.Configuration.GetValue(…, sharedDbTls) became
         // DbTlsMode.Permissive = …, CS0131 in the program join wrote.
         if (Unsafe(method, Path.GetFileName(methodFile)) is { } unsafeWhy)
         {
@@ -105,9 +105,9 @@ internal static class OwnBuilder
                 $"Make this program write its builder as {name} makes it, in place of the call; then run join again."), line);
         }
 
-        // A method the body calls that only its own assembly reaches — mgms' internal AddMinigmzServiceDefaults —:
+        // A method the body calls that only its own assembly reaches — arcade's internal AddArcadeServiceDefaults —:
         // in the program, another assembly, the body does not build; verify said so a run later, "the module's own
-        // code", and its Do moved the builder's line into a module (round 5, 1.7).
+        // code", and its Do moved the builder's line into a module.
         if (Hidden(method, sources()) is { } hidden)
         {
             return new(text, null, (

@@ -122,7 +122,7 @@ public class AnalysisEndToEndTests
     [Test]
     public async Task WithAnInventory_TheContainerSaysWhereAnInterfaceCallGoes_AndGeneratedCodeIsCompiledIn()
     {
-        var options = CommandLine.Evaluate().Of([Sample06, "-q", "--work-dir", WorkDirectory("sample06-evaluate"), "--launch-profile", "Merged", "--timeout", "60"]);
+        var options = CommandLine.Evaluate().Of([Sample06, "--probe", "-q", "--work-dir", WorkDirectory("sample06-evaluate"), "--launch-profile", "Merged", "--timeout", "60"]);
 
         var analysis = await Analyzer.RunAsync(options, _ => { }, _ => { });
         var graph = analysis.Graph;

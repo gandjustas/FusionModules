@@ -4,10 +4,9 @@ using static FusionModules.Analyzers.Tests.Fixtures.FixtureSolution;
 namespace FusionModules.Analyzers.Tests;
 
 /// <summary>
-/// MOD0015's rules of 0.5.0's stage 1 that no trial solution shows by itself: written small, as
-/// the stage 0 list names them (<c>release-0.5.0-stage0\requirements.md</c>).
+/// MOD0015's rules that no real solution shows by itself, written small.
 /// </summary>
-public class ProgramConversionStage1Tests
+public class ProgramConversionRulesTests
 {
     private static FixtureProject OtherProgram(params string[] references) => new("Other.API", true, references, ("Program.cs", """
         var builder = WebApplication.CreateBuilder(args);
@@ -15,7 +14,7 @@ public class ProgramConversionStage1Tests
         app.Run();
         """));
 
-    /// <summary>R1.13. A call that leaves its caller's name to the compiler would name the module's method: it stays.</summary>
+    /// <summary>A call that leaves its caller's name to the compiler would name the module's method: it stays.</summary>
     [Test]
     public async Task ACallTakingCallerInformation_Stays()
     {
@@ -149,7 +148,7 @@ public class ProgramConversionStage1Tests
         await Assert.That(module.Contains("GetConnectionString(\"Orders\")", StringComparison.Ordinal)).IsEqualTo(moves);
     }
 
-    /// <summary>R1.18. The project has a ModuleBase of its own in the module's namespace: the module names FusionModules' in full.</summary>
+    /// <summary>The project has a ModuleBase of its own in the module's namespace: the module names FusionModules' in full.</summary>
     [Test]
     public async Task AModuleBaseOfTheProjectsOwn_TheModuleNamesFusionModulesInFull()
     {
@@ -176,7 +175,7 @@ public class ProgramConversionStage1Tests
     }
 
     /// <summary>
-    /// R1.08. Every program builds its WebApplication through the solution's factory, and no code
+    /// Every program builds its WebApplication through the solution's factory, and no code
     /// of theirs names WebApplication: the projects they share are shared all the same, and what
     /// they register stays in the program.
     /// </summary>
@@ -229,7 +228,7 @@ public class ProgramConversionStage1Tests
     }
 
     /// <summary>
-    /// R1.04, R1.17. progcoder's Catalog.Grpc: the method gives the program calls of namespaces
+    /// progcoder's Catalog.Grpc: the method gives the program calls of namespaces
     /// the program imports already, and uses for its own middleware: the usings stay.
     /// </summary>
     [Test]
@@ -299,7 +298,7 @@ public class ProgramConversionStage1Tests
     }
 
     /// <summary>
-    /// R1.02, R1.04 (stage 2's probe of eShop's WebhookClient): what stays in a split method still
+    /// What stays in a split method still
     /// registers someone else's contract, and a registration before the call stays in the program;
     /// the call stays whole, and the method is not touched.
     /// </summary>
@@ -346,7 +345,7 @@ public class ProgramConversionStage1Tests
     }
 
     /// <summary>
-    /// R1.04 (stage 2's convert of eShop's WebhookClient): an own method calls another own method
+    /// An own method calls another own method
     /// that is the whole application's — the authentication. That call leaves for the program like
     /// any other: calling an own method is not naming the service's code.
     /// </summary>
@@ -394,7 +393,7 @@ public class ProgramConversionStage1Tests
     }
 
     /// <summary>
-    /// A program with nothing of its own to move (MultiShop's D1, progcoder's 14): a module all the
+    /// A program with nothing of its own to move (MultiShop, progcoder): a module all the
     /// same — a new Module.cs, its hosting startup, the usings and an empty class; none where the
     /// project has a module class already.
     /// </summary>
@@ -421,7 +420,7 @@ public class ProgramConversionStage1Tests
     }
 
     /// <summary>
-    /// Decision 14, the fix's existing-module path: a project with a module of its own gets the
+    /// A project with a module of its own gets the
     /// program's startup work added to it — the class nested, its registration in the override.
     /// </summary>
     [Test]
@@ -516,7 +515,7 @@ public class ProgramConversionStage1Tests
     ];
 
     /// <summary>
-    /// R1.10, decision 14. The startup work moves whole, in the program's order, into a hosted
+    /// The startup work moves whole, in the program's order, into a hosted
     /// service registered first in the module; a call that takes a token it is not given is given
     /// the start's; an own IApplicationBuilder extension that only wants the services takes an IHost.
     /// </summary>
@@ -551,7 +550,7 @@ public class ProgramConversionStage1Tests
     }
 
     /// <summary>
-    /// R1.10, decision 3. Shared code awaited with the application is startup work this program
+    /// Shared code awaited with the application is startup work this program
     /// cannot edit: none of the startup work moves, so that its order stays whole.
     /// </summary>
     [Test]

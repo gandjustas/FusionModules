@@ -45,6 +45,32 @@ public class SummaryTests
     }
 
     [Test]
+    public async Task ProjectsThatWereNotRead_AreTheFirstFinding_OfAPlanToo()
+    {
+        // eShop: 11 projects of 16 were not read, and modularize wrote the plan of the other five without a word of it.
+        var analysis = Analyze([
+            Library("L1", [], ("A.cs", "namespace N1; public class A { public static int V() => 1; }")),
+            Library("Core", [], ("Clock.cs", "namespace Core; public static class Clock { public static string Now() => \"now\"; }")),
+            App("L1", "Core")]);
+        analysis.Notes.AddRange([
+            "Not read — Basket.API: its compiler arguments could not be read: C:\\s\\Basket.API.csproj : error NU1301: 401.\nC:\\s\\Basket.API.csproj : error NU1301: second line",
+            "Not read — Catalog.API: its compiler arguments could not be read: C:\\s\\Catalog.API.csproj : error NU1301: 401."]);
+
+        var evaluation = Evaluate.Report(analysis, new EvaluateOptions());
+        var plan = await Modularizer.RunAsync(analysis, new ModularizeOptions { NoHistory = true }, _ => { }, CancellationToken.None);
+
+        foreach (var first in new[] { evaluation.Summary!.Findings[0], plan.Summary!.Findings[0] })
+        {
+            await Assert.That(first.Kind).IsEqualTo("not-read");
+            await Assert.That(first.Text).IsEqualTo("2 projects could not be read: all that follows is of the others.");
+            await Assert.That(first.Evidence).IsEquivalentTo(["Basket.API", "Catalog.API"]);
+        }
+
+        // A line each, the reason in it.
+        await Assert.That(plan.Notes.Where(n => n.StartsWith("Not read", StringComparison.Ordinal)).Select(n => n.Contains('\n') || !n.Contains("NU1301", StringComparison.Ordinal))).IsEquivalentTo([false, false]);
+    }
+
+    [Test]
     public async Task AReferenceUsedForItsStaticWiring_IsNotAThinReference()
     {
         // Core is there for one static class of four types: wiring, like UseX(); not a type to move into a contract.
@@ -69,7 +95,7 @@ public class SummaryTests
     [Test]
     public async Task ASolutionWithModules_IsToldToKeepThem_AndNothingOfItsContracts()
     {
-        // The package's own example, the first run of 0.21: its one finding was that Shop.Contracts reaches the others, and its first step modularize.
+        // The package's own example: its one finding was that Shop.Contracts reaches the others, and its first step modularize.
         Project[] Modules(int count) => [.. Enumerable.Range(1, count).Select(i => ModuleCompositionTests.Module($"M{i}", ["Shop.Contracts"], ModuleCompositionTests.Endpoint($"M{i}", "Shop.Contracts.Clock.Now();")))];
         var small = Evaluation([
             Library("Shop.Contracts", [], ("Clock.cs", "namespace Shop.Contracts; public class Clock { public static string Now() => \"now\"; }")),
@@ -99,17 +125,17 @@ public class SummaryTests
     }
 
     [Test]
-    public async Task TheNextCommand_NamesTheInputFromTheCurrentFolder_AndKeepsNoInventory()
+    public async Task TheNextCommand_NamesTheInputFromTheCurrentFolder_AndKeepsTheProbe()
     {
-        // A review of 0.12: evaluate Host/Host.csproj --no-inventory suggested "modularize Host.csproj" — not found, exit 4.
+        // evaluate Host/Host.csproj suggested "modularize Host.csproj" — not found, exit 4.
         var document = Evaluation([Library("L1", [], ("A.cs", "namespace N1; public class A { public static int V() => 1; }")), Program("App", ["L1"], ("Program.cs", "N1.A.V();"))]);
         document.Input = Path.Combine(Environment.CurrentDirectory, "Host", "Host.csproj");
 
-        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize {Path.Combine("Host", "Host.csproj")} --no-inventory");
+        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize {Path.Combine("Host", "Host.csproj")}");
 
         document.Input = Path.Combine(Environment.CurrentDirectory, "My Shop", "Shop.slnx");
         document.Inventory.Source = "probe";
-        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize \"{Path.Combine("My Shop", "Shop.slnx")}\"");
+        await Assert.That(EvaluateSummary.NextCommand("modularize", document)).IsEqualTo($"dotnet modules modularize \"{Path.Combine("My Shop", "Shop.slnx")}\" --probe");
     }
 
     [Test]

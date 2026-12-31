@@ -2,8 +2,8 @@ namespace FusionModules.Tool.Tests;
 
 /// <summary>
 /// join's step 3 over files, in an overlay, nothing built: a service's project made a library, and the
-/// wave a library needs that no rule reports. Cases from the seven solutions (release/0.5.0's
-/// JoinTests): ms-sample's FluentValidation, run-aspnetcore's protobuf and Carter, eShop's tests with
+/// wave a library needs that no rule reports. Cases from the seven solutions:
+/// ms-sample's FluentValidation, run-aspnetcore's protobuf and Carter, eShop's tests with
 /// their mocks, MultiShop's wwwroot.
 /// </summary>
 public class JoinLibraryTests
@@ -94,7 +94,7 @@ public class JoinLibraryTests
     [Arguments("Shop/wwwroot/site.css", "Shop/data.json", false)]
     public async Task ASettingsFileOfAModuleWithAWebRoot_IsNotPublishedBesideTheHosts(string file, string settings, bool kept)
     {
-        // The second case (0.15): the Razor SDK publishes every .json, so the joined host's `dotnet publish` was NETSDK1152 —
+        // The second case: the Razor SDK publishes every .json, so the joined host's `dotnet publish` was NETSDK1152 —
         // Shopping.Web's appsettings.json and the host's at one path —, and nothing had said so: join does not publish.
         using var fixture = new Fixture(("Shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"), (file, "\n"), (settings, "{}\n"));
         var joiner = Joiner.Over(fixture.Root);
@@ -149,7 +149,7 @@ public class JoinLibraryTests
     [Test]
     public async Task AContentUpdateOfTheWebSdk_IsANoneUpdate_InTheLibrary()
     {
-        // eShop D4 (round 6, 1.4): convert's content-root edit copied Setup\catalog.json by <Content Update>; join made
+        // eShop: convert's content-root edit copied Setup\catalog.json by <Content Update>; join made
         // Catalog.API a Microsoft.NET.Sdk library, where the file is a None item — the update updated nothing, and the
         // host's output had no Setup/catalog.json.
         using var fixture = new Fixture(
@@ -210,7 +210,7 @@ public class JoinLibraryTests
     [Test]
     public async Task AHostWithoutComponents_IsGivenBlazorsScripts_AndThePagesLinkItsStyles()
     {
-        // eShopLite's frontend, a module (0.22): _framework/blazor.web.js was 404 in the host, and Store.styles.css is the host's by its name.
+        // eShopLite's frontend, a module: _framework/blazor.web.js was 404 in the host, and Store.styles.css is the host's by its name.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n"),
             ("Shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <AssemblyName>My.Shop</AssemblyName>\n  </PropertyGroup>\n</Project>\n"),
@@ -245,7 +245,7 @@ public class JoinLibraryTests
     [Test]
     public async Task AMartenStoreInterface_StaysPublic_MartenGeneratesItsStore()
     {
-        // run-aspnetcore D4 (round 5, 1.2): MOD0001's fix made IBasketStore (AddMartenStore<IBasketStore>) internal —
+        // run-aspnetcore: MOD0001's fix made IBasketStore (AddMartenStore<IBasketStore>) internal —
         // "CS0122: IBasketStore is inaccessible" in Marten's code generation at run time; join exit 0.
         using var fixture = new Fixture(
             ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <PackageReference Include=\"Marten\" />\n  </ItemGroup>\n</Project>\n"),

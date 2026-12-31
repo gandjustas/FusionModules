@@ -13,7 +13,7 @@ public class ModuleCompositionTests
     internal static (string, string) Endpoint(string name, string body = "") =>
         ($"{name}Controller.cs", $"public class {name}Controller : Microsoft.AspNetCore.Mvc.ControllerBase {{ public void Get() {{ {body} }} }}");
 
-    /// <summary>The solution of the review of 0.13: two verticals of several projects, one with a library only a library of it uses, and a kernel.</summary>
+    /// <summary>Two verticals of several projects, one with a library only a library of it uses, and a kernel.</summary>
     internal static Project[] Shop(params string[] catalogApp) =>
     [
         Library("Common", [], ("Clock.cs", "public class Clock { public int Now() => 1; }")),

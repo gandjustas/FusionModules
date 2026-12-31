@@ -8,7 +8,7 @@ public class AnalysisTests
     [Test]
     public async Task ARedisResourcesOwnConnectionString_GetsTheShortConnectTimeout()
     {
-        // mgms: the model's own expression for Redis, faked, had no connectTimeout — each client waited 5 s.
+        // arcade: the model's own expression for Redis, faked, had no connectTimeout — each client waited 5 s.
         var resources = new Dictionary<string, ProbeAspireResource>(StringComparer.Ordinal)
         {
             ["redis"] = new() { Name = "redis", Type = "RedisResource", ConnectionString = "{redis.bindings.tcp.host}:{redis.bindings.tcp.port},password={redis-password.value}" },

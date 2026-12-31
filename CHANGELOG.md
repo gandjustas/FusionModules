@@ -11,6 +11,65 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Changed
+
+- **evaluate, modularize, baseline create, check, topology --modules read the source only.** They built the solution and started
+  its hosts unless told `--no-inventory`. `--probe` does that now, and is needed with `--environment`, `--env`, `--launch-profile`,
+  `--timeout` and `--parallel`. `--no-inventory` is accepted and changes nothing. A baseline made with the hosts started is
+  checked with `--probe`, or made again.
+- The help of a command lists its own options first, then those for starting hosts, then those seldom needed.
+- The references of evaluate, inventory, join and modularize are half as long or less.
+- check: a library with another user is on the console too, not in the report alone, and says which of its types the new user's
+  code uses, and where, or that only the reference is there. The JSON has them in `uses`.
+- topology `--modules`: a missing service whose class is not in the module that gives it has the place it is registered in. The JSON
+  has it for every service in `registeredAt`, and so has evaluate's.
+
+### Fixed
+
+- inventory, and what starts a host: a program that catches its own failure and ends is said to fail with it every time. Now and then it
+  was only "exited without ever building an IHost".
+- topology `--modules`, evaluate: a service whose class is in a shared library is given by the module that registers it. It was
+  taken to be in every deployment, and "nothing is missing" was said of a list of modules that answers 500. So is an entity whose
+  configuration is in a shared library, by the module that applies it.
+- topology `--modules`, evaluate: a class without an interface is a service once it is registered; `[FromServices]`, `[Inject]`,
+  a mapped handler's parameters and `GetRequiredService<T>()` ask for one; and what a shared library's class takes in its
+  constructor is needed by the module that registers it.
+- topology `--modules`, evaluate: a module that adds a relationship or an index to an entity of a shared library does not give the
+  table that another module names (`ToTable`).
+- evaluate, modularize, check, baseline create, topology --modules: an `--inventory` file taken before the code changed is said to be
+  older, with the files that changed. It was used without a word.
+- evaluate, modularize: a source generator of the solution that takes its texts from a `.resx` (`StronglyTypedClassName`) or embeds a
+  template is compiled with them. The projects that use it were *Not read*, or read without what it writes.
+- convert `--before`, on a project: a change in a project it references, beside its folder, makes the inventory older too.
+- convert, join, modularize: a response file that `Directory.Build.rsp` names (`@flags.rsp`) is looked for in the folder the
+  build is started in, the solution's, as MSBuild does. It was looked for beside the file that names it, and conditions on its
+  properties went the wrong way. One that is not there, or is named twice, is an error, as it is of a build.
+- modularize: a method given a `TagBuilder`, a `QueryBuilder` or another builder that puts no application together is code like
+  any other, and what it names is a dependency of its module; a call of it is no registration to move into `ConfigureServices`.
+  Every type whose name ends in Builder was taken for the application's.
+- modularize: a module of a page, a folder or a project with a space in its name has the whole name: `Order History/Index` is
+  `OrderHistory`. It was cut at the first space, and every page of a project "My App" was `My`.
+- convert, join, modularize: a file or a folder that MSBuild looks for in a project's evaluation (an import that is not there yet,
+  `Exists('Local.props')` in any condition, for each target framework) is seen once another program makes or deletes it while the
+  tool works. So is a broken file that an import without a condition names, once it is mended, by itself or by an import above
+  it taken out; a file made where the pattern of an import (`parts/*.props`) finds it; and a change of a file that only the
+  project without a target framework imports, as one that lists its `TargetFrameworks`.
+- modularize: only a configuration of `Microsoft.Extensions.Configuration` is the application's. A call on any type with
+  Configuration in its name, Serilog's `LoggerConfiguration` for one, was to move into `ConfigureAppConfiguration`.
+- evaluate, modularize, inventory: a project that writes its one framework in `TargetFrameworks` is read and built as any other. None
+  was ("The target "Compile" does not exist"), which left all of OrchardCore out.
+- modularize: the plan says which projects could not be read, in its notes and as the first finding of its summary; so does the
+  summary of evaluate. The plan of what is left read as the plan of the solution, and only the console said otherwise.
+- modularize: the summary says why nothing is proposed. It said "Nothing stands out", with the reason in the notes.
+- modularize: `project-modules` has the modules no request comes to, when others call them by a `PublicApi`, `Contracts` or events
+  project of their own. They were taken for libraries of the one that calls them. `PublicApi` is a layer of a name, as `Api` is.
+- modularize: the merges of a large solution are found without counting every pair of groups again at each of them. On a solution
+  of 12,700 types they took two and a half hours. The variants are the same.
+- evaluate, modularize: the copy of the whole model that each EF migration carries (`BuildTargetModel`) is read for the types
+  it names alone. With 1,300 migrations it was most of the time an analysis took.
+- evaluate, modularize, check, inventory: all projects are read by one run of MSBuild, which evaluates each once. A run for every
+  project evaluated its references again each time: the 236 projects of OrchardCore take 30 seconds, and 32 of them took 96.
+
 ## 0.29.0 — 2026-12-29
 
 convert and join no longer lower a version of FusionModules that is higher than theirs; modularize on Razor Pages, and with all the dependencies of a module.
@@ -570,7 +629,7 @@ projects do not show.
 ### Added
 
 - join: `.fusionmodules/join-decisions.json` and `--accept [join-<kind>] --why <text>`
-  ([docs/join.md](docs/join.md#decisions)): a marker that names what is so on purpose is decided
+  ([docs/join.md](docs/reference/join.md#decisions)): a marker that names what is so on purpose is decided
   once, with the reason, and is no marker on later runs — until what it is about changes. The report
   lists what is decided, and the verification does not call it the same. eShop's rerun after its
   in-process calls had 16 such markers.
@@ -663,7 +722,7 @@ projects do not show.
 - `convert` and `join` end their report with what they verified — build, start, endpoints, DI
   registrations, middleware order, hosted services, health checks, authentication schemes,
   DbContexts — and what no run verifies, and the guarantee given: "structural verification
-  passed", with differences, or not verified ([docs/join.md](docs/join.md#what-was-verified)).
+  passed", with differences, or not verified ([docs/join.md](docs/reference/join.md#what-was-verified)).
 - `--verify-command <cmd>` on `convert` and `join`: your command, run in a copy with the result
   before it is written; not exit 0, nothing is written (exit 2).
 - The eShop bench grows to the full set and runs before every release: modularize against the

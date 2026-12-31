@@ -61,6 +61,25 @@ public class HelpTests
         await Assert.That(output).Contains("dotnet modules join").And.Contains("--host <project>").And.Contains("Exit code 0 joined").And.DoesNotContain("--objective");
     }
 
+    /// <summary>What a command is for comes first; how hosts are started, and what is seldom needed, each under its title and once.</summary>
+    [Test]
+    [Arguments("evaluate", "With --probe, how the hosts are started:", "--detail", "--allow-partial-inventory")]
+    [Arguments("inventory", "How the hosts are started:", "--static", "--launch-profile")]
+    public async Task TheHelp_ListsTheOptionsBySection(string command, string title, string own, string ofHosts)
+    {
+        var (_, output, _) = await RunAsync(command, "--help");
+
+        int At(string text) => output.IndexOf(text, StringComparison.Ordinal);
+        await Assert.That(new[] { At("\n  " + own), At(title), At("\n  " + ofHosts), At("Seldom needed:"), At("\n  --work-dir"), At("Exit code") }).IsInOrder();
+        await Assert.That(At(own)).IsGreaterThan(0);
+        foreach (var option in new[] { "\n  " + own, "\n  " + ofHosts, "\n  --work-dir", "-?, -h, --help" })
+        {
+            await Assert.That(output.Split(option).Length).IsEqualTo(2).Because(option);
+        }
+
+        await Assert.That(output).DoesNotContain("--no-inventory");
+    }
+
     [Test]
     [Arguments(4, "Unknown command 'nope'.", "nope")]
     [Arguments(4, "markers does not take --jsno.", "markers", "--jsno")]

@@ -5,7 +5,7 @@ namespace FusionModules.Tool;
 
 /// <summary>
 /// The paths of what a command prints, from the current folder, as the paths of its command line
-/// (round 4, 3.5: run-aspnetcore's join problems were from the solution's folder, src/, its markers
+/// (run-aspnetcore's join problems were from the solution's folder, src/, its markers
 /// from the repository's root — neither opened from where the command ran). The texts keep their
 /// paths as they make them — from the solution's folder, a marker's from the repository's root —
 /// and the printing turns each into one from the current folder: a path that is a file there, or one

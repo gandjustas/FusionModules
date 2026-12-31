@@ -1,8 +1,25 @@
 using FusionModules.Analyzers;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool;
+
+/// <summary>What a type is to an application that is put together.</summary>
+internal enum HostingRole
+{
+    /// <summary>The service collection.</summary>
+    Services,
+
+    /// <summary>The configuration, or its builder.</summary>
+    Configuration,
+
+    /// <summary>The application or its endpoints.</summary>
+    App,
+
+    /// <summary>The host's builder, or one that adds to its services.</summary>
+    Builder,
+}
 
 /// <summary>
 /// What the source says about a symbol, by the framework's own names: where requests, messages and
@@ -176,18 +193,73 @@ internal static class CodeFacts
 
     /// <summary>
     /// A method given the framework's service collection, application or a builder of them: a Startup's, an Add… or a Map… of the
-    /// solution's. EF Core's builders say what the data is, and put nothing together.
+    /// solution's. A configuration alone is read by any code.
     /// </summary>
-    public static bool PutsTogether(IMethodSymbol method)
-    {
-        return method.MethodKind == MethodKind.Ordinary && (method.Parameters.Any(p => Is(p.Type)) || (method.ContainingType?.ExtensionParameter is { } receiver && Is(receiver.Type)));
+    public static bool PutsTogether(IMethodSymbol method) => method.MethodKind == MethodKind.Ordinary &&
+        (method.Parameters.Any(p => Composes(p.Type)) || (method.ContainingType?.ExtensionParameter is { } receiver && Composes(receiver.Type)));
 
-        static bool Is(ITypeSymbol type) => type is ITypeParameterSymbol { ConstraintTypes: var constraints }
-            ? constraints.Any(Is)
-            : Modularize.Declarations.Hosting(type) is "services" or "app" or "builder"
-                && type.ContainingNamespace?.ToDisplayString() is { } space
-                && space.StartsWith("Microsoft.", StringComparison.Ordinal) && !space.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
+    private static bool Composes(ITypeSymbol type) => HostingRoleOf(type) is not (null or HostingRole.Configuration);
+
+    /// <summary>
+    /// What a type is to an application that is put together, or null: a TagBuilder, a QueryBuilder or EF Core's ModelBuilder builds
+    /// something else, and Serilog's LoggerConfiguration or an entity's is none of the application's.
+    /// </summary>
+    public static HostingRole? HostingRoleOf(ITypeSymbol? type) => type switch
+    {
+        ITypeParameterSymbol parameter => parameter.ConstraintTypes.Select(HostingRoleOf).FirstOrDefault(role => role is not null),
+        INamedTypeSymbol named => Composing.FirstOrDefault(known => IsKnown(named, known.Type)).Role ?? (HoldsServices(named) ? HostingRole.Builder : null),
+        _ => null,
+    };
+
+    /// <summary>The type, one that derives from it or implements it, or, of a package that is not restored, its name.</summary>
+    private static bool IsKnown(INamedTypeSymbol type, string known) =>
+        HasMetadataName(type, known) || DerivesFrom(type, known) || Implements(type, known) ||
+        (type.TypeKind == TypeKind.Error && known.EndsWith("." + type.Name, StringComparison.Ordinal));
+
+    /// <summary>The builder of a part of the application adds to its services: IMvcBuilder, AuthenticationBuilder, IHealthChecksBuilder, one of the solution's own.</summary>
+    private static bool HoldsServices(INamedTypeSymbol type)
+    {
+        if (!type.Name.EndsWith("Builder", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (var next = type; next is not null; next = next.BaseType)
+        {
+            if (Has(next))
+            {
+                return true;
+            }
+        }
+
+        return type.AllInterfaces.Any(Has);
+
+        static bool Has(INamedTypeSymbol type) => type.GetMembers("Services").OfType<IPropertySymbol>().Any(property => HasMetadataName(property.Type, ServiceCollection));
     }
+
+    private const string ServiceCollection = "Microsoft.Extensions.DependencyInjection.IServiceCollection";
+
+    /// <summary>What an application is put together with: the application before its builders, for WebApplication is a host too.</summary>
+    private static readonly (string Type, HostingRole? Role)[] Composing =
+    [
+        (ServiceCollection, HostingRole.Services),
+        ("Microsoft.Extensions.Configuration.IConfiguration", HostingRole.Configuration),
+        ("Microsoft.Extensions.Configuration.IConfigurationBuilder", HostingRole.Configuration),
+        ("Microsoft.Extensions.Configuration.IConfigurationRoot", HostingRole.Configuration),
+        ("Microsoft.Extensions.Configuration.IConfigurationSection", HostingRole.Configuration),
+        ("Microsoft.Extensions.Configuration.ConfigurationManager", HostingRole.Configuration),
+        ("Microsoft.AspNetCore.Builder.IApplicationBuilder", HostingRole.App),
+        ("Microsoft.AspNetCore.Routing.IEndpointRouteBuilder", HostingRole.App),
+        ("Microsoft.AspNetCore.Builder.IEndpointConventionBuilder", HostingRole.App),
+        ("Microsoft.AspNetCore.Builder.WebApplication", HostingRole.App),
+        ("Microsoft.Extensions.Hosting.IHost", HostingRole.App),
+        ("Microsoft.AspNetCore.Builder.WebApplicationBuilder", HostingRole.Builder),
+        ("Microsoft.AspNetCore.Hosting.IWebHostBuilder", HostingRole.Builder),
+        ("Microsoft.Extensions.Hosting.IHostApplicationBuilder", HostingRole.Builder),
+        ("Microsoft.Extensions.Hosting.IHostBuilder", HostingRole.Builder),
+        ("OpenTelemetry.Trace.TracerProviderBuilder", HostingRole.Builder),
+        ("OpenTelemetry.Metrics.MeterProviderBuilder", HostingRole.Builder),
+    ];
 
     public static bool IsController(INamedTypeSymbol type) =>
         DerivesFrom(type, "Microsoft.AspNetCore.Mvc.ControllerBase") ||
@@ -289,6 +361,37 @@ internal static class CodeFacts
         IsFrameworkStandIn(type) ||
         DerivesFrom(type, "Microsoft.EntityFrameworkCore.Migrations.Migration") ||
         DerivesFrom(type, "Microsoft.EntityFrameworkCore.Infrastructure.ModelSnapshot");
+
+    /// <summary>
+    /// Whether a node is to be read for what it names: all but the model a migration or the snapshot of a context carries (BuildTargetModel,
+    /// BuildModel). It is the whole model each time, in calls of EF alone with the entities in strings: of one solution's 249 MB of source
+    /// it was 197, and binding it most of an hour. For DescendantNodes, as what to go into; what types it names is <see cref="TypesOfModel"/>.
+    /// </summary>
+    public static bool IsRead(SyntaxNode node) => node is not MethodDeclarationSyntax
+    {
+        Identifier.ValueText: "BuildTargetModel" or "BuildModel",
+        ParameterList.Parameters: [{ Type: { } type }],
+    } method || !method.Modifiers.Any(SyntaxKind.OverrideKeyword) || type is not (SimpleNameSyntax { Identifier.ValueText: "ModelBuilder" } or QualifiedNameSyntax { Right.Identifier.ValueText: "ModelBuilder" });
+
+    /// <summary>
+    /// The types such a model names, in order: a property's own type, b.Property&lt;Address&gt;("Address") of a value kept as JSON. Each is looked
+    /// up as a type alone, at the method's declaration: asked where it stands, the compiler binds the whole call around it.
+    /// </summary>
+    public static IEnumerable<INamedTypeSymbol> TypesOfModel(MethodDeclarationSyntax method, SemanticModel model)
+    {
+        static IEnumerable<INamedTypeSymbol> In(ITypeSymbol? type) => type switch
+        {
+            IArrayTypeSymbol array => In(array.ElementType),
+            INamedTypeSymbol named => [named.OriginalDefinition, .. named.TypeArguments.SelectMany(In)],
+            _ => [],
+        };
+
+        return method.DescendantNodes()
+            .SelectMany(n => n switch { TypeArgumentListSyntax list => (IEnumerable<TypeSyntax>)list.Arguments, TypeOfExpressionSyntax of => [of.Type], _ => [] })
+            .Where(t => t is not PredefinedTypeSyntax)
+            .DistinctBy(t => t.ToString(), StringComparer.Ordinal)
+            .SelectMany(t => In(model.GetSpeculativeTypeInfo(method.ReturnType.SpanStart, t, SpeculativeBindingOption.BindAsTypeOrNamespace).Type));
+    }
 
     private static bool IsFrameworkStandIn(INamedTypeSymbol type)
     {

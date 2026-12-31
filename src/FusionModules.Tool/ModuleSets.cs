@@ -90,6 +90,12 @@ internal sealed class RequirementReason
     /// <summary>For a service: whether a host of the inventory had it registered; absent without a probed host.</summary>
     public bool? Registered { get; set; }
 
+    /// <summary>For a service: where the source registers it; absent where it is known by who implements it alone.</summary>
+    public List<string>? RegisteredAt { get; set; }
+
+    [JsonIgnore]
+    public bool ClassElsewhere { get; set; }
+
     public List<string> Places { get; set; } = [];
 
     [JsonIgnore]
@@ -101,7 +107,8 @@ internal sealed class RequirementReason
         "types" => "does not start without it: it uses its types",
         "service" => $"{(OnlyTaken ? "takes" : "calls")} {Name}, and fails when it is resolved",
         _ => $"queries {Name}, and the query fails: nothing else puts it in the model",
-    }) + (Registered == false ? " (no host of the inventory registers it)" : "") + (Places.Count > 0 ? $" — {Places[0]}" : "");
+    }) + (Registered == false ? " (no host of the inventory registers it)" : "") + (Places.Count > 0 ? $" — {Places[0]}" : "")
+        + (ClassElsewhere && RegisteredAt is [var at, ..] ? $"; registered in {at}{(RegisteredAt.Count > 1 ? $" and {RegisteredAt.Count - 1} more" : "")}" : "");
 }
 
 internal static class ModuleSets
@@ -250,7 +257,7 @@ internal static class ModuleSets
     }
 
     private static RequirementReason Reason(ModuleNeed need) =>
-        new() { Kind = need.Kind, Name = need.Name, Fails = need.Kind == "service" ? "resolve" : "query", Registered = need.Registered, Places = need.Places, OnlyTaken = need.OnlyTaken };
+        new() { Kind = need.Kind, Name = need.Name, Fails = need.Kind == "service" ? "resolve" : "query", Registered = need.Registered, RegisteredAt = need.RegisteredAt, ClassElsewhere = need.ClassElsewhere, Places = need.Places, OnlyTaken = need.OnlyTaken };
 
     public static void Write(TextWriter writer, ModuleSetsReport report)
     {

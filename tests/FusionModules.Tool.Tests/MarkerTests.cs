@@ -55,7 +55,7 @@ public class MarkerTests
     [Test]
     public async Task AMarkerWhosePlaceIsALineInsideAStatement_StandsAboveTheStatement()
     {
-        // eShop's third pass (0.12): the content-root marker of Catalog's Program.cs:29 stood between the lines of its statement.
+        // eShop's third pass: the content-root marker of Catalog's Program.cs:29 stood between the lines of its statement.
         using var temporary = TemporaryDirectory.Create();
         var root = temporary.FullPath.Value;
         var file = Path.Combine(root, "Program.cs");
@@ -84,7 +84,7 @@ public class MarkerTests
     [Test]
     public async Task ACardWhoseFirstPlaceIsARazorPage_StandsAtItsFirstPlaceInCSharp()
     {
-        // eShop D1 (round 6, 1.10): route-collision / of two `@page "/"` — Home.razor:1 first, Program.cs:24 next — was
+        // eShop: route-collision / of two `@page "/"` — Home.razor:1 first, Program.cs:24 next — was
         // "not written as a marker — no line of C# to stand above", a line of the summary, with exit 0.
         using var temporary = TemporaryDirectory.Create();
         var root = temporary.FullPath.Value;
@@ -179,7 +179,7 @@ public class MarkerTests
     [Test]
     public async Task AMarkersTextOfSeveralLines_IsALineOfTheCommentEach()
     {
-        // progcoder 1: join-twice quoted the host's health-check block, several lines, in its title; the
+        // progcoder: join-twice quoted the host's health-check block, several lines, in its title; the
         // comment had "//" on its first only, and Discount.Api, Inventory.Api, … did not compile at exit 1.
         var card = new Card
         {
@@ -199,9 +199,9 @@ public class MarkerTests
     [Test]
     public async Task WhatTheToolSays_NamesNoRoundOrSessionOfItsOwnMaking()
     {
-        // simple-store (round 7, 3.1): the MultiBus marker read "(simple-store D5, round 6, 3.4)" — a reference of the tool's
+        // simple-store: the MultiBus marker read "(simple-store)" — a reference of the tool's
         // own rounds, nothing to the solution's owner. The tool's string literals hold none; its comments may.
-        var reference = new System.Text.RegularExpressions.Regex(@"\bround \d+\b|\b(?:mgms|eShop|progcoder|run-aspnetcore|simple-store|MultiShop|ms-sample) (?:D|Д)\d+");
+        var reference = new System.Text.RegularExpressions.Regex(@"\bround \d+\b|\b(?:arcade|eShop|progcoder|run-aspnetcore|simple-store|MultiShop|ms-sample) (?:D|Д)\d+");
         var found = Directory.EnumerateFiles(Path.Combine(Fixture.RepositoryRoot, "src", "FusionModules.Tool"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .SelectMany(file => Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantTokens()

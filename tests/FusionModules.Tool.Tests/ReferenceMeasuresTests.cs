@@ -85,6 +85,63 @@ public class ReferenceMeasuresTests
         await Assert.That(usage.References.Single(r => r is { From: "Migrations", To: "Common" }).Status).IsEqualTo("unused");
     }
 
+    /// <summary>The model a migration carries is the whole one again, in calls of EF: it is not read. Any other method of that name is.</summary>
+    [Test]
+    [Arguments("protected override void BuildTargetModel(ModelBuilder modelBuilder)", false)]
+    [Arguments("protected override void BuildModel(Microsoft.EntityFrameworkCore.ModelBuilder modelBuilder)", false)]
+    [Arguments("protected override void Up(MigrationBuilder migrationBuilder)", true)]
+    [Arguments("protected override void OnModelCreating(ModelBuilder modelBuilder)", true)]
+    [Arguments("public void BuildModel(ModelBuilder modelBuilder)", true)]
+    [Arguments("protected override void BuildModel(ModelBuilder modelBuilder, int version)", true)]
+    [Arguments("protected override void BuildModel(CarModel model)", true)]
+    public async Task TheModelOfAMigration_IsNotRead(string method, bool read)
+    {
+        var root = await Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText($"class C : B {{ {method} {{ Named(); }} }}").GetRootAsync();
+
+        await Assert.That(root.DescendantNodes(CodeFacts.IsRead).OfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>().Any(n => n.Identifier.ValueText == "Named")).IsEqualTo(read);
+    }
+
+    /// <summary>What it says of the solution's types is known all the same: the type of a property kept as JSON, in a generic, an array or nullable, and one in a typeof.</summary>
+    [Test]
+    public async Task TheTypesTheModelOfAMigrationNames_AreKnown()
+    {
+        var types = Code.Library("Types", [], ("Types.cs", "namespace Types; public class Address { } public class Line { } public enum Level { Low } public class Outer { public class Inner { } } public class Unnamed { public static int Call() => 1; }"));
+        var migrations = Code.Library("Migrations", ["Types"], ("Initial.cs", """
+            using System.Collections.Generic;
+            using Types;
+            namespace Migrations
+            {
+                public class Initial : Microsoft.EntityFrameworkCore.Migrations.Migration
+                {
+                    protected override void BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder modelBuilder)
+                    {
+                        modelBuilder.Entity("Types.Order", b =>
+                        {
+                            b.Property<int>("Id");
+                            b.Property<Address>("Address");
+                            b.Property<List<Line[]>>("Lines");
+                            b.Property<Level?>("Level");
+                            b.Of(typeof(Types.Outer.Inner), Unnamed.Call());
+                        });
+                    }
+                }
+            }
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public class ModelBuilder { public void Entity(string name, System.Action<ModelBuilder> build) { } public void Property<T>(string name) { } public void Of(System.Type type, int n) { } }
+            }
+            namespace Microsoft.EntityFrameworkCore.Migrations
+            {
+                public abstract class Migration { protected virtual void BuildTargetModel(ModelBuilder modelBuilder) { } }
+            }
+            """));
+        var analysis = Code.Analyze([types, migrations, Code.Program("App", ["Migrations"], ("Program.cs", "return;"))]);
+
+        var named = Modularize.Declarations.Of(analysis).Named("Migrations", "Migrations.Initial", registrations: false);
+        await Assert.That(named.Where(id => id.Contains("Types.", StringComparison.Ordinal)).Select(id => id[(id.LastIndexOf('.') + 1)..])).IsEquivalentTo(["Address", "Line", "Level", "Outer"]);
+        await Assert.That(ReferenceMeasures.NamedInSource(analysis.Sources.Single(s => s.Name == "Migrations").Compilation)["Types"]).IsEquivalentTo(["Address", "Line", "Level", "Outer"]);
+    }
+
     /// <summary>What a reference brings in is used where it names nothing itself: a base type two projects away, and a package.</summary>
     [Test]
     public async Task TwoReferencesThatBringTheSameProject_AreNotBothUnused()

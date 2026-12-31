@@ -251,7 +251,7 @@ internal static partial class Markers
         var anchored = cards.Where(card => card.Places.FirstOrDefault() is { Line: > 0 } place && place.File.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && Files.Exists(Path.Combine(root, place.File))).ToList();
 
         // Each marker above the statement its first place is in, not inside it: eShop's content-root marker stood between the
-        // lines of Catalog's AddKeyedSingleton(…, (services, _) => new PhysicalFileProvider(Path.Combine(…ContentRootPath…))) (0.12).
+        // lines of Catalog's AddKeyedSingleton(…, (services, _) => new PhysicalFileProvider(Path.Combine(…ContentRootPath…))).
         var above = new Dictionary<Card, int>();
         foreach (var group in anchored.GroupBy(card => card.Places[0].File, StringComparer.OrdinalIgnoreCase))
         {

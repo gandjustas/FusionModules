@@ -168,7 +168,7 @@ public class ComparisonTests
         await Assert.That(host.Differences).IsEquivalentTo(["- endpoint GET /basket (minimal, Basket; no authorization)"]);
         await Assert.That(() => Comparison.CompareMerged(before, ["basket"], after, "webapp")).Throws<InventoryInputException>();
 
-        // One a service composed, the host twice: said so — not "which no service composed" (round 5, 2.5: /alive, /health).
+        // One a service composed, the host twice: said so — not "which no service composed" (/alive, /health).
         after.Hosts[0].Runtime!.Endpoints = [.. before.Hosts[1].Runtime!.Endpoints!, .. before.Hosts[1].Runtime!.Endpoints!];
         var twice = Comparison.CompareMerged(before, ["catalog-api", "basket-api"], after, "webapp").Hosts.Single();
         await Assert.That(twice.Differences).IsEquivalentTo(["+ endpoint GET /basket (minimal, Basket; no authorization)" + Comparison.MoreOften]);
@@ -177,7 +177,7 @@ public class ComparisonTests
     [Test]
     public async Task AMergedHost_ServesTheStaticFilesItsServicesDid()
     {
-        // eShopLite (0.22): "The joined host composes endpoint * 332 static asset endpoints", where the service had 338, said nothing
+        // eShopLite: "The joined host composes endpoint * 332 static asset endpoints", where the service had 338, said nothing
         // of what was wrong: no Blazor script in the host.
         static void Serves(HostInfo host, int endpoints, params string[] files)
         {
@@ -244,7 +244,7 @@ public class ComparisonTests
     [Test]
     public async Task AServicesLambdaJoinMovedIntoTheHostsProgram_OnALaterRun_TheHostComposedItBefore_IsNoDifference()
     {
-        // simple-store D2: the second join on an unchanged tree compared the host with Inventory as the
+        // simple-store: the second join on an unchanged tree compared the host with Inventory as the
         // first run found it and with the host as it is — the host's KurrentDBClient was expected, and
         // Inventory's was gone: exit 1 and a marker on KurrentEventStore's constructor.
         static ProbeService Kurrent(string assembly) => new() { ServiceType = "KurrentDB.Client.KurrentDBClient", Factory = "Program.<Main>$b__0_3", Assembly = assembly, Lifetime = "Singleton" };
@@ -326,7 +326,7 @@ public class ComparisonTests
     [Test]
     public async Task APathThatTimedOutOnOneSide_IsANote_NotADifference()
     {
-        // mgms dice: /state timed out before convert and answered 402 after a comment was deleted.
+        // arcade dice: /state timed out before convert and answered 402 after a comment was deleted.
         static HostInfo Answering(params string[] responses)
         {
             var host = Host("dice", []);

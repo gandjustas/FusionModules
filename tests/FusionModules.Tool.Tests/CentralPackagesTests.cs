@@ -5,7 +5,7 @@ namespace FusionModules.Tool.Tests;
 /// <summary>Central package management as MSBuild finds it: modularize, its phase 1 and join read it one way.</summary>
 public class CentralPackagesTests
 {
-    /// <summary>The review of 0.25, in the other reader: an item is one however its attributes are written, and one in a comment is none.</summary>
+    /// <summary>An item is one however its attributes are written, and one in a comment is none.</summary>
     [Test]
     [Arguments("<PackageVersion Include='AutoMapper' Version='12.0.1' />", "12.0.1")]
     [Arguments("<PackageVersion Version=\"12.0.1\" Include=\"AutoMapper\" />", "12.0.1")]

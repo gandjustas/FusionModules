@@ -46,7 +46,7 @@ public class ConfigReadsTests
     [Test]
     public async Task AConnectionNameConstant_ReadsItsConnectionString_AndIsRenamedWithTheOwnersPrefix()
     {
-        // mgms: shared code reads ConnectionStrings:common through a constant.
+        // arcade: shared code reads ConnectionStrings:common through a constant.
         var reads = Reads(Constants);
         const string line = "var feed = configuration.GetConnectionString(PlatformServiceKeys.COMMON_DB);";
 
@@ -58,9 +58,9 @@ public class ConfigReadsTests
     [Test]
     public async Task AConstantMadeOfAnother_IsResolvedThroughIt()
     {
-        // mgms: PlatformServiceKeys.COMMON_DB = CommonDbContext.ConnectionName = "common".
+        // arcade: PlatformServiceKeys.COMMON_DB = CommonDbContext.ConnectionName = "common".
         var reads = Reads(
-            "public static class PlatformServiceKeys { public const string COMMON_DB = minigmz.utils.CommonDbContext.ConnectionName; }",
+            "public static class PlatformServiceKeys { public const string COMMON_DB = arcade.utils.CommonDbContext.ConnectionName; }",
             "public sealed class CommonDbContext { public const string ConnectionName = \"common\"; }");
 
         await Assert.That(reads.Resolve("configuration.GetConnectionString(PlatformServiceKeys.COMMON_DB)")).IsEqualTo("configuration.GetConnectionString(\"common\")");

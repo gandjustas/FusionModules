@@ -4,19 +4,15 @@ using static FusionModules.Analyzers.Tests.Fixtures.FixtureSolution;
 namespace FusionModules.Analyzers.Tests;
 
 /// <summary>
-/// MOD0015 on code cut from the trial solutions and from eShop before its manual migration — the
-/// fixtures of 0.5.0's stage 1, written before it. Each says what the fix is to do with a real
+/// MOD0015 on code cut from the trial solutions and from eShop before its manual migration — each
+/// says what the fix is to do with a real
 /// program, and asserts only that: what ends up in the module, what stays in the program, what
 /// leaves a method, and that the whole solution still compiles. Layout is not asserted.
 /// </summary>
-/// <remarks>
-/// The requirement each one checks is named by its number in the stage 0 list
-/// (<c>release-0.5.0-stage0-requirements.md</c>).
-/// </remarks>
 public class ProgramConversionFixtureTests
 {
     /// <summary>
-    /// R1.04, R1.06. eShop's Ordering.API: <c>AddApplicationServices</c> mixes the whole
+    /// eShop's Ordering.API: <c>AddApplicationServices</c> mixes the whole
     /// application's <c>AddDefaultAuthentication</c> into the service's own registrations.
     /// <c>b0c6dad</c> took that one call out of the method into Program.cs, and the call of the
     /// method into the module; the private <c>AddEventBusSubscriptions</c> stays where it is, with
@@ -57,7 +53,7 @@ public class ProgramConversionFixtureTests
         await Assert.That(program).DoesNotContain("MapOrdersApiV1");
     }
 
-    /// <summary>R1.16. Converted once, the program has nothing more to give: MOD0015 is not reported again.</summary>
+    /// <summary>Converted once, the program has nothing more to give: MOD0015 is not reported again.</summary>
     [Test]
     public async Task eShopOrdering_Converted_IsNotReportedAgain()
     {
@@ -67,7 +63,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.05, R1.07, R1.15. eShop's Catalog.API: <c>AddApplicationServices</c> returns early when
+    /// eShop's Catalog.API: <c>AddApplicationServices</c> returns early when
     /// the build-time OpenAPI document is made. What is not the service's — the AI clients'
     /// if/else — leaves it under that condition; the bus with the service's subscriptions is the
     /// service's and stays in it; the method's call moves. The middleware stays in the program.
@@ -103,7 +99,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.07. eShop's PaymentProcessor: the solution's bus, subscribed with the service's own event
+    /// eShop's PaymentProcessor: the solution's bus, subscribed with the service's own event
     /// and handler, is the service's registration. <c>b0c6dad</c> moved it by hand: "the analyzer
     /// left it, because AddRabbitMqEventBus comes from a shared library".
     /// </summary>
@@ -122,7 +118,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.02. eShop's Identity.API: its <c>IProfileService</c> wins because it is registered after
+    /// eShop's Identity.API: its <c>IProfileService</c> wins because it is registered after
     /// Duende's <c>AddAspNetIdentity</c>; wherever each ends up, it must still come after it, and
     /// Duende's chain after the <c>AddIdentity</c> it decorates.
     /// </summary>
@@ -153,7 +149,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.03, R1.04, R1.10. run-aspnetcore's Ordering.API: the chain of the service's three
+    /// run-aspnetcore's Ordering.API: the chain of the service's three
     /// methods is taken a call at a time; the Application project's method gives the whole
     /// application's <c>AddFeatureManagement</c> back to the program and moves; the
     /// Infrastructure's moves whole; <c>AddApiServices</c> (Carter, a shared exception handler,
@@ -191,7 +187,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.10. run-aspnetcore's Discount.Grpc: <c>app.UseMigration()</c>, an <c>IApplicationBuilder</c>
+    /// run-aspnetcore's Discount.Grpc: <c>app.UseMigration()</c>, an <c>IApplicationBuilder</c>
     /// extension of the service's that only migrates, is startup work.
     /// </summary>
     [Test]
@@ -210,7 +206,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.10, R1.14. simple-store's Catalog.API: the migration a shared runner does with the
+    /// simple-store's Catalog.API: the migration a shared runner does with the
     /// application as an <c>IHost</c> is startup work, and is given the token of the host's start;
     /// the locals the authentication reads stay with it; MassTransit stays, one per process.
     /// </summary>
@@ -239,23 +235,22 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.08. mgms-mono's game-dice: the builder comes from the solution's own factory; the shared
+    /// arcade's game-dice: the builder comes from the solution's own factory; the shared
     /// projects' generic methods given the game's own context, log, state and decision are the
     /// game's registrations. What names nothing of the game's stays, the shared startup work too
-    /// (its method is used by 55 projects: see the stage 0 list's open question 3). 0.4.1 already
-    /// does this on the real solution, where auth's own code names <c>WebApplication</c> and so
+    /// (its method is used by 55 projects). The fix does this without help on the real solution, where auth's own code names <c>WebApplication</c> and so
     /// makes the shared projects shared: a guard.
     /// </summary>
     [Test]
-    public async Task mgmsDice_SharedMethodsGivenTheGamesOwnTypes_Move()
+    public async Task arcadeDice_SharedMethodsGivenTheGamesOwnTypes_Move()
     {
-        var after = await (await FixtureSolution.CreateAsync(TrialSolutions.MgmsDice)).FixAsync("minigmz-game-dice");
-        var program = Flat(await after.TextAsync("minigmz-game-dice", "Program.cs"));
-        var module = Flat(await after.TextAsync("minigmz-game-dice", "Module.cs"));
+        var after = await (await FixtureSolution.CreateAsync(TrialSolutions.ArcadeDice)).FixAsync("arcade-game-dice");
+        var program = Flat(await after.TextAsync("arcade-game-dice", "Program.cs"));
+        var module = Flat(await after.TextAsync("arcade-game-dice", "Module.cs"));
 
         foreach (var moved in new[]
                  {
-                     "builder.AddMinigmzDbContext<DiceDbContext>(\"dice\");",
+                     "builder.AddArcadeDbContext<DiceDbContext>(\"dice\");",
                      "builder.Services.AddFairRounds<DiceDbContext,DiceRoundLog>(builder.Configuration,DiceProvablyFair.Game,legacyClaimPrefix:\"dice-cashout-\");",
                      "builder.Services.AddFairRoundState<DiceGameState>();",
                      "builder.Services.AddScoped<IFairRoundDecision<DiceRoundLog>,DiceRoundDecision>();",
@@ -265,14 +260,14 @@ public class ProgramConversionFixtureTests
             await Assert.That(program).DoesNotContain(moved);
         }
 
-        foreach (var kept in new[] { "MinigmzHost.CreateBuilder(args)", "AddGameHealthChecker(\"dice\")", "ConfigureMinigmzServices(", "UseMinigmzGameDefaults(", "EnsureSchemaUpToDateAsync<DiceDbContext>()", "SeedGameAsync(" })
+        foreach (var kept in new[] { "ArcadeHost.CreateBuilder(args)", "AddGameHealthChecker(\"dice\")", "ConfigureArcadeServices(", "UseArcadeGameDefaults(", "EnsureSchemaUpToDateAsync<DiceDbContext>()", "SeedGameAsync(" })
         {
             await Assert.That(program).Contains(kept);
         }
     }
 
     /// <summary>
-    /// R1.04, R1.12. progcoder's Communication.Api: <c>AddApiServices</c> gives the whole
+    /// progcoder's Communication.Api: <c>AddApiServices</c> gives the whole
     /// application's calls back to the program and moves with the service's own; <c>UseApi</c>
     /// keeps the middleware and gives up the service's hub, which moves with the program's own
     /// <c>GET /</c>.
@@ -300,7 +295,7 @@ public class ProgramConversionFixtureTests
         await Assert.That(module).Contains("MapGet(\"/\"");
         await Assert.That(program).Contains("app.UseApi();");
 
-        // progcoder 8 (round 7, 3.5): MapHub, from UseApi's body eight columns in, stood indented past MapGet, from the program.
+        // progcoder: MapHub, from UseApi's body eight columns in, stood indented past MapGet, from the program.
         var lines = (await after.TextAsync("Communication.Api", "Module.cs"))!.Replace("\r\n", "\n").Split('\n');
         static int Column(string line) => line.Length - line.TrimStart().Length;
         var hub = lines.Single(line => line.Contains("MapHub<", StringComparison.Ordinal));
@@ -310,7 +305,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.13. MultiShop's Catalog: the service's mapping profiles are found by
+    /// MultiShop's Catalog: the service's mapping profiles are found by
     /// <c>Assembly.GetExecutingAssembly()</c> in Program.cs. In the module the statement names the
     /// module's assembly by a type instead, so that it still means this service's assembly wherever
     /// the module's code ends up; the authentication, the whole application's, stays.
@@ -332,7 +327,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.14, R1.15. MultiShop's Basket: a process-wide static changed before the builder is used,
+    /// MultiShop's Basket: a process-wide static changed before the builder is used,
     /// and a global authorization filter given to <c>AddControllers</c> through a local, stay in the
     /// program with the local; the service's own registrations, a factory reading options among
     /// them, move.
@@ -358,7 +353,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.03, R1.07. MultiShop's Order: an API over the service's own Application and Persistence
+    /// MultiShop's Order: an API over the service's own Application and Persistence
     /// projects, which no other program references. The context, the open generic repository,
     /// <c>AddApplicationServices</c> and the handlers move.
     /// </summary>
@@ -379,7 +374,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.07, R1.11, R1.14. .NET-Microservices-Sample's Basket: the migration shares an <c>if</c>
+    /// .NET-Microservices-Sample's Basket: the migration shares an <c>if</c>
     /// with the development middleware, so the <c>if</c> stays whole in the program in layer 1; the
     /// registrations that read the local copy of the configuration move and still read it; the
     /// Redis distributed cache, which names nothing of the service's, stays.
@@ -410,7 +405,7 @@ public class ProgramConversionFixtureTests
     }
 
     /// <summary>
-    /// R1.14. .NET-Microservices-Sample's Order: a factory that reads the local copy of the
+    /// .NET-Microservices-Sample's Order: a factory that reads the local copy of the
     /// configuration moves with the service's registrations; the authorization policies, the
     /// whole application's, stay with the authentication.
     /// </summary>

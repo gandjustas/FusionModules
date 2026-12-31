@@ -177,8 +177,8 @@ internal sealed partial class Joiner
         }
 
         // A module that maps gRPC services with no Kestrel protocols in its settings — its HTTP/2 came of its code or
-        // of the AppHost (mgms' auth: WithMinigmzEndpoints, Http1AndHttp2 and a "grpc" endpoint) —: under a host without
-        // TLS or Http2 its gRPC is not reachable either, and join wrote the new host no endpoint (round 6, question 1).
+        // of the AppHost (arcade's auth: WithArcadeEndpoints, Http1AndHttp2 and a "grpc" endpoint) —: under a host without
+        // TLS or Http2 its gRPC is not reachable either, and join wrote the new host no endpoint.
         var hostLaunch = Path.Combine(hostDirectory, "Properties", "launchSettings.json");
         var hostHttps = Files.Exists(hostLaunch) && Files.ReadAllText(hostLaunch).Contains("https://", StringComparison.OrdinalIgnoreCase);
         if (!hostHttp2 && !hostHttps)
@@ -215,8 +215,8 @@ internal sealed partial class Joiner
             var owners = http2.Select(item => item.Owner).Distinct(StringComparer.Ordinal).ToList();
 
             // An https endpoint of the host's serves HTTP/2 by TLS (Kestrel's Http1AndHttp2): the modules' gRPC is reachable there,
-            // and a client that calls it over http is not — eShop's WebApp called http://basket-api; the trial's owner made it
-            // https://basket-api, and join asked for an endpoint all the same, the module's Protocols in its settings (0.12).
+            // and a client that calls it over http is not — eShop's WebApp called http://basket-api; its owner made it
+            // https://basket-api, and join asked for an endpoint all the same, the module's Protocols in its settings.
             if (hostHttps && !hostMade)
             {
                 var plain = PlainGrpcClients(owners, clients);
@@ -237,11 +237,11 @@ internal sealed partial class Joiner
 
             // A host join makes has no settings of anyone's yet: its endpoints are join's to write, and a Do
             // naming its appsettings.json led to a dead end — the file is not there on exit 2, and a
-            // directory of it alone was "files and no project" (run-aspnetcore, progcoder, round 4).
+            // directory of it alone was "files and no project" (run-aspnetcore, progcoder).
             if (hostMade)
             {
                 // The clients' addresses where the host has them: its own files, the services' keys in them —
-                // a client's place in a service's file, edited, did not come into the host's (run-aspnetcore 3).
+                // a client's place in a service's file, edited, did not come into the host's (run-aspnetcore).
                 GrpcEndpoints(hostDirectory, owners, modules, [.. names.Select(name => Path.Combine(hostDirectory, name))]);
                 AllowPackageSequences(hostDirectory);
                 return LaunchVariables(hostPath, modules) && held;
@@ -259,7 +259,7 @@ internal sealed partial class Joiner
         }
 
         // The host serves Http2 already (eShop's WebApp, its Kestrel:Endpoints by the owner): under an
-        // AppHost, the gRPC modules' names answer at that endpoint (round 4, 1.3).
+        // AppHost, the gRPC modules' names answer at that endpoint.
         if (http2.Count > 0 && hostHttp2 && HostHttp2Endpoint(hostDirectory) is { } served)
         {
             foreach (var owner in http2.Select(item => item.Owner).Distinct(StringComparer.Ordinal))
@@ -270,7 +270,7 @@ internal sealed partial class Joiner
 
         // A client in the host's settings at a local address the host serves none of: a problem at its key
         // — it was a line once, on the run that made the host, and the host kept https://localhost:5052, exit 0
-        // (run-aspnetcore 3, round 5, 1.10).
+        // (run-aspnetcore).
         if (http2.Count > 0 && hostHttp2 && !GrpcClients(hostDirectory))
         {
             held = false;
@@ -362,8 +362,8 @@ internal sealed partial class Joiner
         Json.Write(file, json);
 
         // The clients' addresses where the host has them — its own files, the services' keys in them: a client's
-        // place in a service's file, edited, did not come into the host's (run-aspnetcore 3) —, each pointed at its
-        // endpoint where join knows which (round 5, question 1).
+        // place in a service's file, edited, did not come into the host's (run-aspnetcore) —, each pointed at its
+        // endpoint where join knows which.
         GrpcClients(hostDirectory, hostFiles);
         var clients = hostFiles.Where(hostFile => Files.Exists(hostFile) && Read(hostFile) is not null)
             .SelectMany(hostFile => GrpcClientLeaves(Read(hostFile)!).Select(leaf => $"{Relative(hostFile)}:{SettingsPlace(hostFile, leaf.Key).ToString(CultureInfo.InvariantCulture)} {leaf.Key} {leaf.Value}"))
@@ -375,7 +375,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// What a gRPC endpoint of the host's means under an Aspire AppHost of the solution's, or nothing
-    /// without one. By Aspire's source, not by a run (eShop, round 4, 1.3): AddProject makes an endpoint
+    /// without one. By Aspire's source, not by a run (eShop): AddProject makes an endpoint
     /// of the host's resource of each Kestrel:Endpoints entry in its appsettings.json — "http" for a
     /// scheme's only entry, the entry's name where two share it —, http2 where its Protocols is Http2,
     /// its port given by Kestrel__Endpoints__&lt;name&gt;__Url; join's edit of the AppHost points
@@ -432,7 +432,7 @@ internal sealed partial class Joiner
                 }
 
                 // The endpoint it means: the only Http2 one, or the one whose module the key names —
-                // grpc-discount for GrpcSettings:DiscountUrl (decision of round 5, question 1).
+                // grpc-discount for GrpcSettings:DiscountUrl.
                 var key = Letters(leaf.Key);
                 var named = served.Where(endpoint => endpoint.Name.StartsWith("grpc-", StringComparison.OrdinalIgnoreCase) && Letters(endpoint.Name[5..]) is { Length: > 0 } module && key.Contains(module, StringComparison.Ordinal)).ToList();
                 var target = served.Count == 1 ? served[0] : named.Count == 1 ? named[0] : default;
@@ -557,7 +557,7 @@ internal sealed partial class Joiner
             if (key.Equals("Logging", StringComparison.OrdinalIgnoreCase) || key.StartsWith("Logging:", StringComparison.OrdinalIgnoreCase))
             {
                 // A key of Logging that is no level — progcoder's Logging:Serilog:ServiceName — was "the host's level
-                // applies", and the host logged as app.job, the first module's (round 5, 3.4).
+                // applies", and the host logged as app.job, the first module's.
                 var shown = string.Join(", ", having.Select(item => $"{item.Owner} {item.Value}"));
                 var applies = having.Any(item => item.Owner == "the host") ? "the host's" : $"{having[0].Owner}'s, the first module's, which join writes in the host's settings,";
                 report.Notes.Add(key.Contains(":LogLevel:", StringComparison.OrdinalIgnoreCase) || key.EndsWith(":LogLevel", StringComparison.OrdinalIgnoreCase)
@@ -578,10 +578,10 @@ internal sealed partial class Joiner
     }
 
     /// <summary>
-    /// What to do with a key of two values, by who reads it. ms-sample 5, eShop 8 (round 2): the one
+    /// What to do with a key of two values, by who reads it. ms-sample, eShop: the one
     /// value first, unwarned — RabbitMq:QueueName_… merged two subscribers' queues, Identity:Audience
     /// broke one module's tokens: a key of each module's own first, where the module's code reads it.
-    /// eShop (round 4, 1.6): where only the modules' shared code reads it — EventBus:SubscriptionClientName
+    /// eShop: where only the modules' shared code reads it — EventBus:SubscriptionClientName
     /// by the event bus convert made one a process, Identity:Audience by AddDefaultAuthentication —, a
     /// key of each module's own was no edit of the settings at all, and the one value was forbidden.
     /// </summary>
@@ -596,7 +596,7 @@ internal sealed partial class Joiner
         }
 
         // A library of some of the modules each — progcoder's Basket.Infrastructure and Catalog.Infrastructure, one
-        // connection string each for their modules (round 5, 2.6): each library's own key, at its read.
+        // connection string each for their modules: each library's own key, at its read.
         var libraries = reads.Where(read => read.Family is not null).Select(read => ProjectDirectory(Path.Combine(root, read.Place[..read.Place.LastIndexOf(':')])))
             .Distinct(StringComparer.OrdinalIgnoreCase).Count();
         if (libraries > 1)
@@ -607,7 +607,7 @@ internal sealed partial class Joiner
         // Only the modules' shared code reads it or a section above it — eShop's EventBusRabbitMQ bus, one a process after
         // convert; one JwtBearer registration; AddDefaultOpenApi's GetSection("OpenApi"), where OpenApi:Auth:* itself is read
         // nowhere —: whichever module runs it, it reads one value in one process, and "each module reads its own" was no edit
-        // anyone could make (c10, eShop 3).
+        // anyone could make (eShop).
         // No reader join sees — a package's (AddNpgsqlDbContext("Db") reads ConnectionStrings:Db), or a name join does not resolve —:
         // which it is join cannot tell, and one value of two databases' would merge them; both, as facts.
         if (reads.Count == 0)
@@ -678,7 +678,7 @@ internal sealed partial class Joiner
         var parent = string.Join(':', segments[..^1]);
         // Every section above the key: eShop's AddDefaultOpenApi reads GetSection("OpenApi") once a process, and
         // OpenApi:Auth:AppName was "no line of the solution's code names" it — a key of each module's own first,
-        // which shared code cannot read (round 6, 2.8, eShop D9).
+        // which shared code cannot read (eShop).
         var ancestors = Enumerable.Range(1, Math.Max(0, segments.Length - 1)).Select(count => string.Join(':', segments[..count])).ToList();
         var reader = new System.Text.RegularExpressions.Regex(
             $@"""{System.Text.RegularExpressions.Regex.Escape(key)}""" +
@@ -708,7 +708,7 @@ internal sealed partial class Joiner
                     var readers = project is null ? [] : reaches.Where(reach => reach.Directories.Contains(project)).Select(reach => reach.Service).ToList();
 
                     // An application no module reaches — ms-sample's gateways, ProductService's Startup —: another
-                    // process, not the modules' shared code (round 5, 2.6).
+                    // process, not the modules' shared code.
                     if (project is not null && readers.Count == 0 && (Files.Exists(Path.Combine(project, "Program.cs")) || Files.Exists(Path.Combine(project, "Startup.cs"))))
                     {
                         continue;
@@ -735,7 +735,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// A value as a problem's line shows it: a secret's masked as convert masks it (progcoder's passwords,
-    /// mgms' PartnerPublicKey) — with a short digest, so that two secrets that differ read so —, its line
+    /// arcade's PartnerPublicKey) — with a short digest, so that two secrets that differ read so —, its line
     /// breaks escaped and a long one cut (a PEM key broke the line in twenty).
     /// </summary>
     internal static string Shown(string key, string? value)
@@ -759,7 +759,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// A module's SQLite connection at a relative path opens from the process's current directory — the host's, once joined:
     /// run-aspnetcore's `Data Source=discountdb` made src/ModulesHost/discountdb, beside the service's own database in git with
-    /// its seeded coupons, and join said nothing (round 7, 2.7). A line at each.
+    /// its seeded coupons, and join said nothing. A line at each.
     /// </summary>
     private void RelativeSqlite(string hostDirectory, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
     {
@@ -906,7 +906,7 @@ internal sealed partial class Joiner
             switch (node)
             {
                 case JsonObject obj:
-                    // "//", "//Logging", "Vegangster://": comments by JSON's convention, read by no one (mgms).
+                    // "//", "//Logging", "Provider://": comments by JSON's convention, read by no one (arcade).
                     foreach (var (key, value) in obj.Where(pair => !pair.Key.StartsWith("//", StringComparison.Ordinal)))
                     {
                         Walk(value, prefix.Length == 0 ? key : $"{prefix}:{key}");

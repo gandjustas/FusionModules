@@ -10,7 +10,7 @@ namespace FusionModules.Tool;
 /// <c>UseApiServices(this WebApplication app)</c>. The host names none of a module's code, and a module's methods are given an
 /// IApplicationBuilder and an IHostApplicationBuilder: its call compiles in neither. So the statements of such a method go in
 /// place of its call, where join then puts each where it belongs; the method goes with its only call. What was an edit by
-/// hand of the second case (0.15), done where the text means in the program what it means in the method.
+/// hand of the second case, done where the text means in the program what it means in the method.
 /// </summary>
 internal sealed partial class Joiner
 {

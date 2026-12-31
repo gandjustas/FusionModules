@@ -40,7 +40,7 @@ internal sealed partial class Joiner
             {
                 foreach (var registration in registrations)
                 {
-                    // One method of the solution's, called by each module with its own values (mgms'
+                    // One method of the solution's, called by each module with its own values (arcade's
                     // AddFairRounds(game)): at the module's call and at the line that registers it.
                     if (OwnValues().Match(registration) is { Success: true } own)
                     {
@@ -48,7 +48,7 @@ internal sealed partial class Joiner
                         continue;
                     }
 
-                    // The line that registers it, not any that names the type (mgms' `registered here` on a
+                    // The line that registers it, not any that names the type (arcade's `registered here` on a
                     // parameter); none in the module's code — a package's method makes it, a ready object in
                     // each module (MassTransit's outbox and agent registrations under AddEntityFrameworkOutbox).
                     // A shared library's line is the solution's code too: there, it can be keyed.
@@ -110,7 +110,7 @@ internal sealed partial class Joiner
         }
 
         // Two modules register one authentication scheme (eShop's WebApp and WebhookClient, "Scheme already
-        // exists: Cookies", round 4, 1.7): every registration of it, not the blank line before app.Run().
+        // exists: Cookies"): every registration of it, not the blank line before app.Run().
         if (Regex.Match(first, @"Scheme already exists: (?<scheme>\S+)") is { Success: true } scheme && SchemePlaces(scheme.Groups["scheme"].Value.TrimEnd('.')) is { Count: > 1 } schemes)
         {
             var name = scheme.Groups["scheme"].Value.TrimEnd('.');
@@ -126,7 +126,7 @@ internal sealed partial class Joiner
 
         // Two gRPC clients of one type name (AddGrpcClient<T> names its client by T's name, without the namespace):
         // every unnamed AddGrpcClient of a name more than one line registers, at once — progcoder's start named the
-        // first of ten, in five libraries (round 5, 2.4).
+        // first of ten, in five libraries.
         if (GrpcClientName().Match(first) is { Success: true })
         {
             var groups = UnnamedGrpcClients().Where(group => group.Value.Count > 1).ToList();
@@ -135,8 +135,8 @@ internal sealed partial class Joiner
                 foreach (var place in places)
                 {
                     var others = string.Join(", ", places.Where(other => other != place).Select(other => $"{other.File}:{other.Line.ToString(CultureInfo.InvariantCulture)}"));
-                    // The exception names the first name only: at another name's lines it is that name's, said so (progcoder 7,
-                    // round 6, 2.7: the Discount clients' lines quoted 'CatalogGrpcClient').
+                    // The exception names the first name only: at another name's lines it is that name's, said so (progcoder,
+                    // the Discount clients' lines quoted 'CatalogGrpcClient').
                     var thrown = GrpcClientName().Match(first).Value.EndsWith($"'{name}'", StringComparison.Ordinal)
                         ? first
                         : $"the gRPC client factory already has a registered client with the name '{name}' (the start threw at the first such name; this one is the same)";
@@ -164,7 +164,7 @@ internal sealed partial class Joiner
         }
 
         // A lambda of the host's program — "<<Main>$>b__4" — that join moved from a service's program: that statement's line
-        // (ms-sample 4, round 6, 3.4: the problem stood at UseModuleRouting of a host file the tree has not, the AddPolicy
+        // (ms-sample: the problem stood at UseModuleRouting of a host file the tree has not, the AddPolicy
         // at OrderService/Program.cs:37).
         if (MovedLambda(detail + "\n" + message, copy, hostPath) is { } moved)
         {
@@ -404,7 +404,7 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// Where the allowance goes, and as what: the host's appsettings.json, or — while join makes the
-    /// host — the appsettings.json of each module (run-aspnetcore D5: the first module's file was
+    /// host — the appsettings.json of each module (run-aspnetcore: the first module's file was
     /// Basket's, which was no party to ICarterModule, and the check read the parties'), join taking the
     /// key into the host's; a list of type names.
     /// </summary>
@@ -440,7 +440,7 @@ internal sealed partial class Joiner
     /// <summary>
     /// The C# files of these directories, the programs join has taken out in memory with them: the
     /// collisions are found after the programs step, and AddCarter() in a program stood at (1,1)
-    /// (run-aspnetcore D8, progcoder 13; round 4, 3.1).
+    /// (run-aspnetcore, progcoder).
     /// </summary>
     private IEnumerable<string> ReadSources(IReadOnlyList<string> directories) =>
         directories.SelectMany(directory => SourceTree.Files(directory, "*.cs")

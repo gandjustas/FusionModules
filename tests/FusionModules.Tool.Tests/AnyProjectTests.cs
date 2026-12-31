@@ -161,6 +161,43 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task AnInventoryFileOlderThanTheCode_IsSaidFirst_ByFile_AndTestsDoNotMakeItOlder()
+    {
+        using var fixture = new Fixture(
+            ("Shop.slnx", Fixture.Solution("Web/Web.csproj", "Core/Core.csproj", "Core.Tests/Core.Tests.csproj")),
+            ("Web/Web.csproj", Fixture.Executable(body: """<ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""")),
+            ("Web/Program.cs", "var app = WebApplication.CreateBuilder(args).Build();\napp.MapGet(\"/\", () => Core.Words.Hello());\napp.Run();"),
+            ("Core/Core.csproj", Fixture.Project()),
+            ("Core/Words.cs", "namespace Core; public static class Words { public static string Hello() => \"Hello\"; }"),
+            ("Core.Tests/Core.Tests.csproj", Fixture.Project(body: """<PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""")),
+            ("Core.Tests/Tests.cs", "public class Tests { }"));
+        // Of the solution, and of one project: Core is beside its folder then, not under it.
+        foreach (var input in new[] { "Shop.slnx", "Web/Web.csproj" })
+        {
+            var inventory = await Fixture.StaticInventoryAsync(fixture[input]);
+            fixture.Write("inventory.json", JsonSerializer.Serialize(inventory, JsonFormat.Options));
+            fixture.Write("Core.Tests/Tests.cs", $"public class Tests {{ /* {input} */ }}");
+            var (fresh, _) = await AnalyseAsync(fixture, input, "--inventory", fixture["inventory.json"]);
+            await Assert.That(fresh.Notes.Where(n => n.StartsWith(ReportSummary.StaleInventory, StringComparison.Ordinal))).IsEmpty();
+
+            fixture.Write("Core/Words.cs", $"namespace Core; public static class Words {{ public static string Hello() => \"{input}\"; }}");
+            var (stale, options) = await AnalyseAsync(fixture, input, "--inventory", fixture["inventory.json"]);
+            var first = Evaluate.Report(stale, options).Summary!.Findings[0];
+            await Assert.That(first.Kind).IsEqualTo("stale-inventory");
+            await Assert.That(first.Text).Contains(input == "Shop.slnx" ? "1 file changed since (Core/Words.cs)" : "1 file changed since (../Core/Words.cs)");
+            await Assert.That(ReportSummary.OfWhatWasNotRead(stale.Notes)).Contains(first.Text);
+
+            // One taken by an earlier version has no hash of a file beside the root: nothing is said of those.
+            foreach (var beside in inventory.Sources!.Keys.Where(ProcessFacts.IsOutside).ToList())
+            {
+                inventory.Sources.Remove(beside);
+            }
+
+            await Assert.That(Analyzer.StaleNote(inventory) is null).IsEqualTo(input != "Shop.slnx");
+        }
+    }
+
+    [Test]
     public async Task AConsoleProgramBesideAWebHost_IsEnteredAtItsMain_AndASolutionOfOneProgramStillSaysSo()
     {
         using var fixture = new Fixture(
@@ -237,6 +274,55 @@ public class AnyProjectTests
     }
 
     [Test]
+    public async Task ASourceGeneratorWithResources_HasTheirClassAndWhatIsEmbedded_AsTheyAreNow()
+    {
+        static string Resx(string more) => $"""<root><resheader name="resmimetype"><value>text/microsoft-resx</value></resheader><resheader name="version"><value>2.0</value></resheader><resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader><resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader><data name="Name" xml:space="preserve"><value>Hello</value></data>{more}</root>""";
+        using var fixture = new Fixture(
+            ("Gen.slnx", Fixture.Solution("App/App.csproj", "Gen/Gen.csproj")),
+            ("Gen/Gen.csproj", Fixture.Project(body: """
+                <ItemGroup>
+                  <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" PrivateAssets="all" />
+                  <EmbeddedResource Include="Template.txt" LogicalName="Template" />
+                  <EmbeddedResource Update="Texts.resx" StronglyTypedFileName="$(IntermediateOutputPath)Texts.Designer.cs" StronglyTypedLanguage="CSharp" StronglyTypedNamespace="Gen" StronglyTypedClassName="Texts" />
+                </ItemGroup>
+                """)),
+            ("Gen/Texts.resx", Resx("")),
+            ("Gen/Template.txt", "namespace App { public static class Generated { public static string NAME() => Helper.Used(); } }"),
+            ("Gen/HelloGenerator.cs", """
+                using System.IO;
+                using Microsoft.CodeAnalysis;
+
+                namespace Gen;
+
+                [Generator]
+                public class HelloGenerator : IIncrementalGenerator
+                {
+                    public void Initialize(IncrementalGeneratorInitializationContext context) => context.RegisterPostInitializationOutput(c =>
+                    {
+                        using var template = new StreamReader(typeof(HelloGenerator).Assembly.GetManifestResourceStream("Template")!);
+                        c.AddSource("Generated.g.cs", template.ReadToEnd().Replace("NAME", Texts.Name));
+                    });
+                }
+                """),
+            ("App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<ItemGroup><ProjectReference Include="../Gen/Gen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" /></ItemGroup>""")),
+            ("App/Program.cs", "Console.WriteLine(App.Generated.Hello());"),
+            ("App/Helper.cs", "namespace App; public static class Helper { public static string Used() => \"a\"; }"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "Gen.slnx");
+        await Assert.That(analysis.Notes).IsEmpty();
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("App.Generated.Hello")]).IsTrue();
+        await Assert.That(analysis.Reach.Reached[analysis.Graph.Node("App.Helper.Used")]).IsTrue();
+        await Assert.That(Directory.Exists(fixture["Gen/obj"])).IsFalse();
+
+        // The answer of the first run is kept, and the .resx has changed: its class is made again.
+        fixture.Write("Gen/Texts.resx", Resx("""<data name="Second" xml:space="preserve"><value>x</value></data>"""));
+        fixture.Write("Gen/Use.cs", "namespace Gen; public static class Use { public static string It() => Texts.Second; }");
+        var (again, _) = await AnalyseAsync(fixture, "Gen.slnx");
+        await Assert.That(again.Notes).IsEmpty();
+        await Assert.That(again.Reach.Reached[again.Graph.Node("App.Helper.Used")]).IsTrue();
+    }
+
+    [Test]
     public async Task ASourceGeneratorOfTheSolutionThatDoesNotCompile_IsSaidWithTheFirstErrorInOrdinalOrder()
     {
         using var fixture = new Fixture(
@@ -271,6 +357,24 @@ public class AnyProjectTests
         await Assert.That(analysis.Notes.Any(n => n.StartsWith("Not read — src.Core:", StringComparison.Ordinal))).IsTrue();
         await Assert.That(analysis.TestNotes).IsEmpty();
         await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["App"]);
+    }
+
+    [Test]
+    public async Task OneFrameworkInTargetFrameworks_IsReadAsAnyOther()
+    {
+        // OrchardCore writes <TargetFrameworks>$(CommonTargetFrameworks)</TargetFrameworks>, one framework: none of its 253 projects was read,
+        // for the build of such a project without a framework chosen has no Compile target.
+        using var fixture = new Fixture(
+            ("One.slnx", Fixture.Solution("App/App.csproj", "Core/Core.csproj")),
+            ("Core/Core.csproj", Fixture.Project().Replace("<TargetFramework>net10.0</TargetFramework>", "<TargetFrameworks>net10.0</TargetFrameworks>", StringComparison.Ordinal)),
+            ("Core/Clock.cs", "namespace Core; public static class Clock { public static int Now() => 1; }"),
+            ("App/App.csproj", Fixture.Executable(sdk: "Microsoft.NET.Sdk", body: """<ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>""").Replace("<TargetFramework>net10.0</TargetFramework>", "<TargetFrameworks>net10.0</TargetFrameworks>", StringComparison.Ordinal)),
+            ("App/Program.cs", "System.Console.WriteLine(Core.Clock.Now());"));
+
+        var (analysis, _) = await AnalyseAsync(fixture, "One.slnx");
+
+        await Assert.That(analysis.Notes.Where(n => n.StartsWith("Not read", StringComparison.Ordinal))).IsEmpty();
+        await Assert.That(analysis.Graph.Projects.Keys).IsEquivalentTo(["App", "Core"]);
     }
 
     /// <summary>

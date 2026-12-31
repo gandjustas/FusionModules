@@ -92,7 +92,7 @@ public class CompatibilityTests
     [Test]
     public async Task ASchemeBelowTheGuardConvertWroteARunBefore_ItsMarkerSaysTheGuard_NotThatNoneIsSeen()
     {
-        // mgms 7 (round 6, 2.9): convert 01 wrote the one-per-process guard and its auth-scheme marker said "keep it so
+        // arcade: convert 01 wrote the one-per-process guard and its auth-scheme marker said "keep it so
         // only where that one scheme is right"; convert 02, the guard in the file and no card for it, said "a guard …
         // is not seen" — a run more, two rounds running.
         using var solution = new Solution();
@@ -121,14 +121,14 @@ public class CompatibilityTests
         var scheme = cards.Single(card => card.Kind == "auth-scheme");
         await Assert.That(scheme.Choice).Contains("A guard that registers it once at run time is not seen");
 
-        // progcoder (round 6, 2.9): the marker named none of the modules' seven calls of the shared code.
+        // progcoder: the marker named none of the modules' seven calls of the shared code.
         await Assert.That(scheme.Choice).Contains("The services call it at Alpha/Module.cs:5, Beta/Module.cs:5.");
 
         FusionModules.Tool.Converter.GuardsWritten(cards, solution.Root);
 
         await Assert.That(scheme.Choice).Contains("convert's one-per-process guard at Shared/Startup.cs:5, written a run before, returns before this registration for every module after the first in one host")
             .And.DoesNotContain("is not seen")
-            // mgms (round 7, 2.6): "keep it so only where that one scheme is right" was read as a way out of the marker.
+            // arcade: "keep it so only where that one scheme is right" was read as a way out of the marker.
             .And.Contains("is no way out of this marker: convert writes it again while the calls differ").And.DoesNotContain("keep it so");
 
         // Without the guard: as before.
@@ -142,7 +142,7 @@ public class CompatibilityTests
     public async Task AScheme_SharedCodeEachProgramCallsAlike_IsALine_FromAModule_AMarkerThatSaysTheProgram()
     {
         // progcoder: AddAuthenticationAndAuthorization(builder.Configuration) moved into each API's
-        // Program.cs; mgms: AddMinigmzJwtBearer(…) in its 16 programs. The marker came back after both.
+        // Program.cs; arcade: AddArcadeJwtBearer(…) in its 16 programs. The marker came back after both.
         using var solution = new Solution();
         solution.Write("Shared/Auth.cs", "public static class Auth\n{\n    public static IServiceCollection AddJwt(this IServiceCollection services, IConfiguration configuration)\n    {\n        services.AddAuthentication().AddJwtBearer(options => options.Audience = configuration[\"Auth:Audience\"]);\n        return services;\n    }\n\n    public static IServiceCollection AddApi(this IServiceCollection services, IConfiguration configuration) => services.AddJwt(configuration);\n}\n");
         foreach (var module in new[] { "Alpha", "Beta" })
@@ -185,7 +185,7 @@ public class CompatibilityTests
     [Test]
     public async Task AScheme_ItsModulesName_IsWhereOpenIdConnectSignsIn_Too()
     {
-        // eShop D2 (round 5, 1.11): the cookie scheme became WebAppCookies, OIDC's SignInScheme stayed "Cookies" —
+        // eShop: the cookie scheme became WebAppCookies, OIDC's SignInScheme stayed "Cookies" —
         // a scheme no longer there.
         using var solution = new Solution();
         foreach (var module in new[] { "Alpha", "Beta" })
@@ -355,8 +355,8 @@ public class CompatibilityTests
     [Test]
     public async Task ARoutesMarker_StandsAtADefaultPathsMapper_TheSharedCodes_AndAGroupsRoute()
     {
-        // mgms 1: /metrics — auth's MapPrometheusScrapingEndpoint() and the games' MapMetrics() in the shared
-        // GamePipeline.cs:60 — stood at 17 lines of class Module. run-aspnetcore D8, eShop Д2: a route inside MapGroup.
+        // arcade: /metrics — auth's MapPrometheusScrapingEndpoint() and the games' MapMetrics() in the shared
+        // GamePipeline.cs:60 — stood at 17 lines of class Module. run-aspnetcore, eShop: a route inside MapGroup.
         using var solution = new Solution();
         solution.Write("Alpha/Module.cs", "namespace Alpha;\n\ninternal sealed class Module : ModuleBase\n{\n    public override void Configure(IApplicationBuilder app)\n    {\n        app.UseEndpoints(endpoints => endpoints.MapPrometheusScrapingEndpoint());\n    }\n}\n");
         solution.Write("Shared/GamePipeline.cs", "namespace Shared;\n\npublic static class GamePipeline\n{\n    public static WebApplication UseGameDefaults(this WebApplication app)\n    {\n        app.MapMetrics();\n        return app;\n    }\n}\n");
@@ -399,7 +399,7 @@ public class CompatibilityTests
     [Test]
     public async Task AnActionsMarker_IsInItsOwnController_NotAtAnotherActionOfTheSameEnding()
     {
-        // The trial of 0.19: [HttpPost("check")] under one controller's [Route], and the marker stood at another's "check".
+        // [HttpPost("check")] under one controller's [Route], and the marker stood at another's "check".
         using var solution = new Solution();
         foreach (var service in new[] { "Alpha", "Beta" })
         {
@@ -418,7 +418,7 @@ public class CompatibilityTests
     [Test]
     public async Task ARoutesMarker_OfServicesThatShareAHandler_SaysTheHandlersCollide_NotTheServices()
     {
-        // mgms (round 6, 3.1): /metrics of auth, admin, veg, l18n — one OTel handler, one statement in one host — and of the
+        // arcade: /metrics of auth, admin, promo, l18n — one OTel handler, one statement in one host — and of the
         // games' prometheus-net read as one collision of seventeen services.
         using var solution = new Solution();
         foreach (var service in new[] { "Alpha", "Gamma" })
@@ -448,7 +448,7 @@ public class CompatibilityTests
     [Test]
     public async Task AConventionalRouteAgainstAPage_ItsMarkerSaysThePageWins_NotThatTheRequestFails()
     {
-        // eShop D10 (round 6, 3.4): identity-api's MapDefaultControllerRoute (Order 1 and more) against the WebApp's @page "/"
+        // eShop: identity-api's MapDefaultControllerRoute (Order 1 and more) against the WebApp's @page "/"
         // (Order 0) — "the request matched multiple endpoints" was not so: the page wins, identity loses "/" silently.
         using var solution = new Solution();
         solution.Write("Alpha/Module.cs", "namespace Alpha;\n\ninternal sealed class Module : ModuleBase\n{\n}\n");
@@ -478,7 +478,7 @@ public class CompatibilityTests
     [Test]
     public async Task ARoutesMarker_IsNotAtAGroupsRoot_ButAtTheConventionsRoot_AndAtARoutesConstant()
     {
-        // eShop (round 4, 3.1): the marker of "/" stood at api.MapGet("/") of OrdersApi, api a MapGroup("api/orders");
+        // eShop: the marker of "/" stood at api.MapGet("/") of OrdersApi, api a MapGroup("api/orders");
         // Identity's MapDefaultControllerRoute() had none; progcoder's route by a constant stood at a handler.
         using var solution = new Solution();
         solution.Write("Alpha/OrdersApi.cs", "namespace Alpha;\n\npublic static class OrdersApi\n{\n    public static void Map(IEndpointRouteBuilder app)\n    {\n        var api = app.MapGroup(\"api/orders\");\n        api.MapGet(\"/\", () => 1);\n    }\n}\n");
@@ -522,7 +522,7 @@ public class CompatibilityTests
     [Test]
     public async Task AModuleFindingFilesByItsContentRoot_IsAMarker_ItsProgramToo_ButItsConfiguration()
     {
-        // 0.12's trial: eShop's Catalog read its pictures by the content root at Program.cs:20, in a lambda join moved into its
+        // eShop's Catalog read its pictures by the content root at Program.cs:20, in a lambda join moved into its
         // module — join's problem, a round after convert's. The program's SetBasePath is the configuration's, join's to take.
         using var solution = new Solution();
         solution.Write("Alpha/Pictures.cs", "class Pictures(IWebHostEnvironment env)\n{\n    public string Folder => Path.Combine(env.ContentRootPath, \"Pics\");\n}\n");
@@ -533,11 +533,11 @@ public class CompatibilityTests
         var card = solution.Find(solution.Inventory(new CollisionsInfo())).Single(card => card.Kind == "content-root");
 
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Alpha/Pictures.cs:3", "Alpha/Program.cs:3"]);
-        // eShop (round 4, 3.1): typeof(Module) did not compile in another namespace; the files' copy to the output was not said.
-        // Round 5, eShop D4: Catalog.API.Module did not either, in eShop.Catalog.API.Infrastructure — global:: it is.
+        // eShop: typeof(Module) did not compile in another namespace; the files' copy to the output was not said.
+        // eShop: Catalog.API.Module did not either, in eShop.Catalog.API.Infrastructure — global:: it is.
         await Assert.That(card.Choice).Contains("typeof(global::Shop.Alpha.Module)").And.Contains("CopyToOutputDirectory=\"PreserveNewest\"");
 
-        // eShop D7 (round 6, 1.11): done to the letter, the primary constructor's env was unread — CS9113 under TreatWarningsAsErrors.
+        // eShop: done to the letter, the primary constructor's env was unread — CS9113 under TreatWarningsAsErrors.
         await Assert.That(card.Choice).Contains("(IWebHostEnvironment env of a primary constructor) goes too: unread, it is CS9113");
     }
 
@@ -570,7 +570,7 @@ public class CompatibilityTests
     [Test]
     public async Task AConnectionMostModulesValueAlike_ReadBySharedCode_ItsDoSaysWhatTheEditChanges_InASentence()
     {
-        // mgms' simulator (round 4, 2.6): "mgms-simulator ran with … read it in the host — … Set it in their settings below."
+        // arcade's simulator: "arcade-simulator ran with … read it in the host — … Set it in their settings below."
         using var solution = new Solution();
         solution.Write("Shared/Db.cs", "public static class Db\n{\n    public static string Common(IConfiguration configuration) => configuration.GetConnectionString(\"common\") ?? \"\";\n}\n");
         var configuration = new Dictionary<string, SortedDictionary<string, SortedDictionary<string, string?>>>(StringComparer.Ordinal);
@@ -595,7 +595,7 @@ public class CompatibilityTests
     [Test]
     public async Task TwoModulesMartenStores_AreAMarkerOfConverts_BeforeJoinStopsAtThem()
     {
-        // The second case (0.15): convert said nothing of Catalog's and Basket's AddMarten, each with a database of its own;
+        // The second case: convert said nothing of Catalog's and Basket's AddMarten, each with a database of its own;
         // join stopped at them, a step later.
         using var solution = new Solution();
         solution.Write("Alpha/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddMarten(opts => opts.Connection(builder.Configuration.GetConnectionString(\"Alpha\")!)).UseLightweightSessions();\n");

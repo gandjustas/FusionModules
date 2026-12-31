@@ -1,13 +1,15 @@
+using System.Text.RegularExpressions;
+
 namespace FusionModules.Tool.Modularize;
 
 /// <summary>
 /// The steps from the code as it is to a variant. One step a module: libraries first, then horizontal
 /// modules, then verticals — what a module names exists when it moves — then the contracts and the
 /// dependencies to turn around. Each step says the project, the declarations with their lines, the
-/// packages, the scans, the visibility, the activation and the tests it needs: the defects the stage-A
-/// probes found in improve's prose (design.md section 7) are fields here.
+/// packages, the scans, the visibility, the activation and the tests it needs,
+/// each a field: in prose they were left out.
 /// </summary>
-internal static class Steps
+internal static partial class Steps
 {
     private static readonly string[] Verifications =
     [
@@ -25,576 +27,8 @@ internal static class Steps
     /// <summary>The rules FusionModules reports as Info: suggestions the migration acts on, which a repository raising every diagnostic to error turns into failures.</summary>
     private static readonly string[] InfoRules = ["MOD0015", "MOD0016"];
 
-    public static StepPlan Of(ConstructionFacts facts, Variant variant, VariantMeasures measures, PhaseOne phase, Repository? repository = null, string rerun = "")
-    {
-        var graph = facts.Graph;
-        var declarations = Declarations.Of(facts.Analysis);
-        var solution = facts.Analysis.Inventory.Input?.Path is { Length: > 0 } input ? System.IO.Path.GetFileName(input) : "<solution>";
-        var solutionDirectory = facts.Analysis.Inventory.Input?.Path is { Length: > 0 } inputPath ? System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(inputPath)) : null;
-        var naming = AssemblyNaming.Of(facts.Analysis);
-        var steps = new List<Step>();
-        var verify = Verifications.Select(v => v.Replace("<solution>", solution, StringComparison.Ordinal).Replace("<id>", variant.Id, StringComparison.Ordinal).Replace("<options>", rerun, StringComparison.Ordinal)).ToList();
-        var hosts = phase.Programs.Except(phase.Apart, StringComparer.Ordinal).ToList();
-        repository ??= Repository.Read(facts.Analysis.Inventory.Root);
-        var central = repository.Central;
-
-        var modules = Enumerable.Range(0, variant.Modules.Count).Where(m => variant.Modules[m].Kind != "host")
-            .OrderBy(m => Array.IndexOf(KindOrder, variant.Modules[m].Kind)).ThenByDescending(m => measures.Modules[m].Types).ThenBy(m => m).ToList();
-
-        // What a host already has is not asked again: a run after the first step finds the package and the call (found executing
-        // the steps on MyWarehouse, where the second run proposed the introduction once more).
-        var withoutPackage = hosts.Where(h => !ReferencesFusionModules(facts.Analysis, h)).ToList();
-        var withoutValidation = hosts.Where(h => facts.Analysis.Sources.FirstOrDefault(s => s.Name == h) is not { } source || !PhaseOnes.Calls(source, "ValidateModules")).ToList();
-        bool NoWebHost(string host) => facts.Analysis.Inventory.Projects.FirstOrDefault(p => p.Name == host) is { } program && Analyzer.KindOf(facts.Analysis.Inventory, program) != "web";
-        if (phase.Kind is "one-host-without-modules" or "one-host-with-modules" && withoutPackage.Count + withoutValidation.Count > 0)
-        {
-            steps.Add(new Step
-            {
-                Id = "introduce",
-                Kind = "introduce",
-                Title = $"FusionModules in {string.Join(", ", withoutPackage.Union(withoutValidation, StringComparer.Ordinal))}: {(withoutPackage.Count > 0 ? "the package and the validation" : "the validation")}, nothing moved",
-                Why = "a module is loaded only by a host that knows FusionModules; without ValidateModules a module that is not activated goes unnoticed",
-                Edits =
-                [
-                    .. withoutPackage.Select(h => FusionModulesPackage(h, central)),
-                    .. withoutValidation.Select(h => new StepEdit { Do = "validate", Project = h, Text = "builder.ValidateModules() on the host's builder, before Build(): WebApplication.CreateBuilder(args).ValidateModules() — an extension on the builder, not on the app; FusionModules generates it into Microsoft.Extensions.Hosting, so no using", Rule = "MOD0012" }),
-                    // Found on ClassifiedAds: its worker and its migrator register the modules on a generic host, which loads none.
-                    .. withoutPackage.Where(NoWebHost).Select(h => new StepEdit
-                    {
-                        Do = "web-host",
-                        Project = h,
-                        Text = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">, and WebApplication.CreateBuilder(args) in place of the generic host's builder",
-                        Why = "a module is a hosting startup, and only a web host loads those: a program on a generic host starts without the modules it references. One that is to stay as it is keeps calling the registrations it needs itself, from a library of the module's",
-                    }),
-                    // Found on fitnet chapter 2: its .editorconfig raises every analyzer diagnostic to error, and MOD0015 and MOD0016 failed the build.
-                    .. repository.RaisedToError.Count > 0
-                        ? [new StepEdit
-                        {
-                            Do = "severity",
-                            Path = repository.RaisedToError[0].Split(':')[0],
-                            Items = [.. InfoRules.Select(rule => $"dotnet_diagnostic.{rule}.severity = suggestion")],
-                            Why = $"{string.Join("; ", repository.RaisedToError)} raises every analyzer diagnostic to error: {string.Join(" and ", InfoRules)} are suggestions the steps act on one module at a time, not failures — the lines go right after that one, in its section",
-                        }]
-                        : Array.Empty<StepEdit>(),
-                ],
-                Verify = new StepVerify { Commands = verify, MovedAfter = measures.Moved },
-            });
-        }
-
-        var typesOf = facts.Tops.Where(variant.Of.ContainsKey).GroupBy(t => variant.Of[t]).ToDictionary(g => g.Key, g => g.ToList());
-        var unreached = Unreached(facts, declarations);
-        var registrations = declarations.RegistrationCalls();
-        var placed = new Dictionary<Step, (HashSet<int> Types, string? Home, string Project, bool MadeModule, int Moving)>();
-        var heldSteps = new HashSet<Step>();
-        var testHosts = SourceScans.TestHosts(facts.Analysis);
-        var topLevel = declarations.TopLevel().ToList();
-        var rootSpace = facts.RootNamespace;
-        var names = ProposedNames(facts, variant);
-        var usedSpaces = new HashSet<string>(StringComparer.Ordinal);
-        var projectOfId = topLevel.GroupBy(t => t.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Project, StringComparer.Ordinal);
-        // Who names each declaration: with the registration calls, and the code alone.
-        var namedBy = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var namedByCode = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var (p, n, _, id) in topLevel)
-        {
-            foreach (var x in declarations.Named(p, n))
-            {
-                namedBy.GetOrNew(x).Add(id);
-            }
-
-            foreach (var x in declarations.Named(p, n, registrations: false))
-            {
-                namedByCode.GetOrNew(x).Add(id);
-            }
-        }
-
-        var namedByTests = SourceScans.NamedByTests(facts.Analysis);
-
-        // The contract library: what other modules, the host or code no entry reaches name of a module's types, with what their
-        // public face names, moves there whole and stays public; the rest of a module is internal (MOD0001). Found executing the
-        // steps on MyWarehouse and fitnet chapter 2, where "→ contract" named no library and the lists left out types MOD0001 found.
-        // Code no entry reaches travels with a module when what it names of the verticals is that module's, and it names at least one
-        // type the module moves; a horizontal module's, when all it names is the module's. What it names of shared code or of a
-        // horizontal module is a library's or a contract then (found on MyWarehouse: the validators name the domain's invariants).
-        bool CompanionOf(Companion u, int m)
-        {
-            var own = typesOf.GetValueOrDefault(m) ?? [];
-            var home = measures.Modules[m].Projects;
-            return u.Named.Count > 0 && u.Named.Any(t => own.Contains(t) && !home.Contains(graph[t].Project))
-                && (variant.Modules[m].Kind == "vertical"
-                    ? u.Named.All(t => own.Contains(t) || !(variant.Of.TryGetValue(t, out var x) && variant.Modules[x].Kind == "vertical"))
-                    : u.Named.All(own.Contains));
-        }
-
-        // The contract library: the one a run before made, or a new one.
-        var (contractsName, contractsExist) = ContractsProject(facts, naming);
-        // The projects the steps create, each once: two modules proposed under names one project would take are two projects (found on
-        // VSA, where four steps created Application.Scheduling, and on eShop, where two created eShop.eShop.WebhookClient).
-        var planned = new HashSet<string>([contractsName], StringComparer.OrdinalIgnoreCase);
-        var newProjects = new Dictionary<int, string>();
-        string NewProjectOf(int m, bool isModule) => newProjects.TryGetValue(m, out var made) ? made : newProjects[m] = NewProject(graph, naming, names[m], isModule, planned);
-
-        var (contracts, held, heldTypes, forced, contractReferences) = PlanContracts(facts, variant, measures, declarations, unreached, typesOf, modules, hosts, contractsName, NewProjectOf, CompanionOf);
-        bool Shared(int m) => variant.Modules[m].Kind is "library" or "host" || held.ContainsKey(m);
-        bool MadeModule(string project) => modules.Any(m => !Shared(m) && measures.Modules[m].Home == project);
-        // A library of a module of the solution's: its types stay public there, and no other module or contract references it.
-        bool ModulesLibrary(string project) => !MadeModule(project) && modules.Any(m => !Shared(m) && measures.Modules[m].Projects.Contains(project));
-        // Where a shared module's types are once its step is done: a held module's where they are, a library's in its project.
-        string LibraryProject(int m) => measures.Modules[m].Home ?? NewProjectOf(m, false);
-        var entryTops = facts.Entries.Select(e => e.Top).ToHashSet();
-        var unreachedById = unreached.GroupBy(u => u.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-
-        if (Retarget(facts, measures, modules, m => !Shared(m), hosts, verify, central) is { } framework)
-        {
-            steps.Insert(0, framework);
-        }
-
-        var allContracts = contracts.Values.SelectMany(c => c.Keys).ToHashSet();
-        var contractsProject = allContracts.Count == 0 && !contractsExist ? null : contractsName;
-        bool NamesContract(int type) => declarations.Named(graph[type].Project, graph[type].Name, registrations: false).Select(graph.Find).OfType<int>().Any(n => allContracts.Contains(graph[n].Top));
-        var namesContracts = facts.Tops.Where(NamesContract).ToHashSet();
-        // What the contracts step moves that the variant counts as moving: a vertical's type away from the project its module lands in.
-        var contractsMoved = allContracts.Where(t => graph[t].Project != contractsProject).Count(t => variant.Of.TryGetValue(t, out var cm) && !measures.Modules[cm].Projects.Contains(graph[t].Project));
-        var contractMoves = contractsProject is null ? [] : Moves(facts, declarations, allContracts.Where(t => graph[t].Project != contractsProject).ToHashSet(), _ => contractsProject, t => contracts.Values.First(c => c.ContainsKey(t))[t]);
-        var contractExtras = contractsProject is null ? [] : Packages(declarations, allContracts.Where(t => graph[t].Project != contractsProject).Select(t => (graph[t].Project, graph[t].Name)), contractsProject, repository, web: false)
-            .Concat(contractReferences.Values.SelectMany(r => r).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
-                .Where(l => !(graph.Projects.TryGetValue(contractsProject, out var cp) && cp.References.Contains(l, StringComparer.Ordinal)))
-                .Select(l => new StepEdit { Do = "reference", Project = contractsProject, To = l, Why = "the contracts' code names it; it names no contract" }))
-            .ToList();
-        // Every project whose code names a contract references the library in the step that moves them there.
-        var contractIds = allContracts.Select(t => graph[t].Id).ToHashSet(StringComparer.Ordinal);
-        var contractNamers = contractIds.SelectMany(id => namedBy.GetValueOrDefault(id)?.AsEnumerable() ?? []).Where(id => !contractIds.Contains(id)).Select(id => projectOfId.GetValueOrDefault(id)).OfType<string>()
-            .Where(p => p != contractsProject && graph.Projects.ContainsKey(p) && !(graph.Projects[p].References.Contains(contractsProject!, StringComparer.Ordinal)))
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        if (contractsProject is not null && ContractsStep(facts, contracts, contractsProject, contractsExist, solution, hosts, contractNamers, measures, verify, [.. naming.Property(contractsProject) is { } contractsAssembly ? [contractsAssembly] : Array.Empty<string>(), .. Properties(facts, hosts)], contractMoves, contractExtras) is { } contractsStep)
-        {
-            steps.Add(contractsStep);
-            placed[contractsStep] = ([.. allContracts], null, contractsProject, false, contractsMoved);
-        }
-
-        // The dependencies of shared code on verticals that the contracts do not take: a type the shared code's project holds already stays
-        // there (the vertical's step leaves it), another is the inversion's.
-        var pairs = InvertPairs(facts, variant).Where(p => !allContracts.Contains(p.To)).ToList();
-        // Where the shared code is once its step is done: a library's in the library's project.
-        string Destination(int t) => variant.Of.TryGetValue(t, out var tm) && Shared(tm) && variant.Modules[tm].Kind != "host" ? LibraryProject(tm) : graph[t].Project;
-        foreach (var (from, to) in pairs.Where(p => !entryTops.Contains(p.To) && (Destination(p.From) == graph[p.To].Project || heldTypes.ContainsKey(p.To))))
-        {
-            heldTypes.TryAdd(to, $"{graph[from].Name}, shared code in {graph[from].Project}, names it");
-        }
-
-        pairs = [.. pairs.Where(p => !heldTypes.ContainsKey(p.To))];
-
-        // Who uses each placed type: the modules whose types link to it.
-        var usersOf = new Dictionary<int, HashSet<int>>();
-        foreach (var (from, to) in graph.Links.Keys)
-        {
-            var (fromTop, toTop) = (graph[from].Top, graph[to].Top);
-            if (fromTop != toTop && variant.Of.TryGetValue(fromTop, out var user))
-            {
-                usersOf.GetOrNew(toTop).Add(user);
-            }
-        }
-
-        // The checks that guard a moved call: in the type it is made in, and up the registration calls that reach that type (found on
-        // fitnet: AddDatabase in Offers' DataAccessModule, reached from AddOffers, which checks Modules:Offers:Enabled).
-        IEnumerable<string> CallerFlags(Declarations.RegistrationCall call)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            var queue = new Queue<(string Project, string Type)>([(call.Project, call.Caller)]);
-            while (queue.Count > 0)
-            {
-                var (p, t) = queue.Dequeue();
-                if (!seen.Add($"{p}|{t}"))
-                {
-                    continue;
-                }
-
-                foreach (var flag in declarations.FlagChecks(p, t))
-                {
-                    yield return $"{flag} — guarded {call.Call}";
-                }
-
-                if (topLevel.FirstOrDefault(x => x.Project == p && x.Name == t).Id is { } id)
-                {
-                    foreach (var up in registrations.Where(r => r.Target == id))
-                    {
-                        queue.Enqueue((up.Project, up.Caller));
-                    }
-                }
-            }
-        }
-
-        // What every module's step reads the same: the calls the hosts make with what they import, the simple names of two namespaces.
-        var importedCalls = hosts.SelectMany(h => SourceScans.ImportedCalls(facts.Analysis, h).Select(c => (Host: h, Call: c))).ToList();
-        var simpleNames = SimpleNames(facts);
-        var ownModules = declarations.OwnModules();
-        var markers = declarations.Markers();
-        var programUses = declarations.ProgramUses();
-        foreach (var m in modules)
-        {
-            var module = variant.Modules[m];
-            var isHeld = held.ContainsKey(m);
-            var home = measures.Modules[m].Home;
-            var homes = measures.Modules[m].Projects;
-            var types = typesOf.GetValueOrDefault(m) ?? [];
-            var moving = types.Where(t => !homes.Contains(graph[t].Project) && graph[t].Project != contractsProject && !heldTypes.ContainsKey(t) && !allContracts.Contains(t)).ToList();
-            var isModule = module.Kind != "library" && !isHeld;
-            var homeIsModule = home is not null && graph.Projects.TryGetValue(home, out var homeProject) && homeProject.IsModule;
-            // A new project with nothing to move — all the vertical's types went to the contracts or stay — is no module (found on eShop,
-            // where IdentityServer's view models, named by its controllers in the host, left two empty modules).
-            if (moving.Count == 0 && (!isModule || homeIsModule || home is null) && !isHeld)
-            {
-                continue;
-            }
-
-            var name = home is null ? NewProjectOf(m, isModule) : names[m];
-            var project = home ?? name;
-            var moduleSpace = ModuleNamespace(facts, types, name, rootSpace, usedSpaces);
-            var assembly = home is not null && graph.Projects.TryGetValue(home, out var existing) ? existing.AssemblyName : naming.For(name);
-            var edits = new List<StepEdit>();
-            if (home is null)
-            {
-                var properties = Properties(facts, moving.Select(t => graph[t].Project).Distinct(StringComparer.Ordinal).ToList());
-                if (naming.Property(name) is { } assemblyName)
-                {
-                    properties.Insert(0, assemblyName);
-                }
-
-                edits.Add(new StepEdit
-                {
-                    Do = "create-project",
-                    Project = name,
-                    Path = $"src/{name}/{name}.csproj",
-                    Text = $"<Project Sdk=\"{(isModule ? "Microsoft.NET.Sdk.Web" : "Microsoft.NET.Sdk")}\">, TargetFramework {Framework(facts, moving, isModule)}{(isModule ? ", OutputType Library" : "")}{(properties.Count > 0 ? ", " + string.Join(", ", properties) : "")}",
-                    Why = naming.Note(name),
-                });
-                edits.Add(AddToSolution(name, solution));
-            }
-
-            if (isModule && !homeIsModule)
-            {
-                edits.Add(FusionModulesPackage(project, central));
-                edits.Add(new StepEdit
-                {
-                    Do = "module-class",
-                    Project = project,
-                    // Beside the project file: create-project's src/{name}/ for a new one, the project's own folder for one there already.
-                    Path = home is not null && solutionDirectory is not null && graph.Projects.GetValueOrDefault(home) is { } homeCsproj
-                        ? $"{System.IO.Path.GetRelativePath(solutionDirectory, System.IO.Path.GetDirectoryName(homeCsproj.Path) ?? solutionDirectory).Replace('\\', '/')}/Module.cs"
-                        : $"src/{name}/Module.cs",
-                    Text = $"[assembly: Microsoft.AspNetCore.Hosting.HostingStartup(typeof({moduleSpace}.Module))] before the namespace, fully qualified; internal sealed class Module : FusionModules.ModuleBase — ConfigureServices(IHostApplicationBuilder builder): the registration calls this step moves here (Add…, Register…, Configure…) and its scans; Configure(IApplicationBuilder app): the mapping calls it moves here (Map…, Use…) inside app.UseEndpoints(…); ConfigureAppConfiguration(WebHostBuilderContext context, IConfigurationBuilder configuration): the configuration sources it moves here. A module's Configure runs after the host's pipeline: UseRouting, UseAuthentication and UseAuthorization stay in the host",
-                    Rule = "MOD0015",
-                });
-                foreach (var host in hosts.Where(h => variant.Id != Construction.ProjectModules || PhaseOnes.Reached(graph, h).Contains(project)))
-                {
-                    // A host that puts the solution's projects together references them already.
-                    if (!graph.Projects[host].References.Contains(project, StringComparer.Ordinal))
-                    {
-                        edits.Add(new StepEdit { Do = "host-reference", Project = host, To = project, Rule = "MOD0004", Why = "the reference copies the module next to the host; the host names none of its types" });
-                    }
-
-                    edits.Add(new StepEdit { Do = "activate", Project = host, Text = assembly, Items = Activations(facts, host), Rule = "MOD0012", Why = "a module not in HOSTINGSTARTUPASSEMBLIES is not loaded: the build is green and its endpoints are gone — add the name, ';'-separated, in each place listed" });
-                }
-            }
-
-            var moveList = moving.ToHashSet();
-            edits.AddRange(Moves(facts, declarations, moveList, _ => project, _ => null));
-
-            if (isModule)
-            {
-                edits.AddRange(SharedNamespaces(facts, declarations, moving, importedCalls, moduleSpace));
-            }
-
-            // What no entry reaches and names only this module's types travels with them: the validators a scan finds, the migrations
-            // of a context, the registrations of its types (found on fitnet chapter 2 and MyWarehouse, where each was left behind). So does
-            // what only the moving code names: the options of a moved module, an entity's configuration, a class of paths (found on fitnet).
-            var own = types.ToHashSet();
-            var (companions, going) = Companions(unreached, u => u.Project != project && !homes.Contains(u.Project) && u.Project != contractsProject, u => CompanionOf(u, m), moveList.Select(t => graph[t].Id), namedBy, namedByCode, namedByTests, projectOfId);
-
-            foreach (var file in companions.GroupBy(c => (c.Project, c.File)).OrderBy(g => g.Key.Project, StringComparer.Ordinal).ThenBy(g => g.Key.File, StringComparer.Ordinal))
-            {
-                var leaving = file.Select(c => c.Name).Concat(moving.Where(t => graph[t].Project == file.Key.Project && graph[t].File.Replace('\\', '/') == file.Key.File).Select(t => graph[t].Name)).ToList();
-                var whole = !declarations.HasOthers(file.Key.Project, file.Key.File, leaving);
-                var dependency = file.All(c => c.Kind == "dependency");
-                foreach (var companion in whole ? file.Take(1) : file.AsEnumerable())
-                {
-                    edits.Add(new StepEdit
-                    {
-                        Do = "move",
-                        Project = file.Key.Project,
-                        File = file.Key.File,
-                        To = project,
-                        Type = whole ? null : companion.Name,
-                        Lines = whole ? null : declarations.Lines(companion.Project, companion.Name),
-                        Text = dependency
-                            ? "no entry reaches it, and only the code moving here names it"
-                            : $"{string.Join(", ", file.Select(c => c.Kind).Distinct(StringComparer.Ordinal))}: no entry reaches it; it names only this module's types ({string.Join(", ", file.SelectMany(c => c.Named).Distinct().Order().Take(3).Select(t => graph[t].Name))})",
-                        Why = whole ? $"the whole file: {string.Join(", ", file.Select(c => c.Name).Order(StringComparer.Ordinal))}" : null,
-                    });
-                }
-            }
-
-            // Code no entry reaches that names an entry this step moves, and does not travel with it: it does not compile where it stays
-            // once the entry moves (VSA: SchedulingEndpoints, which only maps, names BookAppointment.Endpoint and its siblings' endpoints).
-            var entryNamers = moving.Where(entryTops.Contains)
-                .SelectMany(t => (namedByCode.GetValueOrDefault(graph[t].Id) ?? new HashSet<string>(StringComparer.Ordinal)).Where(b => !going.Contains(b) && unreachedById.ContainsKey(b)).Select(b => (Entry: t, By: unreachedById[b])))
-                .GroupBy(x => x.By.Id, StringComparer.Ordinal).OrderBy(g => g.First().By.Name, StringComparer.Ordinal).ToList();
-
-            // One file moves once: whole, when its moving types and its companions are all it holds — it moved by the lines of its type
-            // and whole for the companion beside it (sample 03: Orders.Entities/Order.cs).
-            var wholeFiles = edits.Where(e => e.Do == "move" && e.Type is null && e.File is not null).Select(e => (e.Project, File: e.File!.Replace('\\', '/'))).ToHashSet();
-            var byLines = edits.Where(e => e.Do == "move" && e.Type is not null && e.File is not null && wholeFiles.Contains((e.Project, e.File.Replace('\\', '/')))).ToList();
-            foreach (var whole in edits.Where(e => e.Do == "move" && e.Type is null && e.Why is not null && byLines.Any(l => l.Project == e.Project && l.File!.Replace('\\', '/') == e.File!.Replace('\\', '/'))).ToList())
-            {
-                var together = whole.Why!["the whole file: ".Length..].Split(", ").Concat(byLines.Where(l => l.Project == whole.Project && l.File!.Replace('\\', '/') == whole.File!.Replace('\\', '/')).Select(l => l.Type!));
-                edits[edits.FindIndex(e => ReferenceEquals(e, whole))] = whole with { Why = $"the whole file: {string.Join(", ", together.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}" };
-            }
-
-            edits.RemoveAll(e => byLines.Any(l => ReferenceEquals(l, e)));
-
-            // The other parts of a partial type move with it: a migration's Designer file (found on fitnet, where the migrations moved
-            // without them).
-            var listed = edits.Where(e => e.Do == "move").Select(e => (e.Project, File: e.File?.Replace('\\', '/'))).ToHashSet();
-            edits.AddRange(Partials(declarations, companions.Select(c => (c.Project, c.Name, project)), listed));
-
-            // The calls that registered or mapped these types where they were: each moves into the module's class and is deleted where
-            // it is (found on fitnet chapter 2 — ModulesRegistry, AddDataAccess, UseDataAccess — and MyWarehouse, where the steps said
-            // only "the registrations of its types").
-            var arriving = moveList.Select(t => graph[t].Id).Concat(companions.Select(c => c.Id))
-                .Concat(types.Where(t => homes.Contains(graph[t].Project)).Select(t => graph[t].Id)).Concat(unreached.Where(u => homes.Contains(u.Project)).Select(c => c.Id))
-                .ToHashSet(StringComparer.Ordinal);
-            var arrivingFiles = moveList.Select(t => (graph[t].Project, File: graph[t].File.Replace('\\', '/'))).Concat(companions.Select(c => (c.Project, c.File))).ToHashSet();
-            var moved = registrations.Where(c => isModule && arriving.Contains(c.Target) && c.Project != project && !homes.Contains(c.Project) && !arrivingFiles.Contains((c.Project, c.File))).ToList();
-            edits.AddRange(moved.Select(call => Registration(call, project)));
-            // The host's own registrations of what the module holds: services.AddScoped<IStock, Stock>().
-            var byHost = programUses.Where(u => isModule && u.Registration is not null && arriving.Contains(u.Target) && u.Project != project && !homes.Contains(u.Project)
-                && !arrivingFiles.Contains((u.Project, u.Registration.File)) && !moved.Any(c => c.File == u.Registration.File && c.Line == u.Registration.Line)).Select(u => u.Registration!);
-            edits.AddRange(byHost.DistinctBy(c => (c.Project, c.File, c.Line)).Select(call => Registration(call, project)));
-            if (isModule && !homeIsModule)
-            {
-                edits.AddRange(ownModules.Where(o => homes.Contains(o.Project)).Select(own => new StepEdit
-                {
-                    Do = "own-module",
-                    Project = own.Project,
-                    File = own.File,
-                    Lines = own.Lines,
-                    Type = own.Name,
-                    To = project,
-                    Text = $"{own.Name} is a module by the solution's own {own.Interface}: the bodies of {string.Join(", ", own.Members)} go into the Module's ConfigureServices and Configure, and the class goes with them",
-                    Why = $"the solution's loader finds every {own.Interface}: left there, it registers the module a second time; what else the loader reads of it (a name, policies, a path) the host needs from elsewhere, and the loader itself goes with the last of them",
-                }));
-                edits.AddRange(markers.Where(k => projectOfId.TryGetValue(k.Target, out var of) && homes.Contains(of) && k.Project != project).GroupBy(k => (k.Project, k.File)).Select(places => new StepEdit
-                {
-                    Do = "marker",
-                    Project = places.Key.Project,
-                    File = places.Key.File,
-                    Lines = [.. places.Select(k => k.Line).Distinct().Order()],
-                    To = project,
-                    Items = [.. places.Select(k => k.Type).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-                    Rule = "MOD0004",
-                    Why = "the host names these types only to give the module's assembly away, and the lines go: a scan of it is the module's own now, in its ConfigureServices; the solution's loader finds nothing there; and a source generator that reads the referenced assemblies sees no internal type, so it runs in the module's project",
-                }));
-            }
-
-            if (isModule)
-            {
-                // A module is loaded only where HOSTINGSTARTUPASSEMBLIES names it, tests included (found on MyWarehouse, whose TestHost
-                // calls Startup.ConfigureServices by hand, and fitnet, whose factory has no hosting startups).
-                foreach (var testHost in testHosts)
-                {
-                    edits.Add(new StepEdit
-                    {
-                        Do = "test-host",
-                        Project = testHost.Project,
-                        File = testHost.File,
-                        Lines = [testHost.Line],
-                        Type = testHost.Name,
-                        Text = testHost.Kind == "startup"
-                            ? $"{testHost.Name}.ConfigureServices called by hand runs no hosting startup: what moves into {assembly}'s Module.ConfigureServices is gone here — call the same here, right after it, on the same services and configuration (the calls listed), with the usings they need — the test project may have no implicit usings; the test project needs a <ProjectReference> to {project} and <InternalsVisibleTo Include=\"{facts.Analysis.TestSources.FirstOrDefault(t => t.Name == testHost.Project)?.AssemblyName ?? testHost.Project}\" /> in {project}'s project file"
-                            : $"name {assembly}: builder.UseSetting(WebHostDefaults.HostingStartupAssembliesKey, \"{assembly};…\") in its ConfigureWebHost, the modules ';'-separated",
-                        Items = testHost.Kind == "startup" ? [.. moved.Where(c => c.Receiver != "app" && !c.Method.StartsWith("Use", StringComparison.Ordinal) && !c.Method.StartsWith("Map", StringComparison.Ordinal)).Select(c => c.Call), .. ScanCalls(facts, declarations, moving, companions, moduleSpace)] : null,
-                        Rule = "MOD0012",
-                        Why = "a test host loads the modules it names and no other: the build is green and the module's endpoints and services are gone from the tests",
-                    });
-                }
-
-                // A check that a module is enabled (Modules:X:Enabled) moves with the calls into the Module and keeps working there:
-                // activation decides whether the module is loaded, the flag still whether it registers anything. So does the check of the
-                // method a moved call was made in (found on fitnet, where AddDataAccess left AddPasses and its check).
-                var flags = moveList.SelectMany(t => declarations.FlagChecks(graph[t].Project, graph[t].Name)).Concat(companions.SelectMany(c => declarations.FlagChecks(c.Project, c.Name)))
-                    .Concat(home is null ? [] : types.Where(t => graph[t].Project == home).SelectMany(t => declarations.FlagChecks(home, graph[t].Name)))
-                    .Concat(moved.SelectMany(CallerFlags))
-                    .Distinct(StringComparer.Ordinal).ToList();
-                if (flags.Count > 0)
-                {
-                    edits.Add(new StepEdit
-                    {
-                        Do = "flag",
-                        Project = project,
-                        Items = flags,
-                        Why = "keep each check in the Module's ConfigureServices and Configure, around what it guarded: HOSTINGSTARTUPASSEMBLIES loads the module, the flag still turns it off (tests set it per module)",
-                    });
-                }
-            }
-
-            edits.AddRange(Packages(declarations, moving.Select(t => (graph[t].Project, graph[t].Name)).Concat(companions.Select(c => (c.Project, c.Name))), project, repository, web: isModule));
-            // The projects the moved code names that the project does not reference yet (found on fitnet: Common.Api, Common.Infrastructure).
-            var references = home is not null && graph.Projects.TryGetValue(home, out var homeNode) ? homeNode.References.ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
-            var landing = moveList.Select(t => (graph[t].Project, graph[t].Name)).Concat(companions.Select(c => (c.Project, c.Name))).ToList();
-            var needed = landing.SelectMany(l => declarations.Named(l.Project, l.Name)).Where(id => !going.Contains(id) && projectOfId.ContainsKey(id) && !(contractIds.Contains(id) && ModulesLibrary(projectOfId[id]))).Select(id => projectOfId[id])
-                .Where(p => p != project && !homes.Contains(p) && p != contractsProject && graph.Projects.ContainsKey(p) && !graph.Mains.ContainsKey(p) && !hosts.Contains(p, StringComparer.Ordinal) && !MadeModule(p) && !references.Contains(p))
-                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-            edits.AddRange(needed.Select(p => new StepEdit { Do = "reference", Project = project, To = p, Why = "the moved code names its types" }));
-
-            // What the moved code names of a project that stays and is internal there: that project lets the new assembly see it (found on
-            // MyWarehouse: the registrations moved into Product name Infrastructure's internal repositories — CS0122).
-            var hidden = landing.SelectMany(l => declarations.Named(l.Project, l.Name)).Where(id => !going.Contains(id) && projectOfId.ContainsKey(id))
-                .Select(id => (Project: projectOfId[id], Name: topLevel.First(t => t.Id == id).Name))
-                .Where(x => x.Project != project && graph.Projects.ContainsKey(x.Project) && !graph.Mains.ContainsKey(x.Project) && !MadeModule(x.Project) && !declarations.IsPublic(x.Project, x.Name))
-                .Distinct().GroupBy(x => x.Project, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal);
-            foreach (var group in hidden)
-            {
-                edits.Add(new StepEdit
-                {
-                    Do = "internals",
-                    Project = group.Key,
-                    Text = $"<InternalsVisibleTo Include=\"{assembly}\" /> in {group.Key}'s project file",
-                    Items = [.. group.Select(x => x.Name).Order(StringComparer.Ordinal)],
-                    Why = "the moved code names these internal types of a project that stays: CS0122 otherwise",
-                });
-            }
-            if (isModule)
-            {
-                if (contractsProject is not null && ((contracts.GetValueOrDefault(m)?.Count ?? 0) > 0 || types.Any(t => NamesContract(t))) && !references.Contains(contractsProject) && !(home is not null && contractNamers.Contains(home)))
-                {
-                    edits.Add(new StepEdit { Do = "reference", Project = project, To = contractsProject, Why = "its contracts are there, or it names another module's" });
-                }
-
-                // Everything left in the module's assembly that is public: what moved in, what was there, what travels with it. Its libraries' types are public: it uses them.
-                var inAssembly = types.Where(t => (graph[t].Project == home || !homes.Contains(graph[t].Project)) && !allContracts.Contains(t) && !heldTypes.ContainsKey(t)).Select(t => graph[t].Name)
-                    .Concat(companions.Select(c => c.Name))
-                    .Concat(home is null ? [] : unreached.Where(u => u.Project == home && !(u.Named.Count > 0 && u.Named.Any(n => !own.Contains(n)) && u.Named.All(allContracts.Contains))
-                        && !allContracts.Any(c => graph[c].Id == u.Id)).Select(u => u.Name))
-                    .Distinct(StringComparer.Ordinal).ToList();
-                string ProjectOf(string typeName) => types.Where(t => graph[t].Name == typeName).Select(t => graph[t].Project).FirstOrDefault()
-                    ?? companions.Concat(unreached).First(c => c.Name == typeName).Project;
-                var open = inAssembly.Where(n => declarations.IsPublic(ProjectOf(n), n)).Order(StringComparer.Ordinal).ToList();
-                if (open.Count > 0)
-                {
-                    edits.Add(new StepEdit
-                    {
-                        Do = "internal",
-                        Project = project,
-                        Items = open,
-                        Rule = "MOD0001",
-                        Why = "public types of a module fail MOD0001: nothing outside names these (what others name went to the contract library)",
-                    });
-                }
-
-                edits.AddRange(Tests(facts, namedByTests, inAssembly.Select(n => (ProjectOf(n), n)).ToList(), declarations, moving.Select(t => graph[t].Id).Concat(companions.Select(c => c.Id)).ToHashSet(StringComparer.Ordinal), project, assembly));
-            }
-            else
-            {
-                edits.AddRange(Tests(facts, namedByTests, [.. moving.Select(t => (graph[t].Project, graph[t].Name))], declarations, moving.Select(t => graph[t].Id).ToHashSet(StringComparer.Ordinal), project, null));
-            }
-
-            foreach (var type in types.Where(heldTypes.ContainsKey).Order())
-            {
-                edits.Add(new StepEdit { Do = "stays", Project = graph[type].Project, Type = graph[type].Name, Why = $"{heldTypes[type]}: it stays in {graph[type].Project}, which the module references, and is not moved" });
-            }
-
-            edits.AddRange(BaseVisibility(facts, declarations, moving, types, isModule));
-            edits.AddRange(Scans(facts, declarations, moving, companions, project));
-            // The controllers that were in the project before it became a module are internal with it, and are found no better.
-            if (isModule && moving.Concat(homeIsModule ? [] : types.Where(t => graph[t].Project == home)).Any(t => declarations.Kinds(graph[t]).Contains("controllers")))
-            {
-                edits.Add(new StepEdit { Do = "mvc", Project = project, Text = "builder.Services.AddControllers().AddApplicationPart(typeof(Module).Assembly).AllowInternalControllers() in Module.ConfigureServices, with using FusionModules; — AllowInternalControllers is FusionModules' extension (CS1061 without it)", Rule = "MOD0011", Why = "MVC finds controllers in the application's assemblies only, and public ones only" });
-            }
-
-            edits.AddRange(Ambiguities(facts, simpleNames, moving, project));
-            var globals = moving.Select(t => graph[t].Project).Distinct(StringComparer.Ordinal).Where(p => declarations.GlobalUsings(p).Count > 0).ToList();
-            if (globals.Count > 0)
-            {
-                edits.Add(new StepEdit { Do = "global-usings", Project = project, Items = [.. globals.SelectMany(declarations.GlobalUsings).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)], Why = $"what {string.Join(", ", globals)} imports for every file, the moved files need too" });
-            }
-
-            var existingHome = home is not null && graph.Projects.ContainsKey(home) ? home : null;
-            var shared = measures.SharedEntities.Where(e => variant.Of.TryGetValue(e, out var x) && x == m).Select(e => graph[e].Name).ToList();
-            steps.Add(new Step
-            {
-                Id = $"{(isModule ? "module" : "library")}-{Slug(name)}",
-                Kind = isModule ? "module" : "library",
-                Title = isHeld
-                    ? $"{name}: {(home is null ? "a new project" : home)}, {moving.Count} type(s) moved in, stays a library — not made a module until the decision below"
-                    : variant.Id == Construction.ProjectModules && moving.Count == 0 ? $"{name}: the project as it is, made a module"
-                    : $"{name}: {(home is null ? "a new project" : home)}, {moving.Count} type(s) moved in{(isModule && !homeIsModule ? ", made a module" : "")}",
-                Why = isHeld
-                    ? $"{module.Kind} {module.Name} of variant {variant.Id}: others name what cannot be a contract, so it stays a library they reference"
-                    : $"{module.Kind} {module.Name} of variant {variant.Id}",
-                Edits = edits,
-                Unknown = [.. UnknownScans(facts, moving), .. moving.Count + companions.Count + moved.Count > 0 ? [Leftovers] : Array.Empty<string>(),
-                    .. isModule && moving.Any(t => Frameworks(facts, graph[t].Project).Any(TooOld)) ? [NewerFramework] : Array.Empty<string>(),
-                    .. moving.Select(t => graph[t].Project).Concat(companions.Select(c => c.Project)).Distinct(StringComparer.Ordinal).Where(declarations.Unrestored.Contains).Order(StringComparer.Ordinal).Select(p =>
-                        $"the packages: {p} is not restored (no obj/project.assets.json), so the packages its moved code needs are not listed — restore the solution and run modularize again")],
-                Verify = new StepVerify
-                {
-                    Commands = verify,
-                    // What is left after the step is counted once the steps are in their order, below.
-                    MovedAfter = measures.Moved,
-                    Entries = [.. facts.Entries.Where(e => types.Contains(e.Top)).Select(e => graph[e.Node].Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-                },
-                Decisions =
-                [
-                    .. (held.GetValueOrDefault(m) ?? []).Select(r => $"hold-{module.Name}: {r} — one owner and a contract, merge the modules that name it, or a module of shared data; until then {project} stays a library"),
-                    .. types.Where(heldTypes.ContainsKey).Order().Select(t => $"stays-{graph[t].Name}: {heldTypes[t]} — it stays in {graph[t].Project}; one owner and a contract, or a module of shared data"),
-                    .. types.Where(forced.ContainsKey).Order().Select(t => $"contract-{graph[t].Name}: {forced[t]}; it goes to the contract library whole — an interface or a message instead is the person's choice"),
-                    .. shared.Select(e => $"data-{e}: {e} is reached by two verticals — one owner and a contract, merge them, or a module of shared data"),
-                    .. entryNamers.Select(g => $"entry-{g.First().By.Name}: no entry reaches it, and it names {string.Join(", ", g.Select(x => graph[x.Entry].Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}, which this step moves — "
-                        + $"it stays in {g.First().By.Project} and does not compile there once they move: what maps or registers them goes into each module's class, the rest is split one part per module, or deleted"),
-                    .. companions.Where(c => c.Kind == "registration").Select(c => (c, Others: c.Named.SelectMany(n => usersOf.GetValueOrDefault(n) ?? []).Where(x => x != m && variant.Modules[x].Kind == "vertical").Distinct().Order().ToList()))
-                        .Where(x => x.Others.Count > 0).Select(x =>
-                            $"registrations-{x.c.Name}: it registers what {string.Join(", ", x.Others.Select(o => names[o]))} use too; moved with {name}, they work only where {name} is loaded — "
-                            + $"the plan moves it (it names no other module's own types); keep it in {x.c.Project} for the host to register, or split it, one part per module, instead"),
-                ],
-            });
-            if (isHeld)
-            {
-                heldSteps.Add(steps[^1]);
-            }
-
-            placed[steps[^1]] = (moveList.Concat(companions.Select(c => graph.Find(c.Id)).OfType<int>()).ToHashSet(), existingHome, project, isModule && !homeIsModule, moving.Count);
-        }
-
-        if (pairs.Count > 0)
-        {
-            steps.Add(Invert(facts, pairs, verify, Destination));
-        }
-
-        // The contracts follow the library steps whose projects their code names.
-        var contractsAfter = contractReferences.Values.SelectMany(r => r).ToHashSet(StringComparer.Ordinal);
-        steps = Ordered(steps, placed, pairs, graph, contractsAfter);
-
-        NamespaceNameofs(steps, placed, facts, hosts);
-        Clashes(steps);
-        EmptiedProjects(steps, placed, contractsProject, topLevel, facts, hosts, solution, solutionDirectory);
-        // A held module whose step moves nothing and edits nothing is no step (MyWarehouse's two, fitnet's, sample03's):
-        // the module stays as it is, and its decisions are the person's all the same.
-        var decisions = steps.SelectMany(step => step.Decisions).Distinct(StringComparer.Ordinal).ToList();
-        steps.RemoveAll(step => heldSteps.Contains(step) && placed[step].Moving == 0 && step.Edits.Count == 0);
-        var left = measures.Moved;
-        for (var i = 0; i < steps.Count; i++)
-        {
-            steps[i].Order = i + 1;
-            // A type the step keeps where it is ("stays") is no longer left to move: the step decided it (VSA merge-0's last step left one).
-            left -= (placed.TryGetValue(steps[i], out var p) ? p.Moving : 0) + steps[i].Edits.Count(e => e.Do == "stays");
-            if (steps[i].Kind is "module" or "library" or "invert" or "contracts")
-            {
-                steps[i].Verify.MovedAfter = left;
-            }
-        }
-
-        return new StepPlan(steps, decisions, held.Keys.ToHashSet());
-    }
+    public static StepPlan Of(ConstructionFacts facts, Variant variant, VariantMeasures measures, PhaseOne phase, Repository? repository = null, string rerun = "") =>
+        new Planner(facts, variant, measures, phase, repository ?? Repository.Read(facts.Analysis.Inventory.Root), rerun).Plan();
 
     /// <summary>The contracts of each module, and what cannot be one, to a fixed point: what is held makes other types contracts or not.</summary>
     private sealed record ContractPlan(
@@ -1082,7 +516,7 @@ internal static class Steps
         var typesOf = facts.Tops.Where(variant.Of.ContainsKey).GroupBy(t => variant.Of[t]).ToDictionary(g => g.Key, g => g.ToList());
         var names = Enumerable.Range(0, variant.Modules.Count).ToDictionary(m => m, m => variant.Modules[m].Kind == "host" ? variant.Modules[m].Name
             : DeclaredName(facts, typesOf.GetValueOrDefault(m) ?? []) ?? ComposedName(facts, variant.Composition, variant.Modules[m], typesOf.GetValueOrDefault(m) ?? []) ?? ProposedName(facts, typesOf.GetValueOrDefault(m) ?? [], variant.Modules[m]));
-        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        foreach (var same in Alike())
         {
             foreach (var (m, name) in same)
             {
@@ -1093,7 +527,7 @@ internal static class Steps
 
         // Still the same: the project each comes from, where they come from different ones (eShop's Catalog.API/Extensions and
         // Identity.API/Extensions), before a number.
-        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        foreach (var same in Alike())
         {
             if (same.Select(n => ProjectOf(variant.Modules[n.Key])).Distinct(StringComparer.Ordinal).Count() == same.Count() && same.All(n => ProjectOf(variant.Modules[n.Key]).Length > 0))
             {
@@ -1105,7 +539,7 @@ internal static class Steps
         }
 
         // Then the folder each page is in: Pages/Admin/Lesson.cshtml.cs and Pages/Courses/Lesson.cshtml.cs.
-        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        foreach (var same in Alike())
         {
             if (same.All(n => n.Value == KeyOf(variant.Modules[n.Key]) && PageFolderOf(variant.Modules[n.Key]).Length > 0))
             {
@@ -1116,7 +550,7 @@ internal static class Steps
             }
         }
 
-        foreach (var same in names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList())
+        foreach (var same in Alike())
         {
             foreach (var ((m, name), k) in same.OrderBy(n => n.Key).Select((n, k) => (n, k)).Skip(1))
             {
@@ -1125,6 +559,10 @@ internal static class Steps
         }
 
         return names;
+
+        // As they are by now: each step renames some.
+        List<IGrouping<string, KeyValuePair<int, string>>> Alike() =>
+            [.. names.Where(n => variant.Modules[n.Key].Kind != "host").GroupBy(n => n.Value, StringComparer.Ordinal).Where(g => g.Count() > 1)];
     }
 
     /// <summary>The name a module is proposed under, alone: its types' common namespace past the root, else its function's file.</summary>
@@ -1143,33 +581,38 @@ internal static class Steps
 
     private const string PageFile = ".cshtml.cs";
 
-    /// <summary>The folder of the page a module's function is, "Admin" of "App/Pages/Admin/Lesson.cshtml.cs (+2)"; empty for any other function, and for a page in Pages itself.</summary>
+    /// <summary>The folder of the page a module's function is, "Admin" of "App/Pages/Admin/Lesson.cshtml.cs"; empty for any other function, and for a page in Pages itself.</summary>
     private static string PageFolderOf(VariantModule module) =>
-        module.Name.Split(' ')[0].Replace('\\', '/').Split('/') is { Length: > 2 } path && path[^1].EndsWith(PageFile, StringComparison.Ordinal) && path[^2] != "Pages" ? path[^2] : "";
+        module.Path.Replace('\\', '/').Split('/') is { Length: > 2 } path && path[^1].EndsWith(PageFile, StringComparison.Ordinal) && path[^2] != "Pages" ? OneWord(path[^2]) : "";
+
+    /// <summary>A page's name or folder as a project's: "Order History" and "order-history" are OrderHistory.</summary>
+    private static string OneWord(string name) =>
+        NotOfAWord().Split(name).Where(word => word.Length > 0).ToList() is { Count: > 1 } words ? string.Concat(words.Select(word => char.ToUpperInvariant(word[0]) + word[1..])) : name;
+
+    [GeneratedRegex(@"[^\w.]+")]
+    private static partial Regex NotOfAWord();
 
     /// <summary>
-    /// A module's function's file, without "Controller": "Orders/OrdersController.cs (+2)" is Orders. A Razor page's is the page's name,
+    /// A module's function's file, without "Controller": "Orders/OrdersController.cs" is Orders. A Razor page's is the page's name,
     /// and an Index is its folder's: "Pages/Users/Index.cshtml.cs" is Users.
     /// </summary>
     private static string KeyOf(VariantModule module)
     {
-        if (module.Name.Split(' ')[0] is var page && page.EndsWith(PageFile, StringComparison.Ordinal))
+        if (module.Path.EndsWith(PageFile, StringComparison.Ordinal))
         {
-            var name = page.Replace('\\', '/').Split('/')[^1][..^PageFile.Length];
+            var name = OneWord(module.Path.Replace('\\', '/').Split('/')[^1][..^PageFile.Length]);
             return name == "Index" && PageFolderOf(module) is { Length: > 0 } folder ? folder : name;
         }
 
-        var key = module.Name.StartsWith('[') ? module.Name[(module.Name.IndexOf(']', StringComparison.Ordinal) + 1)..].Trim().Split(' ')[0] : module.Name.Split(' ')[0];
         // A folder's key is its last name: "EventBusRabbitMQ/", the project's own folder, is EventBusRabbitMQ.
-        key = System.IO.Path.GetFileNameWithoutExtension(key.Replace('\\', '/').TrimEnd('/').Split('/')[^1]);
+        var key = System.IO.Path.GetFileNameWithoutExtension(module.Path.Replace('\\', '/').TrimEnd('/').Split('/')[^1]);
         return key.EndsWith("Controller", StringComparison.Ordinal) && key.Length > "Controller".Length ? key[..^"Controller".Length] : key;
     }
 
-    /// <summary>The project a module's function is in, from its name ("Identity.API/Extensions (+1)"); empty when the name has no folder.</summary>
+    /// <summary>The project a module's function is in ("Identity.API/Extensions"); empty when it has no folder.</summary>
     private static string ProjectOf(VariantModule module)
     {
-        var name = module.Name.StartsWith('[') ? module.Name[(module.Name.IndexOf(']', StringComparison.Ordinal) + 1)..].Trim() : module.Name;
-        var path = name.Split(' ')[0].Replace('\\', '/');
+        var path = module.Path.Replace('\\', '/');
         return path.Contains('/', StringComparison.Ordinal) ? path.Split('/')[0] : "";
     }
 
@@ -1478,9 +921,9 @@ internal static class Steps
     {
         var where = call.Receiver switch
         {
-            "configuration" => "ConfigureAppConfiguration — on its IConfigurationBuilder; a HostBuilderContext parameter of the method becomes the WebHostBuilderContext it is given (the same Configuration and HostingEnvironment)",
-            "services" => "ConfigureServices — on builder.Services",
-            "app" => "Configure — inside app.UseEndpoints for a Map…, before it for a Use… or another call on the app",
+            HostingRole.Configuration => "ConfigureAppConfiguration — on its IConfigurationBuilder; a HostBuilderContext parameter of the method becomes the WebHostBuilderContext it is given (the same Configuration and HostingEnvironment)",
+            HostingRole.Services => "ConfigureServices — on builder.Services",
+            HostingRole.App => "Configure — inside app.UseEndpoints for a Map…, before it for a Use… or another call on the app",
             _ when call.Method.StartsWith("Use", StringComparison.Ordinal) || call.Method.StartsWith("Map", StringComparison.Ordinal) => "Configure — inside app.UseEndpoints for a Map…, before it for a Use…",
             _ => "ConfigureServices — on the builder it was called on",
         };
@@ -1689,7 +1132,7 @@ internal static class Steps
         }
 
         // The solution's own, by whatever name before the suffix: a solution named MySolution with a Shop.Contracts was given a second
-        // library beside it, and the first one emptied (the first run of 0.21). Of several, which one is the author's to say.
+        // library beside it, and the first one emptied. Of several, which one is the author's to say.
         if (Measures.ContractLibraries(facts.Graph).ToList() is [var own])
         {
             return (own, true);
@@ -1802,6 +1245,7 @@ internal static class Steps
     {
         var graph = facts.Graph;
         var placed = facts.Tops.ToHashSet();
+        declarations.ReadNames();
         var list = new List<Companion>();
         foreach (var (project, name, file, id) in declarations.TopLevel())
         {

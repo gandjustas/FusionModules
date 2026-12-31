@@ -294,7 +294,7 @@ internal static class Program
         await WriteJsonAsync(options.Report, report);
 
         // Where the time went, -q or not: on standard error, beside the report's own copy — after the report, not in it
-        // (run-aspnetcore, mgms: "convert phases" between two services' sections, round 6, 3.3).
+        // (run-aspnetcore, arcade: "convert phases" between two services' sections).
         await Console.Out.FlushAsync(CancellationToken.None);
         await Console.Error.WriteLineAsync(PhasesLine("convert", report.Phases));
         return exitCode;
@@ -435,13 +435,14 @@ internal static class Program
         var mode = InventoryMode(options.Analysis);
         if (baseline.Inventory != mode)
         {
-            throw new Check.CheckInputException($"The baseline was made with the inventory '{baseline.Inventory}' and this run's is '{mode}': abstract calls resolve otherwise, and the dependencies would differ for it. Run check as the baseline was made ({(baseline.Inventory == "none" ? "--no-inventory" : baseline.Inventory == "file" ? "--inventory <file>" : "without --no-inventory")}), or make the baseline again.");
+            throw new Check.CheckInputException($"The baseline was made with the inventory '{baseline.Inventory}' and this run's is '{mode}': abstract calls resolve otherwise, and the dependencies would differ for it. Run check as the baseline was made ({(baseline.Inventory == "none" ? "without --probe and --inventory" : baseline.Inventory == "file" ? "--inventory <file>" : "--probe")}), or make the baseline again.");
         }
 
         var (log, verbose) = Logs(options.Analysis);
         var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose, cancellationToken);
         var snapshot = Check.Snapshot.Of(analysis, baseline.Level, Propagation.Of(analysis.Graph, analysis.Reach)?.Cost);
         var report = Check.Checker.Compare(snapshot, baseline, Check.Checker.WithSeparations(config, analysis.Boundaries, snapshot.Level), Version, analysis.Commit);
+        report.Notes.AddRange(analysis.Notes.Where(n => n.StartsWith(ReportSummary.StaleInventory, StringComparison.Ordinal)));
         await WriteCheckAsync(options, report);
         return report.Passed ? 0 : 1;
     }
@@ -489,11 +490,7 @@ internal static class Program
         }
 
         // The report went to files: the verdict and the findings on the console.
-        Console.WriteLine($"Architecture check {(report.Passed ? "passed" : "failed")}: {report.Findings.Count(f => f.Severity == "error")} error(s), {report.Findings.Count(f => f.Severity == "warning")} warning(s), {report.Added.Count} dependencies added.");
-        foreach (var finding in report.Findings)
-        {
-            Console.WriteLine($"  {finding.Severity}: {finding.Text}");
-        }
+        Check.CheckWriters.Summary(Console.Out, report);
     }
 
     private static (Action<string> Log, Action<string> Verbose) Logs(EvaluateOptions options) =>

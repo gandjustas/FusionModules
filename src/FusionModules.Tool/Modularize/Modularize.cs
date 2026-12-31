@@ -53,13 +53,13 @@ internal sealed class ModularizeOptions
             parts.Add($"--group-by {Construction.GroupBy}");
         }
 
-        if (Analysis.NoInventory)
-        {
-            parts.Add("--no-inventory");
-        }
-        else if (Analysis.InventoryFile is not null)
+        if (Analysis.InventoryFile is not null)
         {
             parts.Add("--inventory after.json");
+        }
+        else if (!Analysis.NoInventory)
+        {
+            parts.Add("--probe");
         }
 
         return string.Concat(parts.Select(p => " " + p));
@@ -68,7 +68,7 @@ internal sealed class ModularizeOptions
     private static string Quote(string value) => value.Contains(' ', StringComparison.Ordinal) ? $"\"{value}\"" : value;
 }
 
-/// <summary>modularize.json (schemaVersion 1, design.md section 7).</summary>
+/// <summary>modularize.json (schemaVersion 1).</summary>
 internal sealed class ModularizeDocument
 {
     public string Kind { get; init; } = "modularize";
@@ -165,7 +165,7 @@ internal sealed class StepVerify
 /// </summary>
 internal sealed record StepPlan(List<Step> Steps, List<string> Decisions, IReadOnlySet<int> Held);
 
-/// <summary>A step for a person or an agent (design.md section 7): one module, or one kind of work, at a time.</summary>
+/// <summary>A step for a person or an agent: one module, or one kind of work, at a time.</summary>
 internal sealed class Step
 {
     /// <summary>The step's place, counted from 1: set once the steps are in order.</summary>
@@ -294,7 +294,8 @@ internal static class Modularizer
         var asTheModulesAre = variants.FirstOrDefault(v => v.Id == Construction.NowModules) is { } own && variants.RemoveAll(v => v.Family != "now" && Division(v) == Division(own)) > 0;
         // The modules the projects draw are what the steps are for, whatever layout as it is comes to the same division; a merge variant that does is that one.
         variants.RemoveAll(v => !divisions.Add((v.Family == "now" ? "now " : "") + Division(v)));
-        var measures = variants.Select(v => Measures.Of(facts, v)).ToList();
+        log($"modularize: measuring {variants.Count} variant(s)");
+        var measures = variants.AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(v => Measures.Of(facts, v)).ToList();
         Measures.MarkFront(measures);
         HistoryFacts? history = null;
         if (!options.NoHistory)
@@ -331,7 +332,8 @@ internal static class Modularizer
         {
             notes.Add("phase 1 comes first: the variants are a preview on the solution as it is — no variant is chosen and there are no steps; run modularize again after phase 1, or choose one with --variant");
         }
-        else if (chosenIndex < 0)
+
+        if (chosenIndex < 0 && !(preview && variants.Where((v, i) => v.Family != "now" && measures[i].OnFront).Any()))
         {
             // Nothing past the code as it is: say why, from the first merge variant (merge-0), so that the person knows what to change —
             // and that every merge variant is over the ceiling only when each is (it was said after merge-0 alone was looked at).
@@ -360,6 +362,7 @@ internal static class Modularizer
         }
 
         notes.AddRange(phase.Notes);
+        notes.AddRange(ReportSummary.OfWhatWasNotRead(analysis.Notes));
         var decisions = new List<string>();
         if (phase.Path.Any(p => p.Command.Contains(" join ", StringComparison.Ordinal)) && options.Host is null)
         {
@@ -414,7 +417,7 @@ internal static class Modularizer
 
     /// <summary>
     /// The variants the Markdown shows: the layouts as they are, always; then up to <paramref name="count"/> points of the front, from
-    /// large modules to small (fewer modules first), merge+overlap only as the last of them (design.md, О-8, О-9).
+    /// large modules to small (fewer modules first), merge+overlap only as the last of them.
     /// </summary>
     internal static List<int> Shown(List<Variant> variants, List<VariantMeasures> measures, int count)
     {

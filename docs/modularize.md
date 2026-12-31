@@ -9,8 +9,8 @@ ones. It writes a plan and changes nothing.
 ## Quick start
 
 ```
-dotnet modules modularize MySolution.slnx --no-inventory --format html -o plan.html
-dotnet modules modularize MySolution.slnx --no-inventory -o plan --variant merge-3
+dotnet modules modularize MySolution.slnx --format html -o plan.html
+dotnet modules modularize MySolution.slnx -o plan --variant merge-3
 ```
 
 The first command shows the variants. The second gives the steps to the one you chose.

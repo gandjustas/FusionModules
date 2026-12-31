@@ -84,6 +84,10 @@ public class ModularizeReportTests
         await Assert.That(document.Steps).IsEmpty();
         await Assert.That(document.Notes.Single(n => n.StartsWith("nothing to propose", StringComparison.Ordinal)))
             .Contains("every merge variant has a module over the ceiling (1 types) — App/Billing/BillingController.cs (2 types), App/Orders/OrdersController.cs (2 types), [h] App (2 types);");
+        // The summary said "Nothing stands out", and the reason was in the notes alone.
+        var said = document.Summary!.Findings.Single(f => f.Kind == "proposal");
+        await Assert.That(said.Text).IsEqualTo("Nothing to propose: every division measured, the code as it is too, has a module over the ceiling of 1 types.");
+        await Assert.That(said.Evidence.Single()).StartsWith("nothing to propose past the code as it is: every merge variant");
     }
 
     [Test]
@@ -135,6 +139,11 @@ public class ModularizeReportTests
         await Assert.That(preview.Chosen).IsNull();
         await Assert.That(preview.Steps).IsEmpty();
         await Assert.That(preview.Notes).Contains(n => n.StartsWith("phase 1 comes first: the variants are a preview", StringComparison.Ordinal));
+
+        // A preview with nothing in it says why, as a plan does: the finding had no evidence.
+        var none = await Modularizer.RunAsync(analysis, new ModularizeOptions { NoHistory = true, Construction = new ConstructionOptions { Ceiling = 1 } }, _ => { }, CancellationToken.None);
+        await Assert.That(none.Variants.Where(v => v.Family != "now" && v.OnFront)).IsEmpty();
+        await Assert.That(none.Summary!.Findings.Single(f => f.Kind == "proposal").Evidence.Single()).StartsWith("nothing to propose past the code as it is: ");
         await Assert.That(asked.Chosen).IsEqualTo(merge);
         await Assert.That(asked.Notes).DoesNotContain(n => n.StartsWith("phase 1 comes first", StringComparison.Ordinal));
     }

@@ -11,7 +11,7 @@ internal sealed class EvaluateOptions
     /// <summary>--inventory: one taken before, instead of taking one now.</summary>
     public string? InventoryFile { get; set; }
 
-    /// <summary>--no-inventory: no build and no probe; the entries are what the source says.</summary>
+    /// <summary>Without --probe: no build and no probe; the entries are what the source says.</summary>
     public bool NoInventory { get; set; }
 
     public bool AllowPartialInventory { get; set; }
@@ -177,6 +177,11 @@ internal static class Analyzer
         }
 
         notes.AddRange(PlatformNotes(hosts));
+        if (options.InventoryFile is not null && StaleNote(inventory) is { } stale)
+        {
+            notes.Add(stale);
+            log(stale);
+        }
 
         var incomplete = hosts.Where(h => h.State == "incomplete").ToList();
         if (incomplete.Count > 0 && !options.AllowPartialInventory)
@@ -185,7 +190,7 @@ internal static class Analyzer
                 "The inventory of " + string.Join(", ", incomplete.Select(h => h.Service)) + " is not complete:\n" +
                 string.Join("\n", incomplete.Select(h => $"  {h.Service}: {h.Why}")) +
                 "\nWithout it the walk misses entries and sends interface calls to every implementation. Make the hosts start (--environment, --env, " +
-                "--launch-profile; see the inventory's errors and hints), or measure anyway with --allow-partial-inventory, or from the source alone with --no-inventory.");
+                "--launch-profile; see the inventory's errors and hints), or measure anyway with --allow-partial-inventory, or from the source alone, without --probe.");
         }
 
         var scope = Scope(inventory, options, notes);
@@ -234,7 +239,7 @@ internal static class Analyzer
         var errors = loadErrors.Where(e => !testPaths.Contains(e.Path)).Select(e => e.Message).ToList();
         foreach (var error in errors)
         {
-            notes.Add($"Not read — {error}");
+            notes.Add(ReportSummary.NotRead + error);
             log($"  not read — {error}");
         }
 
@@ -275,7 +280,7 @@ internal static class Analyzer
             .Select(g =>
             {
                 var names = g.Select(u => u.Project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-                return $"The source generator {g.Key.Generator} did not load ({g.Key.Why}): what it writes is not read in {(names.Count == 1 ? "project " : $"{names.Count} projects: ")}{string.Join(", ", names)}.";
+                return $"{ReportSummary.Generator}{g.Key.Generator} did not load ({g.Key.Why}): what it writes is not read in {(names.Count == 1 ? "project " : $"{names.Count} projects: ")}{string.Join(", ", names)}.";
             });
 
     /// <summary>
@@ -373,6 +378,23 @@ internal static class Analyzer
         return await new Inventory(options.Inventory, log).RunAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// What an inventory read from a file no longer says of the code: not an error, as it is of convert, which writes by it.
+    /// Tests aside: no host composes anything of theirs. Null when nothing changed, or the file does not say what it was taken of.
+    /// </summary>
+    internal static string? StaleNote(InventoryDocument inventory)
+    {
+        if (inventory.Sources is not { } sources)
+        {
+            return null;
+        }
+
+        var tests = inventory.Projects.Where(p => p.Kind == "test" && p.Path.Contains('/', StringComparison.Ordinal)).Select(p => p.Path[..(p.Path.LastIndexOf('/') + 1)]).ToList();
+        var changed = SourceFingerprint.Changed(sources, inventory.Root, inventory.Projects).Where(file => !tests.Exists(test => file.StartsWith(test, StringComparison.OrdinalIgnoreCase))).ToList();
+        return changed.Count == 0 ? null
+            : $"{ReportSummary.StaleInventory}: {(changed.Count == 1 ? "1 file" : $"{changed.Count} files")} changed since ({string.Join(", ", changed.Take(5))}{(changed.Count > 5 ? ", …" : "")}). The endpoints and services are those of then, the code is that of now.";
+    }
+
     internal static List<HostState> HostStates(InventoryDocument inventory, EvaluateOptions options)
     {
         var states = new List<HostState>();
@@ -416,7 +438,7 @@ internal static class Analyzer
     /// in parallel and prints them as they finish, which is not the same order twice.
     /// </summary>
     internal static string RestoreNote(string output) =>
-        "Restore reported errors; types of packages that did not restore are unknown to the analysis: " +
+        ReportSummary.RestoreErrors + "; types of packages that did not restore are unknown to the analysis: " +
         string.Join("; ", HostBuilder.FirstErrors(output));
 
     /// <summary>A C# project the inventory could evaluate.</summary>

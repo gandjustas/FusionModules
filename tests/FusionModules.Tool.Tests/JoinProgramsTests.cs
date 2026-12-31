@@ -3,7 +3,7 @@ namespace FusionModules.Tool.Tests;
 
 /// <summary>
 /// join's steps 4 and 5 over files, in an overlay, nothing built: the services' settings and programs
-/// into the host's. Cases from the seven solutions (release/0.5.0's JoinTests and Round6Tests) and the
+/// into the host's. Cases from the seven solutions and the
 /// rules of the contract: statements once, rule 11, the owner's choices as problems with places.
 /// </summary>
 public class JoinProgramsTests
@@ -70,7 +70,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AServicesCall_ThatAMethodTheHostCallsMakesItself_DoesNotGoIntoTheHost()
     {
-        // eShop Д1: WebApp (the host) calls AddServiceDefaults, which calls AddBasicServiceDefaults first;
+        // eShop: WebApp (the host) calls AddServiceDefaults, which calls AddBasicServiceDefaults first;
         // basket-api's and order-processor's programs called AddBasicServiceDefaults — join put it into the
         // host's program, two health checks "self", and marked join-health-check at the host's line.
         const string defaults = "namespace Microsoft.Extensions.Hosting;\n\npublic static class Extensions\n{\n    public static IHostApplicationBuilder AddBasicServiceDefaults(this IHostApplicationBuilder builder)\n    {\n        builder.AddDefaultHealthChecks();\n        return builder;\n    }\n\n    public static IHostApplicationBuilder AddServiceDefaults(this IHostApplicationBuilder builder)\n    {\n        builder.AddBasicServiceDefaults();\n        builder.Services.AddServiceDiscovery();\n        return builder;\n    }\n}\n";
@@ -292,12 +292,12 @@ public class JoinProgramsTests
         await Assert.That(held).IsFalse();
         await Assert.That(report.Problems.Select(problem => problem.OneLine)).Contains(line => line.StartsWith("Basket/Program.cs(2,1): join program: AddMessageBroker", StringComparison.Ordinal));
         await Assert.That(report.Problems.Select(problem => problem.OneLine)).Contains(line => line.StartsWith("Ordering/Program.cs(2,1): join program: AddMessageBroker", StringComparison.Ordinal));
-        // The host's program made in memory all the same, for the copy's build and probe (round 4, 3.3): without
+        // The host's program made in memory all the same, for the copy's build and probe: without
         // the calls of the problems — the first program's only —, and written nowhere, as join exits 2.
         var host = overlay.Text(fixture["Host/Program.cs"]) ?? before;
         await Assert.That(host).Contains("AddMessageBroker(\"basket\")").And.DoesNotContain("\"ordering\"").And.DoesNotContain("\"payment\"");
 
-        // Each place once (mgms: admin/Program.cs(17,1) fifteen times), and the choice of a call in each module.
+        // Each place once (arcade: admin/Program.cs(17,1) fifteen times), and the choice of a call in each module.
         await Assert.That(report.Problems.Select(problem => $"{problem.File}:{problem.Line}")).IsEquivalentTo(["Basket/Program.cs:2", "Ordering/Program.cs:2", "Payment/Program.cs:2"]);
         await Assert.That(report.Problems[0].Do).Contains("called once in the host, with what every module needs of it");
     }
@@ -319,7 +319,7 @@ public class JoinProgramsTests
         await Assert.That(held).IsFalse();
         await Assert.That(lines).Contains(line => line.StartsWith("Ordering/Program.cs(3,1): join program: AddDefaultOpenApi is called here with the same text as at Catalog/Program.cs:3, but 'withApiVersioning' is a local each program declares itself", StringComparison.Ordinal));
         await Assert.That(lines).DoesNotContain(line => line.Contains("other arguments", StringComparison.Ordinal));
-        // Other values: each, at its place (c10, eShop 8).
+        // Other values: each, at its place (eShop).
         await Assert.That(report.Problems[0].Do).Contains("'withApiVersioning' is builder.Services.AddApiVersioning() at Catalog/Program.cs:2, builder.Services.AddApiVersioning(options => options.ReportApiVersions = true) at Ordering/Program.cs:2");
     }
 
@@ -340,7 +340,7 @@ public class JoinProgramsTests
         var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Catalog.API"), Module("Ordering.API"), Module("Webhooks.API")]));
         var text = overlay.Text(fixture["Host/Program.cs"])!;
 
-        // 0.12's trial: the edit c10's Do asked for, by hand, in three programs. The same declaration is one value: join keeps one.
+        // The edit c10's Do asked for, by hand, in three programs. The same declaration is one value: join keeps one.
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"var withApiVersioning\w* = ")).IsEqualTo(1).Because(text);
         await Assert.That(System.Text.RegularExpressions.Regex.Count(text, @"AddDefaultOpenApi\(withApiVersioning\)")).IsEqualTo(1).Because(text);
@@ -351,7 +351,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TheSameArguments_OtherCallsChained_SaysSo_NotOtherArguments()
     {
-        // progcoder 6, J19: the workers' builder.Services.AddApplicationServices(builder.Configuration), each chaining
+        // progcoder, J19: the workers' builder.Services.AddApplicationServices(builder.Configuration), each chaining
         // its own consumers after it — "with other arguments", and the Do "the same arguments" led to verify's ambiguity.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -371,7 +371,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AModulesOwnMiddlewareBetweenRoutingAndAuthentication_GoesIntoItsConfigureRouting_SharedStaysInTheHost()
     {
-        // eShop's redo (0.12): Identity's UseIdentityServer went into the host's program, between routing and authentication,
+        // eShop's second migration: Identity's UseIdentityServer went into the host's program, between routing and authentication,
         // unconditionally — and the host started with Catalog alone, as join's own test fixtures start it, failed for want of
         // IdentityServerOptions. Into Identity's module, which the host's UseModuleRouting() calls while the module is there.
         // UseSerilogRequestLogging, in both programs, is the host's: once, where it was.
@@ -403,17 +403,17 @@ public class JoinProgramsTests
     [Test]
     public async Task EachMiddleware_StandsOnTheSideOfRoutingAndAuthentication_ItStoodOnInItsProgram()
     {
-        // mgms Д6 (c9): UseModuleRouting() was written after every service's middleware; veg's UseRPS, after UseAuthentication in
+        // arcade: UseModuleRouting() was written after every service's middleware; promo's UseRPS, after UseAuthentication in
         // its program, limited by IP in the host, not by the player. progcoder's UseSerilogReqLogging and eShop's UseIdentityServer
         // stood between UseRouting and UseAuthentication: they stay between.
         const string Host = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\nawait app.RunAsync();\n";
-        const string Veg = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseHttpsRedirection();\napp.UseRouting();\napp.UseAuthentication();\napp.UseAuthorization();\napp.UseRateLimiter();\napp.MapGet(\"/veg\", () => 1);\napp.Run();\n";
+        const string Promo = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseHttpsRedirection();\napp.UseRouting();\napp.UseAuthentication();\napp.UseAuthorization();\napp.UseRateLimiter();\napp.MapGet(\"/promo\", () => 1);\napp.Run();\n";
         const string Basket = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseModuleRouting(authentication: false, authorization: false);\napp.UseRequestTimeouts();\napp.UseAuthentication();\napp.UseAuthorization();\napp.MapGet(\"/basket\", () => 2);\napp.Run();\n";
         const string Plain = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseCors();\napp.MapGet(\"/plain\", () => 3);\napp.Run();\n";
 
-        using (var fixture = new Fixture(("Host/Program.cs", Host), ("Veg/Program.cs", Veg), ("Basket/Program.cs", Basket), ("Plain/Program.cs", Plain)))
+        using (var fixture = new Fixture(("Host/Program.cs", Host), ("Promo/Program.cs", Promo), ("Basket/Program.cs", Basket), ("Plain/Program.cs", Plain)))
         {
-            var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Veg"), Module("Basket"), Module("Plain")]));
+            var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Promo"), Module("Basket"), Module("Plain")]));
             var text = overlay.Text(fixture["Host/Program.cs"])!;
             int At(string what) => text.IndexOf(what, StringComparison.Ordinal);
 
@@ -428,9 +428,9 @@ public class JoinProgramsTests
         }
 
         // Nothing between them: the one call, at routing's place.
-        using (var simple = new Fixture(("Host/Program.cs", Host), ("Veg/Program.cs", Veg), ("Plain/Program.cs", Plain)))
+        using (var simple = new Fixture(("Host/Program.cs", Host), ("Promo/Program.cs", Promo), ("Plain/Program.cs", Plain)))
         {
-            var (_, overlay, _) = Run(simple, joiner => joiner.Programs(simple["Host/Host.csproj"], [Module("Veg"), Module("Plain")]));
+            var (_, overlay, _) = Run(simple, joiner => joiner.Programs(simple["Host/Host.csproj"], [Module("Promo"), Module("Plain")]));
             var text = overlay.Text(simple["Host/Program.cs"])!;
             await Assert.That(text.IndexOf("app.UseHttpsRedirection();", StringComparison.Ordinal)).IsLessThan(text.IndexOf("app.UseModuleRouting();", StringComparison.Ordinal)).Because(text);
             await Assert.That(text.IndexOf("app.UseModuleRouting();", StringComparison.Ordinal)).IsLessThan(text.IndexOf("app.UseRateLimiter();", StringComparison.Ordinal)).Because(text);
@@ -450,11 +450,11 @@ public class JoinProgramsTests
         const string Made = "using FusionModules;\n\nvar builder = WebApplication.CreateBuilder(args);\n\nvar app = builder.Build();\n\napp.UseModuleRouting();\n\nawait app.RunAsync();\n";
         foreach (var created in new[] { true, false })
         {
-            using var made = new Fixture(("Host/Program.cs", Made), ("Veg/Program.cs", Veg), ("Basket/Program.cs", Basket));
+            using var made = new Fixture(("Host/Program.cs", Made), ("Promo/Program.cs", Promo), ("Basket/Program.cs", Basket));
             var (held, overlay, report) = Run(made, joiner =>
             {
                 joiner.Report.HostCreated = created;
-                return joiner.Programs(made["Host/Host.csproj"], [Module("Veg"), Module("Basket")]);
+                return joiner.Programs(made["Host/Host.csproj"], [Module("Promo"), Module("Basket")]);
             });
             await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
             var text = overlay.Text(made["Host/Program.cs"])!;
@@ -475,20 +475,20 @@ public class JoinProgramsTests
         }
 
         // One middleware on two sides: a problem at both places, nothing written.
-        using (var sides = new Fixture(("Host/Program.cs", Host), ("Veg/Program.cs", Veg.Replace("app.UseHttpsRedirection();", "app.UseCors();", StringComparison.Ordinal)), ("Plain/Program.cs", Plain)))
+        using (var sides = new Fixture(("Host/Program.cs", Host), ("Promo/Program.cs", Promo.Replace("app.UseHttpsRedirection();", "app.UseCors();", StringComparison.Ordinal)), ("Plain/Program.cs", Plain)))
         {
-            var (held, _, report) = Run(sides, joiner => joiner.Programs(sides["Host/Host.csproj"], [Module("Veg"), Module("Plain")]));
+            var (held, _, report) = Run(sides, joiner => joiner.Programs(sides["Host/Host.csproj"], [Module("Promo"), Module("Plain")]));
             await Assert.That(held).IsFalse();
             var problem = report.Problems.Single(found => found.Code == "pipeline-side");
-            await Assert.That(problem.OneLine).Contains("UseCors stands after routing, in a program without authentication, here and before routing and authentication at Veg/Program.cs:4").Because(problem.OneLine);
+            await Assert.That(problem.OneLine).Contains("UseCors stands after routing, in a program without authentication, here and before routing and authentication at Promo/Program.cs:4").Because(problem.OneLine);
             await Assert.That(problem.File).IsEqualTo("Plain/Program.cs");
         }
 
         // What the host writes first anyway — run-aspnetcore's UseExceptionHandler, before UseRouting in Ordering, in Basket with no
         // routing —: no side, no problem.
-        using (var front = new Fixture(("Host/Program.cs", Host), ("Veg/Program.cs", Veg.Replace("app.UseHttpsRedirection();", "app.UseExceptionHandler(options => { });", StringComparison.Ordinal)), ("Plain/Program.cs", Plain.Replace("app.UseCors();", "app.UseExceptionHandler(options => { });", StringComparison.Ordinal))))
+        using (var front = new Fixture(("Host/Program.cs", Host), ("Promo/Program.cs", Promo.Replace("app.UseHttpsRedirection();", "app.UseExceptionHandler(options => { });", StringComparison.Ordinal)), ("Plain/Program.cs", Plain.Replace("app.UseCors();", "app.UseExceptionHandler(options => { });", StringComparison.Ordinal))))
         {
-            var (held, overlay, report) = Run(front, joiner => joiner.Programs(front["Host/Host.csproj"], [Module("Veg"), Module("Plain")]));
+            var (held, overlay, report) = Run(front, joiner => joiner.Programs(front["Host/Host.csproj"], [Module("Promo"), Module("Plain")]));
             await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
             var text = overlay.Text(front["Host/Program.cs"])!;
             await Assert.That(text.IndexOf("app.UseExceptionHandler(", StringComparison.Ordinal)).IsGreaterThan(0).And.IsLessThan(text.IndexOf("app.UseModuleRouting();", StringComparison.Ordinal)).Because(text);
@@ -507,7 +507,7 @@ public class JoinProgramsTests
             await Assert.That(text.IndexOf("app.MapDefaultEndpoints();", StringComparison.Ordinal)).IsEqualTo(text.LastIndexOf("app.MapDefaultEndpoints();", StringComparison.Ordinal)).Because(text);
         }
 
-        // A log line is no middleware either (mgms: app.Logger.LogInformation before routing in admin, after it in game-dice).
+        // A log line is no middleware either (arcade: app.Logger.LogInformation before routing in admin, after it in game-dice).
         const string Logged = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Logger.LogInformation(\"started\");\napp.UseRouting();\napp.MapGet(\"/logged\", () => 5);\napp.Run();\n";
         using (var logged = new Fixture(("Host/Program.cs", Host), ("Logged/Program.cs", Logged), ("Plain/Program.cs", Plain.Replace("app.UseCors();", "app.Logger.LogInformation(\"started\");", StringComparison.Ordinal))))
         {
@@ -531,9 +531,9 @@ public class JoinProgramsTests
             await Assert.That(text.IndexOf("app.UseRequestTimeouts();", StringComparison.Ordinal)).IsLessThan(text.IndexOf("app.UseAuthentication();", StringComparison.Ordinal)).Because(text);
         }
 
-        // A program that routes itself and leaves authentication to WebApplication authenticated first (mgms auth): what stood
+        // A program that routes itself and leaves authentication to WebApplication authenticated first (arcade auth): what stood
         // before its UseRouting saw the user, and in the host it does not — a line.
-        // Also where a program before it had the same statement before its explicit authentication (mgms admin's UseTraceResponse).
+        // Also where a program before it had the same statement before its explicit authentication (arcade admin's UseTraceResponse).
         const string Admin = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication();\nvar app = builder.Build();\napp.UseRequestLocalization();\napp.UseRouting();\napp.UseAuthentication();\napp.MapGet(\"/admin\", () => 7);\napp.Run();\n";
         foreach (var modules in new[] { new[] { "Auth", "Plain" }, ["Admin", "Auth", "Plain"] })
         {
@@ -559,7 +559,7 @@ public class JoinProgramsTests
 
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(At("UseExceptionHandler")).IsLessThan(At("app.MapControllers();"));
-        // WebUI routes and authenticates as WebApplication does, first: its UseStaticFiles stood after them (mgms Д6, c9).
+        // WebUI routes and authenticates as WebApplication does, first: its UseStaticFiles stood after them (arcade).
         await Assert.That(At("app.UseModuleRouting();")).IsLessThan(At("app.UseStaticFiles();"));
         await Assert.That(At("app.UseStaticFiles();")).IsLessThan(At("app.UseEndpoints("));
         await Assert.That(At("app.UseEndpoints(")).IsLessThan(At("await app.UseOcelot();"));
@@ -639,7 +639,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TheOnlyBlazorApp_GoesIntoItsModule_WhereItsComponentIsSeen()
     {
-        // eShopLite's Store, converted and joined into a new host (the first run of 0.21): "'App' could not be found" in the host's program.
+        // eShopLite's Store, converted and joined into a new host: "'App' could not be found" in the host's program.
         const string Module = "using FusionModules;\n\n[assembly: HostingStartup(typeof(Store.Module))]\n\nnamespace Store;\n\ninternal sealed class Module : ModuleBase\n{\n}\n";
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -660,7 +660,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AnOwnCall_WithALocalThatNamesTheBuildersMember_IsTheSameArguments_AsTheMember()
     {
-        // progcoder 1 (round 6, 2.2): Discount.Grpc's `var cfg = builder.Configuration; … AddDistributedTracing(cfg)` against
+        // progcoder: Discount.Grpc's `var cfg = builder.Configuration; … AddDistributedTracing(cfg)` against
         // Catalog.Api's AddDistributedTracing(builder.Configuration) — one value — was "called here with other arguments".
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -679,7 +679,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AStatementNamingTheModulesOwnType_ThatTheHostDeclaresToo_IsAProblem_NotTheHostsType()
     {
-        // eShop (round 4, 1.7): WebhookClient's app.MapRazorComponents<App>() in the host's program (WebApp,
+        // eShop: WebhookClient's app.MapRazorComponents<App>() in the host's program (WebApp,
         // its own App) mapped the store's App twice and WebhookClient's not at all — silently.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Hooks/Hooks.csproj\" Aliases=\"modules\" />\n  </ItemGroup>\n</Project>\n"),
@@ -694,9 +694,9 @@ public class JoinProgramsTests
         await Assert.That(held).IsFalse();
         var problem = report.Problems.Single();
         await Assert.That($"{problem.File}:{problem.Line}").IsEqualTo("Hooks/Program.cs:3");
-        // eShop D3 (round 5, 2.2): "move it into Configure" mapped a second /_blazor hub; one host is one Blazor app.
+        // eShop: "move it into Configure" mapped a second /_blazor hub; one host is one Blazor app.
         await Assert.That(problem.Message).Contains("maps Hooks's Blazor app (App), and the host maps its own (Host/Components/App.razor): one host is one Blazor app");
-        // eShop D3 (round 6, 1.6): the reference alone did not build — convert had written the project its Module.cs.
+        // eShop: the reference alone did not build — convert had written the project its Module.cs.
         await Assert.That(problem.Do).IsEqualTo("Make the host map one Blazor app; then run join again.");
 
         // Another type of the module's own, the host's too: into Configure, as before.
@@ -732,7 +732,7 @@ public class JoinProgramsTests
     [Test]
     public async Task SettingsCommentKeys_AreNoKeys_ASecretIsMasked_AMultilineValueStaysOneLine()
     {
-        // mgms: "//", "//Logging" and "Vegangster://" were keys of their own; PartnerPublicKey, a PEM,
+        // arcade: "//", "//Logging" and "Provider://" were keys of their own; PartnerPublicKey, a PEM,
         // broke the problem's line in twenty. progcoder: a connection string's password printed whole.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -740,7 +740,7 @@ public class JoinProgramsTests
               {
                 "//": "local overrides",
                 "//Logging": "see below",
-                "Vegangster": { "//": "signing key of the provider", "PartnerPublicKey": "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----" },
+                "Provider": { "//": "signing key of the provider", "PartnerPublicKey": "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----" },
                 "ConnectionStrings": { "Game": "Host=db;Username=game;Password=dice-secret" }
               }
               """),
@@ -748,7 +748,7 @@ public class JoinProgramsTests
               {
                 "//": "other overrides",
                 "//Logging": "see above",
-                "Vegangster": { "//": "signing key of the partner", "PartnerPublicKey": "-----BEGIN PUBLIC KEY-----\nBBBB\n-----END PUBLIC KEY-----" },
+                "Provider": { "//": "signing key of the partner", "PartnerPublicKey": "-----BEGIN PUBLIC KEY-----\nBBBB\n-----END PUBLIC KEY-----" },
                 "ConnectionStrings": { "Game": "Host=db;Username=game;Password=fall-secret" }
               }
               """));
@@ -763,7 +763,7 @@ public class JoinProgramsTests
         await Assert.That(string.Join("\n", lines)).DoesNotContain("dice-secret").And.DoesNotContain("fall-secret").And.DoesNotContain("AAAA");
         await Assert.That(lines).Contains(line => line.Contains("ConnectionStrings:Game is 'Host=db;Username=game;Password=***'", StringComparison.Ordinal));
 
-        // ms-sample 5, eShop 8: a key of each module's own first; one value only where the modules may share it.
+        // ms-sample, eShop: a key of each module's own first; one value only where the modules may share it.
         await Assert.That(report.Problems[0].Do).StartsWith("Make each module read the value of ");
     }
 
@@ -807,7 +807,7 @@ public class JoinProgramsTests
     public async Task ACollisionAPackagesMethodMakes_NamesTheAllowance_ARegistrationOfTheModules_IsAtItsLine()
     {
         // simple-store: MassTransit's AddEntityFrameworkOutbox registers IAgentRegistration, a ready object, in
-        // each module — "Register … keyed (AddKeyed…)" could not be done. mgms: "registered here" stood on a
+        // each module — "Register … keyed (AddKeyed…)" could not be done. arcade: "registered here" stood on a
         // parameter that named the type, not on the line that registers it.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -842,7 +842,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ASchemeThatAlreadyExists_IsAProblemAtEachRegistrationOfIt_NotAtTheHostsRun()
     {
-        // eShop (round 4, 1.7): WebApp's and WebhookClient's AddCookie — "Scheme already exists: Cookies" at
+        // eShop: WebApp's and WebhookClient's AddCookie — "Scheme already exists: Cookies" at
         // the blank line before app.Run(), with "make that line work".
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -861,7 +861,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ASingletonOneMethodOfTheSolutionsMakesWithEachModulesValues_IsAtTheModulesCall_AndAtItsRegistration()
     {
-        // mgms: each game's Module calls AddFairRounds(configuration, "<game>") of shared/fair, which calls
+        // arcade: each game's Module calls AddFairRounds(configuration, "<game>") of shared/fair, which calls
         // AddFairSeedProtection(game) — CreateProtector(Purpose(game)) as IDataProtector — and registers
         // new FairGame(game). The start's check names the method and the values; join places them where
         // the module calls into shared/fair and where shared/fair registers, and the Do is one a person can do.
@@ -896,19 +896,19 @@ public class JoinProgramsTests
     [Test]
     public async Task ABuilderAMethodOfTheSolutionsMakes_IsItsBodyInPlaceOfTheCall_OnItsLine_OrAProblemThatListsIt()
     {
-        // mgms: 19 programs began var builder = MinigmzHost.CreateBuilder(args[, DbTlsMode.VerifyServerCertificate]);
+        // arcade: 19 programs began var builder = ArcadeHost.CreateBuilder(args[, DbTlsMode.VerifyServerCertificate]);
         // and join said "Build the application with var builder = WebApplication.CreateBuilder(args)" — which
         // would lose the UTF-8 console, the partners' configuration, ValidateOnBuild and the service defaults.
         using var fixture = new Fixture(
-            ("shared/utils/Platform/Hosting/MinigmzHost.cs", """
+            ("shared/utils/Platform/Hosting/ArcadeHost.cs", """
                 using Microsoft.AspNetCore.Builder;
                 using Microsoft.Extensions.Hosting;
-                using minigmz.utils.Platform.Config;
+                using arcade.utils.Platform.Config;
                 using System.Text;
 
-                namespace minigmz.utils.Platform.Hosting;
+                namespace arcade.utils.Platform.Hosting;
 
-                public static class MinigmzHost
+                public static class ArcadeHost
                 {
                     // sharedDbTls: most services Permissive; auth checks the certificate.
                     public static WebApplicationBuilder CreateBuilder(
@@ -922,7 +922,7 @@ public class JoinProgramsTests
                         // A lost registration fails the start, not the first request.
                         builder.Host.UseDefaultServiceProvider(o => o.ValidateOnBuild = true);
 
-                        builder.AddMinigmzServiceDefaults(sharedDbTls);
+                        builder.AddArcadeServiceDefaults(sharedDbTls);
 
                         return builder;
                     }
@@ -939,28 +939,28 @@ public class JoinProgramsTests
                     }
                 }
                 """));
-        var sources = () => (IEnumerable<string>)[fixture["shared/utils/Platform/Hosting/MinigmzHost.cs"]];
-        const string Auth = "using minigmz.utils.Platform.Hosting;\n\nvar builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nbuilder.Services.AddAuth();\nvar app = builder.Build();\napp.Run();\n";
+        var sources = () => (IEnumerable<string>)[fixture["shared/utils/Platform/Hosting/ArcadeHost.cs"]];
+        const string Auth = "using arcade.utils.Platform.Hosting;\n\nvar builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nbuilder.Services.AddAuth();\nvar app = builder.Build();\napp.Run();\n";
 
         var inlined = OwnBuilder.Inline(Auth, sources);
 
         await Assert.That(inlined.Refused).IsNull();
-        await Assert.That(inlined.Note!).Contains("MinigmzHost.CreateBuilder(args, sharedDbTls)'s body in place of its call");
+        await Assert.That(inlined.Note!).Contains("ArcadeHost.CreateBuilder(args, sharedDbTls)'s body in place of its call");
         var lines = inlined.Text.Split('\n');
         await Assert.That(lines.Length).IsEqualTo(Auth.Split('\n').Length).Because("every later line keeps its number");
-        await Assert.That(lines[0]).StartsWith("using Microsoft.AspNetCore.Builder; using Microsoft.Extensions.Hosting; using minigmz.utils.Platform.Config; using System.Text; using minigmz.utils.Platform.Hosting;");
-        await Assert.That(lines[2]).IsEqualTo("Console.OutputEncoding = Encoding.UTF8; var builder = WebApplication.CreateBuilder(args); PartnerRegistry.AddSources(builder.Configuration); builder.Host.UseDefaultServiceProvider(o => o.ValidateOnBuild = true); builder.AddMinigmzServiceDefaults(DbTlsMode.VerifyServerCertificate);");
+        await Assert.That(lines[0]).StartsWith("using Microsoft.AspNetCore.Builder; using Microsoft.Extensions.Hosting; using arcade.utils.Platform.Config; using System.Text; using arcade.utils.Platform.Hosting;");
+        await Assert.That(lines[2]).IsEqualTo("Console.OutputEncoding = Encoding.UTF8; var builder = WebApplication.CreateBuilder(args); PartnerRegistry.AddSources(builder.Configuration); builder.Host.UseDefaultServiceProvider(o => o.ValidateOnBuild = true); builder.AddArcadeServiceDefaults(DbTlsMode.VerifyServerCertificate);");
         var (parts, _, why) = ProgramParts.Parse("Program.cs", inlined.Text);
         await Assert.That(why).IsNull();
         await Assert.That(parts!.Before.Select(statement => statement.ToString())).IsEquivalentTo(["Console.OutputEncoding = Encoding.UTF8;"]);
-        await Assert.That(parts.Registrations.Select(statement => statement.ToString())).Contains("builder.AddMinigmzServiceDefaults(DbTlsMode.VerifyServerCertificate);");
+        await Assert.That(parts.Registrations.Select(statement => statement.ToString())).Contains("builder.AddArcadeServiceDefaults(DbTlsMode.VerifyServerCertificate);");
 
         // The default where the call gives none; a program of its own name for the builder.
-        var admin = OwnBuilder.Inline("var web = MinigmzHost.CreateBuilder(args);\nvar app = web.Build();\napp.Run();\n", sources);
-        await Assert.That(admin.Text).Contains("web.AddMinigmzServiceDefaults(DbTlsMode.Permissive);").And.Contains("var web = WebApplication.CreateBuilder(args);");
+        var admin = OwnBuilder.Inline("var web = ArcadeHost.CreateBuilder(args);\nvar app = web.Build();\napp.Run();\n", sources);
+        await Assert.That(admin.Text).Contains("web.AddArcadeServiceDefaults(DbTlsMode.Permissive);").And.Contains("var web = WebApplication.CreateBuilder(args);");
 
         // Two returns: not plain — a problem at the call, its Do the method's statements, nothing lost.
-        var twice = OwnBuilder.Inline("var builder = MinigmzHost.CreateTwice(args);\nvar app = builder.Build();\napp.Run();\n", sources);
+        var twice = OwnBuilder.Inline("var builder = ArcadeHost.CreateTwice(args);\nvar app = builder.Build();\napp.Run();\n", sources);
         await Assert.That(twice.Refused).IsNotNull();
         await Assert.That(twice.Line).IsEqualTo(1);
         await Assert.That(twice.Refused!.Value.Do).Contains("write its builder as CreateTwice makes it, in place of the call");
@@ -969,7 +969,7 @@ public class JoinProgramsTests
         const string Plain = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n";
         await Assert.That(OwnBuilder.Inline(Plain, sources).Text).IsEqualTo(Plain);
 
-        // mgms 4, 11 (round 5, 1.7): a body that calls an internal method of its library — in the program it does not
+        // arcade, 11: a body that calls an internal method of its library — in the program it does not
         // build; verify said so a run later, "the module's own code", its Do moving the builder's line into a module.
         using var hidden = new Fixture(
             ("shared/Host.cs", "public static class Host2\n{\n    public static WebApplicationBuilder CreateBuilder(string[] args)\n    {\n        var builder = WebApplication.CreateBuilder(args);\n        builder.AddDefaults();\n        return builder;\n    }\n}\n"),
@@ -980,7 +980,7 @@ public class JoinProgramsTests
         await Assert.That(refused.Refused!.Value.Why).Contains("whose body calls AddDefaults — internal (Defaults.cs)");
         await Assert.That(refused.Refused!.Value.Do).StartsWith("Make the builder's body reach AddDefaults from this program");
 
-        // progcoder 2 (round 4, 2.4): a worker's Host.CreateApplicationBuilder(args) is read as WebApplication.CreateBuilder(args), not a problem.
+        // progcoder: a worker's Host.CreateApplicationBuilder(args) is read as WebApplication.CreateBuilder(args), not a problem.
         const string Worker = "var builder = Host.CreateApplicationBuilder(args);\nbuilder.Services.AddHostedService<Outbox>();\nvar host = builder.Build();\nhost.Run();\n";
         var worker = OwnBuilder.Inline(Worker, sources);
         await Assert.That(worker.Refused).IsNull();
@@ -993,7 +993,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AnOwnCall_WithOtherArguments_NamesEachParameterThatDiffers_ItsValues_AndTheirPlaces()
     {
-        // mgms Д2 (c9): "ConfigureMinigmzServices is called here with other arguments than at game-dice/Program.cs:10" —
+        // arcade: "ConfigureArcadeServices is called here with other arguments than at game-dice/Program.cs:10" —
         // not which argument (serviceName) nor its values; the session compared the calls and read the method itself.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -1014,73 +1014,73 @@ public class JoinProgramsTests
     [Test]
     public async Task AnOwnCall_FromTheBuildersBody_SaysItIsInThatBody_NotInTheLinesText()
     {
-        // mgms 11: "AddMinigmzServiceDefaults is called here with other arguments" stood at
-        // auth/Program.cs:3, var builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate); — no such call there.
+        // arcade: "AddArcadeServiceDefaults is called here with other arguments" stood at
+        // auth/Program.cs:3, var builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate); — no such call there.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
-            ("shared/Hosting/MinigmzHost.cs", """
+            ("shared/Hosting/ArcadeHost.cs", """
                 using Microsoft.AspNetCore.Builder;
 
-                public static class MinigmzHost
+                public static class ArcadeHost
                 {
                     public static WebApplicationBuilder CreateBuilder(string[] args, DbTlsMode sharedDbTls = DbTlsMode.Permissive)
                     {
                         var builder = WebApplication.CreateBuilder(args);
-                        builder.AddMinigmzServiceDefaults(sharedDbTls);
+                        builder.AddArcadeServiceDefaults(sharedDbTls);
                         return builder;
                     }
 
-                    public static WebApplicationBuilder AddMinigmzServiceDefaults(this WebApplicationBuilder builder, DbTlsMode tls) => builder;
+                    public static WebApplicationBuilder AddArcadeServiceDefaults(this WebApplicationBuilder builder, DbTlsMode tls) => builder;
                 }
                 """),
-            ("admin/Program.cs", "var builder = MinigmzHost.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
-            ("auth/Program.cs", "using System;\n\nvar builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nvar app = builder.Build();\napp.Run();\n"));
+            ("admin/Program.cs", "var builder = ArcadeHost.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
+            ("auth/Program.cs", "using System;\n\nvar builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nvar app = builder.Build();\napp.Run();\n"));
 
         var (_, _, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("admin"), Module("auth")]));
-        var own = report.Problems.Where(problem => problem.Code == "own-call" && problem.Message.Contains("AddMinigmzServiceDefaults", StringComparison.Ordinal)).ToList();
+        var own = report.Problems.Where(problem => problem.Code == "own-call" && problem.Message.Contains("AddArcadeServiceDefaults", StringComparison.Ordinal)).ToList();
 
         await Assert.That(own).IsNotEmpty();
         var auth = own.Single(problem => problem.File == "auth/Program.cs");
         await Assert.That(auth.Line).IsEqualTo(3);
-        await Assert.That(auth.Message).Contains("not in this line's text: in the body of the builder method it calls (var builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);)");
-        await Assert.That(own.Where(problem => problem.File == "admin/Program.cs")).All(problem => problem.Message.Contains("(var builder = MinigmzHost.CreateBuilder(args);)", StringComparison.Ordinal));
+        await Assert.That(auth.Message).Contains("not in this line's text: in the body of the builder method it calls (var builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);)");
+        await Assert.That(own.Where(problem => problem.File == "admin/Program.cs")).All(problem => problem.Message.Contains("(var builder = ArcadeHost.CreateBuilder(args);)", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task ABuildersBody_ThatWouldNotMeanInTheProgramWhatItMeansInTheMethod_IsNotWritten_ButAProblemAtTheCall()
     {
-        // mgms: CreateBuilder assigned its parameter, sharedDbTls = builder.Configuration.GetValue(…, sharedDbTls);
+        // arcade: CreateBuilder assigned its parameter, sharedDbTls = builder.Configuration.GetValue(…, sharedDbTls);
         // inlined, the default stood left of '=' — DbTlsMode.Permissive = …, CS0131 in the program join wrote, a
         // verify Do that moved the builder's line, and "DbTlsMode.Permissive is the process's". With a local of its
         // own instead, five programs each declared 'dbTls' and the own-call problem said so five times.
         static string Host(string body) => $$"""
             using Microsoft.AspNetCore.Builder;
 
-            public static class MinigmzHost
+            public static class ArcadeHost
             {
                 public static WebApplicationBuilder CreateBuilder(string[] args, DbTlsMode sharedDbTls = DbTlsMode.Permissive)
                 {
                     var builder = WebApplication.CreateBuilder(args);
             {{body}}
-                    builder.AddMinigmzServiceDefaults(sharedDbTls);
+                    builder.AddArcadeServiceDefaults(sharedDbTls);
                     return builder;
                 }
 
-                public static WebApplicationBuilder AddMinigmzServiceDefaults(this WebApplicationBuilder builder, DbTlsMode tls) => builder;
+                public static WebApplicationBuilder AddArcadeServiceDefaults(this WebApplicationBuilder builder, DbTlsMode tls) => builder;
             }
             """;
         foreach (var (body, why) in new[]
                  {
-                     ("        sharedDbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);", "assigns its parameter 'sharedDbTls' (sharedDbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);, at MinigmzHost.cs:8)"),
+                     ("        sharedDbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);", "assigns its parameter 'sharedDbTls' (sharedDbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);, at ArcadeHost.cs:8)"),
                      ("        var dbTls = builder.Configuration.GetValue(\"DB_SHARED_TLS_MODE\", sharedDbTls);", "declares a local of its own, 'dbTls'"),
                      ("        builder.Services.Configure<Tls>(tls => tls.Mode = sharedDbTls);", "captures its parameter 'sharedDbTls' in a lambda"),
                  })
         {
             using var fixture = new Fixture(
                 ("Host/Program.cs", HostProgram),
-                ("shared/Hosting/MinigmzHost.cs", Host(body)),
-                ("admin/Program.cs", "var builder = MinigmzHost.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
-                ("auth/Program.cs", "using System;\n\nvar builder = MinigmzHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nvar app = builder.Build();\napp.Run();\n"));
+                ("shared/Hosting/ArcadeHost.cs", Host(body)),
+                ("admin/Program.cs", "var builder = ArcadeHost.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
+                ("auth/Program.cs", "using System;\n\nvar builder = ArcadeHost.CreateBuilder(args, DbTlsMode.VerifyServerCertificate);\nvar app = builder.Build();\napp.Run();\n"));
 
             var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("admin"), Module("auth")]));
 
@@ -1121,7 +1121,7 @@ public class JoinProgramsTests
                     Services = [.. registered.Select(item => new ProbeService { ServiceType = item.Type, ServiceAssembly = item.Assembly, Lifetime = "Scoped", Implementation = "type", ImplementationType = item.Implementation, Assembly = item.ImplementationAssembly, Module = item.Module })],
                 },
             }, new ProjectInfo { Path = project, Name = Path.GetFileNameWithoutExtension(project), AssemblyName = Path.GetFileNameWithoutExtension(project) });
-        // run-aspnetcore 6, progcoder 8 (round 5, 2.8): AddCarter()'s ICarterModule and IValidator — join makes AddCarter()
+        // run-aspnetcore, progcoder: AddCarter()'s ICarterModule and IValidator — join makes AddCarter()
         // once in the host's program, for every module — were problems asking for AllowedServiceCollisions.
         var inventory = Service("inventory-api", "Inventory/Inventory.Api/Inventory.Api.csproj",
             ("Microsoft.EntityFrameworkCore.Diagnostics.ISaveChangesInterceptor", "Microsoft.EntityFrameworkCore", "Inventory.Infrastructure.AuditableEntityInterceptor", "Inventory.Infrastructure", null),
@@ -1158,7 +1158,7 @@ public class JoinProgramsTests
         var allowing = Joiner.Over(fixture.Root);
         await Assert.That(allowing.ProgramCollisions([inventory, order], after, fixture["Host/Host.csproj"])).IsTrue();
 
-        // A service the probe did not read is not checked, and a line says so (run-aspnetcore D4: basket.api's
+        // A service the probe did not read is not checked, and a line says so (run-aspnetcore: basket.api's
         // IValidator came up only on the run it first started).
         var basket = (new HostInfo { Service = "basket-api", Project = "Basket/Basket.Api/Basket.Api.csproj", Runtime = new ProbeOutput { Status = "failed" } }, new ProjectInfo { Path = "Basket/Basket.Api/Basket.Api.csproj", Name = "Basket.Api" });
         var unread = Joiner.Over(fixture.Root);
@@ -1169,8 +1169,8 @@ public class JoinProgramsTests
     [Test]
     public async Task ACollisionNoLineNames_IsAtTheCallThatRegistersIt_ItsAllowanceInThePartiesFiles()
     {
-        // run-aspnetcore D5, D8 (Carter's ICarterModule then; a package's type of the same shape now — AddCarter() join
-        // makes once in the host, round 5, 2.8): ICarterModule (AddCarter() at Catalog's Program.cs:6 and Ordering's
+        // run-aspnetcore, D8 (Carter's ICarterModule then; a package's type of the same shape now — AddCarter() join
+        // makes once in the host): ICarterModule (AddCarter() at Catalog's Program.cs:6 and Ordering's
         // DependencyInjection.cs) stood at Program.cs(1,1); the Do named Basket's appsettings.json — no party
         // to it — and not the value's shape.
         using var fixture = new Fixture(
@@ -1206,11 +1206,11 @@ public class JoinProgramsTests
         await Assert.That(joiner.Report.Problems.Select(problem => $"{problem.File}:{problem.Line}")).IsEquivalentTo(["Catalog/Program.cs:3", "Ordering/DependencyInjection.cs:7"]);
         var doing = joiner.Report.Problems[0].Do;
         await Assert.That(doing).IsEqualTo("Make each module resolve its own IHangfireJob in the host; then run join again.");
-        // The same problem said again is one (simple-store D4: Identity's Program.cs(35,1) twice, word for word).
+        // The same problem said again is one (simple-store: Identity's Program.cs(35,1) twice, word for word).
         joiner.ProgramCollisions([basket, catalog, ordering], after, fixture["Host/Host.csproj"]);
         await Assert.That(joiner.Report.Problems.Count).IsEqualTo(2);
 
-        // Round 4 (3.1): in a run, the programs step has taken Catalog's program out before the collisions
+        // In a run, the programs step has taken Catalog's program out before the collisions
         // are found — AddCarter() in it stood at Program.cs(1,1) again.
         await File.WriteAllTextAsync(fixture["Host/Program.cs"], HostProgram);
         var (_, overlay, run) = Run(fixture, step =>
@@ -1293,7 +1293,7 @@ public class JoinProgramsTests
         await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
         await Assert.That(host).DoesNotContain("AddApiServices").And.DoesNotContain("AddIdentity").And.Contains("AddProblemDetails");
         await Assert.That(ordering).Contains("        builder.Services.AddApplicationServices(builder.Configuration);\n\n        builder.Services.AddApiServices(builder.Configuration);\n    }\n}");
-        // simple-store D6 (round 6, 3.4): every line at the method's level, not the first only.
+        // simple-store: every line at the method's level, not the first only.
         await Assert.That(identity).Contains("    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>\n        {\n            options.User.RequireUniqueEmail = true;\n        });\n    }\n}");
 
         // With the program's usings (simple-store's AddMassTransit came without `using MassTransit;`).
@@ -1307,7 +1307,7 @@ public class JoinProgramsTests
     {
         // run-aspnetcore: Ordering.API's AddApiServices (services.AddCarter()) went into its module, the host's
         // program had builder.Services.AddCarter() of Catalog's: each Carter endpoint mapped twice, 16 join-endpoint
-        // markers at the Map… lines, the cause named nowhere; round 4 (2.1): a join-twice marker — join takes it out now.
+        // markers at the Map… lines, the cause named nowhere. join takes it out.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -1326,7 +1326,7 @@ public class JoinProgramsTests
         await Assert.That(method).DoesNotContain("AddCarter").And.Contains("        services.AddExceptionHandler<CustomExceptionHandler>();\n").And.Contains("return services;");
         await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:7: AddCarter() taken out of AddApiServices, which Ordering's module calls — the host's program calls it once for every module (builder.Services.AddCarter();)", StringComparison.Ordinal));
         // AddHealthChecks() heads Ordering's chain of its own SQL Server check: taking it out takes the check
-        // out too, and the host's AddHealthChecks() is TryAdd — no marker (run-aspnetcore D9).
+        // out too, and the host's AddHealthChecks() is TryAdd — no marker (run-aspnetcore).
         await Assert.That(joiner.LeftOut.Any(card => card.Title.StartsWith("AddHealthChecks()", StringComparison.Ordinal))).IsFalse();
 
         // In a chain, or returned: the receiver stays.
@@ -1345,7 +1345,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AMethodTheUserMovedIntoTheModule_IsCheckedAsOneJoinMoves()
     {
-        // Round 7, 1.2 (run-aspnetcore 1): the Do moved AddApiServices into Ordering's Module.ConfigureServices by hand —
+        // run-aspnetcore: the Do moved AddApiServices into Ordering's Module.ConfigureServices by hand —
         // join no longer took its AddCarter() out (16 join-endpoint markers at the Map… lines, the cause named nowhere)
         // nor marked its AddExceptionHandler, the host's program's too: twice in one host, silent, exit 0.
         using var fixture = new Fixture(
@@ -1373,7 +1373,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AMethodOfTheSolutionsOwnInAMovedMethod_TheHostsProgramCallsToo_IsAMarkerAtItsLine()
     {
-        // progcoder 20–21 (round 4, 1.7): AddSwaggerServices in eight modules' AddApiServices and in the host's
+        // progcoder: AddSwaggerServices in eight modules' AddApiServices and in the host's
         // program — SwaggerDoc("v1") nine times, an ArgumentException at the first /swagger — said nowhere.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -1394,7 +1394,7 @@ public class JoinProgramsTests
         await Assert.That($"{card.Places.Single().File}:{card.Places.Single().Line}").IsEqualTo("Ordering/DependencyInjection.cs:7");
         await Assert.That(card.Title).Contains("AddSwaggerServices(configuration)").And.Contains("builder.Services.AddSwaggerServices(builder.Configuration);");
 
-        // run-aspnetcore 3 (round 6, 2.5): on a run that stops, the marker is not written — its line says what to do, in that run.
+        // run-aspnetcore: on a run that stops, the marker is not written — its line says what to do, in that run.
         await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:7: AddSwaggerServices(configuration) in ", StringComparison.Ordinal) &&
                                                           note.Contains("the host's program calls it too: take AddSwaggerServices(configuration) out of", StringComparison.Ordinal));
     }
@@ -1402,9 +1402,9 @@ public class JoinProgramsTests
     [Test]
     public async Task EachOwnMethodOfAChain_IntoTheModule_IsSeen_NotItsFirstOnly()
     {
-        // progcoder 3, 10 (round 5, 1.3, 1.4): builder.Services.AddApplicationServices().AddApiServices(cfg), each
+        // progcoder: builder.Services.AddApplicationServices().AddApiServices(cfg), each
         // module's own — into each module, its AddApiServices unseen: AddCarter() stayed in 7 modules (69 false
-        // join-endpoint), AddSwaggerServices too (SwaggerDoc("v1") eight times, exit 0). Round 4's test had one call.
+        // join-endpoint), AddSwaggerServices too (SwaggerDoc("v1") eight times, exit 0).
         static string Methods(string module) =>
             $"namespace {module};\n\npublic static class DependencyInjection\n{{\n    public static IServiceCollection AddApplicationServices(this IServiceCollection services) => services;\n\n    public static IServiceCollection AddApiServices(this IServiceCollection services, IConfiguration cfg)\n    {{\n        services.AddCarter();\n        services.AddSwaggerServices(cfg);\n        return services;\n    }}\n}}\n";
         const string Program = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services\n    .AddApplicationServices()\n    .AddApiServices(builder.Configuration);\nvar app = builder.Build();\napp.Run();\n";
@@ -1438,8 +1438,8 @@ public class JoinProgramsTests
     [Test]
     public async Task AReferenceOfDirectoryBuildTargets_IsReached_OneStatementOfTwoServices_IsOneInTheHost()
     {
-        // mgms 1 (round 5, 1.7): admin reaches shared/utils by Directory.Build.targets only
-        // (`Condition="'$(MinigmzService)' == 'true'"`), dice by shared/fair too. The same ConfigureMinigmzServices
+        // arcade: admin reaches shared/utils by Directory.Build.targets only
+        // (`Condition="'$(ArcadeService)' == 'true'"`), dice by shared/fair too. The same ConfigureArcadeServices
         // statement was two — admin's named no declaration join saw — and stood twice in the host's program, the
         // first before the game was known: the game's hosted services were not registered.
         const string Program = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.ConfigureShared(builder.Configuration);\nvar app = builder.Build();\napp.Run();\n";
@@ -1467,21 +1467,21 @@ public class JoinProgramsTests
     [Test]
     public async Task TheHostsProgram_KeepsEveryProgramsOrder_AStatementAfterAllThatCameBeforeItInAny()
     {
-        // mgms (round 5, question 5): dice called AddGameHealthChecker("dice") before ConfigureMinigmzServices, which
+        // arcade: dice called AddGameHealthChecker("dice") before ConfigureArcadeServices, which
         // admin's program had placed first — in the host it came after, and the shared method took the host for no game.
         static string Program(string registrations) => $"var builder = WebApplication.CreateBuilder(args);\n{registrations}var app = builder.Build();\napp.Run();\n";
         static Fixture Of(string admin, string dice) => new(("Host/Program.cs", HostProgram), ("admin/Program.cs", Program(admin)), ("dice/Program.cs", Program(dice)));
         static List<string> Registrations(string text) => [.. text.Split('\n').Where(line => line.StartsWith("builder.Services.", StringComparison.Ordinal))];
 
-        using var mgms = Of(
-            "builder.Services.AddMinigmzServiceDefaults();\nbuilder.Services.ConfigureMinigmzServices(builder.Configuration);\nbuilder.Services.AddLevelGeneratorClient();\n",
-            "builder.Services.AddMinigmzServiceDefaults();\nbuilder.Services.AddGameHealthChecker(\"dice\");\nbuilder.Services.ConfigureMinigmzServices(builder.Configuration);\n");
-        var (held, overlay, report) = Run(mgms, joiner => joiner.Programs(mgms["Host/Host.csproj"], [Module("admin"), Module("dice")]));
+        using var arcade = Of(
+            "builder.Services.AddArcadeServiceDefaults();\nbuilder.Services.ConfigureArcadeServices(builder.Configuration);\nbuilder.Services.AddLevelGeneratorClient();\n",
+            "builder.Services.AddArcadeServiceDefaults();\nbuilder.Services.AddGameHealthChecker(\"dice\");\nbuilder.Services.ConfigureArcadeServices(builder.Configuration);\n");
+        var (held, overlay, report) = Run(arcade, joiner => joiner.Programs(arcade["Host/Host.csproj"], [Module("admin"), Module("dice")]));
         await Assert.That(held).IsTrue();
-        await Assert.That(Registrations(overlay.Text(mgms["Host/Program.cs"])!)).IsEquivalentTo([
-            "builder.Services.AddMinigmzServiceDefaults();", "builder.Services.AddGameHealthChecker(\"dice\");",
-            "builder.Services.ConfigureMinigmzServices(builder.Configuration);", "builder.Services.AddLevelGeneratorClient();"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(report.Said()).Contains(note => note.StartsWith("the host's program keeps each service's order", StringComparison.Ordinal) && note.EndsWith(": builder.Services.AddGameHealthChecker(\"dice\"); (dice/Program.cs:3) before builder.Services.ConfigureMinigmzServices(builder.Configuration); (admin/Program.cs:3) and 1 more", StringComparison.Ordinal));
+        await Assert.That(Registrations(overlay.Text(arcade["Host/Program.cs"])!)).IsEquivalentTo([
+            "builder.Services.AddArcadeServiceDefaults();", "builder.Services.AddGameHealthChecker(\"dice\");",
+            "builder.Services.ConfigureArcadeServices(builder.Configuration);", "builder.Services.AddLevelGeneratorClient();"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("the host's program keeps each service's order", StringComparison.Ordinal) && note.EndsWith(": builder.Services.AddGameHealthChecker(\"dice\"); (dice/Program.cs:3) before builder.Services.ConfigureArcadeServices(builder.Configuration); (admin/Program.cs:3) and 1 more", StringComparison.Ordinal));
 
         // Programs that agree: the order they gave before, no line.
         using var agree = Of("builder.Services.AddA();\nbuilder.Services.AddB();\n", "builder.Services.AddB();\nbuilder.Services.AddC();\n");
@@ -1493,11 +1493,11 @@ public class JoinProgramsTests
         using var opposite = Of("builder.Services.AddA();\nbuilder.Services.AddB();\n", "builder.Services.AddB();\nbuilder.Services.AddA();\n");
         var (_, oppositeOverlay, oppositeReport) = Run(opposite, joiner => joiner.Programs(opposite["Host/Host.csproj"], [Module("admin"), Module("dice")]));
         await Assert.That(Registrations(oppositeOverlay.Text(opposite["Host/Program.cs"])!)).IsEquivalentTo(["builder.Services.AddA();", "builder.Services.AddB();"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        // MultiShop Д2 (round 6, 2.4): both places were one program's, the other program unnamed — now the statements and whose order is whose.
+        // MultiShop: both places were one program's, the other program unnamed — now the statements and whose order is whose.
         await Assert.That(oppositeReport.Said()).Contains(note => note.StartsWith("builder.Services.AddA(); (admin/Program.cs:2) and builder.Services.AddB(); (admin/Program.cs:3): admin's program has the first ahead, dice's the second — opposite orders; the host's program has builder.Services.AddA(); (admin/Program.cs:2) first", StringComparison.Ordinal))
             .Because(string.Join("\n", oppositeReport.Said()));
 
-        // run-aspnetcore (round 7, 2.3): basket's MapCarter() before UseExceptionHandler(…), ordering's the other way. The
+        // run-aspnetcore: basket's MapCarter() before UseExceptionHandler(…), ordering's the other way. The
         // first program's order stands, but what handles every module's errors goes to the front: the line said MapCarter()
         // first, and the host's program had UseExceptionHandler ahead.
         static string Pipeline(string statements) => $"var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n{statements}app.Run();\n";
@@ -1512,7 +1512,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ALocalThatNamesTheBuildersMember_IsThatMember_InTheModule_AnotherLocalIsAProblem()
     {
-        // progcoder 1 (round 5, 1.5): `var cfg = builder.Configuration;` and AddInfrastructureServices(cfg), declared by
+        // progcoder: `var cfg = builder.Configuration;` and AddInfrastructureServices(cfg), declared by
         // more than one module's code, went into Discount's module as it was: "'cfg' does not exist", at verify.
         static string Methods(string module) =>
             $"namespace {module};\n\npublic static class DependencyInjection\n{{\n    public static IServiceCollection AddInfrastructureServices(this IServiceCollection services, IConfiguration cfg) => services;\n}}\n";
@@ -1545,7 +1545,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TheApplicationsServices_AreItsProvider_AnOwnMethodOfIServiceProvider_IsNoPackages()
     {
-        // progcoder 2 (round 5, 1.6): `await host.Services.RegisterJobsAsync();`, App.Job's own (this IServiceProvider,
+        // progcoder: `await host.Services.RegisterJobsAsync();`, App.Job's own (this IServiceProvider,
         // CancellationToken = default), was "a package's — the solution's takes IServiceProvider and other arguments".
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -1558,7 +1558,7 @@ public class JoinProgramsTests
 
         await Assert.That(report.Said()).DoesNotContain(note => note.Contains("RegisterJobsAsync is a package's", StringComparison.Ordinal));
 
-        // progcoder 4 (round 6, 2.7): verify's Do said "into Configure" — not how to await there, nor when it runs.
+        // progcoder: verify's Do said "into Configure" — not how to await there, nor when it runs.
         var into = joiner.HostOrigins.Values.Single(origin => origin.Origin == "Job/Program.cs:3").Into;
         await Assert.That(into).Contains("Configure");
     }
@@ -1566,7 +1566,7 @@ public class JoinProgramsTests
     [Test]
     public async Task APackagesCallInAMovedMethod_WithALocalOfTheMethodsOwn_IsNoJoinTwice_ThoughTheHostsProgramSpellsItTheSame()
     {
-        // progcoder 7 (round 4, 2.2): catalog-api's block with AddSqlServer(connectionString: conn!) in the host's
+        // progcoder: catalog-api's block with AddSqlServer(connectionString: conn!) in the host's
         // program; each module's AddApiServices checks its own database by a conn of its own — 21 false markers.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -1584,16 +1584,16 @@ public class JoinProgramsTests
         var twice = joiner.LeftOut.Where(card => card.Kind.EndsWith("twice", StringComparison.Ordinal)).Select(card => card.Title).ToList();
         await Assert.That(twice).IsEmpty().Because(string.Join("\n", twice));
 
-        // AddCarter(), once per host, is taken out (round 4, 2.1); the check of its own conn stays.
+        // AddCarter(), once per host, is taken out; the check of its own conn stays.
         await Assert.That(report.Said()).Contains(note => note.StartsWith("Ordering/DependencyInjection.cs:10: AddCarter() taken out of AddApiServices", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task AMethodOfTheSolutionsOwnThatAnotherModuleDeclaresToo_GoesIntoEachModule_NotOneAmbiguousCallInTheHost()
     {
-        // progcoder 3 (round 4, 2.4): AddApplicationServices of Basket.Application and of Catalog.Application — "make the
+        // progcoder: AddApplicationServices of Basket.Application and of Catalog.Application — "make the
         // two statements one", then CS0121 at verify, its Do naming one program of several.
-        // progcoder 4: nine services' UseApi, each its own method of the same middleware.
+        // progcoder: nine services' UseApi, each its own method of the same middleware.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -1618,7 +1618,7 @@ public class JoinProgramsTests
     [Test]
     public async Task APipelineMethodThatMapsCarter_ItsDoKeepsMapCarterInTheHostsProgram()
     {
-        // run-aspnetcore D7: Ordering's UseApiServices (app.MapCarter(); …) — verify's Do sent it into
+        // run-aspnetcore: Ordering's UseApiServices (app.MapCarter(); …) — verify's Do sent it into
         // Module.Configure, where MapCarter maps every module's Carter endpoints once more: 82 endpoints.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -1633,17 +1633,17 @@ public class JoinProgramsTests
 
         await Assert.That(held).IsTrue();
         var into = joiner.HostOrigins.Values.Single(origin => origin.Origin.StartsWith("Ordering/Program.cs:", StringComparison.Ordinal)).Into;
-        // The narrow pass: the Do names the place only — what the host makes once is the twice-in-the-pipeline line's.
+        // The: the Do names the place only — what the host makes once is the twice-in-the-pipeline line's.
         await Assert.That(into).Contains("override of Configure in Module").And.DoesNotContain("The service's program");
 
-        // run-aspnetcore D12: one service's middleware in the host's pipeline is every module's — a line says so.
+        // run-aspnetcore: one service's middleware in the host's pipeline is every module's — a line says so.
         await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Basket/Program.cs:3: UseExceptionHandler is the host's pipeline now — every module's requests go through it, not Basket's only", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task RoutingAMethodOfTheSolutionsMakes_IsALine_AsAProgramsOwnUseRoutingIs()
     {
-        // mgms 10 (round 7, 3.5): UseMinigmzGameDefaults runs UseRouting, UseAuthentication, UseAuthorization and stood before
+        // arcade: UseArcadeGameDefaults runs UseRouting, UseAuthentication, UseAuthorization and stood before
         // the host's app.UseModuleRouting(); for admin's own UseRouting join said "the host's UseModuleRouting() makes it",
         // for the method's nothing.
         using var fixture = new Fixture(
@@ -1664,7 +1664,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ABlockThatOnlyMapsEndpoints_IsTheHostsEndpoints_NotThePipelineEveryRequestGoesThrough()
     {
-        // MultiShop 1 (round 7, 3.5): Basket's `if (IsDevelopment()) { MapOpenApi(); MapScalarApiReference(); }` was "the host's
+        // MultiShop: Basket's `if (IsDevelopment()) { MapOpenApi(); MapScalarApiReference(); }` was "the host's
         // pipeline now — every module's requests go through it"; a block that maps endpoints runs no module's requests.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -1683,7 +1683,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AMoveIntoConfigure_NamesNoRegistrationAheadOfIt_AndOnlyTheUsingsItNeeds()
     {
-        // Round 7, 1.1: run-aspnetcore's UseApiServices, progcoder's RegisterJobsAsync and UseApi, mgms' AutotestAccessDiagnostics —
+        // run-aspnetcore's UseApiServices, progcoder's RegisterJobsAsync and UseApi, arcade's AutotestAccessDiagnostics —
         // the Do said to move the registrations before them "ahead of it … into a new override of Configure" (an
         // IApplicationBuilder: they do not compile there, and ConfigureServices runs first anyway), listed eight usings where one
         // was needed (the module's own namespace, System.Text, what the project imports implicitly), and did not say
@@ -1714,7 +1714,7 @@ public class JoinProgramsTests
         string DoOf(string origin) => joiner.MoveDo(origin, joiner.HostOrigins.Values.Single(moved => moved.Origin == origin).Into);
 
         var ordering = DoOf("Ordering/Program.cs:9");
-        // The second case (0.15): Module.Configure has an IApplicationBuilder, and UseApiServices(this WebApplication) does not compile there;
+        // The second case: Module.Configure has an IApplicationBuilder, and UseApiServices(this WebApplication) does not compile there;
         // its scope ends with the method, so join does not write its statements in the program itself.
         await Assert.That(ordering).IsEqualTo("Configure has no WebApplication, which UseApiServices takes: write the statements of UseApiServices (Ordering/DependencyInjection.cs:6) in the service's program, in place of its call at Ordering/Program.cs:9 — join puts each where it belongs —; then run join again.");
         await Assert.That(ordering).DoesNotContain("ahead of it").And.DoesNotContain("AddApiServices");
@@ -1725,7 +1725,7 @@ public class JoinProgramsTests
         var job = DoOf("Job/Program.cs:6");
         await Assert.That(job).DoesNotContain("using ").And.DoesNotContain("AddWorkerServices").And.DoesNotContain("GetAwaiter");
 
-        // Into ConfigureServices, what join puts there before it is still named (simple-store's Identity, round 6, 1.7).
+        // Into ConfigureServices, what join puts there before it is still named (simple-store's Identity).
         await Assert.That(joiner.MoveDo("Ordering/Program.cs:7", "Module.ConfigureServices in Ordering/Module.cs:5")).DoesNotContain("ahead of");
     }
 
@@ -1759,7 +1759,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AServiceWithAModule_TheAppHostDoesNotRun_IsAProblem_NotAJoinOfTheOthersWithExitZero()
     {
-        // mgms 06 (round 6, 1.1): admin, dice, l18n and veg — FusionModules and Module.cs each — out of the AppHost by the
+        // arcade: admin, dice, l18n and promo — FusionModules and Module.cs each — out of the AppHost by the
         // letter of an apphost problem: "Joined 1 modules", exit 0, no line. Now a problem at each one's program.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -1796,7 +1796,7 @@ public class JoinProgramsTests
     public async Task AGlobalAuthorizeFilter_IsAProblemAtItsLine()
     {
         // MultiShop's Basket: every controller of the process behind Basket's policy once joined.
-        // Its Do (round 4, 3.2, MultiShop D2): the scheme was "...", though the policy names it; the controllers, the filter's
+        // Its Do (MultiShop): the scheme was "...", though the policy names it; the controllers, the filter's
         // own line and the policy's local — dead once the filter goes, and moved into the host's program — were not named.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -1841,7 +1841,7 @@ public class JoinProgramsTests
         await Assert.That(text).Contains("var configurationBasket = builder.Configuration;");
         await Assert.That(text).Contains("builder.Services.AddSingleton(configurationBasket[\"Basket:Name\"] ?? \"\");");
 
-        // The same text of the builder's is one value (0.12): Catalog's configuration is Basket's. A new object is each its own.
+        // The same text of the builder's is one value: Catalog's configuration is Basket's. A new object is each its own.
         await Assert.That(text).DoesNotContain("configurationCatalog").Because(text);
         await Assert.That(text).Contains("var namesOrdering = new List<string>();").And.Contains("namesOrdering.Add(\"ordering\");").Because(text);
     }
@@ -1869,8 +1869,8 @@ public class JoinProgramsTests
     [Test]
     public async Task TheDefaultSchemes_OfTheSolutionsMethods_AndTheModules_AndAddIdentity_AreOneLine()
     {
-        // eShop D1 (round 5, 1.9): AddDefaultAuthentication's Bearer (shared code), WebApp's AddApplicationServices
-        // (DefaultScheme cookies) and Identity's AddIdentity — three defaults in one host, not a line; simple-store Д1:
+        // eShop: AddDefaultAuthentication's Bearer (shared code), WebApp's AddApplicationServices
+        // (DefaultScheme cookies) and Identity's AddIdentity — three defaults in one host, not a line; simple-store:
         // AddAuthentication in a module's ConfigureServices was not counted.
         using var fixture = new Fixture(
             ("Host/Program.cs", "using FusionModules;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddApplicationServices();\n\nvar app = builder.Build();\n\napp.UseModuleRouting();\n\nawait app.RunAsync();\n\npublic partial class Program;\n"),
@@ -1893,12 +1893,12 @@ public class JoinProgramsTests
             .And.Contains("Identity.Application by AddIdentity at Identity/Module.cs:9")
             .And.Contains("authenticates with IdentityConstants.ApplicationScheme (DefaultAuthenticateScheme at Identity/Module.cs:9)");
 
-        // eShop D5 (round 6, 1.5): a module registers by its HostingStartup, before the host's program — WebApp's
+        // eShop: a module registers by its HostingStartup, before the host's program — WebApp's
         // DefaultChallengeScheme comes after AddIdentity's, and the line said "challenged with IdentityConstants.ApplicationScheme".
         await Assert.That(line!).Contains("is challenged with \"WebAppOpenIdConnect\" (DefaultChallengeScheme at Host/Extensions.cs:8)");
         await Assert.That(line!.IndexOf("Identity.Application by AddIdentity", StringComparison.Ordinal)).IsLessThan(line.IndexOf("\"WebAppCookies\"", StringComparison.Ordinal));
 
-        // simple-store D1: a rerun — Identity joined before, its program gone — lost AddIdentity of the module and named another default.
+        // simple-store: a rerun — Identity joined before, its program gone — lost AddIdentity of the module and named another default.
         File.Delete(fixture["Identity/Program.cs"]);
         var (_, _, rerun) = Run(fixture, joiner =>
         {
@@ -1911,7 +1911,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AHostsOwnUseAntiforgery_BeforeTheUseModuleRoutingJoinWrites_IsTakenOut()
     {
-        // eShop's WebApp (0.12's trial): its UseAntiforgery() stood before the UseModuleRouting() join wrote — before routing it
+        // eShop's WebApp: its UseAntiforgery() stood before the UseModuleRouting() join wrote — before routing it
         // sees no endpoint — and UseModuleRouting() added antiforgery again: two in one pipeline.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -1929,7 +1929,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TheHostsDefaultScheme_OtherThanAModulesService_IsAMarkerAtItsRegistration_NamingTheEndpointsThatNameNone()
     {
-        // eShop D5, D6 (round 6, 1.5, question 2 (b)): WebApp's DefaultScheme cookies in the host, Ordering's Bearer by its
+        // eShop, D6: WebApp's DefaultScheme cookies in the host, Ordering's Bearer by its
         // Module.cs — its endpoints that name no scheme authenticate with cookies in the host; a line at exit 0.
         using var fixture = new Fixture(
             ("Host/Program.cs", "using FusionModules;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddApplicationServices();\n\nvar app = builder.Build();\n\napp.UseModuleRouting();\n\nawait app.RunAsync();\n\npublic partial class Program;\n"),
@@ -1959,7 +1959,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AnExistingHostsSchemeInItsMethodsMethod_AModulesAddIdentity_AndServicesOfOneHandler_AreMarkers()
     {
-        // Round 7, 1.3 (eShop 1): WebApp's AddAuthentication is in AddAuthenticationServices, which AddApplicationServices calls —
+        // eShop: WebApp's AddAuthentication is in AddAuthenticationServices, which AddApplicationServices calls —
         // one level of bodies did not see it, and the line said "challenged with IdentityConstants.ApplicationScheme" where
         // WebApp's OIDC comes last; Ordering's and Basket's AddDefaultAuthentication — AddAuthentication().AddJwtBearer(…), one
         // handler — was no scheme, and no module was compared: exit 0. Nor were Basket's gRPC reading HttpContext.User without
@@ -2077,7 +2077,7 @@ public class JoinProgramsTests
         await File.WriteAllTextAsync(fixture["Identity/Quickstart/ConsentController.cs"], "[Authorize(AuthenticationSchemes = \"Identity.Application\")]\npublic sealed class ConsentController : Controller\n{\n}\n");
         await Assert.That(Markers().Select(card => card.Services.Single())).IsEquivalentTo(["Basket"]);
 
-        // eShop's redo (0.12): a policy whose selector — through a method of the host's — forwards to the modules' own schemes is
+        // eShop's second migration: a policy whose selector — through a method of the host's — forwards to the modules' own schemes is
         // the owner's decision for their requests; the rerun wrote the markers again. Lines, no marker.
         await File.WriteAllTextAsync(fixture["Identity/Quickstart/ConsentController.cs"], "[Authorize]\npublic sealed class ConsentController : Controller\n{\n}\n");
         await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], Host("            options.DefaultScheme = \"WebAppCookies\";\n            options.DefaultAuthenticateScheme = \"eShop\";\n        }).AddPolicyScheme(\"eShop\", \"eShop\", policy => policy.ForwardDefaultSelector = context => SchemeOf(context, \"WebAppCookies\")).AddAuthentication(options =>\n        {")
@@ -2093,7 +2093,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ASchemeTheHostsOwnCodeRegisters_IsNoDifference_ALine()
     {
-        // eShop D6 (round 6, question 2 (b)): the owner's policy schemes in the host after the first join — two
+        // eShop: the owner's policy schemes in the host after the first join — two
         // join-authentication-scheme markers at UseModuleRouting, exit 1 for good.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -2111,7 +2111,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ASchemeTheHostsOwnCodeRegistersByAConstant_IsNoDifference_ALine()
     {
-        // The redo (0.12): AddPolicyScheme(AuthenticateScheme, …), const string AuthenticateScheme = "eShop.Authenticate" —
+        // The second migration: AddPolicyScheme(AuthenticateScheme, …), const string AuthenticateScheme = "eShop.Authenticate" —
         // the literal was not in the line, and two join-authentication-scheme markers stood at UseModuleRouting.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -2128,7 +2128,7 @@ public class JoinProgramsTests
     [Test]
     public async Task GetEntryAssembly_InCodeAModuleReaches_IsAMarker_TheHostsOwnIsNot()
     {
-        // The redo (0.12): eShop's event log, a library of Catalog's and Ordering's, looked the event types up in the entry
+        // The second migration: eShop's event log, a library of Catalog's and Ordering's, looked the event types up in the entry
         // assembly — WebApp in one host — and placing an order failed; join's verification passed.
         using var fixture = new Fixture(
             ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -2174,7 +2174,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AnExceptionHandlerThatAnswersEverything_BesideAnotherModulesErrorPage_IsAMarker()
     {
-        // The second case (0.15): Catalog's CustomExceptionHandler answered the storefront's failing page with JSON where its
+        // The second case: Catalog's CustomExceptionHandler answered the storefront's failing page with JSON where its
         // /Error page was — "middleware order ✓", and "keep one" of the two UseExceptionHandler, which does not help.
         const string Both = "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddExceptionHandler<ApiErrors>();\nvar app = builder.Build();\napp.UseExceptionHandler(options => { });\nif (!app.Environment.IsDevelopment())\n{\n    app.UseExceptionHandler(\"/Error\");\n}\napp.Run();\n";
 
@@ -2222,7 +2222,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AReadOfASetting_InAModulesMethodAndInTheHost_IsNotMadeTwice()
     {
-        // The second case (0.15): Ordering's AddInfrastructureServices reads the connection string the host's health check reads too —
+        // The second case: Ordering's AddInfrastructureServices reads the connection string the host's health check reads too —
         // a join-twice marker, "what it registers is registered twice".
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -2242,7 +2242,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TwoBranchesOfOneIfElse_AreOneAddAuthentication()
     {
-        // mgms 12 (round 6, 1.5): "the last of 2 AddAuthentication calls (… StartupExtension.cs:82, … :146)" — one if/else.
+        // arcade: "the last of 2 AddAuthentication calls (… StartupExtension.cs:82, … :146)" — one if/else.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Shared/Shared.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
@@ -2260,7 +2260,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TwoModulesConsumers_DeclaredOverSeveralLines_AddedByScanningAssemblies_AreAMarker()
     {
-        // Round 7, 1.4 (progcoder 9): OrderCreatedIntegrationEventHandler of Communication.Api and Inventory.Worker.Consumer,
+        // progcoder: OrderCreatedIntegrationEventHandler of Communication.Api and Inventory.Worker.Consumer,
         // UpsertedProductIntegrationEventHandler of Notification and Search — their primary constructors' parameters on lines of
         // their own, ": IConsumer<…>" below, added by AddConsumers(assemblies): no marker, no line.
         using var fixture = new Fixture(
@@ -2286,7 +2286,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TwoModulesTypesOfOneName_InARegistryKeyedByTypeName_AreAMarker_OneSharedTypeIsNot()
     {
-        // eShop's redo (0.12): AddSubscription<T, TH> keeps EventTypes[typeof(T).Name] = typeof(T); Catalog and Webhooks each
+        // eShop's second migration: AddSubscription<T, TH> keeps EventTypes[typeof(T).Name] = typeof(T); Catalog and Webhooks each
         // declare their own OrderStatusChangedToPaidIntegrationEvent. In one process the last one wins, and the other module's
         // handler is never called. join said nothing.
         const string Bus = "namespace EventBus;\n\npublic static class EventBusBuilderExtensions\n{\n    public static IEventBusBuilder AddSubscription<T, TH>(this IEventBusBuilder builder)\n        where TH : class, IIntegrationEventHandler<T>\n    {\n        builder.Services.AddKeyedTransient<IIntegrationEventHandler, TH>(typeof(T));\n        builder.Services.Configure<EventBusSubscriptionInfo>(o =>\n        {\n            o.EventTypes[typeof(T).Name] = typeof(T);\n        });\n        return builder;\n    }\n}\n";
@@ -2334,7 +2334,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TwoModulesConsumersOfOneName_AndOneTypedGrpcClient_AndHttpsRedirectionWithoutHttps_AreLines()
     {
-        // progcoder 8, 9, MultiShop (round 6, 2.12), found by reading the code: one bus names a queue by the consumer's
+        // progcoder, MultiShop, found by reading the code: one bus names a queue by the consumer's
         // class name; AddGrpcClient<T> adds T with TryAddTransient; UseHttpsRedirection with no https address.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -2347,7 +2347,7 @@ public class JoinProgramsTests
             ("Basket/Clients.cs", "public static class BasketClients\n{\n    public static void AddBasketClients(this IServiceCollection services) =>\n        services.AddGrpcClient<Discount.DiscountClient>(\"discount-basket\");\n}\n"),
             ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"));
 
-        // Round 7, 2.2: an authority's https:// in the host's settings is no address the host serves — on a later run the
+        // An authority's https:// in the host's settings is no address the host serves — on a later run the
         // modules' settings were the host's, and the line was gone.
         await File.WriteAllTextAsync(fixture["Host/appsettings.json"], "{\n  \"Identity\": { \"Authority\": \"https://identity.local\" }\n}\n");
         var joiner = Joiner.Over(fixture.Root);
@@ -2359,7 +2359,7 @@ public class JoinProgramsTests
             return held;
         });
 
-        // Round 6, question 6 (b): a marker at both classes — exit 1 —, not a line at exit 0.
+        // A marker at both classes — exit 1 —, not a line at exit 0.
         static string Shown(Card card) => $"{card.Key} {string.Join(", ", card.Places.Select(place => $"{place.File}:{place.Line}"))}";
         var consumer = joiner.LeftOut.Single(card => card.Kind == "join-consumer-endpoint");
         await Assert.That(Shown(consumer)).IsEqualTo("join-consumer-endpoint|OrderCreatedConsumer Ordering/OrderCreatedConsumer.cs:1, Basket/Consumers/OrderCreatedConsumer.cs:3");
@@ -2414,7 +2414,7 @@ public class JoinProgramsTests
     [Test]
     public async Task EachModulesOwnUseEndpoints_InItsConfigure_IsNotTwice()
     {
-        // simple-store D2 (c9): "UseEndpoints runs twice in the host — at …Cart.API/Module.cs:60, in the module's Configure, …
+        // simple-store: "UseEndpoints runs twice in the host — at …Cart.API/Module.cs:60, in the module's Configure, …
         // keep one" — the app.UseEndpoints(e => e.Map<X>Endpoints()) convert writes in each module's Configure, six modules'
         // own endpoints; keeping one leaves five without theirs.
         using var fixture = new Fixture(
@@ -2467,12 +2467,12 @@ public class JoinProgramsTests
     [Test]
     public async Task AMiddlewareOfASharedMethod_AndAnotherProgramsOwn_RunsTwice_ALine()
     {
-        // mgms 4 (round 6, 1.8): dice's UseMinigmzGameDefaults runs UseCors and MapControllerRoute("default"); admin's program
+        // arcade: dice's UseArcadeGameDefaults runs UseCors and MapControllerRoute("default"); admin's program
         // ran them beside it — twice in the host's pipeline, and two ConfigureResource of AddOpenTelemetry, without a line.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Shared/Shared.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
-            // mgms 7 (round 7, 2.1): `if (rateLimiting) app.UseRPS();`, and dice passes rateLimiting: false — no line.
+            // arcade: `if (rateLimiting) app.UseRPS();`, and dice passes rateLimiting: false — no line.
             ("Shared/Defaults.cs", "public static class Defaults\n{\n    public static WebApplication UseGameDefaults(this WebApplication app, bool rateLimiting = true)\n    {\n        app.UseCors();\n        app.MapControllerRoute(\"default\", \"{controller}\");\n        if (rateLimiting)\n            app.UseRateLimiter();\n        return app;\n    }\n}\n"),
             ("Dice/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddOpenTelemetry().ConfigureResource(resource => resource.AddService(\"dice\"));\nvar app = builder.Build();\napp.UseGameDefaults(rateLimiting: false);\napp.Run();\n"),
             ("Admin/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddOpenTelemetry().ConfigureResource(resource => resource.AddService(\"admin\"));\nvar app = builder.Build();\napp.UseCors();\napp.UseRateLimiter();\napp.Run();\n"));
@@ -2486,7 +2486,7 @@ public class JoinProgramsTests
         await Assert.That(report.Said()).DoesNotContain(note => note.StartsWith("UseRateLimiter runs twice", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
         await Assert.That(report.Said()).Contains(note => note.StartsWith("ConfigureResource runs twice in the host — at Admin/Program.cs:2, at Dice/Program.cs:2", StringComparison.Ordinal));
 
-        // run-aspnetcore (round 7, 2.2): on a later run the two are the host's own statements, of other arguments — the line
+        // run-aspnetcore: on a later run the two are the host's own statements, of other arguments — the line
         // came on 03 and was gone on 04–06 with the same two UseExceptionHandler in the host's program. Two of one text are one.
         using var again = new Fixture(
             ("Host/Program.cs", "using FusionModules;\n\nvar builder = WebApplication.CreateBuilder(args);\n\nvar app = builder.Build();\n\napp.UseExceptionHandler(options => { });\nif (!app.Environment.IsDevelopment())\n{\n    app.UseExceptionHandler(\"/Error\");\n}\napp.MapGet(\"/a\", () => 1);\napp.MapGet(\"/b\", () => 2);\n\napp.UseModuleRouting();\n\nawait app.RunAsync();\n\npublic partial class Program;\n"),
@@ -2500,7 +2500,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AMiddlewareUnderAConditionOfAnd_ThatTheCallTurnsOff_IsNotTwice()
     {
-        // mgms Д3 (c9): `if (!inModuleHost && app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }`, the
+        // arcade: `if (!inModuleHost && app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }`, the
         // call passing inModuleHost: true — "UseSwagger runs twice … keep one", as `if (!inModuleHost)` alone was not.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -2520,7 +2520,7 @@ public class JoinProgramsTests
     [Test]
     public async Task MethodsOfOneName_EachModulesOwn_AreBoundToTheirDeclarations_NotByTheName()
     {
-        // progcoder 4, 6, 7 (round 7, 2.1): each module has a UseApi and an AddInfrastructureServices of its own, and a
+        // progcoder: each module has a UseApi and an AddInfrastructureServices of its own, and a
         // CatalogGrpcClient its own project generates. Bound by the name, Basket's UseApi was Search's ("runs twice … in the
         // method at Search.Api/…"), the line about one library's AddInfrastructureServices listed every module, and five
         // client types of one name were "the first one's client".
@@ -2554,7 +2554,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ALibrarysMethod_TwoModulesCall_WithADecorator_RunsTwice_ALineAtItsMethod()
     {
-        // progcoder 2, 10 (round 6, 1.9): Basket.Infrastructure's AddInfrastructure, of basket-api's and basket-worker-outbox's
+        // progcoder: Basket.Infrastructure's AddInfrastructure, of basket-api's and basket-worker-outbox's
         // modules: Decorate wrapped the cache in the cache, AddInterceptor gave one client its interceptor twice — no line.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -2571,7 +2571,7 @@ public class JoinProgramsTests
                                                           note.Contains("Decorate<IRepository, CachedRepository>() at Lib/DependencyInjection.cs:6", StringComparison.Ordinal) &&
                                                           !note.Contains("AddScoped", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
 
-        // mgms 5 (round 6, 2.12): a CA bundle read from Assembly.GetEntryAssembly() — the host's assembly in one host.
+        // arcade: a CA bundle read from Assembly.GetEntryAssembly() — the host's assembly in one host.
         await File.WriteAllTextAsync(fixture["Lib/Certificates.cs"], "public static class Certificates\n{\n    public static System.IO.Stream? Bundle() => System.Reflection.Assembly.GetEntryAssembly()!.GetManifestResourceStream(\"ca.pem\");\n}\n");
         await File.WriteAllTextAsync(fixture["Api/Api.csproj"], "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n  </ItemGroup>\n</Project>\n");
         var (_, _, entry) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Module("Api"), Module("Worker")]));
@@ -2595,7 +2595,7 @@ public class JoinProgramsTests
         await Assert.That(report.Said()).DoesNotContain(note => note.Contains("settings.Value is the process's", StringComparison.Ordinal)).Because("a local's, not a type's");
         await Assert.That(report.Said()).Contains(note => note.StartsWith("the default authentication scheme is \"OrderBearer\", the last of 2 AddAuthentication calls (\"BasketBearer\" at Basket/Program.cs:3, \"OrderBearer\" at Order/Program.cs:4)", StringComparison.Ordinal));
 
-        // simple-store D2 (round 4, 1.8): Identity's DefaultAuthenticateScheme and DefaultChallengeScheme come before
+        // simple-store: Identity's DefaultAuthenticateScheme and DefaultChallengeScheme come before
         // the others' DefaultScheme — the line named Payment's, and took Identity's options lambda for a scheme.
         Directory.CreateDirectory(fixture["Identity"]);
         await File.WriteAllTextAsync(fixture["Identity/Program.cs"], "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication(options =>\n{\n    options.DefaultAuthenticateScheme = \"IdentityBearer\";\n    options.DefaultChallengeScheme = \"IdentityBearer\";\n}).AddJwtBearer(\"IdentityBearer\");\nvar app = builder.Build();\napp.Run();\n");
@@ -2603,7 +2603,7 @@ public class JoinProgramsTests
         await Assert.That(identity.Notes).Contains(note => note.StartsWith("the default authentication scheme is \"OrderBearer\", the last of 2 AddAuthentication calls", StringComparison.Ordinal) &&
                                                             note.Contains("authenticates with \"IdentityBearer\" (DefaultAuthenticateScheme at Identity/Program.cs:2) and is challenged with \"IdentityBearer\" (DefaultChallengeScheme at Identity/Program.cs:2)", StringComparison.Ordinal));
 
-        // ms-sample D9, MultiShop D3 (round 4, 3.5): on a rerun the schemes are the host's own statements — each at its line.
+        // ms-sample, MultiShop: on a rerun the schemes are the host's own statements — each at its line.
         await File.WriteAllTextAsync(fixture["Host/Program.cs"], "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddAuthentication(\"BasketBearer\").AddJwtBearer(\"BasketBearer\");\nbuilder.Services.AddAuthentication(\"OrderBearer\").AddJwtBearer(\"OrderBearer\");\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n");
         var (_, _, rerun) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], []));
         await Assert.That(rerun.Notes).Contains(note => note.Contains("(\"BasketBearer\" at Host/Program.cs:2, \"OrderBearer\" at Host/Program.cs:3)", StringComparison.Ordinal));
@@ -2612,7 +2612,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AKeyOfTwoValues_ReadOnlyBySharedCode_HasOneValueForDo_ReadByAModule_AKeyOfItsOwnAtItsRead()
     {
-        // eShop (round 4, 1.6): EventBus:SubscriptionClientName, read by the event bus convert made one a process —
+        // eShop: EventBus:SubscriptionClientName, read by the event bus convert made one a process —
         // "a key of each module's own" was no edit of the settings, and the one value was forbidden.
         using var fixture = new Fixture(
             ("Basket/appsettings.json", "{\n  \"EventBus\": { \"SubscriptionClientName\": \"Basket\" }\n}\n"),
@@ -2631,7 +2631,7 @@ public class JoinProgramsTests
         await Assert.That(own.Problems.Single().Do).StartsWith("Make each module read the value of EventBus:SubscriptionClientName it needs, where it is read (").And.Contains("Ordering/Consumer.cs:3");
 
 
-        // progcoder 5 (round 6, 2.7): "and 5 more" — every reader named, the sixth too.
+        // progcoder: "and 5 more" — every reader named, the sixth too.
         for (var i = 1; i <= 6; i++)
         {
             await File.WriteAllTextAsync(fixture[$"Ordering/Reader{i}.cs"], $"class Reader{i}\n{{\n    string Name(IConfiguration c) => c[\"EventBus:SubscriptionClientName\"];\n}}\n");
@@ -2711,9 +2711,9 @@ public class JoinProgramsTests
     [Test]
     public async Task AKeyReadByALibraryOfSomeModules_IsAKeyOfThatLibrarys_AnotherProcesssCodeIsNoReader()
     {
-        // progcoder 11 (round 5, 2.6): ConnectionStrings:Database, read by Basket.Infrastructure (basket-api, basket-worker)
+        // progcoder: ConnectionStrings:Database, read by Basket.Infrastructure (basket-api, basket-worker)
         // and Catalog.Infrastructure (catalog-api) — "shared code reads it too, one value for the process there" was one
-        // connection string for four databases. ms-sample 2: ProductService's Startup, a process join does not take,
+        // connection string for four databases. ms-sample: ProductService's Startup, a process join does not take,
         // was named as "shared code".
         static string Reads(string name) => $"namespace {name};\n\npublic static class DependencyInjection\n{{\n    public static string Database(IConfiguration configuration) => configuration.GetConnectionString(\"Database\")!;\n}}\n";
         static string Referencing(string library) => $"<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"../{library}/{library}.csproj\" />\n  </ItemGroup>\n</Project>\n";
@@ -2743,7 +2743,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AKeyReadByOneLibrary_OrBySharedCodeThroughASectionAbove_IsOneValueFirst()
     {
-        // eShop D9 (round 6, 2.8): EventBus:SubscriptionClientName, read by EventBusRabbitMQ alone — "Give each library
+        // eShop: EventBus:SubscriptionClientName, read by EventBusRabbitMQ alone — "Give each library
         // that reads it a key of its own" was no help; OpenApi:Auth:AppName, read by AddDefaultOpenApi through
         // GetSection("OpenApi") — "no line of the solution's code names" it, a key of each module's own first.
         static string Referencing(params string[] libraries) => "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n" + string.Concat(libraries.Select(library => $"    <ProjectReference Include=\"../{library}/{library}.csproj\" />\n")) + "  </ItemGroup>\n</Project>\n";
@@ -2772,7 +2772,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AKeyOfASectionBoundToOptions_ItsDoNamesThePropertyItsReaders_AndHowAModuleGetsItsOwn()
     {
-        // ms-sample 2 (round 6, 2.8): "read that key where the module reads this one (Module.cs:32)" named
+        // ms-sample: "read that key where the module reads this one (Module.cs:32)" named
         // Configure<RabbitMqConfiguration>(GetSection("RabbitMq")) — not the property, nor how to read a key of its own.
         static string ModuleCode(string name) => $"namespace {name};\n\ninternal sealed class Module\n{{\n    void Add(IServiceCollection services, IConfiguration configuration) => services.Configure<RabbitMqConfiguration>(configuration.GetSection(\"RabbitMq\"));\n}}\n";
         static string Consumer(string name) => $"namespace {name};\n\nclass Consumer(IOptions<RabbitMqConfiguration> options)\n{{\n    string Queue => options.Value.QueueName_Update;\n}}\n";
@@ -2795,7 +2795,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AStatementOfTheContentRoot_ItsDoNamesTheModulesClass()
     {
-        // eShop D8 (round 6, 2.8): "typeof(<the module's class>)" — convert's content-root marker names global::Catalog.API.Module.
+        // eShop: "typeof(<the module's class>)" — convert's content-root marker names global::Catalog.API.Module.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -2820,7 +2820,7 @@ public class JoinProgramsTests
         var (held, overlay, report) = Run(fixture, joiner => joiner.Settings(fixture["Host/Host.csproj"], [Module("Basket"), Module("Ordering"), Module("Report")]));
         var lines = report.Problems.Select(problem => problem.OneLine).ToList();
 
-        // progcoder 13 (round 5, 3.4): a key of Logging that is no level was "the host's level applies".
+        // progcoder: a key of Logging that is no level was "the host's level applies".
         await Assert.That(report.Said()).Contains(note => note.StartsWith("Logging:Serilog:ServiceName: one process has one value, and Ordering's, the first module's, which join writes in the host's settings, applies to every module", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
 
         await Assert.That(held).IsFalse();
@@ -2857,7 +2857,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AGrpcModule_UnderAHostWithAnHttpsEndpoint_IsAProblemOfItsPlainHttpClientsOnly()
     {
-        // 0.12's trial: eShop's WebApp has an https endpoint, which serves HTTP/2 by TLS. Its client called http://basket-api;
+        // eShop's WebApp has an https endpoint, which serves HTTP/2 by TLS. Its client called http://basket-api;
         // made https://basket-api, join still asked for "an endpoint that serves the modules' gRPC over HTTP/2" — Basket's
         // Protocols Http2 in its settings —, and the owner took Basket's Kestrel section out by hand.
         using var fixture = new Fixture(
@@ -2906,7 +2906,7 @@ public class JoinProgramsTests
         await Assert.That(problem.Message).Contains("Basket/appsettings.json:3 GrpcSettings:DiscountUrl https://localhost:5052");
         await Assert.That(problem.Do).IsEqualTo("Give the host an endpoint that serves the modules' gRPC over HTTP/2, and point the clients' addresses at it; then run join again.");
 
-        // Under an AppHost (eShop, round 4, 1.3): Aspire makes an endpoint of each Kestrel:Endpoints entry,
+        // Under an AppHost (eShop): Aspire makes an endpoint of each Kestrel:Endpoints entry,
         // and join's edit points the gRPC service's name at the Http2 one — the Do says so, by its name.
         await File.WriteAllTextAsync(fixture["AppHost.csproj"], "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n");
         var underAppHost = Joiner.Over(fixture.Root);
@@ -2927,7 +2927,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AGrpcModule_AHostJoinMakes_GetsItsHttp2EndpointFromJoin_AtTheServicesOwnAddress_NotAProblem()
     {
-        // run-aspnetcore, progcoder (round 4): the Do put Kestrel:Endpoints in the new host's appsettings.json —
+        // run-aspnetcore, progcoder: the Do put Kestrel:Endpoints in the new host's appsettings.json —
         // not there on exit 2, and a directory of it alone was "holds files and no project", exit 4.
         using var fixture = new Fixture(
             ("Discount/appsettings.json", "{\n  \"Kestrel\": { \"EndpointDefaults\": { \"Protocols\": \"Http2\" } }\n}\n"),
@@ -2951,7 +2951,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AModulesSqliteAtARelativePath_IsALine_ASqlServersIsNot()
     {
-        // run-aspnetcore (round 7, 2.7): Discount's `Data Source=discountdb` opened src/ModulesHost/discountdb in the host, beside
+        // run-aspnetcore: Discount's `Data Source=discountdb` opened src/ModulesHost/discountdb in the host, beside
         // the service's own database in git with its seeded coupons — silent.
         using var fixture = new Fixture(
             ("Discount/Discount.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <PackageReference Include=\"Microsoft.EntityFrameworkCore.Sqlite\" />\n  </ItemGroup>\n</Project>\n"),
@@ -2971,7 +2971,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AModuleThatMapsGrpc_ItsHttp2OfItsCodeOrTheAppHost_IsAGrpcEndpointProblem_OrTheNewHostsEndpoint()
     {
-        // mgms (round 6, 1.3, question 1): auth's HTTP/2 came of the AppHost (WithMinigmzEndpoints: Http1AndHttp2 and a
+        // arcade: auth's HTTP/2 came of the AppHost (WithArcadeEndpoints: Http1AndHttp2 and a
         // "grpc" endpoint), not of its settings — join wrote the new host no Http2 endpoint and said nothing.
         using var fixture = new Fixture(
             ("Auth/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddGrpc();\nvar app = builder.Build();\napp.MapGrpcService<AuthService>();\napp.Run();\n"),
@@ -2987,7 +2987,7 @@ public class JoinProgramsTests
         await Assert.That(problem.Message).Contains("gRPC services mapped with HTTP/2 set by their code or the AppHost");
         await Assert.That(problem.Do).IsEqualTo("Give the host an endpoint that serves the modules' gRPC over HTTP/2, and point the clients' addresses at it; then run join again.");
 
-        // eShop 8 (round 7, 2.5): a host whose launch profile serves https too, a module of Kestrel Protocols Http2 (basket-api's).
+        // eShop: a host whose launch profile serves https too, a module of Kestrel Protocols Http2 (basket-api's).
         // 0.12: its https endpoint serves HTTP/2 by TLS — no client here calls by http: a line, no problem.
         var authSettings = await File.ReadAllTextAsync(fixture["Auth/appsettings.json"]);
         await File.WriteAllTextAsync(fixture["Auth/appsettings.json"], "{\n  \"Kestrel\": { \"EndpointDefaults\": { \"Protocols\": \"Http2\" } }\n}\n");
@@ -3011,7 +3011,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AStartThatThrows_AfterSettingsProblems_SaysTheCopyWasProbedWithoutThem()
     {
-        // ms-sample 1, eShop D6 (round 5, 2.3): with two settings problems the copy was probed without the host's
+        // ms-sample, eShop: with two settings problems the copy was probed without the host's
         // appsettings.json — AddPolicy(null) threw, "make that line work" led into %TEMP%; it passed once the
         // settings were done.
         using var fixture = new Fixture(("Host/Program.cs", HostProgram));
@@ -3033,7 +3033,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AStartThatThrowsInALambdaOfTheHostsProgram_IsAProblemAtTheStatementJoinMovedThere()
     {
-        // ms-sample 4 (round 6, 3.4): "<<Main>$>b__4" threw — the AddPolicy of OrderService/Program.cs:37 in the host's
+        // ms-sample: "<<Main>$>b__4" threw — the AddPolicy of OrderService/Program.cs:37 in the host's
         // program —, and the problem stood at UseModuleRouting of the host's Program.cs, a file the tree has not.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -3060,7 +3060,7 @@ public class JoinProgramsTests
     [Test]
     public async Task WhatALibraryOfTwoServicesRegisters_CollidingOnceJoined_IsKeyedByTheLibrary_NotByTheModule()
     {
-        // progcoder 9 (round 7, 1.7): discount-api's and discount-grpc's programs call Discount.Infrastructure's
+        // progcoder: discount-api's and discount-grpc's programs call Discount.Infrastructure's
         // AddInfrastructure, one factory of IMongoClient, and report-api's Report.Infrastructure another. The library's code does not
         // know which module calls it: "keyed by the module (AddKeyed…("discount-api"))" is no edit there.
         using var fixture = new Fixture(
@@ -3118,7 +3118,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TwoGrpcClientsOfOneTypeName_AreAProblemAtEachUnnamedCall_AllAtOnce()
     {
-        // progcoder 9 (round 5, 2.4): "already has a registered client with the name 'CatalogGrpcClient'" named the first
+        // progcoder: "already has a registered client with the name 'CatalogGrpcClient'" named the first
         // frame's line; nine more AddGrpcClient of the same names, in five libraries, came one run at a time.
         static string Clients(string body) => "public static class GrpcClientExtension\n{\n    public static IServiceCollection AddGrpcClients(this IServiceCollection services)\n    {\n" + body + "        return services;\n    }\n}\n";
         using var fixture = new Fixture(
@@ -3139,7 +3139,7 @@ public class JoinProgramsTests
         await Assert.That(problem.Message).Contains("AddGrpcClient names its client by the type's name, 'CatalogGrpcClient', here and at Order.Infrastructure/GrpcClientExtension.cs:5");
         await Assert.That(problem.Do).IsEqualTo("Give each of these clients a name of its own, here and where the code asks the factory for it; then run join again.");
 
-        // Round 6, 2.7: the Discount clients' lines quote their own name, not the exception's 'CatalogGrpcClient'.
+        // The Discount clients' lines quote their own name, not the exception's 'CatalogGrpcClient'.
         var discount = joiner.Report.Problems.Single(problem => problem.File == "Report.Infrastructure/GrpcClientExtension.cs");
         await Assert.That(discount.Message).Contains("already has a registered client with the name 'DiscountGrpcClient'");
         await Assert.That(discount.Message).Contains("(the start threw at the first such name; this one is the same)");
@@ -3149,9 +3149,9 @@ public class JoinProgramsTests
     [Test]
     public async Task AGrpcClientOfTheHost_AtALocalAddressTheHostServesNot_IsPointedAtItsEndpoint_OrAProblemAtItsKey()
     {
-        // run-aspnetcore 3 (round 5, 1.10): the address a line named in Basket's file, edited there, did not come into
+        // run-aspnetcore: the address a line named in Basket's file, edited there, did not come into
         // the host's — the host kept GrpcSettings:DiscountUrl https://localhost:5052, and the line was gone: exit 0.
-        // Round 5, question 1: where the endpoint is known — the host's only Http2 one, or the one named for the
+        // Where the endpoint is known — the host's only Http2 one, or the one named for the
         // module the key names —, join writes it in place; where not, a problem at the key.
         static Fixture Of(string url, string endpoints = "\"grpc\": { \"Url\": \"http://localhost:5081\", \"Protocols\": \"Http2\" }") => new(
             ("Host/appsettings.json", "{\n  \"Kestrel\": { \"Endpoints\": { \"http\": { \"Url\": \"http://localhost:5080\" }, " + endpoints + " } },\n  // the basket's client\n  \"GrpcSettings\": {\n    \"DiscountUrl\": \"" + url + "\"\n  }\n}\n"),
@@ -3190,7 +3190,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TwoModulesMartenStores_EachWithItsOwnOptions_AreAProblemAtEachCall_TheSameCallIsNot()
     {
-        // run-aspnetcore D3: convert moved Basket's AddMarten (ShoppingCart's identity UserName) into its module,
+        // run-aspnetcore: convert moved Basket's AddMarten (ShoppingCart's identity UserName) into its module,
         // Catalog's stayed in its program and join put it in the host's, last: Basket got Catalog's
         // IDocumentStore, POST /basket 500 InvalidDocumentException — and join said nothing, exit 1.
         using var fixture = new Fixture(
@@ -3199,7 +3199,7 @@ public class JoinProgramsTests
             ("Basket/BasketRepository.cs", "public sealed class BasketRepository(IDocumentSession session)\n{\n}\n"),
             ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
             ("Catalog/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddMarten(opts => opts.Connection(builder.Configuration.GetConnectionString(\"Database\")!)).UseLightweightSessions().InitializeMartenWith<CatalogInitialData>();\nvar app = builder.Build();\napp.Run();\n"));
-        // As the probe has it (run-aspnetcore, round 4): Marten's own registrations — IDocumentStore among
+        // As the probe has it (run-aspnetcore): Marten's own registrations — IDocumentStore among
         // them, made by its factory — are a count under "Marten", not in the list; the list has the
         // solution's only (Catalog's IInitialData). A filter on the list skipped both: exit 0, one store.
         static (HostInfo, ProjectInfo) Store(string name) => (new HostInfo
@@ -3219,10 +3219,10 @@ public class JoinProgramsTests
         await Assert.That(joiner.Report.Problems[0].Message).Contains("one process has one IDocumentStore").And.Contains("Catalog at Catalog/Program.cs:2");
         await Assert.That(joiner.Report.Problems[0].Do).Contains("keep its documents in a store of its own, taken where its sessions are taken (Basket/BasketRepository.cs:1)");
 
-        // run-aspnetcore 1 (round 6, 2.6): Catalog's InitializeMartenWith<T>, and its call in the program, bound for the host's.
+        // run-aspnetcore: Catalog's InitializeMartenWith<T>, and its call in the program, bound for the host's.
         await Assert.That(joiner.Report.Problems[1].Do).StartsWith("Make Catalog's module keep its documents in a store of its own");
 
-        // As join runs it (round 5, 1.1): after the programs moved — Catalog's program deleted in memory, its
+        // As join runs it: after the programs moved — Catalog's program deleted in memory, its
         // AddMarten bound for the host's program — the two stores are found all the same.
         using var joined = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -3249,7 +3249,7 @@ public class JoinProgramsTests
         var without = Joiner.Over(fixture.Root);
         await Assert.That(without.PackageStores([(basket, basketProject), Store("Catalog")])).IsTrue();
 
-        // run-aspnetcore 2 (round 7, 1.8): Catalog's InitializeMartenWith<T>() a statement of its own, under IsDevelopment() —
+        // run-aspnetcore: Catalog's InitializeMartenWith<T>() a statement of its own, under IsDevelopment() —
         // the Do named none of it, and done as said the catalog was seeded into a default store no longer there.
         using var apart = new Fixture(
             ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -3385,7 +3385,7 @@ public class JoinProgramsTests
             "- endpoint GET /api/Discounts (controller, MultiShop.Discount; no authorization)",
             "+ endpoint GET /api/Discounts (controller, MultiShop.Discount; schemes=MultiShopBasketBearer)",
 
-            // The redo (0.12): Basket's gRPC anonymous by Bearer in the module, no authorization in the service — 8 markers.
+            // The second migration: Basket's gRPC anonymous by Bearer in the module, no authorization in the service — 8 markers.
             "- endpoint POST /BasketApi.Basket/GetBasket (gRPC, Basket.API; no authorization)",
             "+ endpoint POST /BasketApi.Basket/GetBasket (gRPC, Basket.API; anonymous)",
         ];
@@ -3406,7 +3406,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AModuleThatOpensTheHostsDatabase_ByAKeyItNeverHad_IsAMarker_NotALine()
     {
-        // The trial of 0.19: each service opened the file its code names without ConnectionStrings:DefaultConnection; the host's
+        // Each service opened the file its code names without ConnectionStrings:DefaultConnection; the host's
         // appsettings.json has the key, for a context of its own — both modules opened one database, and join said it was the probe's.
         using var fixture = new Fixture(
             ("Host/Program.cs", "var app = WebApplication.CreateBuilder(args).Build();\napp.UseModuleRouting();\napp.Run();\n"),
@@ -3527,12 +3527,12 @@ public class JoinProgramsTests
     [Test]
     public async Task ADecoratedRegistrationsMarker_IsAtTheDecorateLine_InALibraryTheModuleReferences()
     {
-        // progcoder 14 (round 4, 3.1): Decorate<IBasketRepository, …> in Basket.Infrastructure — the marker stood at UseModuleRouting.
+        // progcoder: Decorate<IBasketRepository, …> in Basket.Infrastructure — the marker stood at UseModuleRouting.
         using var fixture = new Fixture(
             ("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n"),
             ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\Basket.Infrastructure\\Basket.Infrastructure.csproj\" />\n  </ItemGroup>\n</Project>\n"),
             ("Basket/Module.cs", "namespace Basket;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"),
-            // progcoder 5 (round 7, 2.4): a consumer of the type in the module's own code came first — the marker stood at its constructor.
+            // progcoder: a consumer of the type in the module's own code came first — the marker stood at its constructor.
             ("Basket/DeleteBasketCommandHandler.cs", "internal sealed class DeleteBasketCommandHandler(IBasketRepository repository)\n{\n}\n"),
             ("Basket.Infrastructure/Basket.Infrastructure.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
             ("Basket.Infrastructure/DependencyInjection.cs", "public static class DependencyInjection\n{\n    public static IServiceCollection AddInfrastructure(this IServiceCollection services)\n    {\n        services.AddScoped<IBasketRepository, BasketRepository>();\n        services.Decorate<IBasketRepository, CachedBasketRepository>();\n        return services;\n    }\n}\n"));
@@ -3570,8 +3570,8 @@ public class JoinProgramsTests
             "Catalog/Products/CreateProduct/CreateProductEndpoint.cs:5",
         ]).Because("DELETE has no mapping of its own: the path's first line, as before");
 
-        // eShop 3 (round 7, 2.4): a gRPC method's endpoint at MapGrpcService<T>(), not the class Module line; mgms: /alive, mapped
-        // by the host's own MapMinigmzHealthChecks(), at that statement, not UseModuleRouting.
+        // eShop: a gRPC method's endpoint at MapGrpcService<T>(), not the class Module line; arcade: /alive, mapped
+        // by the host's own MapArcadeHealthChecks(), at that statement, not UseModuleRouting.
         await File.WriteAllTextAsync(fixture["Catalog/Module.cs"], "internal sealed class Module : ModuleBase\n{\n    protected override void Configure(IApplicationBuilder app)\n    {\n        app.UseEndpoints(endpoints => endpoints.MapGrpcService<CatalogService>());\n    }\n}\n");
         await File.WriteAllTextAsync(fixture["Host/Program.cs"], "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.MapPlatformHealthChecks();\napp.UseModuleRouting();\napp.Run();\n");
         await File.WriteAllTextAsync(fixture["Host/Health.cs"], "public static class Health\n{\n    public static WebApplication MapPlatformHealthChecks(this WebApplication app)\n    {\n        app.MapHealthChecks(\"/alive\");\n        return app;\n    }\n}\n");
@@ -3585,7 +3585,7 @@ public class JoinProgramsTests
     [Test]
     public async Task WhatTheHostsOwnServiceComposesOtherwise_IsALine_AndItsEmptyModuleIsSaid()
     {
-        // eShop 2, 6 (round 7, 2.5): WebApp, a service taken as the host, moved to AddAuthToken(scheme) — the owner's edit —, and a
+        // eShop: WebApp, a service taken as the host, moved to AddAuthToken(scheme) — the owner's edit —, and a
         // join-registration marker "which a service composed" asked to undo it; the empty Module.cs convert made it stood unsaid.
         using var fixture = new Fixture(
             ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -3620,7 +3620,7 @@ public class JoinProgramsTests
     [Test]
     public async Task EndpointsTheHostComposesTwice_ByAMovedMethodsAddCarter_AreSaidAtItsJoinTwiceMarker_NotMarkersOfTheirOwn()
     {
-        // run-aspnetcore 16, progcoder 70: "+ endpoint …, which no service composed after convert" — the
+        // run-aspnetcore, progcoder: "+ endpoint …, which no service composed after convert" — the
         // services composed them; the host twice, by AddApiServices' AddCarter() besides the host's program's.
         using var fixture = new Fixture(("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n"));
         var joiner = Joiner.Over(fixture.Root);
@@ -3702,7 +3702,7 @@ public class JoinProgramsTests
     [Test]
     public async Task Exit2AfterConvertHadAResult_TheLastLineSaysNeitherIsWritten()
     {
-        // progcoder 19: "Wrote 30 files" (convert's, in join), then exit 2 — the tree had changed. Now
+        // progcoder: "Wrote 30 files" (convert's, in join), then exit 2 — the tree had changed. Now
         // convert's result is held with join's: on 2 neither is written, and the last line says so.
         var report = new JoinReport { Solution = "ProgCoder.slnx", ExitCode = 2, ConvertExitCode = 0, Convert = new ConvertReport { Written = false, Changed = ["a.cs", "b.cs"] } };
         report.Problems.Add(new Problem("program", "A/Program.cs", 3, 1, "program", "a problem", "do it"));
@@ -3711,12 +3711,12 @@ public class JoinProgramsTests
 
         await Joiner.WriteAsync(report, writer);
 
-        // run-aspnetcore 7, ms-sample D5: the last line, after the problems — not the first.
+        // run-aspnetcore, ms-sample: the last line, after the problems — not the first.
         var lines = writer.ToString().TrimEnd().Split(Environment.NewLine);
         await Assert.That(lines[^1]).IsEqualTo("Not joined: ProgCoder.slnx (nothing written; nor convert's result, 2 files: the next run converts again).");
         await Assert.That(lines.Count(line => line.StartsWith("Not joined", StringComparison.Ordinal))).IsEqualTo(1);
 
-        // run-aspnetcore 7, ms-sample 6 (round 5, 3.3): the solution's path was absolute — from the current folder, as the others.
+        // run-aspnetcore, ms-sample: the solution's path was absolute — from the current folder, as the others.
         var absolute = new JoinReport { Solution = Path.Combine(Environment.CurrentDirectory, "src", "Shop.slnx"), ExitCode = 2 };
         using var absoluteWriter = new StringWriter();
         await Joiner.WriteAsync(absolute, absoluteWriter);
@@ -3771,7 +3771,7 @@ public class JoinProgramsTests
     [Test]
     public async Task AnAppHostOfTheDeprecatedWorkload_IsAnAppHost_ItsCopyReferencesTheHost()
     {
-        // ms-sample 1, 2: Microservices.AppHost (IsAspireHost, Aspire.Hosting 8 preview, NETSDK1228) was left
+        // ms-sample, 2: Microservices.AppHost (IsAspireHost, Aspire.Hosting 8 preview, NETSDK1228) was left
         // unbuilt; in the copy only an "Aspire.AppHost" text got the host's reference, so the inventory of
         // the joined solution had no host — exit 2 with a Do that could not be done.
         const string deprecated = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net8.0</TargetFramework>\n    <IsAspireHost>true</IsAspireHost>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"Aspire.Hosting\" Version=\"8.0.0-preview.1.23557.2\" />\n  </ItemGroup>\n</Project>\n";
@@ -3785,7 +3785,7 @@ public class JoinProgramsTests
     [Test]
     public async Task ALocalsStatementToMove_ItsDoTakesTheStatementsThatReadIt()
     {
-        // simple-store D5: Identity's `var jwt = …Get<JwtOptions>()` (35) — the Do moved it alone, and
+        // simple-store: Identity's `var jwt = …Get<JwtOptions>()` (35) — the Do moved it alone, and
         // AddAuthentication(…).AddJwtBearer(…) (37), which reads jwt, stayed: the service did not build.
         using var fixture = new Fixture(
             ("Identity/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar jwt = builder.Configuration.GetSection(\"Jwt\").Get<JwtOptions>()!;\nbuilder.Services.AddProblemDetails();\nbuilder.Services.AddAuthentication()\n    .AddJwtBearer(options => options.Authority = jwt.Authority);\nvar app = builder.Build();\napp.Run();\n"));
@@ -3794,7 +3794,7 @@ public class JoinProgramsTests
         await Assert.That(joiner.Readers("Identity/Program.cs:2")).IsEqualTo(" and the statements that read 'jwt' (at Identity/Program.cs:4)");
         await Assert.That(joiner.Readers("Identity/Program.cs:3")).IsEqualTo(string.Empty);
 
-        // Round 4 (1.8): at verify, join has taken the program out of the service — the program as join read it still names its readers.
+        // At verify, join has taken the program out of the service — the program as join read it still names its readers.
         using var moved = new Fixture(
             ("Host/Program.cs", HostProgram),
             ("Identity/Identity.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
@@ -3803,7 +3803,7 @@ public class JoinProgramsTests
         Run(moved, step => { later = step; step.Programs(moved["Host/Host.csproj"], [Module("Identity")]); Files.Overlay!.Delete(moved["Identity/Program.cs"]); return true; });
         await Assert.That(later.Readers("Identity/Program.cs:2")).IsEqualTo(" and the statements that read 'jwt' (at Identity/Program.cs:4)");
 
-        // simple-store D2 (round 6, 1.7): AddIdentity (line 2, the module's ApplicationUser) is join's to put into the module;
+        // simple-store: AddIdentity (line 2, the module's ApplicationUser) is join's to put into the module;
         // `var jwt` (3) moved by hand to the end of ConfigureServices, AddIdentity came after it, and the defaults changed.
         using var ordered = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -3813,11 +3813,11 @@ public class JoinProgramsTests
             ("Identity/Program.cs", "using Identity;\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddIdentity<ApplicationUser, IdentityRole>();\nvar jwt = builder.Configuration.GetSection(\"Jwt\").Get<JwtOptions>()!;\nvar app = builder.Build();\napp.Run();\n"));
         var orderedJoiner = Joiner.Over(ordered.Root);
         Run(ordered, step => { orderedJoiner = step; step.Programs(ordered["Host/Host.csproj"], [Module("Identity")]); return true; });
-        // The narrow pass: a Do is what must become true and where — no statements ahead, no usings to copy.
+        // The: a Do is what must become true and where — no statements ahead, no usings to copy.
         await Assert.That(orderedJoiner.MoveDo("Identity/Program.cs:4", "Module.ConfigureServices in Identity/Module.cs:5"))
             .DoesNotContain("ahead of").And.DoesNotContain("using ");
 
-        // simple-store D2 (round 7, 3.2): the whole Do read "— at …:37 — — and ahead of it" and "program; With it", and its
+        // simple-store: the whole Do read "— at …:37 — — and ahead of it" and "program; With it", and its
         // place was ConfigureServices' header line, with four statements already in the method.
         using var jwtShop = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -3836,7 +3836,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TheSolutionsGenericMethod_OfATypeParameterReceiver_IsTheSolutions_NotAPackages()
     {
-        // simple-store D8: "AddServiceDefaults is a package's — the solution's AddServiceDefaults takes TBuilder and
+        // simple-store: "AddServiceDefaults is a package's — the solution's AddServiceDefaults takes TBuilder and
         // other arguments (rule 11: idempotent)" — SimpleStore.ServiceDefaults' AddServiceDefaults<TBuilder>(this TBuilder builder).
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),
@@ -3852,7 +3852,7 @@ public class JoinProgramsTests
     [Test]
     public async Task TheSolutionsMethodWithAParamsArray_CalledWithMoreArguments_IsTheSolutions_NotAPackages()
     {
-        // progcoder 9 (round 4, 2.3): AddMessageBroker(this IServiceCollection services, IConfiguration cfg, params string[] names)
+        // progcoder: AddMessageBroker(this IServiceCollection services, IConfiguration cfg, params string[] names)
         // called with six names was "a package's (rule 11: idempotent)" — its second AddMassTransit stops the start.
         using var fixture = new Fixture(
             ("Host/Program.cs", HostProgram),

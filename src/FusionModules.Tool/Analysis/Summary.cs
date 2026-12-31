@@ -7,6 +7,14 @@ namespace FusionModules.Tool;
 /// </summary>
 internal sealed class ReportSummary
 {
+    // What a note of an analysis read in part begins with: a report made of one says it too.
+    public const string NotRead = "Not read — ";
+    public const string RestoreErrors = "Restore reported errors";
+    public const string Generator = "The source generator ";
+
+    /// <summary>What the note of an inventory file taken before the code changed begins with.</summary>
+    public const string StaleInventory = "The inventory is older than the code";
+
     /// <summary>One sentence: projects, types, entries.</summary>
     public string Size { get; set; } = "";
 
@@ -15,13 +23,39 @@ internal sealed class ReportSummary
 
     /// <summary>What to do first; absent when nothing is to be done.</summary>
     public FirstStep? FirstStep { get; set; }
+
+    /// <summary>The notes that say the analysis read a part of the solution, or an inventory of the code as it was, a line each.</summary>
+    public static IEnumerable<string> OfWhatWasNotRead(IEnumerable<string> notes) =>
+        notes.Where(n => new[] { NotRead, RestoreErrors, Generator, StaleInventory }.Any(kind => n.StartsWith(kind, StringComparison.Ordinal))).Select(n => n.Split('\n')[0].TrimEnd());
+
+    /// <summary>The finding before all others when projects were not read: the rest is of the others. Null when all were.</summary>
+    public static Finding? Unread(IReadOnlyList<string> notes)
+    {
+        var names = notes.Where(n => n.StartsWith(NotRead, StringComparison.Ordinal)).Select(n => n[NotRead.Length..].Split(':')[0]).ToList();
+        return names.Count == 0 ? null : new Finding
+        {
+            Kind = "not-read",
+            Text = $"{names.Count} project{(names.Count == 1 ? "" : "s")} could not be read: all that follows is of the others.",
+            Do = "see why in the notes, make the solution restore and build, and run it again.",
+            Evidence = [.. names.Take(5)],
+        };
+    }
+
+    /// <summary>The finding of an inventory file taken before the code changed. Null when it was not.</summary>
+    public static Finding? Stale(IReadOnlyList<string> notes) =>
+        notes.FirstOrDefault(n => n.StartsWith(StaleInventory, StringComparison.Ordinal)) is not { } note ? null : new Finding
+        {
+            Kind = "stale-inventory",
+            Text = note,
+            Do = "take the inventory again if what the hosts set up has changed.",
+        };
 }
 
 internal sealed class Finding
 {
     /// <summary>
-    /// evaluate: boundary-violation | project-cycle | unused-reference | thin-reference | shared-type | wide-radius | folder-cycle | untested.
-    /// modularize: phase1 | topology | proposal | shared-entity | under-floor | client.
+    /// evaluate: not-read | stale-inventory | boundary-violation | project-cycle | unused-reference | thin-reference | shared-type | wide-radius | folder-cycle | untested.
+    /// modularize: not-read | stale-inventory | phase1 | topology | proposal | shared-entity | under-floor | client.
     /// </summary>
     public string Kind { get; set; } = "";
 

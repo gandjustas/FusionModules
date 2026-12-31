@@ -9,11 +9,11 @@ describe first: it takes the modules from your code.
 ## Quick start
 
 ```
-dotnet modules baseline create MySolution.slnx --no-inventory
+dotnet modules baseline create MySolution.slnx
 git add .fusionmodules
 git commit -m "Architecture baseline"
 
-dotnet modules check MySolution.slnx --no-inventory
+dotnet modules check MySolution.slnx
 ```
 
 | Exit code | Meaning |
@@ -40,13 +40,14 @@ A solution with fewer than two such projects is compared project by project.
 ## When a library gets another user
 
 Suppose Catalog starts to reference `Orders.Infrastructure`. No analyzer objects, because that library
-is not a module. `check` says so, even before anything is called:
+is not a module. `check` says so, even before anything is called, and names what is:
 
 ```text
 ### Libraries with another user
 
-- Orders.Infrastructure: only Orders.Module used it, and Catalog.Module uses it now.
+- Orders.Infrastructure: only Orders.Module used it, and Catalog.Module uses it now. Its code uses OrderStore.Read.
   - `Catalog.Application/Catalog.Application.csproj:8`
+  - `Catalog.Application/CatalogService.cs:14`
 ```
 
 This does not fail the check, because sharing a library is often right. Look at what it holds:
@@ -63,11 +64,10 @@ The rest of this page is the detail.
 ## How the code is read
 
 Both read the code as [`evaluate`](evaluate.md) does and take its input and inventory options
-(`--no-inventory`, `--inventory <file>`, `--include`, `--exclude`, `--no-restore`, `--include-tests`).
-`check` refuses to compare a run that resolves abstract calls otherwise than the baseline did (one
-made with the inventory, one without): the dependencies would differ for that alone. In CI,
-`--no-inventory` is the usual choice — no build of the hosts, no probe, the same answer on every
-machine.
+(`--include`, `--exclude`, `--no-restore`, `--include-tests`, `--probe`, `--inventory <file>`).
+Without `--probe` nothing is built or started, and the answer is the same on every machine: the usual
+choice in CI. `check` refuses to compare a run with a baseline made the other way, since the
+dependencies would differ for that alone.
 
 ## Levels
 
@@ -126,8 +126,8 @@ warning on every run, so it is not forgotten.
 ### library-user
 
 A library that one module used has another user, or a shared one has a new user. Only reported: a note
-in SARIF, never a failure. It names the reference in the `.csproj`, and what else comes with it. At the
-level `modules` only.
+in SARIF, a line on the console, never a failure. It names the reference in the `.csproj`, what else comes
+with it, and the types the new user's code uses, or that none does. At the level `modules` only.
 
 ### threshold
 
@@ -190,7 +190,6 @@ jobs:
       - uses: gandjustas/FusionModules/.github/actions/check@v0.17.0 # a release tag
         with:
           solution: MySolution.slnx
-          args: --no-inventory
           comment: true
 ```
 
@@ -214,7 +213,7 @@ steps:
       dotnet tool install --global FusionModules.Tool
       echo "##vso[task.prependpath]$HOME/.dotnet/tools"
     displayName: Install dotnet-modules
-  - script: dotnet-modules check MySolution.slnx --no-inventory -o "$(Agent.TempDirectory)/check"
+  - script: dotnet-modules check MySolution.slnx -o "$(Agent.TempDirectory)/check"
     displayName: Architecture check
   - script: |
       echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/check/check.md"

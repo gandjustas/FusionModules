@@ -68,8 +68,8 @@ monolith:  { environment: { HOSTINGSTARTUPASSEMBLIES: "Orders;Catalog" } }
 ```
 
 **You have services already?** [Migrating an existing system](#migrating-an-existing-system).
-**Want to see what a solution is like first?** `dotnet modules evaluate` changes nothing in it:
-[docs/evaluate.md](docs/evaluate.md).
+**Want to see what a solution is like first?** `dotnet modules evaluate` reads its code, and changes
+and runs nothing: [docs/evaluate.md](docs/evaluate.md).
 
 ## Packages
 

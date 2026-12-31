@@ -54,7 +54,7 @@ internal sealed class ProgramParts
     /// A package's registration that is once per host however many call it: each scans every assembly
     /// it can — Carter's AddCarter() registers every module's ICarterModule, and a second call maps each
     /// endpoint twice (run-aspnetcore, progcoder). In a method join moved into a module while the host's
-    /// program calls it too, join takes it out of the method, in a line (round 4, 2.1).
+    /// program calls it too, join takes it out of the method, in a line.
     /// </summary>
     public static readonly HashSet<string> OncePerHost = new(StringComparer.Ordinal) { "AddCarter" };
 
@@ -97,7 +97,7 @@ internal sealed class ProgramParts
     /// <summary>
     /// Whether a pipeline statement adds middleware: <c>Use…</c>, or <c>Map</c> and <c>MapWhen</c>, which branch the pipeline,
     /// itself or in an if's blocks. Endpoints (<c>app.MapDefaultEndpoints()</c>, simple-store) and a log line
-    /// (<c>app.Logger.LogInformation(…)</c>, mgms) add none: they have no side of routing and authentication (c9 fixes).
+    /// (<c>app.Logger.LogInformation(…)</c>, arcade) add none: they have no side of routing and authentication.
     /// </summary>
     public static bool Middleware(string text) =>
         Calls(text).Any(call => call is not null && (call.StartsWith("Use", StringComparison.Ordinal) || call is "Map" or "MapWhen"));

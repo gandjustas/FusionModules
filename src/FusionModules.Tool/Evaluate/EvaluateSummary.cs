@@ -21,8 +21,8 @@ internal static class EvaluateSummary
         var summary = new ReportSummary
         {
             Size = $"{Plural(totals.Projects, "project")}, {Plural(totals.Types, "type")} reached from {Plural(entries, "entry", "entries")}"
-                // Without the inventory no host runs: the hosts are found in the source, not probed (a review of 0.12: "1 host probed
-                // (no inventory: the source alone)" said the one thing --no-inventory is there to avoid).
+                // Without the inventory no host runs: the hosts are found in the source, not probed ("1 host probed
+                // (no inventory: the source alone)" said the one thing that is not done without --probe).
                 + (document.Inventory.Hosts.Count == 0 ? ""
                     : document.Inventory.Source == "none" ? $", {Plural(document.Inventory.Hosts.Count, "host")} found and not run"
                     : document.Inventory.Source == "file" ? $", {Plural(document.Inventory.Hosts.Count, "host")} as the inventory file has them"
@@ -40,7 +40,7 @@ internal static class EvaluateSummary
             {
                 Kind = "entries-unknown",
                 Text = $"{Plural(document.Unreached.Count, "type")} of {document.Unreached.Count + totals.Types} are reached by no entry the source shows: what is measured below is the smaller part of the code.",
-                Do = "run it again without --no-inventory: the hosts then say themselves which endpoints, consumers and services they have.",
+                Do = "run it again with --probe: the hosts are built and started, and say themselves which endpoints, consumers and services they have.",
                 Evidence = [.. byProject.Take(5).Select(g => $"{g.Key}: {Plural(g.Count(), "type")}")],
             }));
         }
@@ -119,7 +119,7 @@ internal static class EvaluateSummary
         {
             var t = radius.Totals;
             // Not a library the modules share: that is what it is for. Nor one that every reference takes for its wiring (ServiceDefaults).
-            // And in a solution of a few projects a third of them is one or two (the first run of 0.21: the first thing said of a
+            // And in a solution of a few projects a third of them is one or two (the first thing said of a
             // healthy shop of four was its contracts).
             var forAll = (document.Modules?.Shared.Select(s => s.Name) ?? []).Concat((document.Underused?.References ?? [])
                 .GroupBy(r => r.To, StringComparer.Ordinal).Where(g => g.All(r => r.Wiring == true)).Select(g => g.Key)).ToHashSet(StringComparer.Ordinal);
@@ -164,6 +164,17 @@ internal static class EvaluateSummary
         }
 
         summary.Findings = [.. candidates.OrderBy(c => c.Rank).Take(MaxFindings).Select(c => c.Finding)];
+        // Over the number of them: they take the place of none.
+        if (ReportSummary.Stale(document.Notes) is { } stale)
+        {
+            summary.Findings.Insert(0, stale);
+        }
+
+        if (ReportSummary.Unread(document.Notes) is { } unread)
+        {
+            summary.Findings.Insert(0, unread);
+        }
+
         summary.FirstStep = First(document, summary.Findings);
         return summary;
     }
@@ -173,7 +184,7 @@ internal static class EvaluateSummary
     {
         if (findings.Exists(f => f.Kind == "entries-unknown"))
         {
-            return new FirstStep { Text = "evaluate with the inventory: the entries are what the rest of the report rests on.", Command = NextCommand("evaluate", document).Replace(" --no-inventory", "", StringComparison.Ordinal) };
+            return new FirstStep { Text = "evaluate with the inventory: the entries are what the rest of the report rests on.", Command = NextCommand("evaluate", document) + " --probe" };
         }
 
         foreach (var kind in new[] { "unused-reference", "project-cycle", "thin-reference", "folder-cycle" })
@@ -211,13 +222,13 @@ internal static class EvaluateSummary
 
     /// <summary>
     /// A command to run next, on the input as this run read it: its path from the current folder — its file name alone was not found from
-    /// the folder above the project (Host/Host.csproj gave "modularize Host.csproj", exit 4) — and without the inventory if this run had none.
+    /// the folder above the project (Host/Host.csproj gave "modularize Host.csproj", exit 4) — and with the probe if this run had it.
     /// </summary>
     internal static string NextCommand(string command, EvaluateDocument document)
     {
         var input = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetFullPath(document.Input));
         return $"dotnet modules {command} {(input.Contains(' ', StringComparison.Ordinal) ? $"\"{input}\"" : input)}"
-            + (document.Inventory.Source == "none" ? " --no-inventory" : "");
+            + (document.Inventory.Source == "probe" ? " --probe" : "");
     }
 
     private static IEnumerable<string> CycleEvidence(CycleBreakReport cycle) =>
