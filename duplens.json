@@ -1,0 +1,6 @@
+{
+  "$schema": "https://raw.githubusercontent.com/gandjustas/duplens/v0.12.0/docs/duplens.schema.json",
+  "ci": {
+    "strictLoad": true
+  }
+}

@@ -11,3 +11,4 @@ artifacts/
 TestResults/
 local-feed/
 eng/join-regress.local
+.duplens/
