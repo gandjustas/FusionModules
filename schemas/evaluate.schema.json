@@ -191,6 +191,15 @@
                         "null"
                       ]
                     },
+                    "registeredAt": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "places": {
                       "type": "array",
                       "items": {
