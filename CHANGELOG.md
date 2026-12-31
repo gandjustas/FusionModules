@@ -13,6 +13,22 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ### Changed
 
+- The action `check` installs the tool of the release it is used at: `check@v1.2.3` takes 1.2.3, where it took the latest. `tool-version`
+  still says otherwise.
+- baseline create says so when check will have little to fail for: projects compared, no cycle among them and no rules. In a solution
+  without modules `--level folders` is the useful one, and the documentation says it.
+- The README starts with what the tool does for a solution that has no modules.
+
+### Fixed
+
+- evaluate `--format html`: "Used by" of a shared library is aligned as text.
+
+## 0.30.0 — 2026-12-31
+
+The analysis reads the source and starts nothing unless asked to; a service or a table is given by the module that registers it; large solutions are read much faster.
+
+### Changed
+
 - **evaluate, modularize, baseline create, check, topology --modules read the source only.** They built the solution and started
   its hosts unless told `--no-inventory`. `--probe` does that now, and is needed with `--environment`, `--env`, `--launch-profile`,
   `--timeout` and `--parallel`. `--no-inventory` is accepted and changes nothing. A baseline made with the hosts started is
@@ -24,15 +40,8 @@ names answer "Unknown command" in the installed tool until the next release.
 - topology `--modules`: a missing service whose class is not in the module that gives it has the place it is registered in. The JSON
   has it for every service in `registeredAt`, and so has evaluate's.
 
-- The action `check` installs the tool of the release it is used at: `check@v1.2.3` takes 1.2.3, where it took the latest. `tool-version`
-  still says otherwise.
-- baseline create says so when check will have little to fail for: projects compared, no cycle among them and no rules. In a solution
-  without modules `--level folders` is the useful one, and the documentation says it.
-- The README starts with what the tool does for a solution that has no modules.
-
 ### Fixed
 
-- evaluate `--format html`: "Used by" of a shared library is aligned as text.
 - inventory, and what starts a host: a program that catches its own failure and ends is said to fail with it every time. Now and then it
   was only "exited without ever building an IHost".
 - topology `--modules`, evaluate: a service whose class is in a shared library is given by the module that registers it. It was
