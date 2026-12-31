@@ -21,7 +21,6 @@ names answer "Unknown command" in the installed tool until the next release.
 - Run by dnx, the tool advises commands of dnx: `dnx FusionModules.Tool modularize …`, where it advised `dotnet modules`, which is not
   installed there. So do the reports and the help. A path with a space is in quotes in every command it advises.
 - The README starts with what the tool does for a solution that has no modules.
-
 - The action `check`: a comment that could not be posted is a warning on the run, and the job is not failed for it. The output
   `comment-posted` says whether this run posted it.
 
