@@ -20,7 +20,9 @@ inputs:
       at tool-version, and runs dotnet-modules.
     default: ''
   tool-version:
-    description: The FusionModules.Tool version to install; empty takes the latest release.
+    description: >
+      The FusionModules.Tool version to install. Empty (the default) takes the release the action is
+      used at (…/check@v1.2.3 installs 1.2.3), and the latest one when that is a branch or a commit.
     default: ''
   annotate:
     description: Annotate each finding on the lines that make its dependencies.
@@ -50,7 +52,13 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.tool-version }}
+        # Read here and not in the script: in a composite action the context is the action's only in env.
+        ACTION_REF: ${{ github.action_ref }}
       run: |
+        # The action and the tool of one release: a new release changes nobody's check until they take it.
+        if [ -z "$VERSION" ] && [[ "$ACTION_REF" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+          VERSION=${BASH_REMATCH[1]}
+        fi
         dotnet tool install --global FusionModules.Tool ${VERSION:+--version "$VERSION"}
 
     - name: Check

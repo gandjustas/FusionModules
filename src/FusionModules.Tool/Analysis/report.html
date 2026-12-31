@@ -297,7 +297,7 @@ function moduleSection(m) {
     graph(names, edges, { title: n => n }),
     table(["Module", "Types", "Its libraries", "Shared libraries (links)", "References modules"],
       m.modules.map(x => [x.name, x.types, x.libraries.join(", "), x.shared.map(u => `${u.library} (${u.links})`).join(", "), x.references.join(", ")])),
-    m.shared.length ? h("div", {}, h("h2", {}, "Shared libraries"), table(["Library", "Types", "Used by"], m.shared.map(x => [x.name, x.types, [x.usedBy.join(", "), x.usedBy.length]]))) : null,
+    m.shared.length ? h("div", {}, h("h2", {}, "Shared libraries"), table(["Library", "Types", "Used by"], m.shared.map(x => [x.name, x.types, x.usedBy.join(", ")]))) : null,
     needs.length ? h("div", {}, h("h2", {}, "What a module needs of another"),
       h("p", {}, "Left out of a deployment, the module that gives it is missed at run time: a service when it is resolved, an entity at the query."),
       table(["Module", "Needs", "Kind", "Given by", "Checked at startup", "Where"], needs)) : null,

@@ -17,7 +17,7 @@
     <ToolCommandName>dotnet-modules</ToolCommandName>
     <PackageId>FusionModules.Tool</PackageId>
     <Description>dotnet modules: see how the code of a .NET solution hangs together (cycles, needless references, what each module needs of another), keep it from getting worse in CI against a saved baseline, get a plan for dividing a monolith into modules, and move a set of services into one application of FusionModules modules, with the result checked against the services. Analysis can run without executing your code.</Description>
-    <PackageTags>$(PackageTags);dotnet-tool</PackageTags>
+    <PackageTags>$(PackageTags);dotnet-tool;dependency-analysis;dependency-graph;architecture-testing;static-analysis;roslyn</PackageTags>
     <!-- The tool speaks English, and so do its libraries: the command line's messages, the compiler's. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 

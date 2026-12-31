@@ -38,6 +38,23 @@ public class CheckTests
     }
 
     [Test]
+    public async Task ABaselineOfProjectsWithNoRules_SaysThatCheckHasLittleToFailFor()
+    {
+        var projects = Baseline(Snapshot(("Web", "Core", 3)));
+        projects.Level = "projects";
+        await Assert.That(Checker.LittleToFail(projects, new CheckConfig())).Contains("--level folders");
+
+        // A rule, a limit, a cycle to grow, or another level: check has something to fail for.
+        await Assert.That(Checker.LittleToFail(projects, new CheckConfig { Forbid = [new ForbiddenDependency { From = "Core", To = "*" }] })).IsNull();
+        await Assert.That(Checker.LittleToFail(projects, new CheckConfig { Thresholds = new CheckThresholds() })).IsNull();
+        projects.Level = "folders, depth 1";
+        await Assert.That(Checker.LittleToFail(projects, new CheckConfig())).IsNull();
+        var cycle = Baseline(Snapshot(("A", "B", 1), ("B", "A", 1)));
+        cycle.Level = "projects";
+        await Assert.That(Checker.LittleToFail(cycle, new CheckConfig())).IsNull();
+    }
+
+    [Test]
     public async Task ANewDependency_IsADelta_NotAFailure()
     {
         var baseline = Baseline(Snapshot(("Web", "Core", 3)));

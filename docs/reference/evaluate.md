@@ -47,7 +47,8 @@ Compare two evaluations only when both were taken the same way.
 ## How the source is read
 
 1. The packages are restored into the tool's work directory (`--work-dir`), not into the solution's tree, and
-   without NuGet's audit. `--no-restore` skips this.
+   without NuGet's audit. `--no-restore` skips this. The tool writes nothing into the solution, but a project whose own build
+   generates code beside its source (`<Protobuf OutputDir="">`) does so here as in any build.
 2. MSBuild says what the compiler would be given, in one run for all projects. Nothing is compiled.
    The solution's own SDK (`global.json`) does it.
 3. Roslyn reads the files. A reference to another project of the set is a reference to its source.

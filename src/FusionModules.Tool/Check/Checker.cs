@@ -11,6 +11,15 @@ namespace FusionModules.Tool.Check;
 /// </summary>
 internal static class Checker
 {
+    /// <summary>
+    /// What baseline create says of a baseline check has nothing to fail for: a new cycle is the one rule without a configuration, and the
+    /// build does not take project references in a cycle. Null when there is something to fail for.
+    /// </summary>
+    internal static string? LittleToFail(BaselineDocument baseline, CheckConfig config) =>
+        baseline.Level == "projects" && baseline.Cycles.Count == 0 && config.Forbid.Count == 0 && config.Thresholds is null
+            ? $"The build already keeps projects out of cycles, so check will find little to fail here. Make the baseline with --level folders to watch for cycles between the folders inside the projects, or forbid dependencies between projects in .fusionmodules/{ConfigFile}."
+            : null;
+
     public const string ConfigFile = "check.json";
 
     public const string BaselineFile = "baseline.json";

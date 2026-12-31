@@ -1,17 +1,53 @@
 # FusionModules
 
-A modular monolith for ASP.NET Core — with no framework.
+[![CI](https://github.com/gandjustas/FusionModules/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/gandjustas/FusionModules/actions/workflows/ci.yml)
+[![FusionModules on NuGet](https://img.shields.io/nuget/v/FusionModules?label=FusionModules)](https://www.nuget.org/packages/FusionModules)
+[![FusionModules.Tool on NuGet](https://img.shields.io/nuget/v/FusionModules.Tool?label=FusionModules.Tool)](https://www.nuget.org/packages/FusionModules.Tool)
+
+See how the code of a .NET solution hangs together, keep it from getting worse, and build or
+migrate to a modular monolith.
+
+There are two parts, and either is useful without the other:
+
+| I want to… | Use | Does my application need FusionModules? |
+|---|---|---|
+| understand a solution: cycles, needless references, what a change reaches | [`dotnet modules evaluate`](docs/evaluate.md) | no |
+| find where it could be divided | [`dotnet modules modularize`](docs/modularize.md) | no |
+| stop new cycles between folders or modules in pull requests | [`dotnet modules check`](docs/check.md) | no |
+| write a modular application | [the package](#write-a-modular-application) | yes |
+| put several services into one application | [`convert` and `join`](#migrating-an-existing-system) | they add it |
 
 > This README describes `master`. What is on nuget.org is described by the README of its
 > package and by the [changelog](CHANGELOG.md); what `master` has and the last release does not is
 > under its **Unreleased**.
 
+## Look at your solution
+
+```bash
+dotnet tool install --global FusionModules.Tool
+dotnet modules evaluate MySolution.slnx --format html -o architecture.html
+```
+
+It reads the source: your applications are not built or started. The page is one file that loads
+nothing, so it can be sent to a colleague. It opens with at most five findings and one first step; the
+picture is its next tab, for
+[eShopModules](https://github.com/gandjustas/eShopModules):
+
+![The projects of eShopModules by layer, with an arrow for each dependency between them](docs/images/evaluate.png)
+
+With the .NET 10 SDK or later you can try it without installing:
+`dnx FusionModules.Tool evaluate MySolution.slnx --format html -o architecture.html`.
+
+If the report was useful, keep what it shows: `dotnet modules baseline create MySolution.slnx --level folders`
+records the solution as it is today, and [`check`](docs/check.md) in CI fails a pull request that adds a
+cycle between folders. The cycles you already have do not fail it. A solution with modules needs no `--level`.
+
+## Write a modular application
+
 A module is an ordinary class library. It is activated by naming its assembly in
 `HOSTINGSTARTUPASSEMBLIES`. One image, any deployment topology, chosen by an environment variable
 rather than a rebuild. ASP.NET Core has had every mechanism for this for years; this package is
 one base class over them, plus the analyzers that stop the architecture from leaking.
-
-## Get started
 
 A host and one module, from an empty folder:
 
@@ -68,8 +104,6 @@ monolith:  { environment: { HOSTINGSTARTUPASSEMBLIES: "Orders;Catalog" } }
 ```
 
 **You have services already?** [Migrating an existing system](#migrating-an-existing-system).
-**Want to see what a solution is like first?** `dotnet modules evaluate` reads its code, and changes
-and runs nothing: [docs/evaluate.md](docs/evaluate.md).
 
 ## Packages
 
@@ -280,7 +314,11 @@ From 0.3 or earlier: [docs/upgrading.md](docs/upgrading.md). What changed since,
 
 ## Status
 
-Early development, pre-1.0. The public surface is three classes and ten members, locked by
+Before 1.0. Which parts are stable and which are a preview is in
+[docs/compatibility.md](docs/compatibility.md#feature-maturity); what is left before 1.0 is in the
+[roadmap](ROADMAP.md).
+
+The public surface is three classes and ten members, locked by
 `PublicAPI.Shipped.txt` so that adding to it is a reviewable change. `FusionModules.EntityFrameworkCore`
 adds three static classes and six extension methods, and `FusionModules.Testing` a factory, a
 record and three extension methods, each locked the same way and released with `FusionModules` at

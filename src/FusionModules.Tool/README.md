@@ -56,7 +56,8 @@ dotnet modules baseline create MySolution.slnx
 dotnet modules check MySolution.slnx
 ```
 
-A new cycle between modules fails it. Other news is only reported:
+A new cycle between modules fails it. In a solution without modules, make the baseline with
+`--level folders`: a new cycle between the folders inside a project fails it. Other news is only reported:
 
 ```text
 ### Libraries with another user
