@@ -11,6 +11,21 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+join leaves a service's infrastructure to its module, and modularize moves only code that people write.
+
+### Changed
+
+- join writes a library's client that only one service uses into that service's module: `builder.AddRedisClient("redis")` of a basket went
+  into the host's `Program.cs`, and every host connected to the basket's Redis. Where another program or module makes the same call,
+  registers of the same library, or the inventory does not say what the call registers, it stays in the host's program as before.
+
+### Fixed
+
+- modularize no longer moves what a source generator wrote (`obj/generated/…`): it is written again where the code goes. Nor does it move a
+  program's top-level statements, the host's `Program.cs`, into a module.
+- join: no `join-name-registry` marker where the registry adds every type of a name to a collection, as the marker asks. It came back on
+  every run until it was accepted.
+
 ## 0.31.0 — 2027-01-01
 
 The first minutes with the tool: a command that needs no installation, and next steps that work as advised. The action `check` annotates and comments.

@@ -864,7 +864,7 @@ internal static partial class Steps
     {
         var graph = facts.Graph;
         var edits = new List<StepEdit>();
-        foreach (var file in moveList.GroupBy(t => (graph[t].Project, graph[t].File)).OrderBy(g => g.Key.Project, StringComparer.Ordinal).ThenBy(g => g.Key.File, StringComparer.Ordinal))
+        foreach (var file in moveList.Where(t => !declarations.IsGenerated(graph[t].Project, graph[t].File)).GroupBy(t => (graph[t].Project, graph[t].File)).OrderBy(g => g.Key.Project, StringComparer.Ordinal).ThenBy(g => g.Key.File, StringComparer.Ordinal))
         {
             var all = facts.Tops.Where(t => graph[t].Project == file.Key.Project && graph[t].File == file.Key.File).Concat(file).Distinct().ToList();
             var whole = all.All(moveList.Contains) && all.Select(target).Distinct(StringComparer.Ordinal).Count() == 1
@@ -897,7 +897,7 @@ internal static partial class Steps
     {
         foreach (var (project, name, to) in types)
         {
-            foreach (var part in declarations.Files(project, name).Where(f => listed.Add((project, f))))
+            foreach (var part in declarations.Files(project, name).Where(f => !declarations.IsGenerated(project, f) && listed.Add((project, f))))
             {
                 yield return new StepEdit { Do = "move", Project = project, File = part, To = to, Text = $"the rest of the partial {name}", Why = declarations.HasOthers(project, part, [name]) ? null : "the whole file" };
             }
@@ -1249,7 +1249,9 @@ internal static partial class Steps
         var list = new List<Companion>();
         foreach (var (project, name, file, id) in declarations.TopLevel())
         {
-            if (graph.Find(id) is { } node && placed.Contains(graph[node].Top))
+            // A generator's own types (the regular expressions', FusionModules' list of the modules) are written again where the code is;
+            // a program's statements are the host's, though a generator's public part of Program makes them a type like another.
+            if ((graph.Find(id) is { } node && placed.Contains(graph[node].Top)) || declarations.OnlyGenerated(project, name) || declarations.IsStatements(project, name))
             {
                 continue;
             }

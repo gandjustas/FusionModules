@@ -1,4 +1,7 @@
 using FusionModules.Tool.Probe;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
 namespace FusionModules.Tool.Tests;
 
 /// <summary>
@@ -1303,6 +1306,90 @@ public class JoinProgramsTests
     }
 
     [Test]
+    public async Task APackagesClientOnlyOneServiceUses_GoesIntoItsModule()
+    {
+        // eShop: AddRedisClient("redis") of the basket's alone stood in the host's Program.cs, where the migration by hand had it in the module.
+        // The billing's infrastructure names a namespace below the library's, and the host reaches it by the module: not the host's code.
+        using var fixture = Clients(("Billing/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"));
+        fixture.Write("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\Billing\\Billing.csproj\" />\n  </ItemGroup>\n</Project>\n");
+        fixture.Write("Billing/Billing.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\Billing.Infrastructure\\Billing.Infrastructure.csproj\" />\n  </ItemGroup>\n</Project>\n");
+        fixture.Write("Billing.Infrastructure/Billing.Infrastructure.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        fixture.Write("Billing.Infrastructure/Json.cs", "using StackExchange.Redis.Extensions.Core;\n");
+        var (held, overlay, report) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Probed(fixture, "Basket"), Probed(fixture, "Billing")]));
+
+        await Assert.That(held).IsTrue().Because(string.Join("\n", report.Problems.Select(problem => problem.OneLine)));
+        await Assert.That(overlay.Text(fixture["Host/Program.cs"])!).DoesNotContain("AddRedisClient").And.Contains("builder.Services.AddGrpc();");
+        await Assert.That(overlay.Text(fixture["Basket/Module.cs"])!.Replace("\r\n", "\n")).Contains("    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.AddRedisClient(\"redis\");\n    }\n}");
+        await Assert.That(report.Said()).Contains(note => note.StartsWith("Basket/Program.cs:2: into ", StringComparison.Ordinal) &&
+            note.EndsWith("only Basket's code uses StackExchange.Redis, so its module connects to it, not the host", StringComparison.Ordinal));
+    }
+
+    [Test]
+    [Arguments("another service makes the same call", "Billing/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.AddRedisClient(\"cache\");\nvar app = builder.Build();\napp.Run();\n")]
+    [Arguments("a method of another module's makes it", "Billing/Cache.cs", "public static class Cache\n{\n    public static void AddCache(this IHostApplicationBuilder builder) => builder.AddRedisClient(\"cache\");\n}\n")]
+    [Arguments("another service registers of the library otherwise", "Billing/Registers.txt", "StackExchange.Redis")]
+    [Arguments("the host's own code uses the library", "Host/Sessions.cs", "using StackExchange.Redis;\n\npublic sealed class Sessions(IConnectionMultiplexer redis);\n")]
+    [Arguments("a configuration source is added first", "Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.Configuration.AddJsonFile(\"more.json\");\nbuilder.AddRedisClient(\"redis\");\nvar app = builder.Build();\napp.Run();\n")]
+    [Arguments("it is given a local of the program", "Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar name = args[0];\nbuilder.AddRedisClient(name);\nvar app = builder.Build();\napp.Run();\n")]
+    [Arguments("the service's code does not name the library", "Basket/Repository.cs", "public sealed class Repository;\n")]
+    public async Task APackagesClient_StaysInTheHost_Where(string why, string file, string content)
+    {
+        using var fixture = Clients((file, content));
+        if (!File.Exists(fixture["Billing/Program.cs"]))
+        {
+            fixture.Write("Billing/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n");
+        }
+
+        var (_, overlay, _) = Run(fixture, joiner => joiner.Programs(fixture["Host/Host.csproj"], [Probed(fixture, "Basket"), Probed(fixture, "Billing")]));
+
+        await Assert.That(overlay.Text(fixture["Host/Program.cs"]) ?? "").Contains("AddRedisClient").Because(why);
+        await Assert.That(overlay.Text(fixture["Basket/Module.cs"]) ?? "").DoesNotContain("AddRedisClient").Because(why);
+    }
+
+    /// <summary>A basket that keeps its data in Redis, beside another service, and a host; with this file of the test's own.</summary>
+    private static Fixture Clients((string Path, string Content) file)
+    {
+        var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Program.cs", HostProgram),
+            ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Basket/Module.cs", "using FusionModules;\n\nnamespace Basket;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"),
+            ("Basket/Repository.cs", "using StackExchange.Redis;\n\nnamespace Basket;\n\ninternal sealed class Repository(IConnectionMultiplexer redis);\n"),
+            ("Basket/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nbuilder.AddRedisClient(\"redis\");\nbuilder.Services.AddGrpc();\nvar app = builder.Build();\napp.Run();\n"),
+            ("Billing/Billing.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Billing/Module.cs", "using FusionModules;\n\nnamespace Billing;\n\ninternal sealed class Module : ModuleBase\n{\n}\n"));
+        fixture.Write(file.Path, file.Content);
+        return fixture;
+    }
+
+    /// <summary>A service as its probe had it: AddRedisClient registers the library's types, as does what Registers.txt stands for.</summary>
+    private static (HostInfo, ProjectInfo) Probed(Fixture fixture, string name)
+    {
+        var program = fixture[$"{name}/Program.cs"];
+        var statements = CSharpSyntaxTree.ParseText(File.ReadAllText(program), path: program).GetRoot().DescendantNodes().OfType<StatementSyntax>().Select(statement => new ProbeStatement
+        {
+            Id = StatementFacts.Id(statement),
+            FrameworkServices = statement.ToString().Contains("AddRedisClient", StringComparison.Ordinal) ? new(StringComparer.Ordinal) { ["StackExchange.Redis"] = 1, ["Aspire.StackExchange.Redis"] = 2, ["Microsoft.Extensions.Options"] = 3, ["OpenTelemetry.Api.ProviderBuilderExtensions"] = 4 }
+                : statement.ToString().Contains("AddGrpc", StringComparison.Ordinal) ? new(StringComparer.Ordinal) { ["Grpc.AspNetCore.Server"] = 9 } : null,
+        }).ToList();
+        var registered = statements.SelectMany(statement => statement.FrameworkServices?.Keys ?? Enumerable.Empty<string>()).ToHashSet(StringComparer.Ordinal);
+        if (File.Exists(fixture[$"{name}/Registers.txt"]))
+        {
+            registered.Add(File.ReadAllText(fixture[$"{name}/Registers.txt"]));
+        }
+
+        var services = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var assembly in registered)
+        {
+            services[assembly] = 1;
+        }
+
+        var (host, project) = Module(name);
+        host.Runtime = new ProbeOutput { Status = "started", Statements = statements, FrameworkServices = services };
+        return (host, project);
+    }
+
+    [Test]
     public async Task AOncePerHostCallInAMovedMethod_TheHostMakesToo_IsTakenOut_InALine()
     {
         // run-aspnetcore: Ordering.API's AddApiServices (services.AddCarter()) went into its module, the host's
@@ -2319,6 +2406,23 @@ public class JoinProgramsTests
         await Assert.That(card.Title).IsEqualTo("OrderStatusChangedToPaidIntegrationEvent is a type of Catalog and Webhooks: AddSubscription keys its registry by typeof(T).Name (EventBus/EventBusBuilderExtensions.cs:11), and one process holds one type of a name");
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Catalog/Extensions.cs:5", "Webhooks/Extensions.cs:5"]);
         await Assert.That(card.Why).Contains("is never called");
+
+        // The registry keeps every type of a name, as its marker asks: eShop's own fix, and the shorter ones. The marker came back with each run.
+        const string Assigned = "o.EventTypes[typeof(T).Name] = typeof(T);";
+        foreach (var (registration, found) in new[]
+                 {
+                     ("if (!o.EventTypes.TryGetValue(typeof(T).Name, out var types)) { o.EventTypes[typeof(T).Name] = types = []; } types.Add(typeof(T));", false),
+                     ("o.EventTypes[typeof(T).Name].Add(typeof(T));", false),
+                     ("var types = o.EventTypes[typeof(T).Name] ??= []; types.Add(typeof(T));", false),
+                     ("o.EventTypes[typeof(T).Name] = typeof(T); o.All.Add(typeof(T));", true),
+                     ("if (!o.EventTypes.TryGetValue(typeof(T).Name, out var types)) { o.EventTypes[typeof(T).Name] = types = []; } o.All.Add(typeof(T));", true),
+                 })
+        {
+            await File.WriteAllTextAsync(fixture["EventBus/EventBusBuilderExtensions.cs"], Bus.Replace(Assigned, registration, StringComparison.Ordinal));
+            var again = Joiner.Over(fixture.Root);
+            Run(fixture, step => { again = step; return step.Programs(fixture["Host/Host.csproj"], [Module("Catalog"), Module("Webhooks")]); });
+            await Assert.That(again.LeftOut.Any(left => left.Kind == "join-name-registry")).IsEqualTo(found).Because(registration);
+        }
 
         // One type both modules use — a contracts project, as the manual migration made eShop.Contracts —: no marker.
         File.Delete(fixture["Webhooks/Events/OrderStatusChangedToPaidIntegrationEvent.cs"]);

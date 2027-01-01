@@ -104,6 +104,9 @@ The services' `appsettings*.json` and launch profiles go into the host's files o
 What convert left in each `Program.cs` goes into the host's program:
 
 - registrations before `Build()`; a registration that names the service's own code into its module's `ConfigureServices`;
+- a library's client that only one service uses (`builder.AddRedisClient("redis")`) into its module too, where no other program, module or
+  the host's code makes the call or registers of that library. What belongs to the application (`AddGrpc`, `AddControllers`) stays in the
+  host's program;
 - the pipeline in one order: exception handling, HSTS and forwarded headers first; then each middleware on the side of routing and
   authentication it stood on in its service; then the endpoints; last what ends the pipeline (a SPA, Ocelot);
 - what one service had between routing and authentication (`UseIdentityServer`) into its module's `ConfigureRouting`. What several had there
@@ -202,7 +205,7 @@ differs, or at the module's class or the host's program. `dotnet modules markers
 | `join-dbcontext` | Also: a module opens the host's database, by a connection string its service did not have |
 | `join-static-file` | A file a service served, and the host does not |
 | `join-consumer-endpoint` | Two modules' MassTransit consumers of one name would share an endpoint |
-| `join-name-registry` | Two modules' types of one name in a registry that goes by `typeof(T).Name` |
+| `join-name-registry` | Two modules' types of one name in a registry that goes by `typeof(T).Name` and holds one type of a name; not where it adds each to a collection |
 | `join-twice` | A call in a module that the host's program makes too |
 | `join-exception-handler` | A module's handler answers for every module's exceptions |
 | `join-entry-assembly` | `Assembly.GetEntryAssembly()` in a module is the host's assembly now |

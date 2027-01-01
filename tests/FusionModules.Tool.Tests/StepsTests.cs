@@ -530,11 +530,15 @@ public class StepsTests
                 """),
             ("Auth.cs", "public static class Auth { public static void UseAuthentication(object app) { } }"),
             ("Modules.cs", "namespace App; internal static class Modules { public const string Orders = \"Orders\"; }"),
-            ("Orders/OrdersSetup.cs", "namespace App.Orders; public static class OrdersSetup { public static void UseOrders(Microsoft.AspNetCore.Builder.WebApplication app) { Auth.UseAuthentication(app); _ = new OrderService(); } }"),
+            ("Orders/OrdersSetup.cs", "namespace App.Orders; public static class OrdersSetup { public static void UseOrders(Microsoft.AspNetCore.Builder.WebApplication app) { Auth.UseAuthentication(app); _ = new OrderService(); _ = new OrderLog(); } }"),
             ("Orders/OrdersEndpoints.cs", "namespace App.Orders; public static class OrdersEndpoints { public static void MapOrders(Microsoft.AspNetCore.Builder.WebApplication app, string module) { if (IsModuleEnabled(module)) Microsoft.AspNetCore.Builder.EndpointRouteBuilderExtensions.MapGet(app, \"/orders\", () => new OrderService().Run()); } static bool IsModuleEnabled(string m) => m.Length > 0; }"),
             ("Orders/OrderService.cs", "namespace App.Orders; public class OrderService { public string Run() => \"orders\"; }"),
             ("Orders/Migration.cs", "namespace App.Orders; public partial class Migration { public string Up() => new OrderService().Run(); }"),
             ("Orders/Migration.Designer.cs", "namespace App.Orders; public partial class Migration { public string Target() => \"t\"; }"),
+            ("obj/generated/Json.Migration.g.cs", "namespace App.Orders; public partial class Migration { public string Json() => Generated.Utilities.Text; }"),
+            ("obj/generated/Json.Utilities.g.cs", "namespace App.Generated; public static class Utilities { public const string Text = \"{}\"; }"),
+            ("obj/generated/PublicTopLevelProgram.g.cs", "public partial class Program;"),
+            ("Orders/OrderLog.cs", "namespace App.Orders; public class OrderLog { public string Of() => typeof(Program).Name; }"),
             ("Billing/BillingController.cs", "namespace App.Billing; public class BillingController : Microsoft.AspNetCore.Mvc.ControllerBase { public string Get() => new Invoices().Run(); }"),
             ("Billing/Invoices.cs", "namespace App.Billing; public class Invoices { public string Run() => \"billing\"; }")));
 
@@ -549,6 +553,9 @@ public class StepsTests
         await Assert.That(string.Join(" ", map.Items!)).Contains("App.Modules.Orders is App's and internal: pass \"Orders\"");
         await Assert.That(orders.Edits.Single(e => e.Do == "flag").Items!).IsEquivalentTo(["App.Orders.OrdersEndpoints:1 IsModuleEnabled(module)"]);
         await Assert.That(orders.Edits.Single(e => e.File == "Orders/Migration.Designer.cs").Text).IsEqualTo("the rest of the partial App.Orders.Migration");
+
+        // eShop: what the JSON and the regular expressions' generators wrote was to be moved too, and with it the host's Program.cs.
+        await Assert.That(steps.SelectMany(s => s.Edits).Where(e => e.Do == "move" && (e.File!.Contains("obj/", StringComparison.Ordinal) || e.File == "Program.cs"))).IsEmpty();
         var first = steps.First(s => s.Kind == "module");
         var nameOf = first.Edits.Single(e => e.Do == "nameof");
         await Assert.That($"{nameOf.Project} {nameOf.File} {nameOf.Text} {nameOf.Rule}").IsEqualTo("App Program.cs nameof(App) → \"App\" MOD0004");
