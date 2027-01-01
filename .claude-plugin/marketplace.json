@@ -1,6 +1,6 @@
 {
   "name": "fusion-modules",
-  "description": "The FusionModules skill and commands for Claude Code.",
+  "description": "The FusionModules skills and commands for Claude Code.",
   "owner": {
     "name": "Stanislav Vyshchepan",
     "url": "https://github.com/gandjustas"
@@ -9,7 +9,7 @@
     {
       "name": "fusion-modules",
       "source": "./skill",
-      "description": "Build or migrate to a modular monolith on ASP.NET Core HostingStartup modules."
+      "description": "Find cycles and module boundaries in a .NET solution, and build or migrate to a modular monolith on ASP.NET Core."
     }
   ]
 }

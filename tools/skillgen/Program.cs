@@ -1,12 +1,12 @@
-// Builds the skill's portable shapes from the one authored copy.
+// Builds the skills' portable shapes from the one authored copy of each.
 //
-//   skill/skills/fusion-modules
-//                        the authored form. Already a Claude Code plugin skill and an Agent Skills
-//                        directory, so nothing here copies it
-//   skill/dist/SKILL.md  one portable file, references inlined, for tools that take a single
-//                        markdown instruction file
+//   skill/skills/fusion-modules, skill/skills/fusion-modules-migration
+//                        the authored form. Already a Claude Code plugin's skills and Agent Skills
+//                        directories, so nothing here copies them
+//   skill/dist/SKILL.md  the migration skill in one portable file, references inlined, for tools that
+//                        take a single markdown instruction file
 //   skill/dist/fusion-modules-rules.md
-//                        the routing layer alone, for an always-on rules file
+//                        the analysis skill, which is short, for an always-on rules file
 //
 // Run from the repository root:  dotnet run --project tools/skillgen
 // CI runs it and fails if the working tree changed, so the outputs cannot drift from the source.
@@ -16,22 +16,23 @@ using System.Text.RegularExpressions;
 using Skillgen;
 
 var root = FindRepositoryRoot(AppContext.BaseDirectory);
-var source = Path.Combine(root, "skill", "skills", "fusion-modules");
+var analysis = Path.Combine(root, "skill", "skills", "fusion-modules");
+var source = Path.Combine(root, "skill", "skills", "fusion-modules-migration");
 var dist = Path.Combine(root, "skill", "dist");
 
-if (!Directory.Exists(source))
+foreach (var missing in new[] { analysis, source }.Where(skill => !File.Exists(Path.Combine(skill, "SKILL.md"))))
 {
-    await Console.Error.WriteLineAsync($"No skill source at {source}");
+    await Console.Error.WriteLineAsync($"No SKILL.md in {missing}");
     return 1;
 }
 
-var (frontMatter, body) = ReadSkill();
+var (frontMatter, body) = ReadSkill(source);
 var references = ReadReferences();
 
 BuildPortable();
 BuildRules();
 
-Console.WriteLine($"skill/dist rebuilt from skill/skills/fusion-modules");
+Console.WriteLine($"skill/dist rebuilt from skill/skills");
 return 0;
 
 void BuildPortable()
@@ -53,30 +54,22 @@ void BuildPortable()
     Write(Path.Combine(dist, "SKILL.md"), output.ToString());
 }
 
-// The routing layer on its own: the phases, the rules of engagement, and no detail. Sized for a
-// Cursor rule or a copilot-instructions file, where everything is always in context and length is
-// the whole cost.
+// The analysis skill without its front matter. Sized for a Cursor rule or a copilot-instructions file,
+// where everything is always in context and length is the whole cost.
 void BuildRules()
 {
+    const string Migration = "https://github.com/gandjustas/FusionModules/blob/HEAD/skill/dist/SKILL.md";
 
-    // Nothing to link to in a single always-on file. The link text stays — it is already the
-    // section's short name — and only a bare path, which would read as a dead link, is replaced.
-    var text = Regex.Replace(body, @"\[([^\]]+)\]\(references/[^)]+\)", "$1");
-    foreach (var reference in references)
-    {
-        text = text.Replace($"references/{reference.FileName}", $"the “{reference.Title}” section", StringComparison.Ordinal);
-    }
+    // A rules file has no skills beside it: the other one is a page to read.
+    var text = ReadSkill(analysis).Body.Replace("use the skill\n`fusion-modules-migration`", $"read\n{Migration}", StringComparison.Ordinal);
 
-    var note =
-        "<!-- Generated from skill/skills/fusion-modules/SKILL.md. The routing layer only; the " +
-        "phases it names are detailed in the full skill at https://github.com/gandjustas/FusionModules/blob/HEAD/skill/dist/SKILL.md -->";
-
-    Write(Path.Combine(dist, "fusion-modules-rules.md"), $"{note}\n\n{text.Trim()}\n");
+    Write(Path.Combine(dist, "fusion-modules-rules.md"),
+        $"<!-- Generated from skill/skills/fusion-modules/SKILL.md. Changing the code is in {Migration} -->\n\n{text.Trim()}\n");
 }
 
-(string FrontMatter, string Body) ReadSkill()
+(string FrontMatter, string Body) ReadSkill(string directory)
 {
-    var text = File.ReadAllText(Path.Combine(source, "SKILL.md")).ReplaceLineEndings("\n");
+    var text = File.ReadAllText(Path.Combine(directory, "SKILL.md")).ReplaceLineEndings("\n");
     var match = Regex.Match(text, @"\A---\r?\n.*?\r?\n---\r?\n", RegexOptions.Singleline);
 
     return match.Success

@@ -20,7 +20,7 @@ too, and `--inventory <file>` takes an inventory made before. The input and inve
 
 | Option | What | Default |
 |---|---|---|
-| `-o`, `--output <file\|dir>`, `--format md\|json\|html` | A file for one format, or a directory. | Markdown to standard output |
+| `-o`, `--output <file\|dir>`, `--format md\|json\|html` | A file for one format, or a directory; a format without `-o` goes whole to standard output. | `modularize.md` and `.json` in `.fusionmodules/reports`, which git ignores; the summary on the console |
 | `--variant <id>` | The variant to give the steps for. | [chosen](#the-front) |
 | `--variants <n>` | How many variants the Markdown shows; the JSON has all. | 6 |
 | `--group-by file\|folder` | What makes one feature: the entries of a file, or of a folder. | `file` |

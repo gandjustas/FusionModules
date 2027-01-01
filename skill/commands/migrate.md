@@ -2,7 +2,7 @@
 description: Convert one service or feature into a module
 ---
 
-Continue the `fusion-modules` migration for $ARGUMENTS.
+Continue the migration of the `fusion-modules-migration` skill for $ARGUMENTS.
 
 Read `fusion-modules-migration.md` first. If it does not exist, the assessment has not been done — run
 `/fusion-modules:assess` instead and stop.

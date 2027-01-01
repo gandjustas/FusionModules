@@ -68,6 +68,24 @@ will not show up until something fails in production.
 **Every messaging edge gets an explicit decision from the user, with the delta written into
 `fusion-modules-migration.md`.** Never collapse a queue because it is technically possible.
 
+## Replacing the bus by calls
+
+Once the user has decided it for an edge, what the event did says which of three takes its place:
+
+| The handler | In its place |
+|---|---|
+| changes data that must agree with the publisher's (stock, a payment's state) | a call to a contract inside the publisher's transaction, on the same context ([Data](data.md)) |
+| tells somebody in this process (the page, a cache, the basket) | a call to a contract after the commit; its failure is logged and undoes nothing |
+| reaches another system (a webhook, a mail) | a row in a table of the module, written in the transaction; a hosted service sends and retries it |
+
+- List the publishers of an event before removing it, and call from each: an order's status changes in five places, and the one
+  left out is noticed by a user.
+- A module that may be absent from a topology is an optional service: `GetService`, or `IEnumerable<T>`.
+- A repeated request that changed nothing calls nobody.
+- Test the effect at the far end — the webhook is received, the basket is empty — and that a rollback leaves none. A
+  sender that nothing starts passes every test of the queue.
+- Remove the broker last: its projects, its resource in the AppHost, its settings, the health check and the event log table.
+
 ## Failure handling after the merge
 
 An in-process call cannot time out the way a network call could. Go through what the caller did

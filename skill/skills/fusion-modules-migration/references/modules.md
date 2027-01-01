@@ -139,7 +139,8 @@ The work, problem by problem and marker by marker:
 3. Build the solution (`dotnet build`) after the edits and before the next join: a build error is
    cheaper to read from the compiler than from join's `build` stage.
 4. Run join again. Problems come in portions — a module's build error hides the host program's —
-   so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written".
+   so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written". That the comments are
+   gone and the tests pass is not exit 0: only this run starts the host.
 
 join bounds its own build (no more builds than the solution has projects; then `build-limit`),
 so it needs no time limit of yours. What exit 0 does not prove — authentication where the host's

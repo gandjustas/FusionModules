@@ -11,13 +11,15 @@ checklist below is what to look at, every time.
 Collect the facts with one command, then spend the reading on what it cannot see:
 
 ```bash
-dotnet tool install --global FusionModules.Tool        # once; or a local tool manifest:
-                                                       # dotnet new tool-manifest && dotnet tool install FusionModules.Tool
 dotnet modules inventory <solution-or-project> --output fusion-modules-inventory.json
+# the tool is not installed: dnx --yes FusionModules.Tool inventory … (.NET 10 SDK or later)
 ```
 
-It changes nothing in the solution: restore and build go to a directory under the system temp
-directory. It finds the deployment the way a person would — the Aspire AppHost, else the compose
+**It builds the services and starts them**, up to the point where they would serve. To know only which services there
+are and how they are deployed, `dotnet modules inventory <solution> --static` reads the projects and runs nothing:
+enough for a first look, or for code you would not run.
+
+It edits no source. The solution is restored and built where it is, in its own `bin` and `obj`. It finds the deployment the way a person would — the Aspire AppHost, else the compose
 files beside the solution, else every executable project that is not a test — evaluates every
 project with MSBuild, and then builds each service and captures its host without running its
 infrastructure, the way `dotnet ef` does: the DI registrations, hosted services, `DbContext`s and
@@ -59,7 +61,7 @@ Three things to know before trusting it:
 - **Check the target frameworks first.** The package has nothing for a project below .NET 8, and a
   worker on `Host.CreateApplicationBuilder` runs no hosting startup. Both are services that stay
   out, whatever else is decided.
-- **`git status` afterwards.** The tool writes nothing, but building the solution can: generated
+- **`git status` afterwards.** The tool edits nothing, but building the solution can: generated
   gRPC clients with other line endings, an OpenAPI document. Restore them.
 - **Name the file and restore the tool.** A folder with both a `.slnx` and a `.slnf` needs the one
   you mean. With a tool manifest, `dotnet tool restore` first: without it the command prints a hint

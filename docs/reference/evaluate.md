@@ -47,7 +47,7 @@ Compare two evaluations only when both were taken the same way.
 ## How the source is read
 
 1. The packages are restored into the tool's work directory (`--work-dir`), not into the solution's tree, and
-   without NuGet's audit. `--no-restore` skips this. The tool writes nothing into the solution, but a project whose own build
+   without NuGet's audit. `--no-restore` skips this. The tool writes only its reports into the solution (`.fusionmodules/reports`), but a project whose own build
    generates code beside its source (`<Protobuf OutputDir="">`) does so here as in any build.
 2. MSBuild says what the compiler would be given, in one run for all projects. Nothing is compiled.
    The solution's own SDK (`global.json`) does it.
@@ -214,8 +214,9 @@ project references.
 
 | Option | |
 |---|---|
-| `--format <md\|json\|html>` | What to write. Repeatable. |
-| `-o`, `--output <file\|dir>` | A file for one format, or a directory for `evaluate.md`, `evaluate.json` and, asked for, `evaluate.html`. Without it, Markdown goes to standard output. |
+| `--format <md\|json\|html>` | What to write. Repeatable. Without `-o`, one format goes whole to standard output. |
+| neither | `evaluate.md` and `evaluate.json` go to `.fusionmodules/reports` beside the solution, which git ignores; the console gets the [summary](#the-summary). |
+| `-o`, `--output <file\|dir>` | A file for one format, or a directory for `evaluate.md`, `evaluate.json` and, asked for, `evaluate.html`. |
 | `--objective <pareto\|modularity\|mq>` | What the cut is the best by. Default `pareto`. |
 | `--detail <folders\|files\|types>` | How far down the Markdown shows the tree. Default `folders`. The JSON has every node. |
 | `--compare <file\|dir>` | An earlier `evaluate.json`, or its directory: what changed since. |

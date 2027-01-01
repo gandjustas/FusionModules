@@ -1,15 +1,19 @@
 # `dotnet modules evaluate` (preview)
 
 `evaluate` shows how the parts of your code depend on each other: which projects are tangled, which
-references are not needed, and where a cut into modules would break the fewest links. It only reads.
+references are not needed, and where a cut into modules would break the fewest links. It only reads your code.
 
 **Use it** before a split, to see where to start, and after each step, to see whether it helped.
 
 ## Quick start
 
 ```
+dotnet modules evaluate MySolution.slnx
 dotnet modules evaluate MySolution.slnx --format html -o evaluation.html
 ```
+
+The first prints a summary and keeps the whole report in `.fusionmodules/reports`, a folder git ignores. The second
+writes one page to open in a browser.
 
 It reads the source: your services are not built or started. With `--probe` it also builds them and
 starts them without their databases, to learn which class is behind each interface. That is more exact,

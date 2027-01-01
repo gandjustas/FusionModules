@@ -31,7 +31,8 @@ at its top is searched three levels down. Default: the current directory.
 
 | Option | |
 |---|---|
-| `-o`, `--output <file>` | Write the JSON there. Without it, the JSON goes to standard output and progress to standard error. |
+| `-o`, `--output <file>` | Write the JSON there. Without it, the JSON goes to `.fusionmodules/reports/inventory.json` beside the solution, which git ignores, and the console gets it in short: what is deployed, which programs there are, what failed. |
+| `--format json` | The whole JSON to standard output; progress goes to standard error. |
 | `--static` | Read the projects and the deployment files only: no restore, no build, nothing started. |
 | `--compare <file>` | Compare with an inventory taken before, as [`compare`](#comparing-two-inventories) does. |
 | `--environment <name>` | `ASPNETCORE_ENVIRONMENT` and `DOTNET_ENVIRONMENT` for every host. Default: what the deployment sets, else `Development`. |

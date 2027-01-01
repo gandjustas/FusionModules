@@ -162,7 +162,7 @@ join then writes `<host>/ApplicationDbContext.cs` and its registration with `Use
 `DbContext` where the old type was. A context's class goes unless its migrations name it.
 
 **Migrations are yours.** join neither makes nor moves any. The host's context needs a baseline migration, marked as applied in each existing
-database: scenario C of [data.md](../../skill/skills/fusion-modules/references/data.md). Until then `Migrate` applies nothing.
+database: scenario C of [data.md](../../skill/skills/fusion-modules-migration/references/data.md). Until then `Migrate` applies nothing.
 
 The proof includes the model: the host's context has every entity of the contexts it replaces, line by line.
 
@@ -202,6 +202,7 @@ differs, or at the module's class or the host's program. `dotnet modules markers
 |---|---|
 | `join-endpoint`, `join-registration`, `join-framework-registrations`, `join-hosted-service`, `join-health-check`, `join-authentication-scheme`, `join-dbcontext`, `join-model`, `join-environment`, `join-status`, `join-error`, `join-difference` | The host composes this otherwise than the services did |
 | `join-default-scheme` | Endpoints or code that name no scheme now authenticate with the host's |
+| `join-identity-server-scheme` | IdentityServer takes its login page from the default scheme's cookie, and the host's default is another: its options need `CookieAuthenticationScheme` |
 | `join-dbcontext` | Also: a module opens the host's database, by a connection string its service did not have |
 | `join-static-file` | A file a service served, and the host does not |
 | `join-consumer-endpoint` | Two modules' MassTransit consumers of one name would share an endpoint |

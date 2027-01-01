@@ -331,6 +331,57 @@ with the host, which is the whole reason to prefer this over a hosted service, a
 loud: the host is `await`ing, so an exception stops startup instead of being swallowed into a
 background task.
 
+## One database, one module at a time
+
+Modules that had a context and a database each move to the host's context one by one, and the solution works after each.
+Until the last one has moved, `KnownModules.Names` is the wrong list: it brings the entities of the modules that have not
+moved into the model and the migration. Write the list out and add a name per step:
+
+```csharp
+internal sealed class ShopContext(DbContextOptions<ShopContext> options) : DbContext(options)
+{
+    public static readonly string[] Modules = ["Webhooks.API"];   // the modules that have moved
+```
+
+`UseModules(ShopContext.Modules)` in the registration, the design-time factory and the tests gives the three one model.
+Once every module is there, `KnownModules.Names` takes its place. For each module:
+
+- its services take `DbContext` and use `Set<T>()`; its own context and its migrations go;
+- each entity configuration is in the module's assembly — `ApplyModuleConfigurations` reads no other — and names its
+  schema, which `HasDefaultSchema` used to give;
+- what the provider needs (`UseVector()`, `HasPostgresExtension`) goes into the host's registration *and* the factory;
+- a registration that names the context moves to the host, since the module does not know it: ASP.NET Identity's
+  `new IdentityBuilder(typeof(TUser), typeof(IdentityRole), services).AddEntityFrameworkStores<ShopContext>()`;
+- its seeding becomes one implementation of an interface all modules share, marked `[MultipleImplementations]`, and the
+  host calls them after the one migration.
+
+While no such database exists outside development, delete and generate the one migration again at each step.
+
+## Transactions across modules
+
+One context means that two modules' changes can be in one transaction. Three things fail late:
+
+- **With `EnableRetryOnFailure`, `BeginTransactionAsync` throws** ("does not support user-initiated transactions"). Run the whole
+  unit in the strategy, and clear the tracker first, because the delegate can run twice:
+
+  ```csharp
+  await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+  {
+      db.ChangeTracker.Clear();
+      await using var transaction = await db.Database.BeginTransactionAsync();
+      // … SaveChangesAsync, the other module's call …
+      await transaction.CommitAsync();
+  });
+  // after the commit: what cannot be rolled back — a mail, a call to another system, a push to the page
+  ```
+
+- **An error has to leave the delegate.** A `catch` that returns `false` in it commits the half that was done.
+- **`FindAsync` after `SELECT … FOR UPDATE` may not read the row.** It answers from the change tracker, with the state from before the
+  lock; a `FromSql` query of the entity returns the tracked object too. `ReloadAsync` it after the lock, or clear the tracker before.
+
+Several rows are locked in one order everywhere (by key), or two requests deadlock. The test is two scopes at once over a real
+database; a stub of the context passes.
+
 ## Consolidating existing databases
 
 Three playbooks. **Choose with the user**; this is one of the Phase 0 questions.
