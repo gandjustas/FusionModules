@@ -11,6 +11,8 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+## 0.32.0 — 2027-01-01
+
 join leaves a service's infrastructure to its module, and modularize moves only code that people write.
 
 ### Changed
