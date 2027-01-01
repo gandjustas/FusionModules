@@ -5,9 +5,9 @@ description: >-
   dozens of project files. Load it first when asked: are there dependency cycles, which references are
   unneeded, how many projects does a change to X affect, what is wrong with the architecture, where to split a
   monolith, did this branch or PR break module boundaries, can module A be deployed without module B, what has to be
-  deployed together with it, which services and programs are there, are MODULE-JOIN comments left. Циклы,
-  лишние ссылки, границы модулей, что выкатить вместе с модулем, какие сервисы есть, стала ли архитектура хуже.
-  Does not edit code.
+  deployed together with it, list the services and programs and how each is deployed, are MODULE-JOIN comments left.
+  Циклы, лишние ссылки, границы модулей, что выкатить вместе с модулем, какие сервисы есть и как развернуты, стала ли
+  архитектура хуже. Does not edit code.
 ---
 
 # FusionModules: analysis
@@ -28,13 +28,14 @@ installing anything (.NET 10 SDK or later).
 
 - `<sln>` is the .slnx, .sln or .slnf file. Several of them, and the user named none: ask.
 - The summary comes from the code itself: answer from it, without reading the projects again to confirm it.
-- The whole report is in `.fusionmodules/reports/` beside the solution, which git ignores. It can be hundreds of
-  kilobytes: search it for a project's name or a heading (`## Radius of a change`, `## Use of the project references`).
+- `evaluate`, `modularize` and `inventory` leave the whole report in `.fusionmodules/reports/` beside the solution, which
+  git ignores. The other commands print all they have. A report can be hundreds of kilobytes: search it for a project's name or a heading (`## Radius of a change`, `## Use of the project references`).
 - These commands evaluate the projects with MSBuild and restore packages, and start no service. `--probe`, and
   `inventory` without `--static`, build and start the user's services: only when the user asks for it.
 - `check` compares with a committed baseline: 0 passed, 1 worse, 4 not compared. With no baseline, say so. `dotnet
   modules baseline create <sln>` accepts the present state as the norm, so that is the user's decision.
-- `topology` exits 2 when something is missing. On any other error, quote it and stop.
+- `topology` exits 2 when the modules lack something. Its "host starts, but its own code fails" part is about the host's
+  own pages, not the modules. On any other error, quote it and stop.
 
 Answer in the user's language: the answer first, then up to three findings with their projects or files, the projects
 that could not be read if the summary names any, and one next step. The numbers have no "good" value, only better or
