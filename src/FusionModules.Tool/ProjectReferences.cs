@@ -43,10 +43,13 @@ internal static class ProjectReferences
     }
 
     /// <summary>The directories a project's code reaches: its own and its project references', transitively.</summary>
-    public static List<string> Reach(string projectFile)
+    public static List<string> Reach(string projectFile) => Reach(projectFile, []);
+
+    /// <summary>As <see cref="Reach(string)"/>, without these projects and what only they reach.</summary>
+    public static List<string> Reach(string projectFile, IEnumerable<string> without)
     {
         var reached = new List<string>();
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var visited = without.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         List<string> next = [Path.GetFullPath(projectFile)];
         while (next.Where(project => visited.Add(project) && Files.Exists(project)).ToList() is { Count: > 0 } level)
         {

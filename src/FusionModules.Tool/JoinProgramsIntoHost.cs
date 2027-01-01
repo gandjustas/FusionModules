@@ -30,6 +30,9 @@ internal sealed partial class Joiner
         /// <summary>What the host's own code declares: not the modules' — the host references them under an alias, and names none of their types.</summary>
         public required List<string> HostOwnReach { get; init; }
 
+        /// <summary>The same, without what it reaches by way of a module only: the migrations in the ordering's infrastructure (eShop) are not its code.</summary>
+        public required List<string> HostWithoutModules { get; init; }
+
         /// <summary>What the host and all its modules reach.</summary>
         public required List<string> AllReach { get; init; }
 
@@ -101,6 +104,9 @@ internal sealed partial class Joiner
 
         public required ProjectInfo Project { get; init; }
 
+        /// <summary>What each statement of its program added, as its probe saw; null where the inventory has none.</summary>
+        public required ProgramFacts? Facts { get; init; }
+
         /// <summary>Its Program.cs.</summary>
         public required string File { get; init; }
 
@@ -134,6 +140,9 @@ internal sealed partial class Joiner
 
         /// <summary>What goes into its module's ConfigureServices.</summary>
         public List<(StatementSyntax Statement, Moved Moved)> IntoModule { get; } = [];
+
+        /// <summary>Of <see cref="IntoModule"/>, the packages' clients only this service's code uses, each with the library.</summary>
+        public Dictionary<Moved, string> Clients { get; } = [];
     }
 
     /// <summary>
@@ -249,6 +258,7 @@ internal sealed partial class Joiner
             Own = own,
             HostStatements = hostStatements,
             HostOwnReach = hostOwnReach,
+            HostWithoutModules = ProjectReferences.Reach(hostPath, modules.Concat(joining).Select(module => Path.Combine(root, module.Project.Path))),
             AllReach = modules.Concat(joining).SelectMany(module => ProjectReferences.Reach(Path.Combine(root, module.Project.Path))).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             Seen = hostStatements.Select(statement => Normalize(statement.ToString()) + Identity(statement, hostReach)).ToHashSet(StringComparer.Ordinal),
             Called = hostStatements.Select(ProgramParts.Called).OfType<string>().ToHashSet(StringComparer.Ordinal),
@@ -347,6 +357,7 @@ internal sealed partial class Joiner
         {
             Name = info.Service,
             Project = project,
+            Facts = Converter.Facts(info, new HashSet<string>(StringComparer.Ordinal)),
             File = program,
             Directory = directory,
             Parts = parts,
@@ -444,7 +455,7 @@ internal sealed partial class Joiner
             name is not null && MadeOnceByTheHost(move, service, statement, name, origin) ||
             name is not null && CalledOtherwise(move, service, statement, name, origin, text, normalized) ||
             NotInOneHost(move, service, statement, original, origin) ||
-            section == move.Registrations && OfTheModule(move, service, statement, origin, into))
+            section == move.Registrations && (OfTheModule(move, service, statement, origin, into) || ClientOfTheModule(move, service, statement, name, origin, into)))
         {
             return;
         }
@@ -799,7 +810,16 @@ internal sealed partial class Joiner
 
         if (AddToModule(service.Directory, service.Parts.Builder, [.. service.IntoModule.Select(item => AsTheModuleHasIt(item.Statement, service.Parts.Builder, service.Reach))], service.Parts.Root.Usings))
         {
-            report.Steps.Add($"{string.Join(", ", service.IntoModule.Select(item => item.Moved.Origin))}: into {service.Registering} — the service's own code, which the host does not see");
+            if (service.IntoModule.Where(item => !service.Clients.ContainsKey(item.Moved)).Select(item => item.Moved.Origin).ToList() is { Count: > 0 } ownCode)
+            {
+                report.Steps.Add($"{string.Join(", ", ownCode)}: into {service.Registering} — the service's own code, which the host does not see");
+            }
+
+            foreach (var (client, library) in service.Clients)
+            {
+                report.Steps.Add($"{client.Origin}: into {service.Registering} — only {service.Name}'s code uses {library}, so its module connects to it, not the host");
+            }
+
             intoModuleMoves.AddRange(service.IntoModule.Select(item => (item.Moved.Origin, service.Registering)));
             // Each method of the solution's the statement calls, not its first: progcoder's
             // builder.Services.AddApplicationServices().AddInfrastructureServices(cfg).AddApiServices(cfg)

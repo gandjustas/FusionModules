@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "duplens": {
+      "version": "0.12.0",
+      "commands": [
+        "duplens"
+      ],
+      "rollForward": false
+    }
+  }
+}

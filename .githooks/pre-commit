@@ -1,0 +1,11 @@
+#!/bin/sh
+# No new exact copies of a method. Turn on, once in a clone: git config core.hooksPath .githooks
+git diff --cached --quiet -- '*.cs' '*.csproj' '*.props' '*.targets' '*.slnx' 'duplens*.json' && exit 0
+dotnet tool restore --verbosity quiet || {
+  echo 'duplens was not restored, copies are not checked: CI does it.' >&2
+  exit 0
+}
+dotnet tool run duplens ci FusionModules.slnx || {
+  echo 'The commit is stopped. To commit without the check: git commit --no-verify' >&2
+  exit 1
+}

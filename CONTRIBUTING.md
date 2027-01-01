@@ -28,6 +28,18 @@ pwsh eng/sample-readmes.ps1   # runs every command the samples' READMEs show
 pwsh eng/check-links.ps1      # every relative link in the Markdown resolves
 ```
 
+CI fails on a new exact copy of a method in the product's code, found by
+[duplens](https://github.com/gandjustas/duplens). A hook checks the same before each commit with C# in
+it; turn it on once in your clone:
+
+```bash
+git config core.hooksPath .githooks
+dotnet restore FusionModules.slnx     # without the packages the check cannot read the code, and says so
+```
+
+The first check takes a minute or two, the next ones less. For a copy made on purpose, run
+`dotnet duplens ci baseline FusionModules.slnx` and commit the file: the reviewer sees it.
+
 A change to the tool or the analyzers also runs the eShop bench in CI
 ([`eng/eshop-bench.sh`](eng/eshop-bench.sh)), and so does every tag before anything is pushed to
 nuget.org. On eShop before its migration it runs modularize, against the modules the manual

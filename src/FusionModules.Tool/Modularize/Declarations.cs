@@ -18,6 +18,8 @@ internal sealed class Declarations
     private readonly IReadOnlyList<SourceProject> sources;
     private readonly ConcurrentDictionary<(string Project, string Name), (HashSet<string> All, HashSet<string> Code)> namesOf = new();
 
+    private readonly HashSet<(string Project, string File)> generatedFiles = [];
+
     private Declarations(Analysis analysis)
     {
         solutionAssemblies = analysis.Sources.Select(s => s.Compilation.AssemblyName ?? s.AssemblyName).ToHashSet(StringComparer.Ordinal);
@@ -36,6 +38,7 @@ internal sealed class Declarations
                 }
             }
 
+            generatedFiles.UnionWith(project.Files.Values.Where(f => f.Generated).Select(f => (project.Name, f.Display.Replace('\\', '/'))));
             globalUsings[project.Name] = [.. project.Files.Where(f => !f.Value.Generated)
                 .SelectMany(f => f.Key.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>())
                 .Where(u => u.GlobalKeyword.ValueText.Length > 0).Select(u => u.ToString().Trim().TrimEnd(';')).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
@@ -118,6 +121,14 @@ internal sealed class Declarations
         byName.TryGetValue($"{project}|{name}", out var found)
             ? [.. found.Symbol.DeclaringSyntaxReferences.Select(r => found.Project.Files.TryGetValue(r.SyntaxTree, out var f) ? f.Display.Replace('\\', '/') : "").Where(f => f.Length > 0).Distinct(StringComparer.Ordinal)]
             : [];
+
+    /// <summary>Whether a generator or the build writes the file: it is written again where the code it was made from goes, and no step moves it.</summary>
+    public bool IsGenerated(string project, string file) =>
+        generatedFiles.Contains((project, file.Replace('\\', '/')));
+
+    /// <summary>Whether a generator alone declares the type: it has no file of an author's to move.</summary>
+    public bool OnlyGenerated(string project, string name) =>
+        Files(project, name) is { Count: > 0 } files && files.All(file => IsGenerated(project, file));
 
     /// <summary>Every top-level type the projects declare: (project, display name, file as the project shows it, graph id).</summary>
     public IEnumerable<(string Project, string Name, string File, string Id)> TopLevel() =>

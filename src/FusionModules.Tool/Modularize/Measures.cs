@@ -209,7 +209,9 @@ internal static class Measures
             : new HashSet<string>([h.Value], StringComparer.Ordinal)));
 
         // The host's code stays where it is: no step moves it, and it was left to move after the last step (fitnet, eShop, VSA).
-        var moved = facts.Tops.Count(t => of.TryGetValue(t, out var m) && modules[m].Kind != "host" && !(projectsOf.TryGetValue(m, out var stays) && stays.Contains(graph[t].Project)) && !contractLibraries.Contains(graph[t].Project));
+        var declarations = Declarations.Of(facts.Analysis);
+        var moved = facts.Tops.Count(t => of.TryGetValue(t, out var m) && modules[m].Kind != "host" && !(projectsOf.TryGetValue(m, out var stays) && stays.Contains(graph[t].Project)) && !contractLibraries.Contains(graph[t].Project)
+            && !declarations.IsStatements(graph[t].Project, graph[t].Name));
 
         // Contracts: what verticals name of each other, closed over what that names of verticals; then what the others name of verticals.
         var verticalPairs = named.Keys.Where(p => IsVertical(p.From) && IsVertical(p.To)).ToList();

@@ -37,7 +37,8 @@ internal static partial class Steps
             modules = Enumerable.Range(0, Variant.Modules.Count).Where(m => Variant.Modules[m].Kind != "host")
                 .OrderBy(m => Array.IndexOf(KindOrder, Variant.Modules[m].Kind)).ThenByDescending(m => Measures.Modules[m].Types).ThenBy(m => m).ToList();
 
-            TypesOf = Facts.Tops.Where(Variant.Of.ContainsKey).GroupBy(t => Variant.Of[t]).ToDictionary(g => g.Key, g => g.ToList());
+            // A program's statements stay the program's, also where code names their class (ILogger<Program>) and a vertical has it.
+            TypesOf = Facts.Tops.Where(t => Variant.Of.ContainsKey(t) && !Declarations.IsStatements(Graph[t].Project, Graph[t].Name)).GroupBy(t => Variant.Of[t]).ToDictionary(g => g.Key, g => g.ToList());
             Unreached = Unreached(Facts, Declarations);
             Registrations = Declarations.RegistrationCalls();
             TestHosts = SourceScans.TestHosts(Facts.Analysis);

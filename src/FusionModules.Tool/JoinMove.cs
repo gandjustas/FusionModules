@@ -835,7 +835,7 @@ internal sealed partial class Joiner
                 foreach (var method in CSharpSyntaxTree.ParseText(whole).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.TypeParameterList is not null))
                 {
                     var parameters = method.TypeParameterList!.Parameters.Select(parameter => parameter.Identifier.ValueText).ToList();
-                    foreach (var access in method.DescendantNodes().OfType<ElementAccessExpressionSyntax>())
+                    foreach (var access in method.DescendantNodes().OfType<ElementAccessExpressionSyntax>().Where(access => !KeepsEachType(method, access)))
                     {
                         if (access.ArgumentList.Arguments is [{ Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Name", Expression: TypeOfExpressionSyntax { Type: IdentifierNameSyntax keyed } } }] &&
                             parameters.IndexOf(keyed.Identifier.ValueText) is >= 0 and var index)
@@ -956,6 +956,37 @@ internal sealed partial class Joiner
         {
             report.Notes.Add($"the typed gRPC client {group.Key.Split('|')[0]} is added by {string.Join(" and ", group.Select(item => $"{item.Module} at {item.Place}").Distinct(StringComparer.Ordinal))} — AddGrpcClient<T> adds T with TryAddTransient: in one container the first one's client (its name, its address) is every module's {group.Key.Split('|')[0]}; give the others a client type of their own, or resolve it by its name (GrpcClientFactory.CreateClient<T>(name))");
         }
+    }
+
+    /// <summary>
+    /// Whether the registry holds every type of a name: what stands under the key is a collection, and the type is added to it —
+    /// eShop as its marker asked, `if (!types.TryGetValue(typeof(T).Name, out var all)) { types[typeof(T).Name] = all = []; } all.Add(typeof(T));`,
+    /// or `types[typeof(T).Name].Add(typeof(T))`. The marker came back on every run, for --accept to settle.
+    /// </summary>
+    private static bool KeepsEachType(MethodDeclarationSyntax method, ElementAccessExpressionSyntax access)
+    {
+        var key = Normalize(access.ArgumentList.Arguments[0].ToString());
+        var type = (access.ArgumentList.Arguments[0].Expression as MemberAccessExpressionSyntax)?.Expression.ToString();
+
+        // types[typeof(T).Name] = typeof(T): one type of a name, whatever else the method does.
+        if (access.Parent is AssignmentExpressionSyntax assigned && assigned.Left == access && assigned.Right is TypeOfExpressionSyntax)
+        {
+            return false;
+        }
+
+        return method.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call =>
+            call is { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Add", Expression: var collection }, ArgumentList.Arguments: [{ Expression: TypeOfExpressionSyntax added }] } &&
+            added.ToString() == type &&
+            (collection is ElementAccessExpressionSyntax { ArgumentList.Arguments: [var at] } && Normalize(at.ToString()) == key ||
+             collection is IdentifierNameSyntax local && OfTheKey(local.Identifier.ValueText)));
+
+        // The local that holds the collection: TryGetValue's out, or assigned in the statement that names the key.
+        bool OfTheKey(string local) =>
+            method.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call =>
+                call.ArgumentList.Arguments is [var first, { Expression: DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax taken } }] &&
+                Normalize(first.ToString()) == key && taken.Identifier.ValueText == local) ||
+            method.DescendantNodes().OfType<VariableDeclaratorSyntax>().Any(variable =>
+                variable.Identifier.ValueText == local && variable.Initializer is { } value && Normalize(value.ToString()).Contains(key, StringComparison.Ordinal));
     }
 
     /// <summary>A place (file:line) as "file: its line".</summary>

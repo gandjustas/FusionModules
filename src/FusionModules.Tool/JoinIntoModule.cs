@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using FusionModules.Analyzers;
+using FusionModules.Tool.Probe;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -166,6 +168,105 @@ internal sealed partial class Joiner
         receiver.Identifier.ValueText == builder
             ? called
             : null;
+
+    /// <summary>
+    /// A package's client that one service's code uses — eShop's builder.AddRedisClient("redis"), whose IConnectionMultiplexer only the basket's
+    /// repository takes: its module's, as written by hand. In the host's program every host connected to the basket's Redis, with the
+    /// basket's module or without it. The probe says what the statement registers: the types of a library, none of the framework's that
+    /// shape the application, none of the solution's. Where another program, another module or the host's own code makes the same call, or
+    /// registers of the library by another, it is the host's; so it is where the inventory has no facts for the statement.
+    /// </summary>
+    private bool ClientOfTheModule(HostMove move, ServiceMove service, StatementSyntax written, string? name, string origin, string into)
+    {
+        if (name is null || ProgramConversion.IsApplicationWide(name) || service.Facts?.Of(written) is not { } facts || Library(facts) is not { } libraries || Own(written, service.Parts, move.Own, origin))
+        {
+            return false;
+        }
+
+        // builder.AddX(…) or builder.Services.AddX(…), and nothing chained: what a chain goes on to configure is not read.
+        var statement = WithBuilderMembers(written, service.Parts);
+        if (statement is not ExpressionStatementSyntax { Expression: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var receiver } } } ||
+            receiver.ToString() is var on && on != service.Parts.Builder && on != $"{service.Parts.Builder}.Services")
+        {
+            return false;
+        }
+
+        var locals = Declared(service.Parts.Kept).Append(service.Parts.App).ToHashSet(StringComparer.Ordinal);
+        if (statement.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && locals.Contains(token.ValueText)) || SourceAddedBefore(service, origin))
+        {
+            return false;
+        }
+
+        // Each service ran alone, so one whose program never made the call does not wait for what it registers. The programs moved
+        // already are gone from the overlay: as they were read.
+        var others = move.Modules.Concat(joining).Where(module => module.Project.Path != service.Project.Path).DistinctBy(module => module.Project.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(module => (module.Host.Runtime, Reach: FullPaths(ProjectReferences.Reach(Path.Combine(root, module.Project.Path))))).ToList();
+        var hosts = FullPaths(move.HostWithoutModules);
+        var shared = others.SelectMany(other => other.Reach).Concat(hosts).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var call = new Regex($@"\.\s*{Regex.Escape(name)}\s*[<(]");
+        var program = Path.GetFullPath(service.File);
+        if (Sources(shared).Concat(programTexts.Where(read => !string.Equals(read.Key, program, StringComparison.OrdinalIgnoreCase)).Select(read => read.Value)).Any(call.IsMatch))
+        {
+            return false;
+        }
+
+        // What another service registers of the library by another call (AddRedisOutputCache beside AddRedisClient) is the last one's in
+        // one host: in the host's program they keep their order. Where no probe says, and in the host, a name of the library is enough.
+        bool Shared(string library) => Sources(hosts).Any(Names(library).IsMatch) ||
+            others.Any(other => other.Runtime?.FrameworkServices is { } theirs ? theirs.ContainsKey(library) : Sources(other.Reach).Any(Names(library).IsMatch));
+        var its = Sources(FullPaths(service.Reach).Where(directory => !shared.Contains(directory)), program)
+            .Append(string.Join('\n', GlobalUsings(Path.Combine(root, service.Project.Path)))).ToList();
+        if (libraries.FirstOrDefault(library => its.Any(Names(library).IsMatch)) is not { } used || libraries.Any(Shared))
+        {
+            return false;
+        }
+
+        var text = Renamed(statement, service.Renames);
+        var moved = new Moved(text, origin, Normalize(text), into);
+        service.IntoModule.Add((statement, moved));
+        service.Clients.Add(moved, used);
+        return true;
+
+        // `using Npgsql;`, `using static Npgsql.X;`, `Npgsql.NpgsqlDataSource`: a library's namespace is its assembly's name, or below it.
+        static Regex Names(string library) => new($@"(?<![\w.]){Regex.Escape(library)}(?=\s*;|\.\w)");
+
+        static List<string> FullPaths(IEnumerable<string> directories) => [.. directories.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+        static IEnumerable<string> Sources(IEnumerable<string> directories, string? but = null) =>
+            directories.SelectMany(directory => SourceTree.Files(directory).Concat(SourceTree.Files(directory, "*.razor"))).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(file => Files.Exists(file) && !string.Equals(Path.GetFullPath(file), but, StringComparison.OrdinalIgnoreCase)).Select(Files.ReadAllText);
+    }
+
+    /// <summary>
+    /// The libraries whose types a statement registers, as its probe saw; null where it does more: registers or removes what is the
+    /// application's — ASP.NET Core's, logging's —, or the solution's own types, or adds middleware or endpoints.
+    /// </summary>
+    private static List<string>? Library(ProbeStatement facts)
+    {
+        if (facts.FrameworkServices is not { Count: > 0 } registered || facts.Application is { Count: > 0 } || facts.Removed is > 0 || facts.Middleware is { Count: > 0 } || facts.Endpoints is { Count: > 0 } ||
+            registered.Keys.Any(assembly => assembly.StartsWith("Microsoft.AspNetCore.", StringComparison.OrdinalIgnoreCase) || assembly.StartsWith("Microsoft.Extensions.Logging", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        var libraries = registered.Keys.Where(assembly => !assembly.StartsWith("Microsoft.Extensions.", StringComparison.OrdinalIgnoreCase) &&
+                !assembly.StartsWith("System.", StringComparison.OrdinalIgnoreCase) && !assembly.StartsWith("OpenTelemetry", StringComparison.OrdinalIgnoreCase) && assembly is not ("netstandard" or "mscorlib")).ToList();
+        return libraries.Count > 0 ? libraries : null;
+    }
+
+    /// <summary>
+    /// Whether the program adds a source to its configuration before the statement: a client reads its connection string as it is
+    /// registered, and the module registers before the host's program adds anything.
+    /// </summary>
+    private bool SourceAddedBefore(ServiceMove service, string origin)
+    {
+        var line = int.Parse(origin[(origin.LastIndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        List<(string Text, string Origin)> before = [.. service.Parts.Before.Concat(service.Parts.Registrations).Where(statement => statement.Line() < line).Select(statement => (statement.ToString(), origin))];
+        return before.Concat(OwnBodies(before, deep: true)).Any(item => SourceAdded().IsMatch(item.Text));
+    }
+
+    [GeneratedRegex(@"\b[Cc]onfiguration\w*\s*\.\s*(Add\w+|Sources)\b|\bConfigureAppConfiguration\b|\bIConfigurationBuilder\b")]
+    private static partial Regex SourceAdded();
 
     /// <summary>The statements of the module's ConfigureServices(IHostApplicationBuilder builder), each with its line; none where it has none.</summary>
     private static (string File, List<(string Text, int Line)> Statements) ModuleRegistrations(string directory)
