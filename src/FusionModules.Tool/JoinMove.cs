@@ -415,6 +415,8 @@ internal sealed partial class Joiner
                 // host's policy schemes did it, and join reads them as forwarding.
                 Choice = $"Make {module.Host.Service}'s places listed below authenticate with {service.Scheme}, as in its service; then run join again. " +
                          $"Where several modules' requests need several schemes, rather make the host's DefaultAuthenticateScheme and DefaultChallengeScheme policy schemes (AddPolicyScheme with a ForwardDefaultSelector) that forward {module.Host.Service}'s requests to {service.Scheme}: join reads them as forwarding. " +
+                         // A local model forwarded eShop's basket by a path it guessed, /Basket.Basket for /BasketApi.Basket: every call was anonymous.
+                         (service.Scheme == "Bearer" ? "A request with a token is known by its Authorization header; a gRPC call's path is the package and the service of the .proto, /package.Service/Method. " : string.Empty) +
                          $"An endpoint that names {service.Scheme} authenticates the request again with it, and the user something else set on the request (a test host's authentication handler) is replaced.",
                 OwnersEdit = true,
                 Services = [with(global::System.StringComparer.Ordinal), module.Host.Service],

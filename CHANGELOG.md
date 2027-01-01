@@ -30,6 +30,7 @@ where it read too much, and where it was told too little.
 
 - join marks an IdentityServer whose login page would be looked for in another scheme's cookie (`join-identity-server-scheme`): in the
   joined host `/connect/authorize` threw. Where the default is still right, the `join-default-scheme` markers, which ask to change it, say so.
+- The `join-default-scheme` marker of a module with bearer tokens says how its requests are told apart: by the header, and how a gRPC path is made.
 - The migration skill: one database module by module, transactions across modules (`EnableRetryOnFailure`, a stale entity after
   `FOR UPDATE`), what takes the place of an event when the broker goes, reading the started host's log, all of FusionModules.Testing.
 - evaluate's summary says that there are no cycles between the projects, when there are none.

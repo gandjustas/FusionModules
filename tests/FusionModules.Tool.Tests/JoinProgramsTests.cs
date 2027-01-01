@@ -2089,7 +2089,9 @@ public class JoinProgramsTests
         await Assert.That(ordering.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Ordering/OrdersApi.cs:5"]);
         var basket = cards.Single(card => card.Services.Contains("Basket"));
         await Assert.That(basket.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Basket/Extensions/ServerCallContextIdentityExtensions.cs:3"]);
+        await Assert.That(basket.Choice).Contains("A request with a token is known by its Authorization header; a gRPC call's path is the package and the service of the .proto");
         var host = cards.Single(card => card.Services.Contains("Host (the host's own code)"));
+        await Assert.That(host.Choice).DoesNotContain("Authorization header");
         await Assert.That(host.Title).Contains("was WebAppCookies (Host/Extensions.cs:10)");
         await Assert.That(host.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Host/TokenHandler.cs:3"]);
         await Assert.That(host.Choice).StartsWith("Make Host (the host's own code)'s places listed below authenticate with WebAppCookies, as in its service; then run join again.");
