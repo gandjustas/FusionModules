@@ -12,6 +12,9 @@ internal sealed class InventoryOptions
 
     public string? Output { get; set; }
 
+    /// <summary>--format json: the whole document to standard output.</summary>
+    public bool Json { get; set; }
+
     /// <summary>No restore, no build, no probe: project evaluation and deployment files only.</summary>
     public bool Static { get; set; }
 
@@ -231,6 +234,15 @@ internal static class Program
     internal static string Version =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
 
+    /// <summary>The whole report's file, said on the console where no option named it: -q or not, it is the one way to the rest.</summary>
+    private static void SayWhere(EvaluateOptions options, string? folder, string name)
+    {
+        if (options.Output is null && folder is not null)
+        {
+            Console.WriteLine($"The whole report: {Path.Combine(folder, name)}.md, and .json; --format md prints it.");
+        }
+    }
+
     private static async Task<int> InventoryAsync(InventoryOptions options, CancellationToken cancellationToken)
     {
         // Read first: a wrong path should not cost a build of the solution.
@@ -244,11 +256,29 @@ internal static class Program
         Action<string> log = options.Quiet ? _ => { } : message => Console.Error.WriteLine(message);
         var document = await new Inventory(options, log).RunAsync(cancellationToken);
         var json = JsonSerializer.Serialize(document, JsonFormat.Options);
-        if (options.Output is null)
+        var toOutput = options.Output is null;
+        if (toOutput && !options.Json && ReportText.FolderOf(options, options.Path) is { } folder)
+        {
+            try
+            {
+                ReportText.MakeFolder(folder);
+                var file = Path.Combine(folder, "inventory.json");
+                await File.WriteAllTextAsync(file, json, cancellationToken);
+                InventoryWriter.Console(Console.Out, document);
+                Console.WriteLine($"The whole inventory: {file}; --format json prints it.");
+                toOutput = false;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A solution that cannot be written: the document is all there is.
+            }
+        }
+
+        if (toOutput)
         {
             await Console.Out.WriteLineAsync(json);
         }
-        else
+        else if (options.Output is not null)
         {
             await File.WriteAllTextAsync(options.Output, json, cancellationToken);
             log($"Wrote {options.Output}: {document.Deployment.Services.Count} deployment services, {document.Projects.Count} projects, {document.Hosts.Count} hosts, {document.Errors.Count} errors.");
@@ -261,7 +291,7 @@ internal static class Program
 
         // Beside the JSON, not into it, when the JSON goes to standard output.
         var comparison = Comparison.Compare(baseline, document);
-        comparison.Write(options.Output is null ? Console.Error : Console.Out, options.Compare!, options.Output ?? "this inventory");
+        comparison.Write(toOutput ? Console.Error : Console.Out, options.Compare!, options.Output ?? "this inventory");
         return comparison.Same ? 0 : 2;
     }
 
@@ -350,7 +380,9 @@ internal static class Program
                 Console.WriteLine(ShownPaths.Line(marker.OneLine, input.Root, Environment.CurrentDirectory));
             }
 
-            Console.WriteLine(markers.Count == 0 ? "No MODULE-JOIN marker." : $"{markers.Count} MODULE-JOIN marker(s): in each file, at each line, a comment says what to do; do it, and delete the comment.");
+            Console.WriteLine(markers.Count == 0
+                ? "No MODULE-JOIN marker. That the comments are gone does not say the host starts: run convert or join, whichever left them, again with its options; it is done at exit code 0."
+                : $"{markers.Count} MODULE-JOIN marker(s): in each file, at each line, a comment says what to do; do it, and delete the comment. Then run convert or join, whichever left them, again: it is done at exit code 0.");
         }
 
         return 0;
@@ -375,11 +407,12 @@ internal static class Program
         var analysis = await Analyzer.RunAsync(options, log, verbose, cancellationToken);
         var document = Evaluate.Report(analysis, options);
         document.Comparison = earlier is null ? null : Evaluate.Compare(earlier, document);
-        await Reports.WriteAsync(options.Formats, options.Output, Evaluate.FileName, document, writer => EvaluateWriter.Write(writer, document, options.Detail), log);
-        if (options.Output is not null && document.Summary is { } summary)
+        var folder = ReportText.FolderOf(options.Inventory, options.Inventory.Path);
+        if (await Reports.WriteAsync(options.Formats, options.Output, Evaluate.FileName, document, writer => EvaluateWriter.Write(writer, document, options.Detail), log, folder) && document.Summary is { } summary)
         {
             // The report went to files: its summary on the console, what to read first without opening them.
             SummaryWriter.Console(Console.Out, summary);
+            SayWhere(options, folder, Evaluate.FileName);
         }
 
         return 0;
@@ -390,10 +423,11 @@ internal static class Program
         var (log, verbose) = Logs(options.Analysis);
         var analysis = await Analyzer.RunAsync(options.Analysis, log, verbose, cancellationToken);
         var document = await Modularize.Modularizer.RunAsync(analysis, options, log, cancellationToken);
-        await Reports.WriteAsync(options.Analysis.Formats, options.Analysis.Output, Modularize.Modularizer.FileName, document, writer => Modularize.ModularizeWriter.Write(writer, document), log);
-        if (options.Analysis.Output is not null && document.Summary is { } summary)
+        var folder = ReportText.FolderOf(options.Analysis.Inventory, options.Analysis.Inventory.Path);
+        if (await Reports.WriteAsync(options.Analysis.Formats, options.Analysis.Output, Modularize.Modularizer.FileName, document, writer => Modularize.ModularizeWriter.Write(writer, document), log, folder) && document.Summary is { } summary)
         {
             SummaryWriter.Console(Console.Out, summary);
+            SayWhere(options.Analysis, folder, Modularize.Modularizer.FileName);
         }
 
         return 0;

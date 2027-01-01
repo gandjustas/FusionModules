@@ -66,6 +66,63 @@ public class ReportTextTests
     }
 
     [Test]
+    public async Task TheReportsFolder_IsInTheSolution_AndGitIgnoresIt()
+    {
+        // Under the system's temporary folder an agent that may read only the repository was refused the report join named.
+        using var fixture = new Fixture(("Shop.slnx", "<Solution />"));
+        var folder = ReportText.FolderOf(new InventoryOptions(), fixture["Shop.slnx"]);
+
+        await Assert.That(folder).IsEqualTo(fixture[".fusionmodules/reports"].Replace('/', Path.DirectorySeparatorChar));
+        await Assert.That(ReportText.FolderOf(new InventoryOptions(), fixture.Root)).IsEqualTo(folder);
+        ReportText.MakeFolder(folder!);
+        await Assert.That(await File.ReadAllTextAsync(Path.Combine(folder!, ".gitignore"))).IsEqualTo("*\n");
+        await Assert.That(ReportText.FolderOf(new InventoryOptions(), fixture["None.slnx"])).IsNull();
+    }
+
+    [Test]
+    public async Task AReportNoOptionPlaces_GoesToTheFolder_OneWithAFormatToTheConsole()
+    {
+        using var fixture = new Fixture(("Shop.slnx", "<Solution />"));
+        var folder = fixture["reports"];
+        var log = new List<string>();
+        static void Markdown(TextWriter writer) => writer.Write("# all of it");
+
+        await Assert.That(await Reports.WriteAsync([], null, "evaluate", new { a = 1 }, Markdown, log.Add, folder)).IsTrue();
+        await Assert.That(await File.ReadAllTextAsync(Path.Combine(folder, "evaluate.md"))).IsEqualTo("# all of it");
+        await Assert.That(File.Exists(Path.Combine(folder, "evaluate.json"))).IsTrue();
+
+        using var printed = new StringWriter();
+        await Assert.That(await Reports.WriteAsync(["md"], null, "evaluate", new { a = 1 }, Markdown, log.Add, folder, printed)).IsFalse();
+        // A folder that cannot be: a file has its name.
+        await Assert.That(await Reports.WriteAsync([], null, "evaluate", new { a = 1 }, Markdown, log.Add, fixture["Shop.slnx"], printed)).IsFalse();
+        await Assert.That(printed.ToString()).IsEqualTo("# all of it# all of it");
+    }
+
+    [Test]
+    public async Task AnInventoryInShort_NamesWhatIsDeployedAndWhatStarts_NotTheLibraries()
+    {
+        var document = new InventoryDocument { Deployment = new DeploymentInfo { Kind = "compose", Sources = ["compose.yml"], Services = [new DeploymentService { Name = "orders", Kind = "project", Project = "Orders/Orders.csproj", Replicas = 2 }, new DeploymentService { Name = "redis", Image = "redis:8" }] } };
+        document.Projects.AddRange([new ProjectInfo { Name = "Orders", Path = "Orders/Orders.csproj", OutputType = "Exe", Sdk = "Microsoft.NET.Sdk.Web" }, new ProjectInfo { Name = "Common", Path = "Common/Common.csproj", OutputType = "Library" }, new ProjectInfo { Name = "Orders.Tests", Path = "t/Orders.Tests.csproj", OutputType = "Exe", IsTestProject = true }]);
+        document.Errors.Add(new InventoryError { Stage = "build", Subject = "Orders", Message = "CS0103" });
+        using var writer = new StringWriter();
+
+        InventoryWriter.Console(writer, document);
+
+        await Assert.That(writer.ToString().ReplaceLineEndings("\n")).IsEqualTo("""
+
+            3 projects, 1 test project among them; deployed by compose (compose.yml).
+            Deployed (2):
+              orders: Orders/Orders.csproj, 2 replicas
+              redis: redis:8
+            Programs (1):
+              Orders: Orders/Orders.csproj (Microsoft.NET.Sdk.Web)
+            Errors (1):
+              build Orders: CS0103
+
+            """.ReplaceLineEndings("\n"));
+    }
+
+    [Test]
     public async Task JoinsShortReport_HasTheNotes_NotTheSteps_AndAProblemWhole()
     {
         var report = new JoinReport { Solution = "Shop.slnx", Host = "Host/Host.csproj", ExitCode = 2, Modules = ["basket", "orders"] };

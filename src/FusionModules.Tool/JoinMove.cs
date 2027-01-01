@@ -350,6 +350,24 @@ internal sealed partial class Joiner
                 .SelectMany(file => Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line.Trim())))
                 .Where(place => !place.Text.StartsWith("//", StringComparison.Ordinal)).ToList();
 
+            // IdentityServer takes its login page from the cookie options of the scheme it considers its own, the default one unless it is
+            // told: under eShop's policy scheme, which has no cookie, /connect/authorize threw, and no test of one module saw it.
+            if (lines.FirstOrDefault(place => place.Text.Contains(".AddIdentityServer(", StringComparison.Ordinal)) is { File: not null } server &&
+                !lines.Any(place => Regex.IsMatch(place.Text, @"\bCookieAuthenticationScheme\s*=(?!=)")))
+            {
+                LeftOut.Add(new Card
+                {
+                    Kind = Markers.JoinKind + "identity-server-scheme",
+                    Key = $"{Markers.JoinKind}identity-server-scheme|{serviceName}",
+                    Title = $"IdentityServer of {serviceName} signs users in with the default scheme, which is {host.Scheme} in the host ({InHost(host.Origin!)}) and was {service.Scheme} in its service",
+                    Why = "IdentityServer reads the user, and the address of the login page, from the cookie of the default scheme unless its options name another: with the host's default, /connect/authorize fails, or asks for another sign-in.",
+                    Choice = $"Name the scheme in AddIdentityServer's options: options.Authentication.CookieAuthenticationScheme = {service.Raw}; then run join again.",
+                    OwnersEdit = true,
+                    Services = [with(global::System.StringComparer.Ordinal), serviceName],
+                    Places = [new CardPlace { File = Relative(server.File), Line = server.Line, Quote = server.Text }],
+                });
+            }
+
             // The user read where no endpoint names a scheme: by the default's — where they name theirs, the user is theirs (MultiShop, ms-sample).
             var namesSchemes = lines.Any(place => place.Text.Contains("AuthenticationSchemes", StringComparison.Ordinal));
             var relying = lines
@@ -402,13 +420,18 @@ internal sealed partial class Joiner
     /// <summary>
     /// The schemes a policy scheme of the host's code forwards to, by name: the string literals and the scheme constants
     /// (CookieAuthenticationDefaults.AuthenticationScheme is Cookies) of its AddPolicyScheme call, and of the bodies of the
-    /// host's own methods it calls, two levels down (eShop's ForwardDefaultSelector = context => SchemeOf(context, …)).
+    /// host's own methods it calls, two levels down (eShop's ForwardDefaultSelector = context => SchemeOf(context, …)). A constant of
+    /// the host's own, by its simple name, is what it is set to.
     /// </summary>
     private static HashSet<string> PolicyForwards(string hostDirectory, string raw)
     {
         var forwards = new HashSet<string>(StringComparer.Ordinal);
         var roots = SourceTree.Files(hostDirectory, "*.cs").Where(Files.Exists).Select(file => CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot()).ToList();
         var methods = roots.SelectMany(root => root.DescendantNodes().OfType<MethodDeclarationSyntax>()).ToLookup(method => method.Identifier.ValueText, StringComparer.Ordinal);
+        var constants = roots.SelectMany(root => root.DescendantNodes().OfType<FieldDeclarationSyntax>())
+            .Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword) || (field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)))
+            .SelectMany(field => field.Declaration.Variables).Where(variable => variable.Initializer is not null)
+            .ToLookup(variable => variable.Identifier.ValueText, variable => SchemeName(variable.Initializer!.Value.ToString()), StringComparer.Ordinal);
         var read = new List<SyntaxNode>(roots.SelectMany(root => root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddPolicyScheme" } &&
                            call.ArgumentList.Arguments.FirstOrDefault()?.ToString().Trim() == raw.Trim()));
@@ -427,6 +450,8 @@ internal sealed partial class Joiner
                     forwards.Add(SchemeName(constant.ToString()));
                 }
 
+                forwards.UnionWith(node.DescendantNodes().OfType<IdentifierNameSyntax>().SelectMany(name => constants[name.Identifier.ValueText]));
+
                 next.AddRange(node.DescendantNodes().OfType<InvocationExpressionSyntax>()
                     .Select(call => call.Expression switch { IdentifierNameSyntax name => name.Identifier.ValueText, MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText, _ => null })
                     .OfType<string>().SelectMany(name => methods[name]).Where(method => !read.Contains(method)));
@@ -435,7 +460,9 @@ internal sealed partial class Joiner
             read = next;
         }
 
+        // The policy's own name is an argument of its AddPolicyScheme, not a scheme it forwards to.
         forwards.Remove(SchemeName(raw));
+        forwards.ExceptWith(constants[raw.Trim().Split('.')[^1]]);
         return forwards;
     }
 
@@ -939,7 +966,8 @@ internal sealed partial class Joiner
                 Key = $"{Markers.JoinKind}name-registry|{group.Key.Name}",
                 Title = $"{group.Key.Name} is a type of {string.Join(" and ", owners)}: {group.Key.Method} keys its registry by typeof(T).Name ({registry.Place}), and one process holds one type of a name",
                 Why = $"{string.Join("; ", group.Select(item => $"{item.Module} at {item.Place}").Distinct(StringComparer.Ordinal))}; the types: {string.Join(", ", types.Select(Relative))}. The last {group.Key.Method} of the name wins: the name resolves to that module's type, and what the other modules registered for their own {group.Key.Name} is never called — silently.",
-                Choice = $"Make the modules use one {group.Key.Name} (a project of contracts they share), or key the registry at {registry.Place} by what two types do not share (typeof(T).FullName); then run join again.",
+                Choice = $"Make the modules use one {group.Key.Name} (a project of contracts they share), or key the registry at {registry.Place} by what two types do not share (typeof(T).FullName); then run join again. " +
+                         $"With one type, two modules' handlers of it are registered as one service with one key: where the registry registers them so and each is meant to run, mark the handlers' interface [MultipleImplementations], or FusionModules stops the host at its start.",
                 OwnersEdit = true,
                 Services = [with(global::System.StringComparer.Ordinal), .. owners],
                 Places = [.. group.DistinctBy(item => item.Place, StringComparer.Ordinal).Select(item =>

@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace FusionModules.Tool.Tests;
 
 /// <summary>
@@ -176,6 +178,83 @@ public class JoinLibraryTests
         await Assert.That(project).Contains("Sdk=\"Microsoft.NET.Sdk\"");
         await Assert.That(project).Contains("<None Update=\"Setup\\catalog.json\" CopyToOutputDirectory=\"PreserveNewest\" />").And.DoesNotContain("<Content");
     }
+
+    [Test]
+    [Arguments("Microsoft.NET.Sdk.Web")]
+    [Arguments("Microsoft.NET.Sdk.Worker")]
+    public async Task TheFilesTheServicesSdkCopiedToItsOutput_AreCopiedByTheLibraryToo(string sdk)
+    {
+        // eShop's Setup\catalog.json, which no line of its project names: Sdk.Web copies every .json and .config to the output,
+        // Microsoft.NET.Sdk none. join said nothing, and the joined host started with an empty catalog.
+        using var fixture = new Fixture(
+            ("Catalog/Catalog.csproj", $"""
+                <Project Sdk="{sdk}">
+                  <ItemGroup>
+                    <Content Update="Setup\own.json" CopyToOutputDirectory="Always" />
+                    <Content Update="Setup\never.json"><CopyToOutputDirectory>Never</CopyToOutputDirectory></Content>
+                    <Content Remove="Gone\**" />
+                  </ItemGroup>
+                </Project>
+                """),
+            ("Catalog/Setup/catalog.json", "[]"), ("Catalog/Setup/own.json", "[]"), ("Catalog/Setup/never.json", "[]"), ("Catalog/Setup/readme.txt", "-"),
+            ("Catalog/Gone/old.json", "[]"), ("Catalog/nlog.config", "<nlog />"), ("Catalog/rules.json", "[]"),
+            ("Catalog/Texts/de.json", "{}"), ("Catalog/Texts/en.json", "{}"),
+            ("Catalog/appsettings.json", "{}"), ("Catalog/appsettings.Development.json", "{}"), ("Catalog/Properties/launchSettings.json", "{}"),
+            ("Catalog/package.json", "{}"), ("Catalog/tsconfig.json", "{}"), ("Catalog/web.config", "<configuration />"), ("Catalog/bin/Debug/x.json", "{}"));
+
+        var (project, report) = Library(fixture, "Catalog");
+
+        await Assert.That(Copied(project)).IsEquivalentTo(["Setup\\own.json", "Setup\\catalog.json", "nlog.config", "rules.json", "Texts\\de.json", "Texts\\en.json"]).Because(project);
+        await Assert.That(report.Steps).Contains(step => step.Contains("copied to the output as the", StringComparison.Ordinal) && step.Contains("Setup\\catalog.json", StringComparison.Ordinal)).Because(string.Join("\n", report.Steps));
+    }
+
+    [Test]
+    public async Task AFileOfTwoServicesAtOnePathOfTheOutput_IsTheFirstOnes_AndALineSaysSo()
+    {
+        // Each service had an output of its own; one host has one, and a publish of two files at one path is NETSDK1152.
+        using var fixture = new Fixture(
+            ("Catalog/Catalog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"), ("Catalog/Setup/seed.json", "[1]"),
+            ("Orders/Orders.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n</Project>\n"), ("Orders/Setup/seed.json", "[2]"), ("Orders/Setup/orders.json", "[3]"));
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.MakeLibrary(fixture["Catalog/Catalog.csproj"], Service("Catalog"));
+            joiner.MakeLibrary(fixture["Orders/Orders.csproj"], Service("Orders"));
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        await Assert.That(Copied(overlay.Text(fixture["Catalog/Catalog.csproj"])!)).IsEquivalentTo(["Setup\\seed.json"]);
+        await Assert.That(Copied(overlay.Text(fixture["Orders/Orders.csproj"])!)).IsEquivalentTo(["Setup\\orders.json"]);
+        await Assert.That(joiner.Report.Said()).Contains(note => note.Contains("Orders/Setup/seed.json", StringComparison.Ordinal) && note.Contains("Catalog/Setup/seed.json", StringComparison.Ordinal))
+            .Because(string.Join("\n", joiner.Report.Said()));
+    }
+
+    /// <summary>A service's project made a library, as join would write it, and what the report says.</summary>
+    private static (string Project, JoinReport Report) Library(Fixture fixture, string name)
+    {
+        var joiner = Joiner.Over(fixture.Root);
+        var overlay = new Overlay();
+        Files.Overlay = overlay;
+        try
+        {
+            joiner.MakeLibrary(fixture[$"{name}/{name}.csproj"], Service(name));
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        return (overlay.Text(fixture[$"{name}/{name}.csproj"])!, joiner.Report);
+    }
+
+    /// <summary>The files a project's items copy to the output.</summary>
+    private static List<string> Copied(string project) =>
+        [.. XDocument.Parse(project).Descendants().Where(item => (string?)item.Attribute("CopyToOutputDirectory") is "PreserveNewest" or "Always" && item.Name.LocalName == "None").SelectMany(item => ((string)item.Attribute("Update")!).Split(';'))];
 
     [Test]
     public async Task TwoServicesWithOneFileInWwwroot_TheSecondIsServedUnderItsOwnPath_ItsViewsNameItThere()

@@ -56,7 +56,8 @@ internal static class CommandLine
     public static Command<InventoryOptions> Inventory()
     {
         var path = PathArgument();
-        var output = Text("--output", "Write the JSON here instead of to standard output.", "file", "-o");
+        var output = Text("--output", "Write the JSON here. Default: .fusionmodules/reports/inventory.json, which git ignores, and what it holds in short to the console.", "file", "-o");
+        var formats = Formats("json: all of it to standard output.", "json");
         var isStatic = Flag("--static", "Evaluate projects and read deployment files only: no restore, no build, no probe.");
         var statements = Flag("--statements", "Probe each host a second time, an instrumented build of its program, for what each statement of Program.cs (or Startup) adds.");
         var compare = Text("--compare", "Compare with an inventory taken before, as `compare` does, and exit with 2 when they differ.", "file");
@@ -70,10 +71,11 @@ internal static class CommandLine
                 Exit code 0 the document is written, with the hosts that did not start in its errors; 2 with --compare,
                 the two differ; 4 the command line or its input is wrong. See docs/inventory.md.
                 """,
-        }.With(path).With(output, isStatic, statements, compare).Reads(result =>
+        }.With(path).With(formats).With(output, isStatic, statements, compare).Reads(result =>
         {
             var options = shared.Read(result, path);
             options.Output = result.GetValue(output);
+            options.Json = result.GetValue(formats) is { Length: > 0 };
             options.Static = result.GetValue(isStatic);
             options.Statements = result.GetValue(statements);
             options.Compare = result.GetValue(compare);
@@ -323,7 +325,7 @@ internal static class CommandLine
             HelpName = "share",
             CustomParser = result => Share(result),
         };
-        var formats = Formats("What to write. Repeatable. Default: md to standard output; md and json into a directory. html: one page, offline, the report inside.", "md", "json", "html");
+        var formats = Formats("What to write, repeatable; without -o, all of it to standard output. Default: md and json into .fusionmodules/reports, which git ignores, and a summary to the console. html: one page, offline, the report inside.", "md", "json", "html");
         var output = Text("--output", "A file for one format, or a directory for evaluate.md, evaluate.json (and evaluate.html).", "file|dir", "-o");
         var analysis = new AnalysisArguments();
         return analysis.AddTo(new Command<EvaluateOptions>("evaluate", "How coupled and how cohesive the code is as it is laid out now.")
@@ -365,7 +367,7 @@ internal static class CommandLine
         var groupBy = OneOf(Text("--group-by", "How entries make features before merging (default file)."), "file", "folder");
         var variant = Text("--variant", "The variant to give the steps for (default: the first point of the front past the code as it is).", "id");
         var noHistory = Flag("--no-history", "Do not read git's history (default: read, for reference).");
-        var formats = Formats("What to write. Repeatable. Default: md to standard output; md and json into a directory.", "md", "json", "html");
+        var formats = Formats("What to write, repeatable; without -o, all of it to standard output. Default: md and json into .fusionmodules/reports, which git ignores, and a summary to the console.", "md", "json", "html");
         var output = Text("--output", "A file for one format, or a directory for modularize.md and modularize.json.", "file|dir", "-o");
         var analysis = new AnalysisArguments();
         return analysis.AddTo(new Command<Modularize.ModularizeOptions>("modularize", "The modules the code could have, and the steps to them.")

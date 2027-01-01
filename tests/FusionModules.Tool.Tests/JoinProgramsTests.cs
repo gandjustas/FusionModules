@@ -2175,6 +2175,30 @@ public class JoinProgramsTests
             .Because(string.Join(" | ", forwarded.LeftOut.Select(card => card.Title)));
         await Assert.That(said.Notes).Contains(note => note.StartsWith("Identity's default scheme was Identity.Application (Identity/Module.cs:9); the host's is the policy scheme eShop", StringComparison.Ordinal));
         await Assert.That(said.Notes).Contains(note => note.StartsWith("Basket's default scheme was Bearer", StringComparison.Ordinal) && note.Contains("which forwards to Bearer", StringComparison.Ordinal));
+
+        // IdentityServer's own scheme is the default one: its login page needs the scheme's cookie, whatever the policy forwards.
+        var module = await File.ReadAllTextAsync(fixture["Identity/Module.cs"]);
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], module.Replace("IdentityRole>();", "IdentityRole>();\n        builder.Services.AddIdentityServer(options =>\n        {\n        });", StringComparison.Ordinal));
+        List<Card> Server()
+        {
+            var joiner = Joiner.Over(fixture.Root);
+            Run(fixture, step => { joiner = step; step.Joining = joined; return step.Programs(fixture["Host/Host.csproj"], []); });
+            return [.. joiner.LeftOut.Where(card => card.Kind == "join-identity-server-scheme")];
+        }
+
+        var server = Server().Single();
+        await Assert.That(server.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Identity/Module.cs:10"]);
+        await Assert.That(server.Choice).Contains("options.Authentication.CookieAuthenticationScheme = IdentityConstants.ApplicationScheme;");
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], module.Replace("IdentityRole>();", "IdentityRole>();\n        builder.Services.AddIdentityServer(options =>\n        {\n            options.Authentication.CookieAuthenticationScheme = IdentityConstants.ApplicationScheme;\n        });", StringComparison.Ordinal));
+        await Assert.That(Server()).IsEmpty();
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], module);
+
+        // The same policy with its schemes named by the host's own constants, as a local model wrote it on eShop: the selector returned
+        // IdentityScheme, join read no scheme of that name, and the marker came back until the controllers named the scheme.
+        await File.WriteAllTextAsync(fixture["Host/Schemes.cs"], "internal static class Schemes\n{\n    internal static readonly string Api = JwtBearerDefaults.AuthenticationScheme;\n}\n");
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], Host("            options.DefaultScheme = \"WebAppCookies\";\n            options.DefaultAuthenticateScheme = PolicyScheme;\n        }).AddPolicyScheme(PolicyScheme, \"eShop\", policy => policy.ForwardDefaultSelector = context => SchemeOf(context)).AddAuthentication(options =>\n        {")
+            .Replace("\n}", "\n\n    private const string PolicyScheme = \"eShop.Default\";\n    private const string IdentityScheme = \"Identity.Application\";\n\n    private static string SchemeOf(HttpContext context)\n    {\n        if (context.Request.Path.StartsWithSegments(\"/Account\"))\n        {\n            return IdentityScheme;\n        }\n\n        return Schemes.Api;\n    }\n}", StringComparison.Ordinal));
+        await Assert.That(Markers().Select(card => card.Title)).IsEmpty();
     }
 
     [Test]
@@ -2406,6 +2430,8 @@ public class JoinProgramsTests
         await Assert.That(card.Title).IsEqualTo("OrderStatusChangedToPaidIntegrationEvent is a type of Catalog and Webhooks: AddSubscription keys its registry by typeof(T).Name (EventBus/EventBusBuilderExtensions.cs:11), and one process holds one type of a name");
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Catalog/Extensions.cs:5", "Webhooks/Extensions.cs:5"]);
         await Assert.That(card.Why).Contains("is never called");
+        // The first choice, made by a local model on eShop, stopped the host at its start: one key, two handlers.
+        await Assert.That(card.Choice).Contains("mark the handlers' interface [MultipleImplementations]");
 
         // The registry keeps every type of a name, as its marker asks: eShop's own fix, and the shorter ones. The marker came back with each run.
         const string Assigned = "o.EventTypes[typeof(T).Name] = typeof(T);";
