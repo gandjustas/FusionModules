@@ -41,6 +41,8 @@ where it read too much, and where it was told too little.
 
 - join: the .json and .config files that the Web and Worker SDKs copy to the output are copied by the library too. Microsoft.NET.Sdk copies
   none, and eShop's `Setup/catalog.json`, which its project never named, was missing in the joined host: an empty catalog, and no word of it.
+- A file named `nul` in the solution's folder, which `2>nul` in Git Bash leaves on Windows, no longer stops every command with "The parameter is
+  incorrect".
 - join reads the schemes a policy scheme forwards to where the host names them by constants of its own. The `join-default-scheme`
   marker came back with every run.
 

@@ -1,12 +1,13 @@
 ---
 name: fusion-modules
 description: >-
-  Analyze the architecture of a .NET solution with the `dotnet modules` command line: dependency cycles,
-  coupling, unneeded project references, which projects a change reaches, where to split a monolith, whether
-  services can be merged, which modules must be deployed together or can go without each other, whether a
-  change or a pull request made the structure worse. Use for any question about how C# projects, modules or
-  services depend on each other, even when FusionModules is not named. Анализ архитектуры .NET: циклы,
-  лишние ссылки, границы модулей, проверка PR, план модульного монолита. Reads the code and does not edit it.
+  Answers questions about the structure of a .NET solution with one `dotnet modules` command in place of reading
+  dozens of project files. Load it first when asked: are there dependency cycles, which references are
+  unneeded, how many projects does a change to X affect, what is wrong with the architecture, where to split a
+  monolith, did this branch or PR break module boundaries, can module A be deployed without module B, what has to be
+  deployed together with it, which services and programs are there, are MODULE-JOIN comments left. Циклы,
+  лишние ссылки, границы модулей, что выкатить вместе с модулем, какие сервисы есть, стала ли архитектура хуже.
+  Does not edit code.
 ---
 
 # FusionModules: analysis
@@ -39,5 +40,5 @@ Answer in the user's language: the answer first, then up to three findings with 
 that could not be read if the summary names any, and one next step. The numbers have no "good" value, only better or
 worse than before. A folder's name does not make it a module.
 
-To change the code (make modules, convert and join services, move data or calls), use the skill
-`fusion-modules-migration`.
+To change the code (make modules, convert and join services, move data or calls), or for a MOD0001–MOD0017 diagnostic, use
+the skill `fusion-modules-migration`.

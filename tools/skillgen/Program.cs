@@ -61,7 +61,7 @@ void BuildRules()
     const string Migration = "https://github.com/gandjustas/FusionModules/blob/HEAD/skill/dist/SKILL.md";
 
     // A rules file has no skills beside it: the other one is a page to read.
-    var text = ReadSkill(analysis).Body.Replace("use the skill\n`fusion-modules-migration`", $"read\n{Migration}", StringComparison.Ordinal);
+    var text = ReadSkill(analysis).Body.Replace("use\nthe skill `fusion-modules-migration`", $"read\n{Migration}", StringComparison.Ordinal);
 
     Write(Path.Combine(dist, "fusion-modules-rules.md"),
         $"<!-- Generated from skill/skills/fusion-modules/SKILL.md. Changing the code is in {Migration} -->\n\n{text.Trim()}\n");

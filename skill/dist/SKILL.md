@@ -2,12 +2,12 @@
 name: fusion-modules-migration
 description: >-
   Change a .NET solution into a modular monolith with FusionModules, or build one: turn services into
-  modules (`dotnet modules convert`), put them into one host (`join`), resolve MODULE-JOIN comments and MOD
-  diagnostics, split a monolith step by step, replace HttpClient, gRPC or RabbitMQ between the user's own
-  services with in-process calls, bring per-service DbContexts and EF Core migrations into one database,
-  choose the deployment topology by an environment variable. Use when the user wants the code changed this
-  way, or mentions ModuleBase, IHostingStartup, HOSTINGSTARTUPASSEMBLIES or KnownModules. Only to look at
-  the architecture, use fusion-modules.
+  modules (`dotnet modules convert`), put them into one host (`join`), resolve MODULE-JOIN comments, explain
+  and fix a MOD0001–MOD0017 diagnostic, split a monolith step by step, replace HttpClient, gRPC or RabbitMQ
+  between the user's own services with in-process calls, bring per-service DbContexts and EF Core migrations
+  into one database, choose the deployment topology by an environment variable. Use when the user wants the
+  code changed this way, or mentions ModuleBase, IHostingStartup, HOSTINGSTARTUPASSEMBLIES or KnownModules.
+  Only to look at the architecture, use fusion-modules.
 ---
 
 # Modular monoliths on ASP.NET Core

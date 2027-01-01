@@ -1,4 +1,5 @@
 using System.IO.Enumeration;
+using System.Text.RegularExpressions;
 
 namespace FusionModules.Tool;
 
@@ -7,7 +8,7 @@ namespace FusionModules.Tool;
 /// the inventory fingerprints, what markers are read from and what convert's cards search are one
 /// set of files.
 /// </summary>
-internal static class SourceTree
+internal static partial class SourceTree
 {
     /// <summary>
     /// Folders that hold none of the solution's sources: build output (bin, obj, the artifacts layout, test results), node
@@ -33,6 +34,15 @@ internal static class SourceTree
         // Without the files the run deletes: they are gone for its readers.
         return Tool.Files.Overlay is { } overlay ? onDisk.Where(file => !overlay.IsDeleted(file)).Concat(added) : onDisk.Concat(added);
     }
+
+    /// <summary>
+    /// A file with a device's name, which Windows neither reads nor copies by its path: "2>nul" in Git Bash leaves one, an agent wrote
+    /// it into eShop's folder, and evaluate stopped with "The parameter is incorrect: '\\.\nul'". Nothing a solution is made of.
+    /// </summary>
+    public static bool IsDevice(string name) => OperatingSystem.IsWindows() && DeviceName().IsMatch(name);
+
+    [GeneratedRegex(@"^(?:CON|PRN|AUX|NUL|COM\d|LPT\d)(?:\.|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex DeviceName();
 
     /// <summary>
     /// As Directory.EnumerateFiles with AllDirectories walks — a folder's files, then its folders' in turn, hidden
@@ -69,7 +79,7 @@ internal static class SourceTree
                         folders.Enqueue(path);
                     }
                 }
-                else if (FileSystemName.MatchesSimpleExpression(pattern, name))
+                else if (FileSystemName.MatchesSimpleExpression(pattern, name) && !IsDevice(name))
                 {
                     yield return path;
                 }
