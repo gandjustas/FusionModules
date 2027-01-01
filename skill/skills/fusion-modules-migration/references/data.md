@@ -354,6 +354,9 @@ Once every module is there, `KnownModules.Names` takes its place. For each modul
   `new IdentityBuilder(typeof(TUser), typeof(IdentityRole), services).AddEntityFrameworkStores<ShopContext>()`;
 - its seeding becomes one implementation of an interface all modules share, marked `[MultipleImplementations]`, and the
   host calls them after the one migration.
+- the old connection name is gone from every project, not only from the one with the context: search the solution for it.
+  A worker that reads the same tables by SQL (`AddNpgsqlDataSource("orderingdb")`) has no context to remind of it, builds
+  and passes the tests, and the started host fails on a connection nobody gives it.
 
 While no such database exists outside development, delete and generate the one migration again at each step.
 
