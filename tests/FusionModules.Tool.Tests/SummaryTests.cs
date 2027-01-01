@@ -139,6 +139,16 @@ public class SummaryTests
     }
 
     [Test]
+    public async Task ThatNoProjectsAreInACycle_IsSaid()
+    {
+        var two = Evaluation([Library("L1", [], ("A.cs", "namespace N1; public class A { public static int V() => 1; }")), Program("App", ["L1"], ("Program.cs", "N1.A.V();"))]);
+        await Assert.That(two.Summary!.Size).EndsWith(" No cycles between the projects.");
+
+        // One project has no other to be in a cycle with.
+        await Assert.That(Evaluation([Program("App", [], ("Program.cs", "return;"))]).Summary!.Size).DoesNotContain("cycles");
+    }
+
+    [Test]
     public async Task HostsWithoutTheInventory_AreFoundAndNotRun_NotProbed()
     {
         var document = Evaluation([Program("App", [], ("Program.cs", "return;"))]);

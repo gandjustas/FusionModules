@@ -28,7 +28,9 @@ internal static class EvaluateSummary
                     : document.Inventory.Source == "file" ? $", {Plural(document.Inventory.Hosts.Count, "host")} as the inventory file has them"
                     : $", {Plural(document.Inventory.Hosts.Count, "host")} probed")
                 + (document.Inventory.Source == "none" ? " (no inventory: the source alone)" : "")
-                + ".",
+                + "."
+                // The first question asked of this report, and the good answer was nowhere in the summary: a model searched the whole report for it.
+                + (totals.Projects > 1 && document.Levels.Any(l => l.Level == "projects" && l.CycleLinks is not { Links.Count: > 0 }) ? " No cycles between the projects." : ""),
         };
 
         var candidates = new List<(int Rank, Finding Finding)>();

@@ -32,6 +32,7 @@ where it read too much, and where it was told too little.
   joined host `/connect/authorize` threw.
 - The migration skill: one database module by module, transactions across modules (`EnableRetryOnFailure`, a stale entity after
   `FOR UPDATE`), what takes the place of an event when the broker goes, reading the started host's log, all of FusionModules.Testing.
+- evaluate's summary says that there are no cycles between the projects, when there are none.
 - Plugin commands `evaluate`, `check` and `topology`.
 - The `join-name-registry` marker says what its fix brings: two modules' handlers of one shared type need `[MultipleImplementations]`.
 
