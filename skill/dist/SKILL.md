@@ -48,7 +48,9 @@ The order that has held up on real solutions, each step leaving everything green
    `dotnet modules join --host <project>` (preview) puts them in one host and
    proves it; each problem it prints is a place and one instruction, each `MODULE-JOIN(join-…)`
    marker the same: do it, build, run join again until 0, then check its known limits
-   ([Modules](#phase-2--into-modules)).
+   ([Modules](#phase-2--into-modules)). When the host is to be a project that exists, the website
+   usually, leave `convert` out: it makes the website a module, and a module cannot be the host.
+   `join` at once converts the other services itself.
 3. `dotnet modules topology` on that inventory: what one host would fail on is the work list.
 4. The services into the host, **still calling each other over the network** — point each
    client's address at the host itself. Removing a hop and moving a service in one step leaves two
@@ -70,8 +72,8 @@ and skip the assessment.
 
 | | |
 |---|---|
-| `convert <sln>` | Every service a module in its own project, still running alone |
-| `join <sln> --host <project>` | The modules in one host |
+| `convert <sln>` | Every service a module in its own project, still running alone; not before a join into the website |
+| `join <sln> --host <project>` | The services in one host, a new folder or a project that exists; converts those that are not modules yet |
 | `markers <sln>` | The MODULE-JOIN comments left to do |
 | `evaluate`, `modularize`, `check`, `inventory`, `topology` | Measure before and after a step |
 
