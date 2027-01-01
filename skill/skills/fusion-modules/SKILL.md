@@ -39,7 +39,8 @@ installing anything (.NET 10 SDK or later).
 
 Answer in the user's language: the answer first, then up to three findings with their projects or files, the projects
 that could not be read if the summary names any, and one next step. The numbers have no "good" value, only better or
-worse than before. A folder's name does not make it a module.
+worse than before. A folder's name does not make it a module. A question is not a request to edit: offer the change as
+the next step, and make it when the user says so.
 
 To change the code (make modules, convert and join services, move data or calls), or for a MOD0001–MOD0017 diagnostic, use
 the skill `fusion-modules-migration`.
