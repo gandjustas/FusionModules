@@ -139,6 +139,23 @@ public class SummaryTests
     }
 
     [Test]
+    [Arguments(4)]
+    [Arguments(12)]
+    public async Task TheUnusedReferences_AreAllOnTheConsole_TenAtMost(int count)
+    {
+        var names = Enumerable.Range(1, count).Select(i => $"L{i}").ToArray();
+        var document = Evaluation([.. names.Select(name => Library(name, [], ("A.cs", $"namespace {name}; public class A;"))), Program("App", names, ("Program.cs", "return;"))]);
+        using var console = new StringWriter();
+
+        SummaryWriter.Console(console, document.Summary!);
+
+        var text = console.ToString();
+        await Assert.That(text).Contains($"{count} project references name no type");
+        await Assert.That(text.Split("- App → L").Length - 1).IsEqualTo(Math.Min(count, 10));
+        await Assert.That(text.Contains("The first ten are here", StringComparison.Ordinal)).IsEqualTo(count > 10);
+    }
+
+    [Test]
     public async Task ThatNoProjectsAreInACycle_IsSaid()
     {
         var two = Evaluation([Library("L1", [], ("A.cs", "namespace N1; public class A { public static int V() => 1; }")), Program("App", ["L1"], ("Program.cs", "N1.A.V();"))]);

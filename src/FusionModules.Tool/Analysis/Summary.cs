@@ -131,7 +131,8 @@ internal static class SummaryWriter
                 writer.WriteLine($"     Do: {todo}");
             }
 
-            foreach (var evidence in finding.Evidence.Take(3))
+            // All of it, a few lines a finding: of "4 references" three were shown, and the reader went to the report for the fourth.
+            foreach (var evidence in finding.Evidence)
             {
                 writer.WriteLine($"     - {evidence}");
             }

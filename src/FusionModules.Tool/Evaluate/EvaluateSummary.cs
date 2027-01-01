@@ -84,9 +84,9 @@ internal static class EvaluateSummary
                 candidates.Add((1, new Finding
                 {
                     Kind = "unused-reference",
-                    Text = $"{Plural(unused.Count, "project reference")} name{(unused.Count == 1 ? "s" : "")} no type of the project referenced and bring{(unused.Count == 1 ? "s" : "")} in nothing else that is used.",
+                    Text = $"{Plural(unused.Count, "project reference")} name{(unused.Count == 1 ? "s" : "")} no type of the project referenced and bring{(unused.Count == 1 ? "s" : "")} in nothing else that is used.{(unused.Count > 10 ? " The first ten are here, all of them under \"Use of the project references\" in the report." : "")}",
                     Do = "remove them: each one rebuilds a project for nothing, and makes the change radius wider than the code." + byPattern,
-                    Evidence = [.. unused.Take(5).Select(r => $"{r.From} → {r.To}")],
+                    Evidence = [.. unused.Take(10).Select(r => $"{r.From} → {r.To}")],
                 }));
             }
 
