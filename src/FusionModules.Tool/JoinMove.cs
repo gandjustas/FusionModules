@@ -293,6 +293,7 @@ internal sealed partial class Joiner
             .Append((Service: Path.GetFileName(hostDirectory) + " (the host's own code)", Directory: hostDirectory, Own: hostOwn,
                      Files: hostOwn.Where(item => !item.Origin.StartsWith(hostDirectoryPrefix, StringComparison.OrdinalIgnoreCase)).Select(item => Path.Combine(root, item.Origin[..item.Origin.LastIndexOf(':')])).Distinct(StringComparer.OrdinalIgnoreCase), Host: (HostInfo?)null))
             .ToList();
+        var untold = new List<string>();
         foreach (var (serviceName, directory, given, beyond, serviceHost) in compared)
         {
             var runtime = serviceHost?.Runtime;
@@ -339,6 +340,13 @@ internal sealed partial class Joiner
 
             if (service.Scheme is null || service.Scheme == host.Scheme)
             {
+                // Right only while the host's default is this one, and the markers of the others ask to change it.
+                if (service.Scheme is not null && IdentityServerWithoutScheme(SourceTree.Files(directory, "*.cs").Where(file => !InTests(file) && Files.Exists(file)).SelectMany(LinesOf)) is { } signsIn)
+                {
+                    untold.Add($"When you change the host's default scheme, set options.Authentication.CookieAuthenticationScheme = {service.Raw} in AddIdentityServer's options ({Relative(signsIn.File)}:{signsIn.Line.ToString(CultureInfo.InvariantCulture)}) too: " +
+                               $"{serviceName}'s IdentityServer takes its login page from the default scheme's cookie, and a policy scheme has none.");
+                }
+
                 continue;
             }
 
@@ -347,13 +355,11 @@ internal sealed partial class Joiner
             var lines = SourceTree.Files(directory, "*.cs").Concat(SourceTree.Files(directory, "*.razor")).Concat(beyond)
                 .Where(file => !InTests(file) && Files.Exists(file))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .SelectMany(file => Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line.Trim())))
-                .Where(place => !place.Text.StartsWith("//", StringComparison.Ordinal)).ToList();
+                .SelectMany(LinesOf).ToList();
 
             // IdentityServer takes its login page from the cookie options of the scheme it considers its own, the default one unless it is
             // told: under eShop's policy scheme, which has no cookie, /connect/authorize threw, and no test of one module saw it.
-            if (lines.FirstOrDefault(place => place.Text.Contains(".AddIdentityServer(", StringComparison.Ordinal)) is { File: not null } server &&
-                !lines.Any(place => Regex.IsMatch(place.Text, @"\bCookieAuthenticationScheme\s*=(?!=)")))
+            if (IdentityServerWithoutScheme(lines) is { } server)
             {
                 LeftOut.Add(new Card
                 {
@@ -415,6 +421,34 @@ internal sealed partial class Joiner
                 Places = [at0, .. relying],
             });
         }
+
+        // Said where the default is changed, not by the next run's marker alone: a local model made eShop's policy schemes by these markers,
+        // did not run join again, and nobody could sign in — every test passed.
+        foreach (var card in untold.Count == 0 ? [] : LeftOut.Where(card => card.Kind == Markers.JoinKind + "default-scheme"))
+        {
+            card.Choice = $"{card.Choice} {string.Join(" ", untold)}";
+        }
+    }
+
+    /// <summary>The lines of a file that are not a comment.</summary>
+    private static IEnumerable<(string File, int Line, string Text)> LinesOf(string file) =>
+        Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line.Trim())).Where(place => !place.Text.StartsWith("//", StringComparison.Ordinal));
+
+    /// <summary>Where these lines add IdentityServer, when none of them names the cookie scheme it signs users in with; else null.</summary>
+    private static (string File, int Line, string Text)? IdentityServerWithoutScheme(IEnumerable<(string File, int Line, string Text)> lines)
+    {
+        (string File, int Line, string Text)? server = null;
+        foreach (var place in lines)
+        {
+            if (Regex.IsMatch(place.Text, @"\bCookieAuthenticationScheme\s*=(?!=)"))
+            {
+                return null;
+            }
+
+            server ??= place.Text.Contains(".AddIdentityServer(", StringComparison.Ordinal) ? place : null;
+        }
+
+        return server;
     }
 
     /// <summary>

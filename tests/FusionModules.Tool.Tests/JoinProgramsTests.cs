@@ -2058,7 +2058,7 @@ public class JoinProgramsTests
             ("Host/TokenHandler.cs", "public sealed class TokenHandler(IHttpContextAccessor accessor)\n{\n    public async Task<string?> Token() => await accessor.HttpContext!.GetTokenAsync(\"access_token\");\n}\n"),
             ("ServiceDefaults/AuthenticationExtensions.cs", "public static class AuthenticationExtensions\n{\n    public static IServiceCollection AddDefaultAuthentication(this IHostApplicationBuilder builder)\n    {\n        builder.Services.AddAuthentication().AddJwtBearer(options =>\n        {\n            options.Authority = \"http://identity\";\n        });\n        return builder.Services;\n    }\n}\n"),
             ("Identity/Identity.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
-            ("Identity/Module.cs", "using FusionModules;\n\nnamespace Identity;\n\ninternal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.Services.AddIdentity<ApplicationUser, IdentityRole>();\n    }\n}\n"),
+            ("Identity/Module.cs", "using FusionModules;\n\nnamespace Identity;\n\ninternal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.Services.AddIdentity<ApplicationUser, IdentityRole>();\n        builder.Services.AddIdentityServer(options => { });\n    }\n}\n"),
             ("Identity/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
             ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
             ("Ordering/OrdersApi.cs", "public static class OrdersApi\n{\n    public static void MapOrders(this IEndpointRouteBuilder app)\n    {\n        app.MapGet(\"/orders\", () => \"o\").RequireAuthorization();\n    }\n}\n"),
@@ -2080,6 +2080,8 @@ public class JoinProgramsTests
         {
             await Assert.That(card.Title).StartsWith("The host's default authentication scheme is Identity.Application (Identity/Module.cs:9)");
             await Assert.That(card.Places[0].File).IsEqualTo("Identity/Module.cs");
+            // A local model did these markers with policy schemes, and nobody could sign in: IdentityServer's login page was the default scheme's cookie's.
+            await Assert.That(card.Choice).EndsWith("When you change the host's default scheme, set options.Authentication.CookieAuthenticationScheme = IdentityConstants.ApplicationScheme in AddIdentityServer's options (Identity/Module.cs:10) too: Identity's IdentityServer takes its login page from the default scheme's cookie, and a policy scheme has none.");
         }
 
         var ordering = cards.Single(card => card.Services.Contains("Ordering"));
