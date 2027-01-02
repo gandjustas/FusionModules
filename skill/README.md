@@ -48,6 +48,18 @@ The skills load on their own when the description matches. The commands that loo
 `/fusion-modules:assess`, `/fusion-modules:modularize`, `/fusion-modules:migrate`,
 `/fusion-modules:verify`, `/fusion-modules:new-module` and `/fusion-modules:explain`.
 
+The marketplace lists five plugins of Microsoft's as well, from Microsoft's own repositories
+([dotnet/skills](https://github.com/dotnet/skills), [MicrosoftDocs/mcp](https://github.com/MicrosoftDocs/mcp)), because a migration uses them.
+Install what you need:
+
+| | |
+|---|---|
+| `dotnet@fusion-modules` | The C# language server: errors after an edit, references, renames. Needs the .NET 10 SDK |
+| `dotnet-aspnetcore@fusion-modules` | ASP.NET Core |
+| `dotnet-data@fusion-modules` | Entity Framework Core: one database |
+| `dotnet-test@fusion-modules` | Running, writing and reviewing tests |
+| `microsoft-docs@fusion-modules` | Microsoft Learn over MCP |
+
 To offer it to everyone who opens a particular solution, put this in that repository's
 `.claude/settings.json`. Claude Code then asks each person to install it when they trust the folder:
 
@@ -64,6 +76,21 @@ Without a marketplace: `claude --plugin-dir skill` from a clone loads it for one
 does `claude --plugin-dir fusion-modules` from the unpacked `fusion-modules-plugin.zip` attached to
 each release. Copying the two directories of `skills/` into `.claude/skills/` or `~/.claude/skills/` keeps
 the skills and drops the commands.
+
+### Oh My Pi
+
+```bash
+omp plugin marketplace add gandjustas/FusionModules
+omp plugin install fusion-modules@fusion-modules
+```
+
+It reads the same marketplace, with the plugins of Microsoft's above. Since the plugin has no version, `omp plugin upgrade` without
+a name skips it; to get the newest:
+
+```bash
+omp plugin marketplace update fusion-modules
+omp plugin upgrade fusion-modules@fusion-modules
+```
 
 ### Other agents
 

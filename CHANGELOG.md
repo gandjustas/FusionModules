@@ -11,6 +11,12 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Added
+
+- The marketplace lists five plugins of Microsoft's that a migration uses, from Microsoft's repositories: `dotnet` with the C# language
+  server, `dotnet-aspnetcore`, `dotnet-data`, `dotnet-test` and `microsoft-docs`. Oh My Pi reads the same marketplace:
+  [skill/README.md](skill/README.md#oh-my-pi).
+
 ## 0.33.0 — 2027-01-02
 
 The tool for a coding agent, a small local one too: a migration of eShop by a 35-billion-parameter model on one graphics card showed

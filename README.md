@@ -289,6 +289,9 @@ In Claude Code:
 /plugin install fusion-modules@fusion-modules
 ```
 
+In [Oh My Pi](https://github.com/can1357/oh-my-pi) the same with `omp plugin marketplace add` and `omp plugin install`. The marketplace
+also lists Microsoft's plugins that a migration uses: the C# language server, ASP.NET Core, EF Core, tests, Microsoft Learn.
+
 Any other agent, and the other ways in: [skill/README.md](skill/README.md#using-it).
 
 It is also worth reading as prose if you are doing it by hand — particularly
