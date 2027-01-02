@@ -449,7 +449,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         // Over the host's program as written: the fixes above change it after the programs' step — ms-sample's line said
         // Program.cs:70 for the call at 64.
-        HttpsRedirection(Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs"));
+        HttpsRedirection(Path.Combine(Path.GetDirectoryName(hostPath)!, "Program.cs"), all);
 
         // 8. Built and probed in a copy of the sources with join's changes; compared with the services after convert.
         if (await BuiltInACopyAsync(solution, overlay, workspace, workDirectory, libraries, hostPath, keptPublic, cancellationToken) is not { } copy)

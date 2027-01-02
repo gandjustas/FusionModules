@@ -142,6 +142,10 @@ The work, problem by problem and marker by marker:
    so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written". That the comments are
    gone and the tests pass is not exit 0: only this run starts the host.
 
+What join did on purpose, and a review takes for a mistake: `UseRouting`, `UseAuthentication`, `UseAuthorization` and
+`UseAntiforgery` are gone from the programs (`UseModuleRouting()` does them); the modules' projects share one `UserSecretsId`,
+and the host reads the store of its own id only — copy the secrets there.
+
 join bounds its own build (no more builds than the solution has projects; then `build-limit`),
 so it needs no time limit of yours. What exit 0 does not prove — authentication where the host's
 default scheme is not a module's, the host's own middleware before `UseModuleRouting()`,

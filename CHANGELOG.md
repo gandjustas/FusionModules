@@ -30,7 +30,12 @@ where it read too much, and where it was told too little.
 
 - join marks an IdentityServer whose login page would be looked for in another scheme's cookie (`join-identity-server-scheme`): in the
   joined host `/connect/authorize` threw. Where the default is still right, the `join-default-scheme` markers, which ask to change it, say so.
-- The `join-default-scheme` marker of a module with bearer tokens says how its requests are told apart: by the header, and how a gRPC path is made.
+- The `join-default-scheme` marker of a module with bearer tokens says how its requests are told apart: by their path, and how a gRPC path is made.
+  A policy scheme that goes by the `Authorization` header alone is marked too: eShop's orders API answered a call without a token with the
+  storefront's login page, and let the storefront's cookie in.
+- join marks the host's `UseHttpsRedirection()` where it covers modules whose services did not redirect (`join-https-redirection`): eShop's
+  mobile gateway got a 307, and its webhook client lost the token on the way.
+- join says where a client outside the solution called a gRPC service without TLS, when the host serves HTTP/2 by TLS only.
 - The migration skill: one database module by module, transactions across modules (`EnableRetryOnFailure`, a stale entity after
   `FOR UPDATE`), what takes the place of an event when the broker goes, reading the started host's log, all of FusionModules.Testing.
 - evaluate's summary says that there are no cycles between the projects, when there are none.
@@ -41,6 +46,7 @@ where it read too much, and where it was told too little.
   its first call, and eShop's storefront answered every page with a 500 after an exit code of 0.
 - join says which service waited for another in the AppHost (`WaitFor`) when both are in one process and nothing waits any more: eShop's
   order processor asked the database before the migrations.
+- The migration skill: what only a client outside the process sees, and what delivery in the process has to keep when the broker goes.
 - The `join-registration` marker says how to keep a registration that you changed on purpose: the `--accept` line, filled in.
 
 ### Fixed

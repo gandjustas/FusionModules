@@ -201,7 +201,8 @@ differs, or at the module's class or the host's program. `dotnet modules markers
 | Kind | |
 |---|---|
 | `join-endpoint`, `join-registration`, `join-framework-registrations`, `join-hosted-service`, `join-health-check`, `join-authentication-scheme`, `join-dbcontext`, `join-model`, `join-environment`, `join-status`, `join-error`, `join-difference` | The host composes this otherwise than the services did |
-| `join-default-scheme` | Endpoints or code that name no scheme now authenticate with the host's |
+| `join-default-scheme` | Endpoints or code that name no scheme now authenticate with the host's. Also: the host's policy scheme chooses `Bearer` by the `Authorization` header alone, and a request without a token gets a login page, not 401 |
+| `join-https-redirection` | The host redirects http to https for every module, and the services of some did not: their clients over http get a 307 |
 | `join-identity-server-scheme` | IdentityServer takes its login page from the default scheme's cookie, and the host's default is another: its options need `CookieAuthenticationScheme` |
 | `join-dbcontext` | Also: a module opens the host's database, by a connection string its service did not have |
 | `join-static-file` | A file a service served, and the host does not |

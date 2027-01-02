@@ -258,6 +258,17 @@ With its real configuration, and every dependency it has. Read the log of the fi
 make one request per module that writes. The tests above take the hosted services out, so a worker that
 cannot open its database fails here first, again every few seconds, while every page answers 200.
 
+### Then call it as a client outside the process does
+
+Calls that became direct no longer pass the host's middleware and authentication, so tests and the browser are green while a
+mobile application, a gateway or a webhook is cut off. Send the requests to the started host, in the http profile and the https one, and
+compare with what the service answered before:
+
+- an API without a token: 401, not a redirect to a login page;
+- the same API with the cookie of a signed-in browser and no token: 401 too, if it was so;
+- an API over http, through the gateway too: the answer, not a 307;
+- a gRPC service at the address and protocol its clients outside have.
+
 ## 5. Two kinds of test, kept apart
 
 **Topology tests** know about modules only as the names handed to the factory, exactly as a

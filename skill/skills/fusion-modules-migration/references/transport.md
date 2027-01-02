@@ -84,6 +84,10 @@ Once the user has decided it for an edge, what the event did says which of three
 - A repeated request that changed nothing calls nobody.
 - Test the effect at the far end — the webhook is received, the basket is empty — and that a rollback leaves none. A
   sender that nothing starts passes every test of the queue.
+- Where events stay and a queue in the process delivers them, test what the broker did unasked: the events of one order come in
+  the order of publishing, whatever their types; a publish never waits for the handlers, nor fails without a subscriber; a handler
+  that throws, in its constructor too, does not stop the next event; on shutdown the queue is emptied, with what the handlers
+  publish meanwhile. A process that dies loses the queue: the user decides whether that is allowed.
 - Remove the broker last: its projects, its resource in the AppHost, its settings, the health check and the event log table.
 
 ## Failure handling after the merge

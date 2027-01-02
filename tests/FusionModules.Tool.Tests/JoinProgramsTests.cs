@@ -2089,7 +2089,8 @@ public class JoinProgramsTests
         await Assert.That(ordering.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Ordering/OrdersApi.cs:5"]);
         var basket = cards.Single(card => card.Services.Contains("Basket"));
         await Assert.That(basket.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Basket/Extensions/ServerCallContextIdentityExtensions.cs:3"]);
-        await Assert.That(basket.Choice).Contains("A request with a token is known by its Authorization header; a gRPC call's path is the package and the service of the .proto");
+        await Assert.That(basket.Choice).Contains("Tell its requests by their path, not by the Authorization header: by the header, a request without a token gets the host's login page in place of 401, and a browser signed in to the host is let in by its cookie.");
+        await Assert.That(basket.Choice).Contains("A gRPC call's path is the package and the service of the .proto");
         var host = cards.Single(card => card.Services.Contains("Host (the host's own code)"));
         await Assert.That(host.Choice).DoesNotContain("Authorization header");
         await Assert.That(host.Title).Contains("was WebAppCookies (Host/Extensions.cs:10)");
@@ -2179,6 +2180,16 @@ public class JoinProgramsTests
             .Because(string.Join(" | ", forwarded.LeftOut.Select(card => card.Title)));
         await Assert.That(said.Notes).Contains(note => note.StartsWith("Identity's default scheme was Identity.Application (Identity/Module.cs:9); the host's is the policy scheme eShop", StringComparison.Ordinal));
         await Assert.That(said.Notes).Contains(note => note.StartsWith("Basket's default scheme was Bearer", StringComparison.Ordinal) && note.Contains("which forwards to Bearer", StringComparison.Ordinal));
+
+        // The pilot on eShop: the policy chose Bearer by the Authorization header alone. /api/orders without a token answered with the
+        // storefront's login page, not 401, and the storefront's cookie was let in; every test passed.
+        var byPath = await File.ReadAllTextAsync(fixture["Host/Extensions.cs"]);
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], byPath.Replace("context.Request.Path.StartsWithSegments(\"/api\")", "context.Request.Headers.ContainsKey(\"Authorization\")", StringComparison.Ordinal).Replace("context.Request.Path.StartsWithSegments(\"/Account\")", "storefront.Length == 0", StringComparison.Ordinal));
+        var byHeader = Markers().Single();
+        await Assert.That(byHeader.Services.Single()).IsEqualTo("Basket");
+        await Assert.That(byHeader.Title).StartsWith("The host's policy scheme eShop (Host/Extensions.cs:8) chooses Bearer by the Authorization header alone");
+        await Assert.That(byHeader.Choice).StartsWith("Make the policy choose Bearer for Basket's requests by their path, with a token or without");
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], byPath);
 
         // IdentityServer's own scheme is the default one: its login page needs the scheme's cookie, whatever the policy forwards.
         var module = await File.ReadAllTextAsync(fixture["Identity/Module.cs"]);
@@ -2514,7 +2525,7 @@ public class JoinProgramsTests
         {
             joiner = step;
             var held = step.Programs(fixture["Host/Host.csproj"], [Module("Ordering"), Module("Basket")]);
-            step.HttpsRedirection(fixture["Host/Program.cs"]);
+            step.HttpsRedirection(fixture["Host/Program.cs"], [Module("Ordering"), Module("Basket")]);
             return held;
         });
 
@@ -2541,6 +2552,60 @@ public class JoinProgramsTests
         var written = overlay.Text(fixture["Host/Program.cs"])!.Split('\n');
         var at = Array.FindIndex(written, line => line.Contains("UseHttpsRedirection(", StringComparison.Ordinal)) + 1;
         await Assert.That(report.Said()).Contains(note => note.StartsWith($"Host/Program.cs:{at}: UseHttpsRedirection, and the host serves no https address", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
+    }
+
+    [Test]
+    public async Task TheHostsHttpsRedirection_OverModulesThatHadNone_IsAMarker_UntilItIsConfined()
+    {
+        // The pilot on eShop: the storefront redirects to https, its APIs never did. In one host the mobile gateway got a 307 to
+        // an address of the development machine, and WebhookClient lost its token on the way; all tests passed.
+        static (HostInfo, ProjectInfo) Served(string name, string[]? pipeline, params string[] routes) =>
+            (new HostInfo
+            {
+                Service = name,
+                Project = $"{name}/{name}.csproj",
+                Runtime = new ProbeOutput { Pipeline = pipeline is null ? null : [.. pipeline], Endpoints = [new ProbeEndpoint { Route = "/health", Assembly = "Microsoft.AspNetCore.Diagnostics.HealthChecks" }, .. routes.Select(route => new ProbeEndpoint { Route = route, Assembly = name })] },
+            }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name });
+        (HostInfo, ProjectInfo)[] modules =
+        [
+            Served("Catalog", ["Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware"], "/api/catalog/items"),
+            Served("Orders", [], "/api/orders"),
+            Served("Admin", ["Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware"], "/admin"), // redirected before
+            Served("Worker", []), // serves its health checks only
+            Served("Unread", null, "/unread"), // its pipeline was not read
+        ];
+        const string Redirects = "using FusionModules;\n\nvar builder = WebApplication.CreateBuilder(args);\n\nvar app = builder.Build();\n\napp.UseHttpsRedirection();\n\napp.UseModuleRouting();\n\nawait app.RunAsync();\n";
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Program.cs", Redirects),
+            ("Host/Properties/launchSettings.json", "{ \"profiles\": { \"https\": { \"applicationUrl\": \"https://localhost:7298;http://localhost:5045\" } } }\n"));
+
+        (List<Card> Cards, JoinReport Report) Checked()
+        {
+            var joiner = Joiner.Over(fixture.Root);
+            var (_, _, report) = Run(fixture, step => { joiner = step; step.HttpsRedirection(fixture["Host/Program.cs"], modules); return true; });
+            return (joiner.LeftOut, report);
+        }
+
+        var (cards, _) = Checked();
+        var card = cards.Single();
+        await Assert.That(card.Kind).IsEqualTo("join-https-redirection");
+        await Assert.That(card.Title).IsEqualTo("The host redirects http to https, and Catalog, Orders did not: a client that calls them over http gets a 307");
+        await Assert.That(card.Why).Contains("Catalog /api/catalog/items; Orders /api/orders");
+        await Assert.That(card.Choice).StartsWith("Redirect the host's own pages only, app.UseWhen(context => …, branch => branch.UseHttpsRedirection()), with a condition that leaves out these modules' paths; then run join again.");
+        await Assert.That(card.Choice).Contains("--accept join-https-redirection");
+        await Assert.That($"{card.Places.Single().File}:{card.Places.Single().Line}").IsEqualTo("Host/Program.cs:7");
+
+        // Done as it says.
+        await File.WriteAllTextAsync(fixture["Host/Program.cs"], Redirects.Replace("app.UseHttpsRedirection();", "app.UseWhen(\n    context => !context.Request.Path.StartsWithSegments(\"/api\"),\n    branch => branch.UseHttpsRedirection());", StringComparison.Ordinal));
+        await Assert.That(Checked().Cards).IsEmpty();
+
+        // Without an https address the host redirects nobody: the line, no marker.
+        await File.WriteAllTextAsync(fixture["Host/Program.cs"], Redirects);
+        File.Delete(fixture["Host/Properties/launchSettings.json"]);
+        var (none, report) = Checked();
+        await Assert.That(none).IsEmpty();
+        await Assert.That(report.Said()).Contains(note => note.Contains("the host serves no https address", StringComparison.Ordinal));
     }
 
     [Test]
@@ -3182,6 +3247,8 @@ public class JoinProgramsTests
         Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [Module("Auth"), Module("Admin")]); });
         await Assert.That(https.Report.Problems).IsEmpty();
         await Assert.That(https.Report.Said()).Contains(note => note.Contains("the host serves it at its https endpoint", StringComparison.Ordinal));
+        // The pilot on eShop: the mobile application called the basket at its own address, and there was none any more. join cannot see such a client.
+        await Assert.That(https.Report.Said()).Contains(note => note.Contains("A client outside this solution (a mobile application) that called Auth at http://localhost:6070 finds nothing there", StringComparison.Ordinal)).Because(string.Join("\n", https.Report.Said()));
         File.Delete(fixture["Host/Properties/launchSettings.json"]);
         await File.WriteAllTextAsync(fixture["Auth/appsettings.json"], authSettings);
 

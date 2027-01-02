@@ -255,7 +255,8 @@ internal sealed partial class Joiner
                 var plain = PlainGrpcClients(owners, clients);
                 if (plain.Count == 0)
                 {
-                    report.Notes.Add($"{string.Join(", ", owners)} served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint, over HTTP/2 by TLS — their clients call it by https");
+                    report.Notes.Add($"{string.Join(", ", owners)} served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint, over HTTP/2 by TLS — their clients call it by https. " +
+                                     $"A client outside this solution (a mobile application) that called {string.Join(", ", owners.Select(owner => AtItsAddress(owner, modules)))} finds nothing there: for it, give the host one more address with HTTP/2 only");
                     return LaunchVariables(hostPath, modules) && held;
                 }
 
@@ -523,6 +524,11 @@ internal sealed partial class Joiner
         [.. System.Text.RegularExpressions.Regex.Matches(Files.ReadAllText(file), @"""applicationUrl""\s*:\s*""([^""]*)""")
             .SelectMany(match => match.Groups[1].Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Where(url => url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>The service, with the http address of its launch profile where it has one.</summary>
+    private string AtItsAddress(string owner, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules) =>
+        HttpUrls(Path.Combine(root, Path.GetDirectoryName(modules.First(module => module.Host.Service == owner).Project.Path) ?? "", "Properties", "launchSettings.json")) is [var url, ..]
+            ? $"{owner} at {url}" : $"{owner} over http";
 
     private static string PortOf(string url) => System.Text.RegularExpressions.Regex.Match(url, @":(\d{2,5})/?$") is { Success: true } port ? port.Groups[1].Value : url;
 

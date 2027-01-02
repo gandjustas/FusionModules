@@ -1345,14 +1345,32 @@ not come along with the module. Without it gRPC works only over TLS, where ALPN 
 HTTP launch profile or a CI job without certificates fails every call. A gRPC client also does not
 resolve Aspire's `https+http://` scheme — give it one concrete scheme.
 
+A client outside the solution — a mobile application — that called the service over HTTP/2 without TLS needs that
+address still, also when the storefront now calls the module directly. `Listen` and `Kestrel:Endpoints` replace
+the addresses the host is given (`ASPNETCORE_URLS`, the AppHost); add the port to those instead, and change the protocol of that one only:
+
+```csharp
+// BasketGrpcPort: one of the ports in the host's addresses
+if (builder.Configuration.GetValue<int?>("BasketGrpcPort") is { } grpc)
+    builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureEndpointDefaults(endpoint =>
+    {
+        if (endpoint.IPEndPoint?.Port == grpc)
+            endpoint.Protocols = HttpProtocols.Http2;
+    }));
+```
+
 ### An existing application as the host
 
 Sometimes the answer to "which host" is the front end the services stood behind. Then the host is
-not empty, and three things it already does now apply to every module:
+not empty, and four things it already does now apply to every module:
 
 - **Its default authentication scheme.** A storefront signs in with cookies; the APIs expected
   bearer tokens. Pin the host's defaults explicitly and give module endpoints a named policy
-  ([modules.md](#phase-2--into-modules)).
+  ([modules.md](#phase-2--into-modules)). A policy scheme chooses by the request's path, for `DefaultAuthenticateScheme`
+  and `DefaultChallengeScheme` both. By the `Authorization` header alone, a call without a token gets the
+  login page in place of 401, and the storefront's cookie opens the API.
+- **Its `UseHttpsRedirection()`.** The APIs answered over http; now they answer 307. Redirect the
+  storefront's pages only: `app.UseWhen(context => !IsApi(context), branch => branch.UseHttpsRedirection())`.
 - **An identity provider moved into it** takes the default schemes over on registration
   (`AddIdentity`). Pin `DefaultAuthenticateScheme` and `DefaultSignInScheme` back, tell the
   provider which cookie scheme is the application's, and give its pages a route prefix and their
@@ -1592,6 +1610,10 @@ The work, problem by problem and marker by marker:
 4. Run join again. Problems come in portions — a module's build error hides the host program's —
    so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written". That the comments are
    gone and the tests pass is not exit 0: only this run starts the host.
+
+What join did on purpose, and a review takes for a mistake: `UseRouting`, `UseAuthentication`, `UseAuthorization` and
+`UseAntiforgery` are gone from the programs (`UseModuleRouting()` does them); the modules' projects share one `UserSecretsId`,
+and the host reads the store of its own id only — copy the secrets there.
 
 join bounds its own build (no more builds than the solution has projects; then `build-limit`),
 so it needs no time limit of yours. What exit 0 does not prove — authentication where the host's
@@ -2040,6 +2062,10 @@ Once the user has decided it for an edge, what the event did says which of three
 - A repeated request that changed nothing calls nobody.
 - Test the effect at the far end — the webhook is received, the basket is empty — and that a rollback leaves none. A
   sender that nothing starts passes every test of the queue.
+- Where events stay and a queue in the process delivers them, test what the broker did unasked: the events of one order come in
+  the order of publishing, whatever their types; a publish never waits for the handlers, nor fails without a subscriber; a handler
+  that throws, in its constructor too, does not stop the next event; on shutdown the queue is emptied, with what the handlers
+  publish meanwhile. A process that dies loses the queue: the user decides whether that is allowed.
 - Remove the broker last: its projects, its resource in the AppHost, its settings, the health check and the event log table.
 
 ### Failure handling after the merge
@@ -2623,6 +2649,17 @@ worth knowing before a deployment finds out.
 With its real configuration, and every dependency it has. Read the log of the first minute for `fail:` and `crit:`, sign in, and
 make one request per module that writes. The tests above take the hosted services out, so a worker that
 cannot open its database fails here first, again every few seconds, while every page answers 200.
+
+#### Then call it as a client outside the process does
+
+Calls that became direct no longer pass the host's middleware and authentication, so tests and the browser are green while a
+mobile application, a gateway or a webhook is cut off. Send the requests to the started host, in the http profile and the https one, and
+compare with what the service answered before:
+
+- an API without a token: 401, not a redirect to a login page;
+- the same API with the cookie of a signed-in browser and no token: 401 too, if it was so;
+- an API over http, through the gateway too: the answer, not a 307;
+- a gRPC service at the address and protocol its clients outside have.
 
 ### 5. Two kinds of test, kept apart
 
