@@ -52,7 +52,7 @@ internal sealed partial class Joiner
                     // parameter); none in the module's code — a package's method makes it, a ready object in
                     // each module (MassTransit's outbox and agent registrations under AddEntityFrameworkOutbox).
                     // A shared library's line is the solution's code too: there, it can be keyed.
-                    var written = RegistrationPlace(ShortType(type), ModuleDirectories(registration)) ?? RegistrationPlace(ShortType(type), [root]);
+                    var written = RegistrationPlace(type, ModuleDirectories(registration)) ?? RegistrationPlace(type, [root]);
                     var place = written ?? ModuleClassPlace(ModuleDirectories(registration));
                     if (place is null)
                     {
@@ -388,7 +388,7 @@ internal sealed partial class Joiner
         var problems = new List<Problem>();
         foreach (var directory in ModuleDirectories())
         {
-            if (((code == "MOD0014" ? RegistrationPlace(needle, [directory]) : null) ?? Find(needle, [directory])) is { } place)
+            if (((code == "MOD0014" ? RegistrationPlace(named, [directory]) : null) ?? Find(needle, [directory])) is { } place)
             {
                 problems.Add(new Problem(stage, place.File, place.Line, null, code, message,
                     code == "MOD0014"
@@ -418,16 +418,17 @@ internal sealed partial class Joiner
             : $"{Relative(host)} (made by join: put it now in {string.Join(" and ", parties.Select(module => Relative(Path.Combine(Path.GetDirectoryName(Path.Combine(root, module.Project.Path))!, "appsettings.json"))))}, and join takes it into the host's){shape}";
     }
 
-    /// <summary>The first line of these directories that registers the type: it and a call that adds or registers, not any line that names it.</summary>
+    /// <summary>The first line of these directories that registers the type: it and a call that adds or registers, not any line that names it, nor one of another type of that name.</summary>
     private CardPlace? RegistrationPlace(string type, IReadOnlyList<string> directories)
     {
-        var pattern = new Regex($@"(?<![\w.]){Regex.Escape(type)}(?!\w)");
+        var pattern = new Regex($@"(?<![\w.]){Regex.Escape(ShortType(type))}(?!\w)");
+        var means = Means(type);
         foreach (var file in ReadSources(directories))
         {
             var lines = ReadLines(file);
             for (var index = 0; index < lines.Length; index++)
             {
-                if (pattern.IsMatch(lines[index]) && !lines[index].TrimStart().StartsWith("//", StringComparison.Ordinal) && RegisteringCall().IsMatch(lines[index]))
+                if (pattern.IsMatch(lines[index]) && !lines[index].TrimStart().StartsWith("//", StringComparison.Ordinal) && RegisteringCall().IsMatch(lines[index]) && means(file))
                 {
                     return new CardPlace { File = Relative(file), Line = index + 1, Quote = lines[index].Trim() };
                 }

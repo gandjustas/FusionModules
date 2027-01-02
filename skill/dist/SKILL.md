@@ -1784,7 +1784,13 @@ stops being true, silently, in a host. Grep for them when a service is converted
 - **`Assembly.GetEntryAssembly()`, `typeof(Program)`.** The entry assembly is the host's now. A
   type lookup by name over it returns null — an event log that deserializes by event type name
   throws on the first event — and an assembly scan finds the host's handlers instead of the
-  module's. Name a type of the module (`typeof(Module).Assembly`).
+  module's. Name a type of the module (`typeof(Module).Assembly`). Where types of several modules are
+  looked up by a stored name, compare `Type.FullName`: by the short name the first module's type is
+  found, and what it has no property for is lost without an error.
+- **Waiting for another service.** `WaitFor` in the AppHost is gone between two modules. One whose
+  hosted service reads tables another module's start migrates has to wait for them in its code.
+- **A gRPC client's address.** `https://basket-api`, never `https+http://basket-api`: only an
+  `HttpClient` takes two schemes.
 - **`ContentRootPath`, `WebRootPath`.** The host's. Files the service read from its own folder
   (seed data, pictures) are copied to the output and read from the module assembly's directory.
 - **`appsettings*.json` and `launchSettings.json` of the service.** Dead once it is a library.

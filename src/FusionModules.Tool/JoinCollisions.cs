@@ -72,7 +72,7 @@ internal sealed partial class Joiner
                 // run-aspnetcore, progcoder: ICarterModule is registered by AddCarter(), IValidator by
                 // AddValidatorsFromAssembly — no line names the type, and the problem stood at Program.cs(1,1).
                 var reach = ProjectReferences.Reach(Path.Combine(root, project.Path));
-                var place = RegistrationPlace(ShortType(type), reach) ??
+                var place = RegistrationPlace(type, reach) ??
                             RegisteringCallOf(ShortType(type), reach) ??
                             new CardPlace { File = Relative(Path.Combine(root, Path.GetDirectoryName(project.Path) ?? "", "Program.cs")), Line = 1 };
                 // progcoder: Discount.Infrastructure, called by discount-api and discount-grpc, was told to key

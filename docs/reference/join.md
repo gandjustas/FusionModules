@@ -209,7 +209,7 @@ differs, or at the module's class or the host's program. `dotnet modules markers
 | `join-name-registry` | Two modules' types of one name in a registry that goes by `typeof(T).Name` and holds one type of a name; not where it adds each to a collection |
 | `join-twice` | A call in a module that the host's program makes too |
 | `join-exception-handler` | A module's handler answers for every module's exceptions |
-| `join-entry-assembly` | `Assembly.GetEntryAssembly()` in a module is the host's assembly now |
+| `join-entry-assembly` | `Assembly.GetEntryAssembly()` in a module is the host's assembly now. Names the types that several modules have: look them up by `Type.FullName` |
 | `join-not-joined`, `join-not-compared` | A service without a module; one that did not start before the join, so there is nothing to compare |
 
 ## Running it again

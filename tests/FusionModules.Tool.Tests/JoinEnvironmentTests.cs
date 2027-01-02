@@ -55,6 +55,47 @@ public class JoinEnvironmentTests
     }
 
     [Test]
+    public async Task AServiceThatWaitedForAnother_BothModulesNow_IsSaid()
+    {
+        // The pilot on eShop: order-processor waited for ordering-api, whose start runs the migrations. In one process it asked
+        // the database before them: relation "ordering.orders" does not exist, and join had taken the wait out without a word.
+        using var fixture = new Fixture(
+            ("AppHost/AppHost.csproj", "<Project Sdk=\"Aspire.AppHost.Sdk/9.0.0\" />\n"),
+            ("AppHost/Program.cs", """
+                var builder = DistributedApplication.CreateBuilder(args);
+                var db = builder.AddPostgres("db");
+                var ordering = builder.AddProject<Projects.Ordering>("ordering-api")
+                    .WaitFor(db);
+                builder.AddProject<Projects.Processor>("order-processor")
+                    .WaitFor(ordering);
+                var web = builder.AddProject<Projects.Web>("web")
+                    .WithReference(ordering);
+                web.WaitFor(ordering);
+                builder.Build().Run();
+
+                """),
+            ("Web/Web.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"));
+        var after = new InventoryDocument { Projects = [new ProjectInfo { Path = "AppHost/AppHost.csproj", Name = "AppHost", Kind = "aspire-host" }] };
+        var joiner = Joiner.Over(fixture.Root);
+        Files.Overlay = new Overlay();
+        try
+        {
+            joiner.Surroundings(fixture["Web/Web.csproj"], [Module("ordering-api", "Ordering"), Module("order-processor", "Processor")], after);
+        }
+        finally
+        {
+            Files.Overlay = null;
+        }
+
+        var said = joiner.Report.Said().Where(note => note.Contains(" waited for ", StringComparison.Ordinal)).ToList();
+        await Assert.That(said.Select(note => note[..note.IndexOf(" — ", StringComparison.Ordinal)])).IsEquivalentTo([
+            "AppHost/Program.cs: order-processor waited for ordering-api (.WaitFor(ordering)), and nothing waits now: they are one process",
+            "AppHost/Program.cs: web waited for ordering-api (.WaitFor(ordering)), and nothing waits now: they are one process",
+        ]);
+        await Assert.That(said[0]).Contains("its migrations");
+    }
+
+    [Test]
     public async Task AHostsResourceWithNoVariable_IsGivenOne_AndTheModulesReferences()
     {
         // The storefront taken as the host, builder.AddProject<Projects.Store>("store")… — a statement, as nothing

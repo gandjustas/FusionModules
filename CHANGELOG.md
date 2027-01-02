@@ -37,6 +37,11 @@ where it read too much, and where it was told too little.
 - The summaries of evaluate and modularize on the console show every line they count, up to ten: of four unneeded references they named three.
 - Plugin commands `evaluate`, `check` and `topology`.
 - The `join-name-registry` marker says what its fix brings: two modules' handlers of one shared type need `[MultipleImplementations]`.
+- join: a gRPC client's address of two schemes (`https+http://basket-api`) is a problem. An `HttpClient` takes it; a gRPC channel throws at
+  its first call, and eShop's storefront answered every page with a 500 after an exit code of 0.
+- join says which service waited for another in the AppHost (`WaitFor`) when both are in one process and nothing waits any more: eShop's
+  order processor asked the database before the migrations.
+- The `join-registration` marker says how to keep a registration that you changed on purpose: the `--accept` line, filled in.
 
 ### Fixed
 
@@ -46,6 +51,10 @@ where it read too much, and where it was told too little.
   incorrect".
 - join reads the schemes a policy scheme forwards to where the host names them by constants of its own. The `join-default-scheme`
   marker came back with every run.
+- The `join-entry-assembly` marker asks for a lookup by the type's full name, and names the types that several modules have, those whose data
+  differs first. By its advice before, eShop's event log took the storefront's copy of an event, without its items, and the order was never paid.
+- join's markers about a registration stand at the type they are about, not at another of the same short name: the storefront's
+  `BasketService` was marked in Basket. What the host's own code registers otherwise is a line, as it was where the host had been converted.
 
 ## 0.32.0 — 2027-01-01
 

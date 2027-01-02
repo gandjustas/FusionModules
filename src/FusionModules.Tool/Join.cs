@@ -386,7 +386,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
         // 4. The services' settings into the host's files; 5. their programs into the host's, and what
         // their registrations collide on once they are the modules' — all three in one run: a program's
         // problems are not left behind the settings' for the next round (progcoder's 03, 04, 05).
-        var settled = Settings(hostPath, modules);
+        var settled = Settings(hostPath, modules) & GrpcAddressesResolve(hostPath, all);
         var programmed = Programs(hostPath, movers);
         var stores = PackageStores(movers);
         var held = ProgramCollisions(movers, after, hostPath) && stores && settled && programmed &&

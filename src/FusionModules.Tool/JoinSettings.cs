@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace FusionModules.Tool;
 
@@ -32,24 +34,55 @@ internal sealed partial class Joiner
             }
         }
 
+        plain.AddRange(GrpcAddresses(owners, "http://"));
+        return plain;
+    }
+
+    /// <summary>Service discovery's "the first of the two that is there", an HttpClient's only.</summary>
+    private static readonly string[] TwoSchemes = ["https+http://", "http+https://"];
+
+    /// <summary>
+    /// A gRPC client's address of two schemes at a module, one joined before too: a problem. The pilot on eShop: join said to
+    /// call basket-api by https, a local model wrote https+http://basket-api, which an HttpClient takes — exit 0, and a 500
+    /// on every page of the storefront.
+    /// </summary>
+    internal bool GrpcAddressesResolve(string hostPath, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
+    {
+        var launch = Path.Combine(Path.GetDirectoryName(hostPath)!, "Properties", "launchSettings.json");
+        var scheme = Files.Exists(launch) && Files.ReadAllText(launch).Contains("https://", StringComparison.OrdinalIgnoreCase) ? "https" : "http";
+        var found = TwoSchemes.SelectMany(two => GrpcAddresses([.. modules.Select(module => module.Host.Service)], two)).ToList();
+        foreach (var (owner, place) in found)
+        {
+            Problem("settings", place.File, $"this gRPC client's address of {owner} has two schemes, and a gRPC channel takes one: its first call throws \"No address resolver configured for the scheme\"", "grpc-endpoint", place.Line,
+                doing: $"Make the client at {place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)} call {scheme}://{owner}; then run join again.");
+        }
+
+        return found.Count == 0;
+    }
+
+    /// <summary>The solution's code that gives a gRPC client or channel the address {scheme}{module}: in a line that names gRPC, or in the block of a call that does (AddGrpcClient). Tests aside.</summary>
+    private IEnumerable<(string Owner, CardPlace Place)> GrpcAddresses(IReadOnlyList<string> owners, string scheme)
+    {
         foreach (var file in SourceTree.Files(root, "*.cs").Where(file => !InTests(file)))
         {
-            var lines = Files.ReadAllLines(file);
-            for (var index = 0; index < lines.Length; index++)
+            var text = Files.ReadAllText(file);
+            if (!text.Contains("Grpc", StringComparison.Ordinal) || !text.Contains($"\"{scheme}", StringComparison.OrdinalIgnoreCase))
             {
-                if (lines[index].TrimStart().StartsWith("//", StringComparison.Ordinal) || !lines[index].Contains("Grpc", StringComparison.Ordinal))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                foreach (var owner in owners.Where(owner => lines[index].Contains($"\"http://{owner}", StringComparison.OrdinalIgnoreCase)))
+            var lines = Files.ReadAllLines(file);
+            foreach (var literal in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<LiteralExpressionSyntax>().Where(literal => literal.Token.Value is string))
+            {
+                var line = literal.Line();
+                if (owners.FirstOrDefault(owner => literal.Token.ValueText.StartsWith(scheme + owner, StringComparison.OrdinalIgnoreCase)) is { } called &&
+                    (lines[line - 1].Contains("Grpc", StringComparison.Ordinal) ||
+                     literal.Ancestors().OfType<InvocationExpressionSyntax>().Any(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } && name.Contains("Grpc", StringComparison.Ordinal))))
                 {
-                    plain.Add((owner, new CardPlace { File = Relative(file), Line = index + 1, Quote = lines[index].Trim() }));
+                    yield return (called, new CardPlace { File = Relative(file), Line = line, Quote = lines[line - 1].Trim() });
                 }
             }
         }
-
-        return plain;
     }
 
     /// <summary>The variables of a launch profile that are the host's own, whatever the services said.</summary>
@@ -229,7 +262,7 @@ internal sealed partial class Joiner
                 foreach (var (owner, place) in plain)
                 {
                     Problem("settings", place.File, $"this client calls {owner}'s gRPC over http, without TLS: the host has no endpoint with Http2, and serves HTTP/2 at its https endpoint only — here the call gets HTTP/1.1", "grpc-endpoint", place.Line,
-                        doing: $"Make the client at {place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)} call {owner} by https; then run join again.");
+                        doing: $"Make the client at {place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)} call https://{owner}; then run join again.");
                 }
 
                 return false;

@@ -10,6 +10,9 @@ namespace FusionModules.Tool;
 /// <summary>An edit join makes to a file's text: the new text, or why it does not (then a card says what to do).</summary>
 internal readonly record struct TextEdit(string? Text, string? Refused, List<string> Steps)
 {
+    /// <summary>What a service waited for in the AppHost, and the host's process does not: a line for the owner each.</summary>
+    public IReadOnlyList<string> Waits { get; init; } = [];
+
     public static TextEdit Refuse(string why) => new(null, why, []);
 }
 
