@@ -1,6 +1,6 @@
 {
   "name": "fusion-modules",
-  "description": "The FusionModules skills and commands for Claude Code.",
+  "description": "FusionModules skills and commands, and the Microsoft plugins a migration to a modular monolith uses, for Claude Code, Oh My Pi and Codex.",
   "owner": {
     "name": "Stanislav Vyshchepan",
     "url": "https://github.com/gandjustas"
@@ -10,6 +10,70 @@
       "name": "fusion-modules",
       "source": "./skill",
       "description": "Find cycles and module boundaries in a .NET solution, and build or migrate to a modular monolith on ASP.NET Core."
+    },
+    {
+      "name": "dotnet",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dotnet/skills.git",
+        "path": "plugins/dotnet"
+      },
+      "description": "Microsoft's C# language server, and the .NET skills that go with it: errors after an edit, references and renames by meaning.",
+      "author": {
+        "name": ".NET Team at Microsoft"
+      },
+      "homepage": "https://github.com/dotnet/skills"
+    },
+    {
+      "name": "dotnet-aspnetcore",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dotnet/skills.git",
+        "path": "plugins/dotnet-aspnetcore"
+      },
+      "description": "Microsoft's ASP.NET Core skills: endpoints, middleware.",
+      "author": {
+        "name": ".NET Team at Microsoft"
+      },
+      "homepage": "https://github.com/dotnet/skills"
+    },
+    {
+      "name": "dotnet-data",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dotnet/skills.git",
+        "path": "plugins/dotnet-data"
+      },
+      "description": "Microsoft's Entity Framework Core skills: one database and its migrations.",
+      "author": {
+        "name": ".NET Team at Microsoft"
+      },
+      "homepage": "https://github.com/dotnet/skills"
+    },
+    {
+      "name": "dotnet-test",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dotnet/skills.git",
+        "path": "plugins/dotnet-test"
+      },
+      "description": "Microsoft's .NET test skills: running, writing and reviewing the tests that guard a migration.",
+      "author": {
+        "name": ".NET Team at Microsoft"
+      },
+      "homepage": "https://github.com/dotnet/skills"
+    },
+    {
+      "name": "microsoft-docs",
+      "source": {
+        "source": "github",
+        "repo": "MicrosoftDocs/mcp"
+      },
+      "description": "Microsoft Learn over MCP: the official documentation and code samples.",
+      "author": {
+        "name": "Microsoft"
+      },
+      "homepage": "https://github.com/MicrosoftDocs/mcp"
     }
   ]
 }

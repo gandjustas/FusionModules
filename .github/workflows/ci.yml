@@ -197,6 +197,13 @@ jobs:
           if (-not (Test-Path (Join-Path $entry.source .claude-plugin/plugin.json))) {
             throw "marketplace.json points '$($manifest.name)' at '$($entry.source)', which is not the plugin"
           }
+          # Microsoft's, in Microsoft's repositories: a plugin renamed there fails here, not at somebody's install.
+          git clone -q --depth 1 https://github.com/dotnet/skills "$env:RUNNER_TEMP/dotnet-skills"
+          foreach ($plugin in $marketplace.plugins | Where-Object { $_.source.source -eq 'git-subdir' }) {
+            if (-not (Test-Path "$env:RUNNER_TEMP/dotnet-skills/$($plugin.source.path)/.claude-plugin/plugin.json")) {
+              throw "marketplace.json lists '$($plugin.name)' at $($plugin.source.path), and dotnet/skills has no plugin there"
+            }
+          }
 
       - name: Every relative link resolves
         # The rule pages are what an IDE opens from a squiggle and the README is the only map of

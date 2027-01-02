@@ -15,6 +15,9 @@ names answer "Unknown command" in the installed tool until the next release.
 
 - join: a `join-signing-key` marker where a service's IdentityServer signed with a `tempkey.jwk` of its own. `AddDeveloperSigningCredential()` reads the
   file in the working directory: eShop's host made a new key beside itself at its first start, and the tokens of the old one were no longer valid.
+- The marketplace lists five plugins of Microsoft's that a migration uses, from Microsoft's repositories: `dotnet` with the C# language
+  server, `dotnet-aspnetcore`, `dotnet-data`, `dotnet-test` and `microsoft-docs`. Oh My Pi reads the same marketplace:
+  [skill/README.md](skill/README.md#oh-my-pi).
 
 ### Changed
 
