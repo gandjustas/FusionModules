@@ -157,6 +157,20 @@ internal sealed partial class ProjectFile
         return retyped;
     }
 
+    /// <summary>
+    /// Whether an item of the project decides if a file (a path in the project, '\\'-separated) is copied to the output: it takes the file out
+    /// (Remove), or gives it a CopyToOutputDirectory.
+    /// </summary>
+    public bool SaysOfCopying(string file) =>
+        Root.Descendants().Any(item => item.Parent?.Name.LocalName == "ItemGroup" && (item.Name.LocalName is "Content" or "None") &&
+            (Names(item, "Remove", file) || ((Names(item, "Update", file) || Names(item, "Include", file)) &&
+                (item.Attribute("CopyToOutputDirectory") is not null || item.Elements().Any(child => child.Name.LocalName == "CopyToOutputDirectory")))));
+
+    /// <summary>Whether an item's attribute names a file: a path, or MSBuild's pattern (** any folders, * any characters but a folder's end, ? one).</summary>
+    private static bool Names(XElement item, string attribute, string file) =>
+        ((string?)item.Attribute(attribute) ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(pattern =>
+            Regex.IsMatch(file, "^" + Regex.Escape(pattern.Replace('/', '\\')).Replace(@"\*\*\\", @"(.*\\)?", StringComparison.Ordinal).Replace(@"\*\*", ".*", StringComparison.Ordinal).Replace(@"\*", @"[^\\]*", StringComparison.Ordinal).Replace(@"\?", @"[^\\]", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase));
+
     /// <summary>The project's text as edited, into the run's overlay when it differs; true when it changed.</summary>
     public bool Save()
     {

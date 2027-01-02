@@ -271,7 +271,8 @@ internal sealed partial class Joiner
         // A module's own among them is the owner's decision for that module's requests: eShop's redo forwarded a bearer token,
         // /api and gRPC to Bearer, Identity's pages to Identity.Application, the rest to the storefront's cookie — and join wrote
         // its four markers again on the next run.
-        var forwards = policy ? PolicyForwards(hostDirectory, host.Raw!) : new HashSet<string>(StringComparer.Ordinal);
+        var byHeaderAlone = false;
+        var forwards = policy ? PolicyForwards(hostDirectory, host.Raw!, out byHeaderAlone) : new HashSet<string>(StringComparer.Ordinal);
 
         // The host's own code, where it registered a default of its own (eShop's WebApp: WebAppCookies, its pages' [Authorize]
         // and the storefront's GetTokenAsync("access_token") of the default scheme — under AddIdentity's Identity.Application in
@@ -293,6 +294,7 @@ internal sealed partial class Joiner
             .Append((Service: Path.GetFileName(hostDirectory) + " (the host's own code)", Directory: hostDirectory, Own: hostOwn,
                      Files: hostOwn.Where(item => !item.Origin.StartsWith(hostDirectoryPrefix, StringComparison.OrdinalIgnoreCase)).Select(item => Path.Combine(root, item.Origin[..item.Origin.LastIndexOf(':')])).Distinct(StringComparer.OrdinalIgnoreCase), Host: (HostInfo?)null))
             .ToList();
+        var untold = new List<string>();
         foreach (var (serviceName, directory, given, beyond, serviceHost) in compared)
         {
             var runtime = serviceHost?.Runtime;
@@ -339,6 +341,13 @@ internal sealed partial class Joiner
 
             if (service.Scheme is null || service.Scheme == host.Scheme)
             {
+                // Right only while the host's default is this one, and the markers of the others ask to change it.
+                if (service.Scheme is not null && IdentityServerWithoutScheme(SourceTree.Files(directory, "*.cs").Where(file => !InTests(file) && Files.Exists(file)).SelectMany(LinesOf)) is { } signsIn)
+                {
+                    untold.Add($"When you change the host's default scheme, set options.Authentication.CookieAuthenticationScheme = {service.Raw} in AddIdentityServer's options ({Relative(signsIn.File)}:{signsIn.Line.ToString(CultureInfo.InvariantCulture)}) too: " +
+                               $"{serviceName}'s IdentityServer takes its login page from the default scheme's cookie, and a policy scheme has none.");
+                }
+
                 continue;
             }
 
@@ -347,8 +356,24 @@ internal sealed partial class Joiner
             var lines = SourceTree.Files(directory, "*.cs").Concat(SourceTree.Files(directory, "*.razor")).Concat(beyond)
                 .Where(file => !InTests(file) && Files.Exists(file))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .SelectMany(file => Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line.Trim())))
-                .Where(place => !place.Text.StartsWith("//", StringComparison.Ordinal)).ToList();
+                .SelectMany(LinesOf).ToList();
+
+            // IdentityServer takes its login page from the cookie options of the scheme it considers its own, the default one unless it is
+            // told: under eShop's policy scheme, which has no cookie, /connect/authorize threw, and no test of one module saw it.
+            if (IdentityServerWithoutScheme(lines) is { } server)
+            {
+                LeftOut.Add(new Card
+                {
+                    Kind = Markers.JoinKind + "identity-server-scheme",
+                    Key = $"{Markers.JoinKind}identity-server-scheme|{serviceName}",
+                    Title = $"IdentityServer of {serviceName} signs users in with the default scheme, which is {host.Scheme} in the host ({InHost(host.Origin!)}) and was {service.Scheme} in its service",
+                    Why = "IdentityServer reads the user, and the address of the login page, from the cookie of the default scheme unless its options name another: with the host's default, /connect/authorize fails, or asks for another sign-in.",
+                    Choice = $"Name the scheme in AddIdentityServer's options: options.Authentication.CookieAuthenticationScheme = {service.Raw}; then run join again.",
+                    OwnersEdit = true,
+                    Services = [with(global::System.StringComparer.Ordinal), serviceName],
+                    Places = [new CardPlace { File = Relative(server.File), Line = server.Line, Quote = server.Text }],
+                });
+            }
 
             // The user read where no endpoint names a scheme: by the default's — where they name theirs, the user is theirs (MultiShop, ms-sample).
             var namesSchemes = lines.Any(place => place.Text.Contains("AuthenticationSchemes", StringComparison.Ordinal));
@@ -362,7 +387,10 @@ internal sealed partial class Joiner
                 continue;
             }
 
-            if (forwards.Contains(service.Scheme))
+            // By the header alone a request without a token is the host's — the pilot on eShop: /api/orders answered with the storefront's
+            // login page, not 401, and let the storefront's cookie in; every test passed.
+            var byHeader = byHeaderAlone && service.Scheme == "Bearer" && forwards.Contains(service.Scheme);
+            if (forwards.Contains(service.Scheme) && !byHeader)
             {
                 report.Notes.Add($"{serviceName}'s default scheme was {service.Scheme} ({service.Origin}); the host's is the policy scheme {host.Scheme} ({InHost(host.Origin!)}), which forwards to {service.Scheme} — which of {serviceName}'s requests get it is the policy's, the owner's decision");
                 continue;
@@ -375,6 +403,8 @@ internal sealed partial class Joiner
             // gets it; a method's body or the host's own code stands where it is.
             var hostLines = Files.Exists(hostProgram) ? Files.ReadAllLines(hostProgram) : [];
             var movedHere = moved.Any(item => item.Origin == host.Origin) ? Array.FindIndex(hostLines, candidate => candidate.Contains("AddAuthentication", StringComparison.Ordinal) && candidate.Contains(host.Raw!, StringComparison.Ordinal)) : -1;
+            const string ByHeader = "by the header, a request without a token gets the host's login page in place of 401, and a browser signed in to the host is let in by its cookie.";
+            const string GrpcPath = "A gRPC call's path is the package and the service of the .proto, /package.Service/Method. ";
             var at0 = movedHere >= 0
                 ? new CardPlace { File = Relative(hostProgram), Line = movedHere + 1, Quote = hostLines[movedHere].Trim() }
                 : Files.Exists(Path.Combine(root, file)) && line > 0
@@ -384,31 +414,71 @@ internal sealed partial class Joiner
             {
                 Kind = Markers.JoinKind + "default-scheme",
                 Key = $"{Markers.JoinKind}default-scheme|{module.Host.Service}",
-                Title = $"The host's default authentication scheme is {host.Scheme} ({InHost(host.Origin!)}){(policy ? ", a policy scheme that chooses each request's" : string.Empty)}, {module.Host.Service}'s was {service.Scheme} ({service.Origin}): its endpoints that name no scheme authenticate with {(policy ? $"the scheme {host.Scheme} chooses" : host.Scheme)} in the host",
+                Title = byHeader
+                    ? $"The host's policy scheme {host.Scheme} ({InHost(host.Origin!)}) chooses {service.Scheme} by the Authorization header alone: a request to {module.Host.Service} without a token gets another scheme, and its service answered it with 401"
+                    : $"The host's default authentication scheme is {host.Scheme} ({InHost(host.Origin!)}){(policy ? ", a policy scheme that chooses each request's" : string.Empty)}, {module.Host.Service}'s was {service.Scheme} ({service.Origin}): its endpoints that name no scheme authenticate with {(policy ? $"the scheme {host.Scheme} chooses" : host.Scheme)} in the host",
                 Why = $"One host has one default scheme for every module; {relying.Count.ToString(CultureInfo.InvariantCulture)} of {module.Host.Service}'s places name none — endpoints, code that reads the request's user or a token of the default scheme — ({string.Join("; ", relying.Take(3).Select(place => $"{place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)}"))}{(relying.Count > 3 ? "; …" : string.Empty)}), and a request its service accepted with {service.Scheme} the host challenges, its user and its tokens {host.Scheme}'s.",
                 // The second migration: the eShop owner named Bearer on each API's endpoints, as this choice alone said, and an endpoint
                 // that names a scheme authenticates again — the functional tests' test user was replaced, 13 tests got 401. The
                 // host's policy schemes did it, and join reads them as forwarding.
-                Choice = $"Make {module.Host.Service}'s places listed below authenticate with {service.Scheme}, as in its service; then run join again. " +
+                Choice = byHeader
+                    ? $"Make the policy choose {service.Scheme} for {module.Host.Service}'s requests by their path, with a token or without, and so the policy of DefaultChallengeScheme; then run join again. Now, {ByHeader} {GrpcPath}".TrimEnd()
+                    : $"Make {module.Host.Service}'s places listed below authenticate with {service.Scheme}, as in its service; then run join again. " +
                          $"Where several modules' requests need several schemes, rather make the host's DefaultAuthenticateScheme and DefaultChallengeScheme policy schemes (AddPolicyScheme with a ForwardDefaultSelector) that forward {module.Host.Service}'s requests to {service.Scheme}: join reads them as forwarding. " +
+                         // A local model forwarded eShop's basket by a path it guessed, /Basket.Basket for /BasketApi.Basket: every call was anonymous.
+                         (service.Scheme == "Bearer" ? $"Tell its requests by their path, not by the Authorization header: {ByHeader} {GrpcPath}" : string.Empty) +
                          $"An endpoint that names {service.Scheme} authenticates the request again with it, and the user something else set on the request (a test host's authentication handler) is replaced.",
                 OwnersEdit = true,
                 Services = [with(global::System.StringComparer.Ordinal), module.Host.Service],
                 Places = [at0, .. relying],
             });
         }
+
+        // Said where the default is changed, not by the next run's marker alone: a local model made eShop's policy schemes by these markers,
+        // did not run join again, and nobody could sign in — every test passed.
+        foreach (var card in untold.Count == 0 ? [] : LeftOut.Where(card => card.Kind == Markers.JoinKind + "default-scheme"))
+        {
+            card.Choice = $"{card.Choice} {string.Join(" ", untold)}";
+        }
+    }
+
+    /// <summary>The lines of a file that are not a comment.</summary>
+    private static IEnumerable<(string File, int Line, string Text)> LinesOf(string file) =>
+        Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line.Trim())).Where(place => !place.Text.StartsWith("//", StringComparison.Ordinal));
+
+    /// <summary>Where these lines add IdentityServer, when none of them names the cookie scheme it signs users in with; else null.</summary>
+    private static (string File, int Line, string Text)? IdentityServerWithoutScheme(IEnumerable<(string File, int Line, string Text)> lines)
+    {
+        (string File, int Line, string Text)? server = null;
+        foreach (var place in lines)
+        {
+            if (Regex.IsMatch(place.Text, @"\bCookieAuthenticationScheme\s*=(?!=)"))
+            {
+                return null;
+            }
+
+            server ??= place.Text.Contains(".AddIdentityServer(", StringComparison.Ordinal) ? place : null;
+        }
+
+        return server;
     }
 
     /// <summary>
     /// The schemes a policy scheme of the host's code forwards to, by name: the string literals and the scheme constants
     /// (CookieAuthenticationDefaults.AuthenticationScheme is Cookies) of its AddPolicyScheme call, and of the bodies of the
-    /// host's own methods it calls, two levels down (eShop's ForwardDefaultSelector = context => SchemeOf(context, …)).
+    /// host's own methods it calls, two levels down (eShop's ForwardDefaultSelector = context => SchemeOf(context, …)). A constant of
+    /// the host's own, by its simple name, is what it is set to.
     /// </summary>
-    private static HashSet<string> PolicyForwards(string hostDirectory, string raw)
+    private static HashSet<string> PolicyForwards(string hostDirectory, string raw, out bool byHeaderAlone)
     {
+        var (byHeader, byEndpoint) = (false, false);
         var forwards = new HashSet<string>(StringComparer.Ordinal);
         var roots = SourceTree.Files(hostDirectory, "*.cs").Where(Files.Exists).Select(file => CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot()).ToList();
         var methods = roots.SelectMany(root => root.DescendantNodes().OfType<MethodDeclarationSyntax>()).ToLookup(method => method.Identifier.ValueText, StringComparer.Ordinal);
+        var constants = roots.SelectMany(root => root.DescendantNodes().OfType<FieldDeclarationSyntax>())
+            .Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword) || (field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)))
+            .SelectMany(field => field.Declaration.Variables).Where(variable => variable.Initializer is not null)
+            .ToLookup(variable => variable.Identifier.ValueText, variable => SchemeName(variable.Initializer!.Value.ToString()), StringComparer.Ordinal);
         var read = new List<SyntaxNode>(roots.SelectMany(root => root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddPolicyScheme" } &&
                            call.ArgumentList.Arguments.FirstOrDefault()?.ToString().Trim() == raw.Trim()));
@@ -417,6 +487,9 @@ internal sealed partial class Joiner
             var next = new List<SyntaxNode>();
             foreach (var node in read)
             {
+                var names = node.DescendantNodes().OfType<IdentifierNameSyntax>().Select(name => name.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
+                byHeader |= names.Contains("Headers");
+                byEndpoint |= names.Overlaps(RequestPlace);
                 foreach (var literal in node.DescendantNodes().OfType<LiteralExpressionSyntax>().Where(literal => literal.IsKind(SyntaxKind.StringLiteralExpression)))
                 {
                     forwards.Add(literal.Token.ValueText);
@@ -427,6 +500,8 @@ internal sealed partial class Joiner
                     forwards.Add(SchemeName(constant.ToString()));
                 }
 
+                forwards.UnionWith(node.DescendantNodes().OfType<IdentifierNameSyntax>().SelectMany(name => constants[name.Identifier.ValueText]));
+
                 next.AddRange(node.DescendantNodes().OfType<InvocationExpressionSyntax>()
                     .Select(call => call.Expression switch { IdentifierNameSyntax name => name.Identifier.ValueText, MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText, _ => null })
                     .OfType<string>().SelectMany(name => methods[name]).Where(method => !read.Contains(method)));
@@ -435,9 +510,15 @@ internal sealed partial class Joiner
             read = next;
         }
 
+        // The policy's own name is an argument of its AddPolicyScheme, not a scheme it forwards to.
         forwards.Remove(SchemeName(raw));
+        forwards.ExceptWith(constants[raw.Trim().Split('.')[^1]]);
+        byHeaderAlone = byHeader && !byEndpoint;
         return forwards;
     }
+
+    /// <summary>What of a request or its endpoint tells which module it is to.</summary>
+    private static readonly string[] RequestPlace = ["Path", "PathBase", "Host", "GetEndpoint", "ContentType", "RouteValues", "LocalPort", "Port"];
 
     /// <summary>
     /// The scheme an endpoint that names none authenticates with, of these registrations in their order: the last
@@ -939,7 +1020,8 @@ internal sealed partial class Joiner
                 Key = $"{Markers.JoinKind}name-registry|{group.Key.Name}",
                 Title = $"{group.Key.Name} is a type of {string.Join(" and ", owners)}: {group.Key.Method} keys its registry by typeof(T).Name ({registry.Place}), and one process holds one type of a name",
                 Why = $"{string.Join("; ", group.Select(item => $"{item.Module} at {item.Place}").Distinct(StringComparer.Ordinal))}; the types: {string.Join(", ", types.Select(Relative))}. The last {group.Key.Method} of the name wins: the name resolves to that module's type, and what the other modules registered for their own {group.Key.Name} is never called — silently.",
-                Choice = $"Make the modules use one {group.Key.Name} (a project of contracts they share), or key the registry at {registry.Place} by what two types do not share (typeof(T).FullName); then run join again.",
+                Choice = $"Make the modules use one {group.Key.Name} (a project of contracts they share), or key the registry at {registry.Place} by what two types do not share (typeof(T).FullName); then run join again. " +
+                         $"With one type, two modules' handlers of it are registered as one service with one key: where the registry registers them so and each is meant to run, mark the handlers' interface [MultipleImplementations], or FusionModules stops the host at its start.",
                 OwnersEdit = true,
                 Services = [with(global::System.StringComparer.Ordinal), .. owners],
                 Places = [.. group.DistinctBy(item => item.Place, StringComparer.Ordinal).Select(item =>
@@ -1014,9 +1096,10 @@ internal sealed partial class Joiner
 
     /// <summary>
     /// UseHttpsRedirection in the host's program while the host serves no https address — MultiShop, three rounds: "Failed
-    /// to determine the https port for redirect" in the log, and the request is not redirected. A line.
+    /// to determine the https port for redirect" in the log, and the request is not redirected. A line. Where it does redirect,
+    /// a marker for the modules whose services did not.
     /// </summary>
-    internal void HttpsRedirection(string hostProgram)
+    internal void HttpsRedirection(string hostProgram, IReadOnlyList<(HostInfo Host, ProjectInfo Project)> modules)
     {
         var lines = Files.Exists(hostProgram) ? Files.ReadAllLines(hostProgram) : [];
         var index = Array.FindIndex(lines, line => line.Contains("UseHttpsRedirection(", StringComparison.Ordinal) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
@@ -1033,7 +1116,38 @@ internal sealed partial class Joiner
         if (!https)
         {
             report.Notes.Add($"{Relative(hostProgram)}:{(index + 1).ToString(CultureInfo.InvariantCulture)}: UseHttpsRedirection, and the host serves no https address (its launch profiles, its settings) — it does not redirect, and logs \"Failed to determine the https port for redirect\": give the host an https address, or leave the call out");
+            return;
         }
+
+        // Over every request of the host, and modules whose own services did not redirect — the pilot on eShop: the mobile gateway got
+        // a 307 to https://aspire.dev.internal, WebhookClient lost its Authorization on the way, and every test passed.
+        var call = CSharpSyntaxTree.ParseText(string.Join('\n', lines)).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .FirstOrDefault(call => Named(call) == "UseHttpsRedirection" && !call.Ancestors().OfType<InvocationExpressionSyntax>().Any(outer => Named(outer) is "UseWhen" or "MapWhen" or "Map"));
+        var plain = call is null ? [] : modules
+            .Where(module => module.Host.Runtime?.Pipeline is { } pipeline && !pipeline.Any(middleware => middleware.EndsWith(".HttpsRedirectionMiddleware", StringComparison.Ordinal)) &&
+                             !(programTexts.TryGetValue(Path.GetFullPath(Path.Combine(root, Path.GetDirectoryName(module.Project.Path) ?? "", "Program.cs")), out var program) && program.Contains("UseHttpsRedirection(", StringComparison.Ordinal)))
+            .Select(module => (module.Host.Service, Route: module.Host.Runtime!.Endpoints?.FirstOrDefault(endpoint => endpoint.Assembly is not null && endpoint.Assembly == (module.Project.AssemblyName ?? module.Project.Name))?.Route))
+            .Where(module => module.Route is not null).ToList();
+        if (plain.Count == 0)
+        {
+            return;
+        }
+
+        const string Kind = Markers.JoinKind + "https-redirection";
+        LeftOut.Add(new Card
+        {
+            Kind = Kind,
+            Key = $"{Kind}|UseHttpsRedirection",
+            Title = $"The host redirects http to https, and {string.Join(", ", plain.Select(module => module.Service))} did not: a client that calls them over http gets a 307",
+            Why = $"The middleware is the host's, for every module's requests: {string.Join("; ", plain.Select(module => $"{module.Service} {module.Route}"))}. A gateway passes the redirect on, with an address its client may not reach; HttpClient drops the Authorization header on the way; a gRPC client does not follow it.",
+            Choice = "Redirect the host's own pages only, app.UseWhen(context => …, branch => branch.UseHttpsRedirection()), with a condition that leaves out these modules' paths; then run join again. " +
+                     $"If every client calls them by https, leave the code and run join with --accept {Kind} --why \"<the reason>\".",
+            OwnersEdit = true,
+            Services = [with(global::System.StringComparer.Ordinal), .. plain.Select(module => module.Service)],
+            Places = [new CardPlace { File = Relative(hostProgram), Line = call!.Line(), Quote = lines[call!.Line() - 1].Trim() }],
+        });
+
+        static string? Named(InvocationExpressionSyntax call) => (call.Expression as MemberAccessExpressionSyntax)?.Name.Identifier.ValueText;
     }
 
     /// <summary>An https address a host serves: applicationUrl, Url or Urls with https://, or an https port.</summary>

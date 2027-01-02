@@ -49,7 +49,7 @@ internal static class SourceCopy
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Take(string file)
         {
-            if (!taken.Add(file) || Path.GetFileName(file) == ".git" || new FileInfo(file).Length > LargestAbove)
+            if (!taken.Add(file) || Path.GetFileName(file) == ".git" || SourceTree.IsDevice(Path.GetFileName(file)) || new FileInfo(file).Length > LargestAbove)
             {
                 return;
             }
@@ -86,7 +86,7 @@ internal static class SourceCopy
         Directory.CreateDirectory(to);
         foreach (var file in Directory.EnumerateFiles(from))
         {
-            if (Path.GetFileName(file) != ".git")
+            if (Path.GetFileName(file) != ".git" && !SourceTree.IsDevice(Path.GetFileName(file)))
             {
                 File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
             }

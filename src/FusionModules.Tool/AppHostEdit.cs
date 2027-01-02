@@ -121,6 +121,21 @@ internal static class AppHostEdit
             }
         }
 
+        // A joined service that waited for another: one process now, and the wait goes. The pilot on eShop: order-processor
+        // waited for ordering-api, whose start runs the migrations, and asked the database before them.
+        var resources = found.Where(pair => pair.Statement is LocalDeclarationStatementSyntax)
+            .ToDictionary(pair => ((LocalDeclarationStatementSyntax)pair.Statement).Declaration.Variables[0].Identifier.ValueText, pair => pair.Service.Service, StringComparer.Ordinal);
+        resources[hostVariable] = hostService;
+        var waits = new List<string>();
+        foreach (var call in root.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(call => CallName(call) is "WaitFor" or "WaitForCompletion"))
+        {
+            var waiter = found.FirstOrDefault(pair => pair.Statement.Span.Contains(call.Span)).Service?.Service ?? (WaiterOf(call) is { } variable ? resources.GetValueOrDefault(variable) : null);
+            if (waiter is not null && call.ArgumentList.Arguments is [{ Expression: IdentifierNameSyntax on }, ..] && resources.TryGetValue(on.Identifier.ValueText, out var awaited) && awaited != waiter)
+            {
+                waits.Add($"{waiter} waited for {awaited} ({CallText(call)}), and nothing waits now: they are one process — where {awaited}'s start does what {waiter} needs (its migrations), {waiter}'s hosted services may run before it: make them wait for it in the code");
+            }
+        }
+
         // Where the host's chain stands — its own statement, even when its declaration moves up to
         // where the first service's resource was.
         var standsAt = statements.IndexOf(host);
@@ -398,7 +413,7 @@ internal static class AppHostEdit
         }
 
         edited = WithoutWaitCycles(edited, hostVariable, steps);
-        return new TextEdit(edited, null, steps);
+        return new TextEdit(edited, null, steps) { Waits = waits };
     }
 
     /// <summary>The endpoint names an AppHost's code gives its resources itself: WithHttpEndpoint(name: "grpc"), WithEndpoint("grpc", …).</summary>

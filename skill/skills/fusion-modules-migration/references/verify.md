@@ -184,6 +184,15 @@ framework. Keep the module names in one place in the test project: they are the 
 deployment writes, and a typo in them fails startup with a message naming the module — when the host
 calls `ValidateModules()`.
 
+All of the package, so that nobody has to look into it:
+
+| | |
+|---|---|
+| `new ModularWebApplicationFactory<TEntryPoint>(params string[] modules)`, `.Modules` | The host with these modules, and no others |
+| `builder.UseConnectionStrings((name, connectionString), …)` | In `ConfigureWebHost` |
+| `builder.WithoutApplicationHostedServices()` | The same; leaves the service that builds the pipeline |
+| `factory.Services.Routes(includeStaticAssets: false)` | `IReadOnlyList<ModuleRoute>`: `Module`, `Method`, `Pattern`; `ModuleRoute.Host`, `ModuleRoute.AnyMethod` |
+
 This is the other half of section 1, not a later step: everything section 2 lists is found here or
 in production.
 
@@ -242,6 +251,23 @@ depends on the environment, run the topology tests in both: container validation
 Assert that each topology boots: `NoModules`, each module alone, and the full set. A module that
 cannot start alone usually has an undeclared dependency on another module's services, which is
 worth knowing before a deployment finds out.
+
+### Then start the host itself
+
+With its real configuration, and every dependency it has. Read the log of the first minute for `fail:` and `crit:`, sign in, and
+make one request per module that writes. The tests above take the hosted services out, so a worker that
+cannot open its database fails here first, again every few seconds, while every page answers 200.
+
+### Then call it as a client outside the process does
+
+Calls that became direct no longer pass the host's middleware and authentication, so tests and the browser are green while a
+mobile application, a gateway or a webhook is cut off. Send the requests to the started host, in the http profile and the https one, and
+compare with what the service answered before:
+
+- an API without a token: 401, not a redirect to a login page;
+- the same API with the cookie of a signed-in browser and no token: 401 too, if it was so;
+- an API over http, through the gateway too: the answer, not a 307;
+- a gRPC service at the address and protocol its clients outside have.
 
 ## 5. Two kinds of test, kept apart
 

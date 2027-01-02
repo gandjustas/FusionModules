@@ -95,8 +95,8 @@ The console gets a short report: every marker with its place, `file:line`, under
 join**, what will differ in one host, what to know. With code 2 it says why instead: the build or
 compile errors by file, or each host's differences. The whole report — per service, what moved, what
 was edited, every statement the program keeps and why; each marker's text — is in
-`convert-report.txt` in the tool's work folder, whose path is the last line, or in the console with
-`--details`. Either ends with what was verified (✓) and what was not (?), and the guarantee given, as join's does:
+`.fusionmodules/reports/convert-report.txt` beside the solution, which git ignores and the last line names, or in
+the console with `--details`. Either ends with what was verified (✓) and what was not (?), and the guarantee given, as join's does:
 [What was verified](join.md#what-was-verified). A difference is ✗ here — convert writes nothing then
 — where join marks it.
 
@@ -140,7 +140,7 @@ again the ones whose reason is still there. `dotnet modules markers` lists the m
 | `endpoint-name` | Two modules name endpoints alike, and convert cannot rename it: the name is an expression it cannot evaluate, or shared code names or links by it. Link generation throws in one host. | A name of each module's own, wherever code links by it. |
 | `one-per-process` | Several services each start a MassTransit bus (`AddMassTransit`, or the solution's method that calls it, such as `AddMessageBroker`). A second `AddMassTransit` stops one host's start. The places are that method's calls, its declaration and, for a bus per module, the code that publishes. | Where a service binds its bus to a `DbContext` of its own (an EF outbox) or a saga: a bus per module, MassTransit's MultiBus (`AddMassTransit<I<Module>Bus>`, `AddEntityFrameworkOutbox<I<Module>Bus, TDb>`, publishing through `Bind<I<Module>Bus, IPublishEndpoint>`). Otherwise one bus: the same statement in each service's `Program.cs`, adding every module's consumers the process has, which join makes once in the host. No service loses its bus: each still starts alone. The same statement in each program already is no marker. |
 | `one-per-process` (Marten) | Several services each configure Marten's one `IDocumentStore` (`AddMarten`) otherwise. In one host the last one is every module's, its database too. | `AddMarten` in one module, a store of its own in each other: `AddMartenStore<I<Module>Store>`. join stops while they stand. |
-| `shared-table` | Two modules' `DbContext`s map one table. | Decide which module owns it ([data](../../skill/skills/fusion-modules/references/data.md)). |
+| `shared-table` | Two modules' `DbContext`s map one table. | Decide which module owns it ([data](../../skill/skills/fusion-modules-migration/references/data.md)). |
 
 ## What convert edits itself
 

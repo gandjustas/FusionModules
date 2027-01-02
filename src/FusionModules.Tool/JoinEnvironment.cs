@@ -309,6 +309,7 @@ internal sealed partial class Joiner
                                                       project.RemoveProjectReference(Path.Combine(root, module.Project.Path)))
                     .Select(module => module.Project.Name).ToList();
                 project.Save();
+                report.Notes.AddRange(edit.Waits.Select(wait => $"{Relative(file)}: {wait}"));
                 (edit.Steps.Any(step => step.StartsWith("not ", StringComparison.Ordinal)) ? report.Notes : report.Steps).Add($"{Relative(file)}: the AppHost runs {hostName} with the modules; {string.Join("; ", edit.Steps)}" +
                     (dropped.Count > 0 ? $"; its references to {string.Join(", ", dropped)} removed — libraries now, which it no longer runs" : string.Empty));
             }

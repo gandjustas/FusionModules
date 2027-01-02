@@ -139,7 +139,12 @@ The work, problem by problem and marker by marker:
 3. Build the solution (`dotnet build`) after the edits and before the next join: a build error is
    cheaper to read from the compiler than from join's `build` stage.
 4. Run join again. Problems come in portions — a module's build error hides the host program's —
-   so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written".
+   so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written". That the comments are
+   gone and the tests pass is not exit 0: only this run starts the host.
+
+What join did on purpose, and a review takes for a mistake: `UseRouting`, `UseAuthentication`, `UseAuthorization` and
+`UseAntiforgery` are gone from the programs (`UseModuleRouting()` does them); the modules' projects share one `UserSecretsId`,
+and the host reads the store of its own id only — copy the secrets there.
 
 join bounds its own build (no more builds than the solution has projects; then `build-limit`),
 so it needs no time limit of yours. What exit 0 does not prove — authentication where the host's
@@ -332,7 +337,13 @@ stops being true, silently, in a host. Grep for them when a service is converted
 - **`Assembly.GetEntryAssembly()`, `typeof(Program)`.** The entry assembly is the host's now. A
   type lookup by name over it returns null — an event log that deserializes by event type name
   throws on the first event — and an assembly scan finds the host's handlers instead of the
-  module's. Name a type of the module (`typeof(Module).Assembly`).
+  module's. Name a type of the module (`typeof(Module).Assembly`). Where types of several modules are
+  looked up by a stored name, compare `Type.FullName`: by the short name the first module's type is
+  found, and what it has no property for is lost without an error.
+- **Waiting for another service.** `WaitFor` in the AppHost is gone between two modules. One whose
+  hosted service reads tables another module's start migrates has to wait for them in its code.
+- **A gRPC client's address.** `https://basket-api`, never `https+http://basket-api`: only an
+  `HttpClient` takes two schemes.
 - **`ContentRootPath`, `WebRootPath`.** The host's. Files the service read from its own folder
   (seed data, pictures) are copied to the output and read from the module assembly's directory.
 - **`appsettings*.json` and `launchSettings.json` of the service.** Dead once it is a library.

@@ -11,6 +11,57 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+The tool for a coding agent, a small local one too: a migration of eShop by a 35-billion-parameter model on one graphics card showed
+where it read too much, and where it was told too little.
+
+### Changed
+
+- evaluate, modularize and inventory without `-o` print a summary and write the whole report to `.fusionmodules/reports` beside the
+  solution, which git ignores. evaluate printed 90,000 characters on eShop for the 2,000 worth reading. `--format md` (for inventory
+  `--format json`) prints all of it, as before: a script that redirects the output needs it now.
+- The whole reports of convert and join are in `.fusionmodules/reports` too, not in the system's temporary folder, which an agent that
+  may read only the repository could not open.
+- markers says, with none left, to run convert or join again: that the comments are gone does not mean that the host starts.
+- Two skills in place of one. `fusion-modules` is now 700 tokens and answers questions about the architecture with one command;
+  the migration is `fusion-modules-migration`. Whoever copied `skills/fusion-modules` by hand copies both directories.
+  `dist/SKILL.md` is the migration as before, and `dist/fusion-modules-rules.md` the analysis.
+
+### Added
+
+- join marks an IdentityServer whose login page would be looked for in another scheme's cookie (`join-identity-server-scheme`): in the
+  joined host `/connect/authorize` threw. Where the default is still right, the `join-default-scheme` markers, which ask to change it, say so.
+- The `join-default-scheme` marker of a module with bearer tokens says how its requests are told apart: by their path, and how a gRPC path is made.
+  A policy scheme that goes by the `Authorization` header alone is marked too: eShop's orders API answered a call without a token with the
+  storefront's login page, and let the storefront's cookie in.
+- join marks the host's `UseHttpsRedirection()` where it covers modules whose services did not redirect (`join-https-redirection`): eShop's
+  mobile gateway got a 307, and its webhook client lost the token on the way.
+- join says where a client outside the solution called a gRPC service without TLS, when the host serves HTTP/2 by TLS only.
+- The migration skill: one database module by module, transactions across modules (`EnableRetryOnFailure`, a stale entity after
+  `FOR UPDATE`), what takes the place of an event when the broker goes, reading the started host's log, all of FusionModules.Testing.
+- evaluate's summary says that there are no cycles between the projects, when there are none.
+- The summaries of evaluate and modularize on the console show every line they count, up to ten: of four unneeded references they named three.
+- Plugin commands `evaluate`, `check` and `topology`.
+- The `join-name-registry` marker says what its fix brings: two modules' handlers of one shared type need `[MultipleImplementations]`.
+- join: a gRPC client's address of two schemes (`https+http://basket-api`) is a problem. An `HttpClient` takes it; a gRPC channel throws at
+  its first call, and eShop's storefront answered every page with a 500 after an exit code of 0.
+- join says which service waited for another in the AppHost (`WaitFor`) when both are in one process and nothing waits any more: eShop's
+  order processor asked the database before the migrations.
+- The migration skill: what only a client outside the process sees, and what delivery in the process has to keep when the broker goes.
+- The `join-registration` marker says how to keep a registration that you changed on purpose: the `--accept` line, filled in.
+
+### Fixed
+
+- join: the .json and .config files that the Web and Worker SDKs copy to the output are copied by the library too. Microsoft.NET.Sdk copies
+  none, and eShop's `Setup/catalog.json`, which its project never named, was missing in the joined host: an empty catalog, and no word of it.
+- A file named `nul` in the solution's folder, which `2>nul` in Git Bash leaves on Windows, no longer stops every command with "The parameter is
+  incorrect".
+- join reads the schemes a policy scheme forwards to where the host names them by constants of its own. The `join-default-scheme`
+  marker came back with every run.
+- The `join-entry-assembly` marker asks for a lookup by the type's full name, and names the types that several modules have, those whose data
+  differs first. By its advice before, eShop's event log took the storefront's copy of an event, without its items, and the order was never paid.
+- join's markers about a registration stand at the type they are about, not at another of the same short name: the storefront's
+  `BasketService` was marked in Basket. What the host's own code registers otherwise is a line, as it was where the host had been converted.
+
 ## 0.32.0 — 2027-01-01
 
 join leaves a service's infrastructure to its module, and modularize moves only code that people write.

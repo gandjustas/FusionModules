@@ -1,14 +1,13 @@
 ---
-name: fusion-modules
+name: fusion-modules-migration
 description: >-
-  Build or migrate to a modular monolith on ASP.NET Core HostingStartup modules using the
-  FusionModules package. Use when the user wants to merge .NET microservices into one process or
-  one image, cut network hops, latency or infrastructure between services they own, split a
-  monolith into independently deployable modules, choose deployment topology with an environment
-  variable instead of a rebuild, replace HttpClient/gRPC/RabbitMQ calls between their own services
-  with in-process calls, consolidate per-service DbContexts or EF Core migrations, or when they
-  mention FusionModules, ModuleBase, IHostingStartup, HOSTINGSTARTUPASSEMBLIES, IStartupFilter
-  modules, a modular monolith, or "modularity without microservices".
+  Change a .NET solution into a modular monolith with FusionModules, or build one: turn services into
+  modules (`dotnet modules convert`), put them into one host (`join`), resolve MODULE-JOIN comments, explain
+  and fix a MOD0001–MOD0017 diagnostic, split a monolith step by step, replace HttpClient, gRPC or RabbitMQ
+  between the user's own services with in-process calls, bring per-service DbContexts and EF Core migrations
+  into one database, choose the deployment topology by an environment variable. Use when the user wants the
+  code changed this way, or mentions ModuleBase, IHostingStartup, HOSTINGSTARTUPASSEMBLIES or KnownModules.
+  Only to look at the architecture, use fusion-modules.
 ---
 
 # Modular monoliths on ASP.NET Core
@@ -49,7 +48,9 @@ The order that has held up on real solutions, each step leaving everything green
    `dotnet modules join --host <project>` (preview) puts them in one host and
    proves it; each problem it prints is a place and one instruction, each `MODULE-JOIN(join-…)`
    marker the same: do it, build, run join again until 0, then check its known limits
-   ([Modules](#phase-2--into-modules)).
+   ([Modules](#phase-2--into-modules)). When the host is to be a project that exists, the website
+   usually, leave `convert` out: it makes the website a module, and a module cannot be the host.
+   `join` at once converts the other services itself.
 3. `dotnet modules topology` on that inventory: what one host would fail on is the work list.
 4. The services into the host, **still calling each other over the network** — point each
    client's address at the host itself. Removing a hop and moving a service in one step leaves two
@@ -64,6 +65,21 @@ only thing that moved.
 
 **New system.** Start from [samples/01-minimal-api](https://github.com/gandjustas/FusionModules/tree/HEAD/samples/01-minimal-api)
 and skip the assessment.
+
+## Commands
+
+`dotnet modules <command>`; without an installation, `dnx --yes FusionModules.Tool <command>` (.NET 10 SDK or later).
+
+| | |
+|---|---|
+| `convert <sln>` | Every service a module in its own project, still running alone; not before a join into the website |
+| `join <sln> --host <project>` | The services in one host, a new folder or a project that exists; converts those that are not modules yet |
+| `markers <sln>` | The MODULE-JOIN comments left to do |
+| `evaluate`, `modularize`, `check`, `inventory`, `topology` | Measure before and after a step |
+
+convert and join end with an exit code: 0, done; 1, written, and comments in the code say what to do; 2, nothing written.
+They take minutes on a large solution, so give them a timeout of ten. The console has what to act on, the whole report is
+in `.fusionmodules/reports/` beside the solution: search it, do not read it whole.
 
 ## Phases
 
@@ -105,6 +121,9 @@ semantics delta written down. See [Transports](#phase-4--transports).
 `dotnet ef database update`, `psql`, and anything touching a database that is not a disposable
 local container are out of scope for this skill.
 
+**Green tests are not a started application.** Start the host for real after each phase and read its log for `fail:`
+and `crit:`: a background service that lost its database, or a consumer nobody calls, fails there and in no test.
+
 **Preserve the route inventory — and do not stop at it.** It is the strongest available signal
 that a mechanical migration is correct, and it is blind to everything resolved by reflection,
 negotiated on the wire, or built after the container is. Capture it before touching anything, and
@@ -132,13 +151,15 @@ checklist below is what to look at, every time.
 Collect the facts with one command, then spend the reading on what it cannot see:
 
 ```bash
-dotnet tool install --global FusionModules.Tool        # once; or a local tool manifest:
-                                                       # dotnet new tool-manifest && dotnet tool install FusionModules.Tool
 dotnet modules inventory <solution-or-project> --output fusion-modules-inventory.json
+## the tool is not installed: dnx --yes FusionModules.Tool inventory … (.NET 10 SDK or later)
 ```
 
-It changes nothing in the solution: restore and build go to a directory under the system temp
-directory. It finds the deployment the way a person would — the Aspire AppHost, else the compose
+**It builds the services and starts them**, up to the point where they would serve. To know only which services there
+are and how they are deployed, `dotnet modules inventory <solution> --static` reads the projects and runs nothing:
+enough for a first look, or for code you would not run.
+
+It edits no source. The solution is restored and built where it is, in its own `bin` and `obj`. It finds the deployment the way a person would — the Aspire AppHost, else the compose
 files beside the solution, else every executable project that is not a test — evaluates every
 project with MSBuild, and then builds each service and captures its host without running its
 infrastructure, the way `dotnet ef` does: the DI registrations, hosted services, `DbContext`s and
@@ -180,7 +201,7 @@ Three things to know before trusting it:
 - **Check the target frameworks first.** The package has nothing for a project below .NET 8, and a
   worker on `Host.CreateApplicationBuilder` runs no hosting startup. Both are services that stay
   out, whatever else is decided.
-- **`git status` afterwards.** The tool writes nothing, but building the solution can: generated
+- **`git status` afterwards.** The tool edits nothing, but building the solution can: generated
   gRPC clients with other line endings, an OpenAPI document. Restore them.
 - **Name the file and restore the tool.** A folder with both a `.slnx` and a `.slnf` needs the one
   you mean. With a tool manifest, `dotnet tool restore` first: without it the command prints a hint
@@ -345,6 +366,16 @@ numbers for the inventory they were taken with, and the repository's Known limit
 
 `evaluate` measures the structure of the code; `dotnet modules topology` checks whether hosts can
 merge. Do not use one for the other's question.
+
+To keep the structure from getting worse while the work goes on, from the first day and before there is any module:
+
+```bash
+dotnet modules baseline create <solution>   # the present state is the norm; commit .fusionmodules
+dotnet modules check <solution>             # 0 passed, 1 worse, 4 not compared
+```
+
+With fewer than two modules it compares the projects, later the modules. Renewing the baseline accepts what has changed:
+the user decides that, not a red check.
 
 ### Measure first
 
@@ -1007,6 +1038,60 @@ with the host, which is the whole reason to prefer this over a hosted service, a
 loud: the host is `await`ing, so an exception stops startup instead of being swallowed into a
 background task.
 
+### One database, one module at a time
+
+Modules that had a context and a database each move to the host's context one by one, and the solution works after each.
+Until the last one has moved, `KnownModules.Names` is the wrong list: it brings the entities of the modules that have not
+moved into the model and the migration. Write the list out and add a name per step:
+
+```csharp
+internal sealed class ShopContext(DbContextOptions<ShopContext> options) : DbContext(options)
+{
+    public static readonly string[] Modules = ["Webhooks.API"];   // the modules that have moved
+```
+
+`UseModules(ShopContext.Modules)` in the registration, the design-time factory and the tests gives the three one model.
+Once every module is there, `KnownModules.Names` takes its place. For each module:
+
+- its services take `DbContext` and use `Set<T>()`; its own context and its migrations go;
+- each entity configuration is in the module's assembly — `ApplyModuleConfigurations` reads no other — and names its
+  schema, which `HasDefaultSchema` used to give;
+- what the provider needs (`UseVector()`, `HasPostgresExtension`) goes into the host's registration *and* the factory;
+- a registration that names the context moves to the host, since the module does not know it: ASP.NET Identity's
+  `new IdentityBuilder(typeof(TUser), typeof(IdentityRole), services).AddEntityFrameworkStores<ShopContext>()`;
+- its seeding becomes one implementation of an interface all modules share, marked `[MultipleImplementations]`, and the
+  host calls them after the one migration.
+- the old connection name is gone from every project, not only from the one with the context: search the solution for it.
+  A worker that reads the same tables by SQL (`AddNpgsqlDataSource("orderingdb")`) has no context to remind of it, builds
+  and passes the tests, and the started host fails on a connection nobody gives it.
+
+While no such database exists outside development, delete and generate the one migration again at each step.
+
+### Transactions across modules
+
+One context means that two modules' changes can be in one transaction. Three things fail late:
+
+- **With `EnableRetryOnFailure`, `BeginTransactionAsync` throws** ("does not support user-initiated transactions"). Run the whole
+  unit in the strategy, and clear the tracker first, because the delegate can run twice:
+
+  ```csharp
+  await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+  {
+      db.ChangeTracker.Clear();
+      await using var transaction = await db.Database.BeginTransactionAsync();
+      // … SaveChangesAsync, the other module's call …
+      await transaction.CommitAsync();
+  });
+  // after the commit: what cannot be rolled back — a mail, a call to another system, a push to the page
+  ```
+
+- **An error has to leave the delegate.** A `catch` that returns `false` in it commits the half that was done.
+- **`FindAsync` after `SELECT … FOR UPDATE` may not read the row.** It answers from the change tracker, with the state from before the
+  lock; a `FromSql` query of the entity returns the tracked object too. `ReloadAsync` it after the lock, or clear the tracker before.
+
+Several rows are locked in one order everywhere (by key), or two requests deadlock. The test is two scopes at once over a real
+database; a stub of the context passes.
+
 ### Consolidating existing databases
 
 Three playbooks. **Choose with the user**; this is one of the Phase 0 questions.
@@ -1260,14 +1345,32 @@ not come along with the module. Without it gRPC works only over TLS, where ALPN 
 HTTP launch profile or a CI job without certificates fails every call. A gRPC client also does not
 resolve Aspire's `https+http://` scheme — give it one concrete scheme.
 
+A client outside the solution — a mobile application — that called the service over HTTP/2 without TLS needs that
+address still, also when the storefront now calls the module directly. `Listen` and `Kestrel:Endpoints` replace
+the addresses the host is given (`ASPNETCORE_URLS`, the AppHost); add the port to those instead, and change the protocol of that one only:
+
+```csharp
+// BasketGrpcPort: one of the ports in the host's addresses
+if (builder.Configuration.GetValue<int?>("BasketGrpcPort") is { } grpc)
+    builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureEndpointDefaults(endpoint =>
+    {
+        if (endpoint.IPEndPoint?.Port == grpc)
+            endpoint.Protocols = HttpProtocols.Http2;
+    }));
+```
+
 ### An existing application as the host
 
 Sometimes the answer to "which host" is the front end the services stood behind. Then the host is
-not empty, and three things it already does now apply to every module:
+not empty, and four things it already does now apply to every module:
 
 - **Its default authentication scheme.** A storefront signs in with cookies; the APIs expected
   bearer tokens. Pin the host's defaults explicitly and give module endpoints a named policy
-  ([modules.md](#phase-2--into-modules)).
+  ([modules.md](#phase-2--into-modules)). A policy scheme chooses by the request's path, for `DefaultAuthenticateScheme`
+  and `DefaultChallengeScheme` both. By the `Authorization` header alone, a call without a token gets the
+  login page in place of 401, and the storefront's cookie opens the API.
+- **Its `UseHttpsRedirection()`.** The APIs answered over http; now they answer 307. Redirect the
+  storefront's pages only: `app.UseWhen(context => !IsApi(context), branch => branch.UseHttpsRedirection())`.
 - **An identity provider moved into it** takes the default schemes over on registration
   (`AddIdentity`). Pin `DefaultAuthenticateScheme` and `DefaultSignInScheme` back, tell the
   provider which cookie scheme is the application's, and give its pages a route prefix and their
@@ -1505,7 +1608,12 @@ The work, problem by problem and marker by marker:
 3. Build the solution (`dotnet build`) after the edits and before the next join: a build error is
    cheaper to read from the compiler than from join's `build` stage.
 4. Run join again. Problems come in portions — a module's build error hides the host program's —
-   so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written".
+   so repeat until exit 0. A run after exit 0 gives exit 0 and "nothing written". That the comments are
+   gone and the tests pass is not exit 0: only this run starts the host.
+
+What join did on purpose, and a review takes for a mistake: `UseRouting`, `UseAuthentication`, `UseAuthorization` and
+`UseAntiforgery` are gone from the programs (`UseModuleRouting()` does them); the modules' projects share one `UserSecretsId`,
+and the host reads the store of its own id only — copy the secrets there.
 
 join bounds its own build (no more builds than the solution has projects; then `build-limit`),
 so it needs no time limit of yours. What exit 0 does not prove — authentication where the host's
@@ -1698,7 +1806,13 @@ stops being true, silently, in a host. Grep for them when a service is converted
 - **`Assembly.GetEntryAssembly()`, `typeof(Program)`.** The entry assembly is the host's now. A
   type lookup by name over it returns null — an event log that deserializes by event type name
   throws on the first event — and an assembly scan finds the host's handlers instead of the
-  module's. Name a type of the module (`typeof(Module).Assembly`).
+  module's. Name a type of the module (`typeof(Module).Assembly`). Where types of several modules are
+  looked up by a stored name, compare `Type.FullName`: by the short name the first module's type is
+  found, and what it has no property for is lost without an error.
+- **Waiting for another service.** `WaitFor` in the AppHost is gone between two modules. One whose
+  hosted service reads tables another module's start migrates has to wait for them in its code.
+- **A gRPC client's address.** `https://basket-api`, never `https+http://basket-api`: only an
+  `HttpClient` takes two schemes.
 - **`ContentRootPath`, `WebRootPath`.** The host's. Files the service read from its own folder
   (seed data, pictures) are copied to the output and read from the module assembly's directory.
 - **`appsettings*.json` and `launchSettings.json` of the service.** Dead once it is a library.
@@ -1931,6 +2045,28 @@ will not show up until something fails in production.
 
 **Every messaging edge gets an explicit decision from the user, with the delta written into
 `fusion-modules-migration.md`.** Never collapse a queue because it is technically possible.
+
+### Replacing the bus by calls
+
+Once the user has decided it for an edge, what the event did says which of three takes its place:
+
+| The handler | In its place |
+|---|---|
+| changes data that must agree with the publisher's (stock, a payment's state) | a call to a contract inside the publisher's transaction, on the same context ([Data](#phase-3--data)) |
+| tells somebody in this process (the page, a cache, the basket) | a call to a contract after the commit; its failure is logged and undoes nothing |
+| reaches another system (a webhook, a mail) | a row in a table of the module, written in the transaction; a hosted service sends and retries it |
+
+- List the publishers of an event before removing it, and call from each: an order's status changes in five places, and the one
+  left out is noticed by a user.
+- A module that may be absent from a topology is an optional service: `GetService`, or `IEnumerable<T>`.
+- A repeated request that changed nothing calls nobody.
+- Test the effect at the far end — the webhook is received, the basket is empty — and that a rollback leaves none. A
+  sender that nothing starts passes every test of the queue.
+- Where events stay and a queue in the process delivers them, test what the broker did unasked: the events of one order come in
+  the order of publishing, whatever their types; a publish never waits for the handlers, nor fails without a subscriber; a handler
+  that throws, in its constructor too, does not stop the next event; on shutdown the queue is emptied, with what the handlers
+  publish meanwhile. A process that dies loses the queue: the user decides whether that is allowed.
+- Remove the broker last: its projects, its resource in the AppHost, its settings, the health check and the event log table.
 
 ### Failure handling after the merge
 
@@ -2440,6 +2576,15 @@ framework. Keep the module names in one place in the test project: they are the 
 deployment writes, and a typo in them fails startup with a message naming the module — when the host
 calls `ValidateModules()`.
 
+All of the package, so that nobody has to look into it:
+
+| | |
+|---|---|
+| `new ModularWebApplicationFactory<TEntryPoint>(params string[] modules)`, `.Modules` | The host with these modules, and no others |
+| `builder.UseConnectionStrings((name, connectionString), …)` | In `ConfigureWebHost` |
+| `builder.WithoutApplicationHostedServices()` | The same; leaves the service that builds the pipeline |
+| `factory.Services.Routes(includeStaticAssets: false)` | `IReadOnlyList<ModuleRoute>`: `Module`, `Method`, `Pattern`; `ModuleRoute.Host`, `ModuleRoute.AnyMethod` |
+
 This is the other half of section 1, not a later step: everything section 2 lists is found here or
 in production.
 
@@ -2498,6 +2643,23 @@ depends on the environment, run the topology tests in both: container validation
 Assert that each topology boots: `NoModules`, each module alone, and the full set. A module that
 cannot start alone usually has an undeclared dependency on another module's services, which is
 worth knowing before a deployment finds out.
+
+#### Then start the host itself
+
+With its real configuration, and every dependency it has. Read the log of the first minute for `fail:` and `crit:`, sign in, and
+make one request per module that writes. The tests above take the hosted services out, so a worker that
+cannot open its database fails here first, again every few seconds, while every page answers 200.
+
+#### Then call it as a client outside the process does
+
+Calls that became direct no longer pass the host's middleware and authentication, so tests and the browser are green while a
+mobile application, a gateway or a webhook is cut off. Send the requests to the started host, in the http profile and the https one, and
+compare with what the service answered before:
+
+- an API without a token: 401, not a redirect to a login page;
+- the same API with the cookie of a signed-in browser and no token: 401 too, if it was so;
+- an API over http, through the gateway too: the answer, not a 307;
+- a gRPC service at the address and protocol its clients outside have.
 
 ### 5. Two kinds of test, kept apart
 

@@ -274,7 +274,8 @@ migration [by hand](https://github.com/gandjustas/eShopModules/tree/manual-migra
 
 ### With an AI agent, or by hand
 
-[`skill/`](skill) holds instructions for an AI agent doing the migration: assess, host, modules,
+[`skill/`](skill) holds two skills for an AI agent. A short one answers questions about the architecture with
+the commands above and changes nothing. The other does the migration: assess, host, modules,
 data, transports, deployment, and a verification loop that runs after every phase rather than at
 the end. The same files are a Claude Code plugin and an [Agent Skills](https://agentskills.io)
 directory that Codex, OpenCode, Copilot, Cursor, Gemini CLI and ZCode load as they are; a
@@ -291,7 +292,7 @@ In Claude Code:
 Any other agent, and the other ways in: [skill/README.md](skill/README.md#using-it).
 
 It is also worth reading as prose if you are doing it by hand — particularly
-[troubleshooting](skill/skills/fusion-modules/references/troubleshooting.md), which lists the
+[troubleshooting](skill/skills/fusion-modules-migration/references/troubleshooting.md), which lists the
 failure modes of this approach by symptom, because every one of them is silent.
 
 ## What is deliberately not here

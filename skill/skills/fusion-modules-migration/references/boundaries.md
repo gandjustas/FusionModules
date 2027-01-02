@@ -14,6 +14,16 @@ numbers for the inventory they were taken with, and the repository's Known limit
 `evaluate` measures the structure of the code; `dotnet modules topology` checks whether hosts can
 merge. Do not use one for the other's question.
 
+To keep the structure from getting worse while the work goes on, from the first day and before there is any module:
+
+```bash
+dotnet modules baseline create <solution>   # the present state is the norm; commit .fusionmodules
+dotnet modules check <solution>             # 0 passed, 1 worse, 4 not compared
+```
+
+With fewer than two modules it compares the projects, later the modules. Renewing the baseline accepts what has changed:
+the user decides that, not a red check.
+
 ## Measure first
 
 ```bash

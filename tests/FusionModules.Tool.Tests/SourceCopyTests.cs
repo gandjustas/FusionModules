@@ -44,6 +44,37 @@ public class SourceCopyTests
     }
 
     [Test]
+    public async Task AFileWithADevicesName_IsNoneOfTheSolutions()
+    {
+        // "2>nul" of an agent in Git Bash: evaluate stopped with "The parameter is incorrect: the nul device" until the file was found.
+        if (!OperatingSystem.IsWindows())
+        {
+            await Assert.That(SourceTree.IsDevice("nul")).IsFalse();
+            return;
+        }
+
+        using var fixture = new Fixture((".git/HEAD", "ref: refs/heads/main\n"), ("global.json", "{}\n"), ("src/Shop.slnx", "<Solution />\n"), ("src/Annul.cs", "class Annul;\n"));
+        using var work = new Fixture();
+        string[] devices = [$@"\\?\{Path.GetFullPath(fixture.Root)}\nul", $@"\\?\{Path.GetFullPath(fixture["src"])}\nul"];
+        foreach (var device in devices)
+        {
+            await File.WriteAllTextAsync(device, "");
+        }
+
+        try
+        {
+            var copy = SourceCopy.Make(fixture["src"], work["join/1"], new Overlay());
+
+            await Assert.That(Directory.EnumerateFiles(copy).Select(file => Path.GetFileName(file)!)).IsEquivalentTo(["Shop.slnx", "Annul.cs"]);
+            await Assert.That(SourceTree.Files(fixture["src"], "*").Select(file => Path.GetFileName(file)!)).IsEquivalentTo(["Shop.slnx", "Annul.cs"]);
+        }
+        finally
+        {
+            Array.ForEach(devices, File.Delete);
+        }
+    }
+
+    [Test]
     public async Task ASolutionAtItsRepositorysRoot_OrInNone_IsCopiedWhereTheCopyIsNamed()
     {
         using var fixture = new Fixture(

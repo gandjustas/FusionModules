@@ -28,7 +28,9 @@ internal static class EvaluateSummary
                     : document.Inventory.Source == "file" ? $", {Plural(document.Inventory.Hosts.Count, "host")} as the inventory file has them"
                     : $", {Plural(document.Inventory.Hosts.Count, "host")} probed")
                 + (document.Inventory.Source == "none" ? " (no inventory: the source alone)" : "")
-                + ".",
+                + "."
+                // The first question asked of this report, and the good answer was nowhere in the summary: a model searched the whole report for it.
+                + (totals.Projects > 1 && document.Levels.Any(l => l.Level == "projects" && l.CycleLinks is not { Links.Count: > 0 }) ? " No cycles between the projects." : ""),
         };
 
         var candidates = new List<(int Rank, Finding Finding)>();
@@ -82,9 +84,9 @@ internal static class EvaluateSummary
                 candidates.Add((1, new Finding
                 {
                     Kind = "unused-reference",
-                    Text = $"{Plural(unused.Count, "project reference")} name{(unused.Count == 1 ? "s" : "")} no type of the project referenced and bring{(unused.Count == 1 ? "s" : "")} in nothing else that is used.",
+                    Text = $"{Plural(unused.Count, "project reference")} name{(unused.Count == 1 ? "s" : "")} no type of the project referenced and bring{(unused.Count == 1 ? "s" : "")} in nothing else that is used.{(unused.Count > 10 ? " The first ten are here, all of them under \"Use of the project references\" in the report." : "")}",
                     Do = "remove them: each one rebuilds a project for nothing, and makes the change radius wider than the code." + byPattern,
-                    Evidence = [.. unused.Take(5).Select(r => $"{r.From} → {r.To}")],
+                    Evidence = [.. unused.Take(10).Select(r => $"{r.From} → {r.To}")],
                 }));
             }
 

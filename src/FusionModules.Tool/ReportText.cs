@@ -13,9 +13,28 @@ internal static class ReportText
     private const int Width = 260;
 
     /// <summary>Where the whole report of a command's last run on a solution is; null without a solution.</summary>
-    public static string? FileOf(string command, InventoryOptions options, string solution) => !File.Exists(solution)
-        ? null
-        : Path.Combine(Path.GetFullPath(options.WorkDirectory ?? Workspace.DefaultFor(solution)), $"{command}-report.txt");
+    public static string? FileOf(string command, InventoryOptions options, string solution) =>
+        FolderOf(options, solution) is { } folder ? Path.Combine(folder, $"{command}-report.txt") : null;
+
+    /// <summary>
+    /// The folder of the whole reports: .fusionmodules/reports beside the solution, or --work-dir; null without a solution. Not the system's
+    /// temporary folder, where they were: a coding agent that may read only the repository was refused the one file the last line named.
+    /// </summary>
+    public static string? FolderOf(InventoryOptions options, string input) =>
+        !File.Exists(input) && !Directory.Exists(input) ? null
+        : options.WorkDirectory is { } work ? Path.GetFullPath(work)
+        : Path.Combine(BuildLeftovers.DirectoryOf(input), ".fusionmodules", "reports");
+
+    /// <summary>The folder of a report, made; git ignores what is in .fusionmodules/reports, by a .gitignore of the folder's own.</summary>
+    public static void MakeFolder(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var ignore = Path.Combine(folder, ".gitignore");
+        if (Path.GetFileName(folder) == "reports" && Path.GetFileName(Path.GetDirectoryName(folder)) == ".fusionmodules" && !File.Exists(ignore))
+        {
+            File.WriteAllText(ignore, "*\n");
+        }
+    }
 
     /// <summary>One line, and no longer than three of a console: a sentence said whole where it fits, else cut at a word.</summary>
     public static string Cut(string text)
@@ -71,7 +90,7 @@ internal static class ReportText
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                MakeFolder(Path.GetDirectoryName(file)!);
                 await using (var text = new StreamWriter(file))
                 {
                     await whole(new ShownPaths.Writer(text, root));

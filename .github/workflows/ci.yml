@@ -150,7 +150,7 @@ jobs:
       - run: dotnet tool run duplens ci FusionModules.slnx --lang en
 
   skill:
-    # The portable files are generated from skill/skills/fusion-modules. Regenerating them here and
+    # The portable files are generated from skill/skills. Regenerating them here and
     # failing on a diff is what stops them drifting from it, which they would otherwise do quietly
     # and only be noticed by whoever used the stale one. On Windows too: the generator writes
     # line endings, and a Windows checkout is where they would differ.

@@ -46,6 +46,7 @@ internal sealed partial class Joiner
         // program. Such an endpoint is that join-twice marker's, said there, not a marker of its own.
         var carterTwice = LeftOut.Where(card => card.Kind == Markers.JoinKind + "twice" && card.Title.StartsWith("AddCarter(", StringComparison.Ordinal)).ToList();
         var twiceEndpoints = new Dictionary<Card, List<string>>();
+        var hostDirectory = Path.GetDirectoryName(Path.GetFullPath(hostPath))!;
         foreach (var difference in differences.Distinct(StringComparer.Ordinal))
         {
             var sign = difference.StartsWith("- ", StringComparison.Ordinal) ? '-' : difference.StartsWith("+ ", StringComparison.Ordinal) ? '+' : ' ';
@@ -76,6 +77,14 @@ internal sealed partial class Joiner
                 continue;
             }
 
+            // The same where the host was never a service here (eShop's website taken as the host without convert): a type its own
+            // project declares is registered by its own code alone, as no module can reference the host.
+            if (module.Project is null && section is "registration" or "hosted service" && TypeOf(section, what) is { } typed && Declarations(ShortType(typed), [hostDirectory]).Contains(NamespaceOf(typed) ?? string.Empty))
+            {
+                report.Notes.Add($"{Path.GetFileNameWithoutExtension(hostPath)}, the host: {difference} — what the host's own code composes is its owner's decision, not compared with what it composed before");
+                continue;
+            }
+
             if (sign == '+' && section == "endpoint" && carterTwice.Count > 0)
             {
                 var twice = carterTwice.FirstOrDefault(card => service is not null && card.Services.Contains(service)) ?? carterTwice[0];
@@ -102,10 +111,10 @@ internal sealed partial class Joiner
                 place = Find(new Regex($@"\bDecorate\s*<\s*([\w.]+\.)?{Regex.Escape(decorated)}\b"), reach);
             }
 
-            place ??= Needle(section, what) is { Length: > 1 } needle ? Find(needle, directories) : null;
+            place ??= Needle(section, what) is { Length: > 1 } needle ? Find(needle, directories, TypeOf(section, what)) : null;
             if (place is null && section is "registration" or "framework registrations" && Needle(section, what) is { Length: > 1 } type)
             {
-                place = Find(type, reach);
+                place = Find(type, reach, TypeOf(section, what));
             }
 
             // arcade: /alive and /health, mapped by the host's own MapArcadeHealthChecks() — the marker stood at
@@ -137,6 +146,12 @@ internal sealed partial class Joiner
             if (service is not null)
             {
                 card.Services.Add(service);
+            }
+
+            // The pilot on eShop: a registration changed on purpose, and the marker asked only to undo it.
+            if (section is "registration" && TypeOf(section, what) is { } changed)
+            {
+                card.Choice += $" If you changed it on purpose, leave the code and run join with --accept {kind} --subject \"*{changed}*\" --why \"<the reason>\".";
             }
 
             if (section == "static file")
@@ -401,15 +416,85 @@ internal sealed partial class Joiner
         "endpoint" when RouteOf().Match(what) is { Success: true } route => route.Groups["path"].Value,
         // A factory's or an instance's registration by its service: ms-sample's "-> factory lambda" was
         // put on `var factory = new ConnectionFactory()`.
-        "registration" when what.Split(" -> ") is [_, var implementation, ..] && implementation.Split(' ')[0] is not ("factory" or "instance" or "lambda") => ShortType(implementation.Split(' ')[0]),
-        "registration" when what.Split(" -> ") is [var service, ..] => ShortType(service.Split(' ').ElementAtOrDefault(1) ?? service),
-        "registration" => ShortType(what.Split(' ').ElementAtOrDefault(1) ?? what),
-        "hosted service" or "DbContext" => ShortType(what.Split(' ')[0]),
         "health check" or "authentication scheme" => what.Split(' ')[0].Trim('"'),
-        _ => null,
+        _ => TypeOf(section, what) is { } type ? ShortType(type) : null,
     };
 
+    /// <summary>The type a difference is about, by its full name as the probe gives it, without type arguments; null where it is about none.</summary>
+    private static string? TypeOf(string section, string what) => (section switch
+    {
+        "registration" when what.Split(" -> ") is [_, var implementation, ..] && implementation.Split(' ')[0] is not ("factory" or "instance" or "lambda") => implementation.Split(' ')[0],
+        "registration" when what.Split(" -> ") is [var service, ..] => service.Split(' ').ElementAtOrDefault(1) ?? service,
+        "hosted service" or "DbContext" => what.Split(' ')[0],
+        _ => null,
+    })?.Split('[')[0].Split('<')[0].Trim();
+
     private static string ShortType(string type) => type.Split('[')[0].Split('<')[0].Split('.')[^1].Trim();
+
+    private static string? NamespaceOf(string type) => type.Split('[')[0].Split('<')[0].Trim() is var name && name.LastIndexOf('.') is > 0 and var dot ? name[..dot] : null;
+
+    /// <summary>The namespaces these directories declare a type of this name in; the global one is empty.</summary>
+    private static HashSet<string> Declarations(string name, IReadOnlyList<string> directories)
+    {
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in directories.SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var text = Files.ReadAllText(file);
+            if (text.Contains(name, StringComparison.Ordinal) && Regex.IsMatch(text, $@"\b(?:class|record|struct|interface)\s+{Regex.Escape(name)}\b"))
+            {
+                namespaces.UnionWith(CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>().Where(type => type.Identifier.ValueText == name)
+                    .Select(type => string.Join('.', type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(part => part.Name.ToString()))));
+            }
+        }
+
+        return namespaces;
+    }
+
+    /// <summary>
+    /// Whether a file that names a type by its short name means this one. False only where the file sees another type of that
+    /// name, which the solution declares, and not this one's namespace: eShop's BasketService is a gRPC service of Basket and
+    /// a client of the storefront, and the storefront's markers stood in Basket.
+    /// </summary>
+    private Func<string, bool> Means(string type)
+    {
+        if (NamespaceOf(type) is not { } own)
+        {
+            return _ => true;
+        }
+
+        var others = new Lazy<HashSet<string>>(() => Declarations(ShortType(type), [root]).Where(name => name != own && name.Length > 0).ToHashSet(StringComparer.Ordinal));
+        var global = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        return file =>
+        {
+            if (others.Value.Count == 0)
+            {
+                return true;
+            }
+
+            var text = Files.Exists(file) ? Files.ReadAllText(file) : string.Empty;
+            var seen = UsedNamespace().Matches(text).Select(match => match.Groups["name"].Value).ToHashSet(StringComparer.Ordinal);
+            foreach (Match match in DeclaredNamespace().Matches(text))
+            {
+                for (var name = match.Groups["name"].Value; name.Length > 0; name = name.LastIndexOf('.') is > 0 and var dot ? name[..dot] : string.Empty)
+                {
+                    seen.Add(name);
+                }
+            }
+
+            if (ProcessFacts.NearestProject(file, root) is { } project)
+            {
+                seen.UnionWith(global.TryGetValue(project, out var known) ? known : global[project] = GlobalUsings(project).Select(line => line["using ".Length..].TrimEnd(';').Trim()).ToHashSet(StringComparer.Ordinal));
+            }
+
+            return seen.Contains(own) || text.Contains(type, StringComparison.Ordinal) || !seen.Overlaps(others.Value);
+        };
+    }
+
+    [GeneratedRegex(@"^\s*(?:global\s+)?using\s+(?<name>[\w.]+)\s*;", RegexOptions.Multiline)]
+    private static partial Regex UsedNamespace();
+
+    [GeneratedRegex(@"^\s*namespace\s+(?<name>[\w.]+)", RegexOptions.Multiline)]
+    private static partial Regex DeclaredNamespace();
 
     /// <summary>An endpoint's mapping call by its method and path — MapGet("/products" —; null for several methods or none.</summary>
     private static Regex? MappedBy(string what)
@@ -426,21 +511,21 @@ internal sealed partial class Joiner
     }
 
     /// <summary>The first line of the modules' C# that names the needle: as a string ("/orders", "db") or as a type (Orders, AddX&lt;Orders&gt;).</summary>
-    private CardPlace? Find(string needle, IReadOnlyList<string> directories)
+    private CardPlace? Find(string needle, IReadOnlyList<string> directories, string? type = null)
     {
         var quoted = needle.StartsWith('/') || !Regex.IsMatch(needle, @"^\w+$");
         var pattern = quoted ? new Regex($"\"{Regex.Escape(needle)}\"") : new Regex($@"(?<![\w.]){Regex.Escape(needle)}(?!\w)");
-        return Find(pattern, directories, quoted);
+        return Find(pattern, directories, quoted, type is null ? null : Means(type));
     }
 
     /// <summary>
     /// The first line of the modules' C# a pattern matches, not a comment: a type's first where it is
     /// registered (Add…&lt;T&gt;, AddX(…T…)), then any — ms-sample's IDiscountService was put on its class's file.
     /// </summary>
-    private CardPlace? Find(Regex pattern, IReadOnlyList<string> directories, bool quoted = true) =>
-        (quoted ? null : FindLine(pattern, directories, quoted, registering: true)) ?? FindLine(pattern, directories, quoted, registering: false);
+    private CardPlace? Find(Regex pattern, IReadOnlyList<string> directories, bool quoted = true, Func<string, bool>? means = null) =>
+        (quoted ? null : FindLine(pattern, directories, quoted, registering: true, means)) ?? FindLine(pattern, directories, quoted, registering: false, means);
 
-    private CardPlace? FindLine(Regex pattern, IReadOnlyList<string> directories, bool quoted, bool registering)
+    private CardPlace? FindLine(Regex pattern, IReadOnlyList<string> directories, bool quoted, bool registering, Func<string, bool>? means)
     {
         foreach (var file in directories.SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -450,7 +535,7 @@ internal sealed partial class Joiner
                 var line = lines[index];
                 if (pattern.IsMatch(line) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal) &&
                     (quoted || line.Contains('(', StringComparison.Ordinal) || line.Contains('<', StringComparison.Ordinal)) &&
-                    (!registering || RegisteringCall().IsMatch(line)))
+                    (!registering || RegisteringCall().IsMatch(line)) && means?.Invoke(file) != false)
                 {
                     return new CardPlace { File = Relative(file), Line = index + 1, Quote = line.Trim() };
                 }
@@ -541,6 +626,7 @@ internal sealed partial class Joiner
             .SelectMany(item => SourceTree.Files(item.Directory, "*.cs").Where(Files.Exists).Select(file => (item.Service, File: file)))
             .GroupBy(item => item.File, item => item.Service, StringComparer.OrdinalIgnoreCase)
             .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase);
+        var types = new Lazy<List<DeclaredType>>(() => DeclaredTypes(joined.SelectMany(module => ProjectReferences.Reach(Path.Combine(root, module.Project.Path))).Concat(ProjectReferences.Reach(Path.GetFullPath(hostPath)))));
         foreach (var group in files)
         {
             var text = Files.ReadAllText(group.Key);
@@ -564,14 +650,58 @@ internal sealed partial class Joiner
                     Kind = Markers.JoinKind + "entry-assembly",
                     Key = $"{Markers.JoinKind}entry-assembly|{place.File}: {place.Quote}",
                     Title = $"Assembly.GetEntryAssembly() in code {string.Join(", ", users)} run{(users.Count == 1 ? "s" : string.Empty)}: in one host it is the host's assembly, not the service's",
-                    Why = "In its own process the entry assembly was the service's; in the joined host it is the host's, for every module. What the code looks up there — types, resources, attributes, its version — is the host's: a module's own is not found, and nothing fails until that path runs.",
-                    Choice = "Make it read the assembly it means: typeof(T).Assembly of a type of that assembly, or, for types of several assemblies (an event's type by its name), AppDomain.CurrentDomain.GetAssemblies(); then run join again.",
+                    Why = "In its own process the entry assembly was the service's; in the joined host it is the host's, for every module. What the code looks up there — types, resources, attributes, its version — is the host's: a module's own is not found, and nothing fails until that path runs." + SeveralOfAName(text, types.Value),
+                    Choice = "Make it read the assembly it means: typeof(T).Assembly of a type of that assembly, or, for types of several assemblies (an event's type by its name), look them up in AppDomain.CurrentDomain.GetAssemblies() by the type's full name (Type.FullName): a short name finds the first module's type, and what that one has not is lost without an error. Then run join again.",
                     OwnersEdit = true,
                     Services = [with(global::System.StringComparer.Ordinal), .. users],
                     Places = [place],
                 });
             }
         }
+    }
+
+    /// <summary>A type the modules' and the host's code declares: what it derives from, and the names of its data.</summary>
+    private sealed record DeclaredType(string Name, string FullName, string Place, HashSet<string> Bases, HashSet<string> Members);
+
+    private List<DeclaredType> DeclaredTypes(IEnumerable<string> directories) =>
+    [
+        .. directories.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).SelectMany(directory => SourceTree.Files(directory, "*.cs")).Distinct(StringComparer.OrdinalIgnoreCase).Where(Files.Exists)
+            .SelectMany(file => CSharpSyntaxTree.ParseText(Files.ReadAllText(file)).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>().Select(type => new DeclaredType(
+                type.Identifier.ValueText,
+                string.Join('.', type.Ancestors().Reverse().Select(part => part switch { BaseNamespaceDeclarationSyntax space => space.Name.ToString(), TypeDeclarationSyntax outer => outer.Identifier.ValueText, _ => null }).OfType<string>().Append(type.Identifier.ValueText)),
+                $"{Relative(file)}:{type.Identifier.Line().ToString(CultureInfo.InvariantCulture)}",
+                (type.BaseList?.Types ?? []).Select(baseType => ShortType(baseType.Type.ToString())).ToHashSet(StringComparer.Ordinal),
+                type.Members.OfType<PropertyDeclarationSyntax>().Select(property => property.Identifier.ValueText)
+                    .Concat(type is RecordDeclarationSyntax { ParameterList.Parameters: var parameters } ? parameters.Select(parameter => parameter.Identifier.ValueText) : []).ToHashSet(StringComparer.Ordinal)))),
+    ];
+
+    /// <summary>
+    /// The names a lookup by a type's short name takes one type of several for: the types derived from what this file names
+    /// (eShop's event log: IntegrationEvent), those first whose data differs. The storefront's copy of an event had no
+    /// OrderStockItems, and the order never left AwaitingValidation.
+    /// </summary>
+    private static string SeveralOfAName(string text, List<DeclaredType> types)
+    {
+        var words = Regex.Matches(text, @"\b[A-Z]\w+\b").Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
+        var declared = types.Select(type => type.Name).Where(words.Contains).ToHashSet(StringComparer.Ordinal);
+        var several = types.Where(type => type.Bases.Overlaps(declared)).GroupBy(type => type.Name, StringComparer.Ordinal)
+            .Where(group => group.Select(type => type.FullName).Distinct(StringComparer.Ordinal).Count() > 1)
+            .Select(group =>
+            {
+                var each = group.GroupBy(type => type.FullName, StringComparer.Ordinal).Select(same => same.SelectMany(type => type.Members).ToHashSet(StringComparer.Ordinal)).ToList();
+                var apart = each.SelectMany(members => members).Distinct(StringComparer.Ordinal).Where(member => !each.TrueForAll(members => members.Contains(member))).Order(StringComparer.Ordinal).ToList();
+                return (group.Key, Places: group.Select(type => type.Place).Order(StringComparer.Ordinal).ToList(), Apart: apart, Bases: group.SelectMany(type => type.Bases).Where(declared.Contains));
+            })
+            .OrderByDescending(item => item.Apart.Count > 0).ThenBy(item => item.Key, StringComparer.Ordinal).ToList();
+        if (several.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        const int Shown = 3;
+        var names = several.Take(Shown).Select(item => $"{item.Key} ({string.Join(", ", item.Places)}{(item.Apart.Count > 0 ? $"; {string.Join(", ", item.Apart)} not in each" : string.Empty)})");
+        return $" {several.Count.ToString(CultureInfo.InvariantCulture)} name{(several.Count == 1 ? string.Empty : "s")} of {string.Join(", ", several.SelectMany(item => item.Bases).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}'s types {(several.Count == 1 ? "is" : "are each")} several types in this host: " +
+               string.Join(", ", names) + (several.Count > Shown ? $" and {(several.Count - Shown).ToString(CultureInfo.InvariantCulture)} more." : ".");
     }
 
     /// <summary>

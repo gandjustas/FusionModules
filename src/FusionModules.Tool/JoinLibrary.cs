@@ -42,6 +42,16 @@ internal sealed partial class Joiner
     /// <summary>The files of the modules' wwwroot served at the root: a second module's file of one of these names is served under its own path.</summary>
     private readonly HashSet<string> servedAtRoot = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The files the services' SDKs copied to their outputs, by the path there, which is one in the host's: whose file has it.</summary>
+    private readonly Dictionary<string, string> copiedTo = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A package manager's, a bundler's, a web server's: what the SDK copies as any .json or .config, and no code reads from the output.</summary>
+    private static readonly HashSet<string> BuildFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "app.config", "bower.json", "bundleconfig.json", "compilerconfig.json", "global.json", "http-client.env.json", "libman.json",
+        "nuget.config", "package-lock.json", "package.json", "packages.config", "packages.lock.json", "web.config",
+    };
+
     /// <summary>
     /// The service's project a library, in the overlay: no OutputType; Sdk.Web → Microsoft.NET.Sdk, or
     /// Sdk.Razor where it has views, pages, components or a wwwroot, with ASP.NET Core referenced and
@@ -90,6 +100,11 @@ internal sealed partial class Joiner
                 edit.AddUpdate(razor ? "Content" : "None", "appsettings*.json", ("CopyToPublishDirectory", "Never"));
                 steps.Add("its appsettings*.json not published: the host's are, with its keys");
             }
+
+            if (!razor)
+            {
+                KeepCopies(edit, directory, steps);
+            }
         }
 
         // A worker (eShop's OrderProcessor) is an executable by its SDK, OutputType or not (CS5001 once its program went).
@@ -102,6 +117,8 @@ internal sealed partial class Joiner
             }
 
             steps.Add("Sdk Microsoft.NET.Sdk, with the Worker SDK's usings: a library");
+            edit.RetypeUpdates("Content", "None");
+            KeepCopies(edit, directory, steps);
         }
 
         if (edit.RemoveProperty("OutputType"))
@@ -166,12 +183,54 @@ internal sealed partial class Joiner
         report.Steps.Add($"{Relative(projectPath)}: {string.Join("; ", steps)}");
     }
 
+    /// <summary>
+    /// The .json and .config files the Web and Worker SDKs copy to the output, copied by the library's own items: Microsoft.NET.Sdk copies
+    /// none, and the project never named them — eShop's Setup\catalog.json, without which the joined host's catalog was empty. Not the
+    /// settings, which the host has; not wwwroot, which is served; not what the project itself says of a file. One output has one file at a path: the
+    /// second service's stays out, and a line says so.
+    /// </summary>
+    private void KeepCopies(ProjectFile edit, string directory, List<string> steps)
+    {
+        var kept = new List<string>();
+        foreach (var (file, path) in CopiedBySdk(directory).Where(item => !edit.SaysOfCopying(item.Path)))
+        {
+            if (!copiedTo.TryAdd(path, Relative(file)))
+            {
+                report.Notes.Add($"{Relative(file)} is not copied to the output: {copiedTo[path]} is at the same path there, and one host has one output — code that reads {path} from it gets {copiedTo[path]}; give one of them another name");
+                continue;
+            }
+
+            kept.Add(path);
+        }
+
+        if (kept.Count > 0)
+        {
+            edit.AddUpdate("None", string.Join(";", kept), ("CopyToOutputDirectory", "PreserveNewest"));
+            steps.Add($"{string.Join(", ", kept.Take(5))}{(kept.Count > 5 ? $" and {ReportText.Count(kept.Count - 5, "more")}" : string.Empty)} copied to the output as the service's SDK did: Microsoft.NET.Sdk copies no .json or .config by itself");
+        }
+    }
+
     /// <summary>A view's "~/path" in quotes: the path, and its first segment.</summary>
     [GeneratedRegex(@"(?<quote>[""'])~/(?<path>(?<first>[^/""'?#]+)[^""']*)")]
     private static partial Regex ViewAsset();
 
-    /// <summary>The host's own wwwroot, served at the root: a module's file of the same name goes under the module's path.</summary>
-    internal void HostAtRoot(string hostPath) => servedAtRoot.UnionWith(WebRootFiles(Path.GetDirectoryName(hostPath)!));
+    /// <summary>The host's own wwwroot, served at the root, and the files its SDK copies to the output: a module's file of the same name gives way.</summary>
+    internal void HostAtRoot(string hostPath)
+    {
+        var directory = Path.GetDirectoryName(hostPath)!;
+        servedAtRoot.UnionWith(WebRootFiles(directory));
+        foreach (var (file, path) in CopiedBySdk(directory))
+        {
+            copiedTo.TryAdd(path, Relative(file));
+        }
+    }
+
+    /// <summary>The .json and .config files of a project that the Web and Worker SDKs copy to the output and code may read there, with their paths in it.</summary>
+    private static IEnumerable<(string File, string Path)> CopiedBySdk(string directory) =>
+        SourceTree.Files(directory, "*.json").Concat(SourceTree.Files(directory, "*.config"))
+            .Select(file => (File: file, Path: Path.GetRelativePath(directory, file).Replace('/', '\\')))
+            .Where(item => !BuildFiles.Contains(Path.GetFileName(item.File)) &&
+                           !Regex.IsMatch(item.Path, @"^(?:appsettings\.|wwwroot\\|Properties\\)|(?:^|\\)(?:tsconfig\.|jsconfig\.|web\.|\.[^\\]*\\)", RegexOptions.IgnoreCase));
 
     /// <summary>
     /// What the SDK gives a program by its own components, and a host without any does not get: Blazor's scripts (_framework/blazor.*.js,

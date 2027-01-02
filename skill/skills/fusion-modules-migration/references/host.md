@@ -105,14 +105,32 @@ not come along with the module. Without it gRPC works only over TLS, where ALPN 
 HTTP launch profile or a CI job without certificates fails every call. A gRPC client also does not
 resolve Aspire's `https+http://` scheme — give it one concrete scheme.
 
+A client outside the solution — a mobile application — that called the service over HTTP/2 without TLS needs that
+address still, also when the storefront now calls the module directly. `Listen` and `Kestrel:Endpoints` replace
+the addresses the host is given (`ASPNETCORE_URLS`, the AppHost); add the port to those instead, and change the protocol of that one only:
+
+```csharp
+// BasketGrpcPort: one of the ports in the host's addresses
+if (builder.Configuration.GetValue<int?>("BasketGrpcPort") is { } grpc)
+    builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureEndpointDefaults(endpoint =>
+    {
+        if (endpoint.IPEndPoint?.Port == grpc)
+            endpoint.Protocols = HttpProtocols.Http2;
+    }));
+```
+
 ## An existing application as the host
 
 Sometimes the answer to "which host" is the front end the services stood behind. Then the host is
-not empty, and three things it already does now apply to every module:
+not empty, and four things it already does now apply to every module:
 
 - **Its default authentication scheme.** A storefront signs in with cookies; the APIs expected
   bearer tokens. Pin the host's defaults explicitly and give module endpoints a named policy
-  ([modules.md](modules.md)).
+  ([modules.md](modules.md)). A policy scheme chooses by the request's path, for `DefaultAuthenticateScheme`
+  and `DefaultChallengeScheme` both. By the `Authorization` header alone, a call without a token gets the
+  login page in place of 401, and the storefront's cookie opens the API.
+- **Its `UseHttpsRedirection()`.** The APIs answered over http; now they answer 307. Redirect the
+  storefront's pages only: `app.UseWhen(context => !IsApi(context), branch => branch.UseHttpsRedirection())`.
 - **An identity provider moved into it** takes the default schemes over on registration
   (`AddIdentity`). Pin `DefaultAuthenticateScheme` and `DefaultSignInScheme` back, tell the
   provider which cookie scheme is the application's, and give its pages a route prefix and their

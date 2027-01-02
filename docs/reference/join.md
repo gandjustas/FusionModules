@@ -162,7 +162,7 @@ join then writes `<host>/ApplicationDbContext.cs` and its registration with `Use
 `DbContext` where the old type was. A context's class goes unless its migrations name it.
 
 **Migrations are yours.** join neither makes nor moves any. The host's context needs a baseline migration, marked as applied in each existing
-database: scenario C of [data.md](../../skill/skills/fusion-modules/references/data.md). Until then `Migrate` applies nothing.
+database: scenario C of [data.md](../../skill/skills/fusion-modules-migration/references/data.md). Until then `Migrate` applies nothing.
 
 The proof includes the model: the host's context has every entity of the contexts it replaces, line by line.
 
@@ -201,14 +201,16 @@ differs, or at the module's class or the host's program. `dotnet modules markers
 | Kind | |
 |---|---|
 | `join-endpoint`, `join-registration`, `join-framework-registrations`, `join-hosted-service`, `join-health-check`, `join-authentication-scheme`, `join-dbcontext`, `join-model`, `join-environment`, `join-status`, `join-error`, `join-difference` | The host composes this otherwise than the services did |
-| `join-default-scheme` | Endpoints or code that name no scheme now authenticate with the host's |
+| `join-default-scheme` | Endpoints or code that name no scheme now authenticate with the host's. Also: the host's policy scheme chooses `Bearer` by the `Authorization` header alone, and a request without a token gets a login page, not 401 |
+| `join-https-redirection` | The host redirects http to https for every module, and the services of some did not: their clients over http get a 307 |
+| `join-identity-server-scheme` | IdentityServer takes its login page from the default scheme's cookie, and the host's default is another: its options need `CookieAuthenticationScheme` |
 | `join-dbcontext` | Also: a module opens the host's database, by a connection string its service did not have |
 | `join-static-file` | A file a service served, and the host does not |
 | `join-consumer-endpoint` | Two modules' MassTransit consumers of one name would share an endpoint |
 | `join-name-registry` | Two modules' types of one name in a registry that goes by `typeof(T).Name` and holds one type of a name; not where it adds each to a collection |
 | `join-twice` | A call in a module that the host's program makes too |
 | `join-exception-handler` | A module's handler answers for every module's exceptions |
-| `join-entry-assembly` | `Assembly.GetEntryAssembly()` in a module is the host's assembly now |
+| `join-entry-assembly` | `Assembly.GetEntryAssembly()` in a module is the host's assembly now. Names the types that several modules have: look them up by `Type.FullName` |
 | `join-not-joined`, `join-not-compared` | A service without a module; one that did not start before the join, so there is nothing to compare |
 
 ## Running it again

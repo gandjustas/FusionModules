@@ -2058,7 +2058,7 @@ public class JoinProgramsTests
             ("Host/TokenHandler.cs", "public sealed class TokenHandler(IHttpContextAccessor accessor)\n{\n    public async Task<string?> Token() => await accessor.HttpContext!.GetTokenAsync(\"access_token\");\n}\n"),
             ("ServiceDefaults/AuthenticationExtensions.cs", "public static class AuthenticationExtensions\n{\n    public static IServiceCollection AddDefaultAuthentication(this IHostApplicationBuilder builder)\n    {\n        builder.Services.AddAuthentication().AddJwtBearer(options =>\n        {\n            options.Authority = \"http://identity\";\n        });\n        return builder.Services;\n    }\n}\n"),
             ("Identity/Identity.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
-            ("Identity/Module.cs", "using FusionModules;\n\nnamespace Identity;\n\ninternal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.Services.AddIdentity<ApplicationUser, IdentityRole>();\n    }\n}\n"),
+            ("Identity/Module.cs", "using FusionModules;\n\nnamespace Identity;\n\ninternal sealed class Module : ModuleBase\n{\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {\n        builder.Services.AddIdentity<ApplicationUser, IdentityRole>();\n        builder.Services.AddIdentityServer(options => { });\n    }\n}\n"),
             ("Identity/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.Run();\n"),
             ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
             ("Ordering/OrdersApi.cs", "public static class OrdersApi\n{\n    public static void MapOrders(this IEndpointRouteBuilder app)\n    {\n        app.MapGet(\"/orders\", () => \"o\").RequireAuthorization();\n    }\n}\n"),
@@ -2080,6 +2080,8 @@ public class JoinProgramsTests
         {
             await Assert.That(card.Title).StartsWith("The host's default authentication scheme is Identity.Application (Identity/Module.cs:9)");
             await Assert.That(card.Places[0].File).IsEqualTo("Identity/Module.cs");
+            // A local model did these markers with policy schemes, and nobody could sign in: IdentityServer's login page was the default scheme's cookie's.
+            await Assert.That(card.Choice).EndsWith("When you change the host's default scheme, set options.Authentication.CookieAuthenticationScheme = IdentityConstants.ApplicationScheme in AddIdentityServer's options (Identity/Module.cs:10) too: Identity's IdentityServer takes its login page from the default scheme's cookie, and a policy scheme has none.");
         }
 
         var ordering = cards.Single(card => card.Services.Contains("Ordering"));
@@ -2087,7 +2089,10 @@ public class JoinProgramsTests
         await Assert.That(ordering.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Ordering/OrdersApi.cs:5"]);
         var basket = cards.Single(card => card.Services.Contains("Basket"));
         await Assert.That(basket.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Basket/Extensions/ServerCallContextIdentityExtensions.cs:3"]);
+        await Assert.That(basket.Choice).Contains("Tell its requests by their path, not by the Authorization header: by the header, a request without a token gets the host's login page in place of 401, and a browser signed in to the host is let in by its cookie.");
+        await Assert.That(basket.Choice).Contains("A gRPC call's path is the package and the service of the .proto");
         var host = cards.Single(card => card.Services.Contains("Host (the host's own code)"));
+        await Assert.That(host.Choice).DoesNotContain("Authorization header");
         await Assert.That(host.Title).Contains("was WebAppCookies (Host/Extensions.cs:10)");
         await Assert.That(host.Places.Skip(1).Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Host/TokenHandler.cs:3"]);
         await Assert.That(host.Choice).StartsWith("Make Host (the host's own code)'s places listed below authenticate with WebAppCookies, as in its service; then run join again.");
@@ -2175,6 +2180,40 @@ public class JoinProgramsTests
             .Because(string.Join(" | ", forwarded.LeftOut.Select(card => card.Title)));
         await Assert.That(said.Notes).Contains(note => note.StartsWith("Identity's default scheme was Identity.Application (Identity/Module.cs:9); the host's is the policy scheme eShop", StringComparison.Ordinal));
         await Assert.That(said.Notes).Contains(note => note.StartsWith("Basket's default scheme was Bearer", StringComparison.Ordinal) && note.Contains("which forwards to Bearer", StringComparison.Ordinal));
+
+        // The pilot on eShop: the policy chose Bearer by the Authorization header alone. /api/orders without a token answered with the
+        // storefront's login page, not 401, and the storefront's cookie was let in; every test passed.
+        var byPath = await File.ReadAllTextAsync(fixture["Host/Extensions.cs"]);
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], byPath.Replace("context.Request.Path.StartsWithSegments(\"/api\")", "context.Request.Headers.ContainsKey(\"Authorization\")", StringComparison.Ordinal).Replace("context.Request.Path.StartsWithSegments(\"/Account\")", "storefront.Length == 0", StringComparison.Ordinal));
+        var byHeader = Markers().Single();
+        await Assert.That(byHeader.Services.Single()).IsEqualTo("Basket");
+        await Assert.That(byHeader.Title).StartsWith("The host's policy scheme eShop (Host/Extensions.cs:8) chooses Bearer by the Authorization header alone");
+        await Assert.That(byHeader.Choice).StartsWith("Make the policy choose Bearer for Basket's requests by their path, with a token or without");
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], byPath);
+
+        // IdentityServer's own scheme is the default one: its login page needs the scheme's cookie, whatever the policy forwards.
+        var module = await File.ReadAllTextAsync(fixture["Identity/Module.cs"]);
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], module.Replace("IdentityRole>();", "IdentityRole>();\n        builder.Services.AddIdentityServer(options =>\n        {\n        });", StringComparison.Ordinal));
+        List<Card> Server()
+        {
+            var joiner = Joiner.Over(fixture.Root);
+            Run(fixture, step => { joiner = step; step.Joining = joined; return step.Programs(fixture["Host/Host.csproj"], []); });
+            return [.. joiner.LeftOut.Where(card => card.Kind == "join-identity-server-scheme")];
+        }
+
+        var server = Server().Single();
+        await Assert.That(server.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Identity/Module.cs:10"]);
+        await Assert.That(server.Choice).Contains("options.Authentication.CookieAuthenticationScheme = IdentityConstants.ApplicationScheme;");
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], module.Replace("IdentityRole>();", "IdentityRole>();\n        builder.Services.AddIdentityServer(options =>\n        {\n            options.Authentication.CookieAuthenticationScheme = IdentityConstants.ApplicationScheme;\n        });", StringComparison.Ordinal));
+        await Assert.That(Server()).IsEmpty();
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], module);
+
+        // The same policy with its schemes named by the host's own constants, as a local model wrote it on eShop: the selector returned
+        // IdentityScheme, join read no scheme of that name, and the marker came back until the controllers named the scheme.
+        await File.WriteAllTextAsync(fixture["Host/Schemes.cs"], "internal static class Schemes\n{\n    internal static readonly string Api = JwtBearerDefaults.AuthenticationScheme;\n}\n");
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], Host("            options.DefaultScheme = \"WebAppCookies\";\n            options.DefaultAuthenticateScheme = PolicyScheme;\n        }).AddPolicyScheme(PolicyScheme, \"eShop\", policy => policy.ForwardDefaultSelector = context => SchemeOf(context)).AddAuthentication(options =>\n        {")
+            .Replace("\n}", "\n\n    private const string PolicyScheme = \"eShop.Default\";\n    private const string IdentityScheme = \"Identity.Application\";\n\n    private static string SchemeOf(HttpContext context)\n    {\n        if (context.Request.Path.StartsWithSegments(\"/Account\"))\n        {\n            return IdentityScheme;\n        }\n\n        return Schemes.Api;\n    }\n}", StringComparison.Ordinal));
+        await Assert.That(Markers().Select(card => card.Title)).IsEmpty();
     }
 
     [Test]
@@ -2193,6 +2232,31 @@ public class JoinProgramsTests
 
         await Assert.That(joiner.Report.Differences).IsEquivalentTo(["- authentication scheme Bearer (Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler)"]);
         await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme Smart — the host's decision", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task AnEntryAssemblyMarker_NamesTheTypesSeveralModulesHave_AndAsksForTheFullName()
+    {
+        // The pilot on eShop: the marker proposed AppDomain's assemblies, the event log looks the type up by its short name, and
+        // found the storefront's OrderAwaitingValidation, which has no OrderStockItems. The event went out without them, the
+        // order never left AwaitingValidation; 127 tests and the exit code said nothing.
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\Ordering\\Ordering.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Host/Events.cs", "namespace Host;\n\npublic record OrderAwaitingValidation(int OrderId) : IntegrationEvent;\npublic record OrderPaid(int OrderId) : IntegrationEvent;\npublic class Settings;\n"),
+            ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\EventLog\\EventLog.csproj\" />\n  </ItemGroup>\n</Project>\n"),
+            ("Ordering/Events.cs", "namespace Ordering;\n\npublic record OrderAwaitingValidation : IntegrationEvent\n{\n    public int OrderId { get; }\n    public List<int> OrderStockItems { get; }\n}\npublic record OrderPaid(int OrderId) : IntegrationEvent;\npublic record OrderStarted(string UserId) : IntegrationEvent;\npublic class Settings;\n"),
+            ("EventLog/EventLog.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n"),
+            ("EventLog/IntegrationEvent.cs", "namespace EventBus;\n\npublic record IntegrationEvent;\n"),
+            ("EventLog/LogService.cs", "class LogService\n{\n    private readonly Type[] _types = Assembly.GetEntryAssembly().GetTypes().Where(t => t.Name.EndsWith(nameof(IntegrationEvent))).ToArray();\n}\n"));
+        var joiner = Joiner.Over(fixture.Root);
+
+        joiner.EntryAssemblyUses(fixture["Host/Host.csproj"], [Module("Ordering")]);
+
+        var card = joiner.LeftOut.Single();
+        await Assert.That(card.Why).Contains("2 names of IntegrationEvent's types are each several types in this host: " +
+            "OrderAwaitingValidation (Host/Events.cs:3, Ordering/Events.cs:3; OrderStockItems not in each), OrderPaid (Host/Events.cs:4, Ordering/Events.cs:8)");
+        await Assert.That(card.Choice).Contains("AppDomain.CurrentDomain.GetAssemblies() by the type's full name (Type.FullName)");
+        await Assert.That(card.Choice).Contains("a short name finds the first module's type");
     }
 
     [Test]
@@ -2406,6 +2470,8 @@ public class JoinProgramsTests
         await Assert.That(card.Title).IsEqualTo("OrderStatusChangedToPaidIntegrationEvent is a type of Catalog and Webhooks: AddSubscription keys its registry by typeof(T).Name (EventBus/EventBusBuilderExtensions.cs:11), and one process holds one type of a name");
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Catalog/Extensions.cs:5", "Webhooks/Extensions.cs:5"]);
         await Assert.That(card.Why).Contains("is never called");
+        // The first choice, made by a local model on eShop, stopped the host at its start: one key, two handlers.
+        await Assert.That(card.Choice).Contains("mark the handlers' interface [MultipleImplementations]");
 
         // The registry keeps every type of a name, as its marker asks: eShop's own fix, and the shorter ones. The marker came back with each run.
         const string Assigned = "o.EventTypes[typeof(T).Name] = typeof(T);";
@@ -2459,7 +2525,7 @@ public class JoinProgramsTests
         {
             joiner = step;
             var held = step.Programs(fixture["Host/Host.csproj"], [Module("Ordering"), Module("Basket")]);
-            step.HttpsRedirection(fixture["Host/Program.cs"]);
+            step.HttpsRedirection(fixture["Host/Program.cs"], [Module("Ordering"), Module("Basket")]);
             return held;
         });
 
@@ -2486,6 +2552,60 @@ public class JoinProgramsTests
         var written = overlay.Text(fixture["Host/Program.cs"])!.Split('\n');
         var at = Array.FindIndex(written, line => line.Contains("UseHttpsRedirection(", StringComparison.Ordinal)) + 1;
         await Assert.That(report.Said()).Contains(note => note.StartsWith($"Host/Program.cs:{at}: UseHttpsRedirection, and the host serves no https address", StringComparison.Ordinal)).Because(string.Join("\n", report.Said()));
+    }
+
+    [Test]
+    public async Task TheHostsHttpsRedirection_OverModulesThatHadNone_IsAMarker_UntilItIsConfined()
+    {
+        // The pilot on eShop: the storefront redirects to https, its APIs never did. In one host the mobile gateway got a 307 to
+        // an address of the development machine, and WebhookClient lost its token on the way; all tests passed.
+        static (HostInfo, ProjectInfo) Served(string name, string[]? pipeline, params string[] routes) =>
+            (new HostInfo
+            {
+                Service = name,
+                Project = $"{name}/{name}.csproj",
+                Runtime = new ProbeOutput { Pipeline = pipeline is null ? null : [.. pipeline], Endpoints = [new ProbeEndpoint { Route = "/health", Assembly = "Microsoft.AspNetCore.Diagnostics.HealthChecks" }, .. routes.Select(route => new ProbeEndpoint { Route = route, Assembly = name })] },
+            }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name });
+        (HostInfo, ProjectInfo)[] modules =
+        [
+            Served("Catalog", ["Microsoft.AspNetCore.Routing.EndpointRoutingMiddleware"], "/api/catalog/items"),
+            Served("Orders", [], "/api/orders"),
+            Served("Admin", ["Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware"], "/admin"), // redirected before
+            Served("Worker", []), // serves its health checks only
+            Served("Unread", null, "/unread"), // its pipeline was not read
+        ];
+        const string Redirects = "using FusionModules;\n\nvar builder = WebApplication.CreateBuilder(args);\n\nvar app = builder.Build();\n\napp.UseHttpsRedirection();\n\napp.UseModuleRouting();\n\nawait app.RunAsync();\n";
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Host/Program.cs", Redirects),
+            ("Host/Properties/launchSettings.json", "{ \"profiles\": { \"https\": { \"applicationUrl\": \"https://localhost:7298;http://localhost:5045\" } } }\n"));
+
+        (List<Card> Cards, JoinReport Report) Checked()
+        {
+            var joiner = Joiner.Over(fixture.Root);
+            var (_, _, report) = Run(fixture, step => { joiner = step; step.HttpsRedirection(fixture["Host/Program.cs"], modules); return true; });
+            return (joiner.LeftOut, report);
+        }
+
+        var (cards, _) = Checked();
+        var card = cards.Single();
+        await Assert.That(card.Kind).IsEqualTo("join-https-redirection");
+        await Assert.That(card.Title).IsEqualTo("The host redirects http to https, and Catalog, Orders did not: a client that calls them over http gets a 307");
+        await Assert.That(card.Why).Contains("Catalog /api/catalog/items; Orders /api/orders");
+        await Assert.That(card.Choice).StartsWith("Redirect the host's own pages only, app.UseWhen(context => …, branch => branch.UseHttpsRedirection()), with a condition that leaves out these modules' paths; then run join again.");
+        await Assert.That(card.Choice).Contains("--accept join-https-redirection");
+        await Assert.That($"{card.Places.Single().File}:{card.Places.Single().Line}").IsEqualTo("Host/Program.cs:7");
+
+        // Done as it says.
+        await File.WriteAllTextAsync(fixture["Host/Program.cs"], Redirects.Replace("app.UseHttpsRedirection();", "app.UseWhen(\n    context => !context.Request.Path.StartsWithSegments(\"/api\"),\n    branch => branch.UseHttpsRedirection());", StringComparison.Ordinal));
+        await Assert.That(Checked().Cards).IsEmpty();
+
+        // Without an https address the host redirects nobody: the line, no marker.
+        await File.WriteAllTextAsync(fixture["Host/Program.cs"], Redirects);
+        File.Delete(fixture["Host/Properties/launchSettings.json"]);
+        var (none, report) = Checked();
+        await Assert.That(none).IsEmpty();
+        await Assert.That(report.Said()).Contains(note => note.Contains("the host serves no https address", StringComparison.Ordinal));
     }
 
     [Test]
@@ -2976,7 +3096,7 @@ public class JoinProgramsTests
         await Assert.That(held).IsFalse();
         var problem = joiner.Report.Problems.Single();
         await Assert.That($"{problem.Stage} {problem.Code} {problem.File}:{problem.Line}").IsEqualTo("settings grpc-endpoint Host/Extensions.cs:5");
-        await Assert.That(problem.Do).IsEqualTo("Make the client at Host/Extensions.cs:5 call basket-api by https; then run join again.");
+        await Assert.That(problem.Do).IsEqualTo("Make the client at Host/Extensions.cs:5 call https://basket-api; then run join again.");
 
         // By https: the host's https endpoint serves it — a line, no problem, the module's Protocols not taken as before.
         await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], "public static class Extensions\n{\n    public static void AddClients(this IServiceCollection services)\n    {\n        services.AddGrpcClient<Basket.BasketClient>(o => o.Address = new(\"https://basket-api\"));\n    }\n}\n");
@@ -2984,6 +3104,33 @@ public class JoinProgramsTests
         var (served, _, report) = Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]); });
         await Assert.That(served).IsTrue().Because(string.Join("\n", report.Problems.Select(item => item.OneLine)));
         await Assert.That(report.Said()).Contains(note => note.StartsWith("basket-api served gRPC over HTTP/2 without TLS; the host serves it at its https endpoint", StringComparison.Ordinal));
+    }
+
+    [Test]
+    [Arguments("https+http://basket-api")]
+    [Arguments("http+https://basket-api")]
+    public async Task AGrpcClientAtAnAddressOfTwoSchemes_IsAProblem_ThatNamesTheAddress(string address)
+    {
+        // The pilot on eShop: join said "call basket-api by https", and a local model wrote https+http://basket-api, which an
+        // HttpClient takes. join exited 0, and every page of the storefront was a 500: "No address resolver configured for the
+        // scheme 'https+http'".
+        using var fixture = new Fixture(
+            ("Host/appsettings.json", "{\n  \"AllowedHosts\": \"*\"\n}\n"),
+            ("Host/Properties/launchSettings.json", "{\n  \"profiles\": {\n    \"https\": { \"commandName\": \"Project\", \"applicationUrl\": \"https://localhost:7298;http://localhost:5045\" }\n  }\n}\n"),
+            ("Host/Extensions.cs", $"public static class Extensions\n{{\n    public static void AddClients(this IServiceCollection services)\n    {{\n        services.AddGrpcClient<Basket.BasketClient>(o =>\n        {{\n            o.Address = new(\"{address}\");\n        }});\n        services.AddHttpClient<BasketPages>(o => o.BaseAddress = new(\"{address}\"));\n    }}\n}}\n"));
+
+        // Whether the module is joined now or was before: its name is all that is read.
+        var (held, _, report) = Run(fixture, joiner => joiner.GrpcAddressesResolve(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]));
+
+        await Assert.That(held).IsFalse();
+        var problem = report.Problems.Single();
+        await Assert.That($"{problem.Stage} {problem.Code} {problem.File}:{problem.Line}").IsEqualTo("settings grpc-endpoint Host/Extensions.cs:7").Because("the HttpClient below may have both");
+        await Assert.That(problem.Message).Contains("No address resolver configured for the scheme");
+        await Assert.That(problem.Do).IsEqualTo("Make the client at Host/Extensions.cs:7 call https://basket-api; then run join again.");
+
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], (await File.ReadAllTextAsync(fixture["Host/Extensions.cs"])).Replace($"o.Address = new(\"{address}", "o.Address = new(\"https://basket-api", StringComparison.Ordinal));
+        var (one, _, _) = Run(fixture, joiner => joiner.GrpcAddressesResolve(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]));
+        await Assert.That(one).IsTrue();
     }
 
     [Test]
@@ -3100,6 +3247,8 @@ public class JoinProgramsTests
         Run(fixture, step => { https = step; return step.Settings(fixture["Host/Host.csproj"], [Module("Auth"), Module("Admin")]); });
         await Assert.That(https.Report.Problems).IsEmpty();
         await Assert.That(https.Report.Said()).Contains(note => note.Contains("the host serves it at its https endpoint", StringComparison.Ordinal));
+        // The pilot on eShop: the mobile application called the basket at its own address, and there was none any more. join cannot see such a client.
+        await Assert.That(https.Report.Said()).Contains(note => note.Contains("A client outside this solution (a mobile application) that called Auth at http://localhost:6070 finds nothing there", StringComparison.Ordinal)).Because(string.Join("\n", https.Report.Said()));
         File.Delete(fixture["Host/Properties/launchSettings.json"]);
         await File.WriteAllTextAsync(fixture["Auth/appsettings.json"], authSettings);
 
@@ -3625,7 +3774,7 @@ public class JoinProgramsTests
             fixture["Host/Host.csproj"]);
 
         await Assert.That(cards.Select(card => $"{card.Places[0].File}:{card.Places[0].Line}")).IsEquivalentTo(["Host/Program.cs:4", "Host/Program.cs:3", "Host/Program.cs:5"]);
-        await Assert.That(cards[2].Choice).EndsWith("(the line below: where the service is registered).");
+        await Assert.That(cards[2].Choice).Contains("(the line below: where the service is registered).");
     }
 
     [Test]
@@ -3684,6 +3833,53 @@ public class JoinProgramsTests
             [(new HostInfo { Service = "catalog", Project = "Catalog/Catalog.csproj" }, new ProjectInfo { Path = "Catalog/Catalog.csproj", Name = "Catalog", AssemblyName = "Catalog" })],
             fixture["Host/Host.csproj"]);
         await Assert.That(more.Select(card => $"{card.Places[0].File}:{card.Places[0].Line}")).IsEquivalentTo(["Catalog/Module.cs:5", "Host/Program.cs:3"]);
+    }
+
+    [Test]
+    public async Task WhatTheHostsOwnCodeRegisters_IsALine_WithoutTheHostAmongTheModulesToo()
+    {
+        // The pilot on eShop, the website taken as the host without convert: its BasketService, changed on purpose, was two
+        // markers at Basket's MapGrpcService<BasketService>(), another class of that name.
+        using var fixture = new Fixture(
+            ("WebApp/WebApp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("WebApp/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n"),
+            ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Basket/Module.cs", "internal sealed class Module : ModuleBase\n{\n    void Map(IEndpointRouteBuilder endpoints) => endpoints.MapGrpcService<BasketService>();\n}\n"),
+            ("WebApp/Services/BasketService.cs", "namespace Shop.WebApp.Services;\n\npublic class BasketService;\n"));
+        var joiner = Joiner.Over(fixture.Root);
+
+        var cards = joiner.DifferenceCards(
+            ["- registration Singleton Shop.WebApp.Services.BasketService -> Shop.WebApp.Services.BasketService (WebApp)", "+ registration Scoped Shop.WebApp.Services.BasketService -> factory lambda (WebApp)"],
+            [(new HostInfo { Service = "basket", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket", AssemblyName = "Basket" })],
+            fixture["WebApp/WebApp.csproj"]);
+
+        await Assert.That(cards).IsEmpty();
+        await Assert.That(joiner.Report.Said().Count(note => note.StartsWith("WebApp, the host: ", StringComparison.Ordinal) && note.Contains("its owner's decision", StringComparison.Ordinal))).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ARegistrationsMarker_IsAtItsOwnType_NotAtAnotherOfThatName()
+    {
+        using var fixture = new Fixture(
+            ("Host/Program.cs", "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\napp.UseModuleRouting();\napp.Run();\n"),
+            ("Basket/Basket.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Basket/Grpc/Clock.cs", "namespace Shop.Basket.Grpc;\n\npublic class Clock;\n"),
+            ("Basket/A.cs", "using Shop.Basket.Grpc;\n\nstatic class A\n{\n    static void Add(IServiceCollection services) => services.AddSingleton<Clock>();\n}\n"),
+            ("Orders/Orders.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Orders/Clock.cs", "namespace Shop.Orders.Time;\n\npublic class Clock;\n"),
+            ("Orders/GlobalUsings.cs", "global using Shop.Orders.Time;\n"),
+            ("Orders/B.cs", "static class B\n{\n    static void Add(IServiceCollection services) => services.AddSingleton<Clock>();\n}\n"));
+        static (HostInfo, ProjectInfo) Of(string name) => (new HostInfo { Service = name, Project = $"{name}/{name}.csproj" }, new ProjectInfo { Path = $"{name}/{name}.csproj", Name = name, AssemblyName = name });
+
+        // Of a shared assembly's name, so that no module is named: the line says which type it is.
+        var cards = Joiner.Over(fixture.Root).DifferenceCards(
+            ["- registration Singleton Shop.Orders.Time.Clock -> Shop.Orders.Time.Clock (Shared)", "- registration Singleton Shop.Basket.Grpc.Clock -> Shop.Basket.Grpc.Clock (Shared)", "- registration Singleton Shop.Gone.Clock -> Shop.Gone.Clock (Shared)"],
+            [Of("Basket"), Of("Orders")], fixture["Host/Host.csproj"]);
+
+        await Assert.That(cards.Select(card => $"{card.Places[0].File}:{card.Places[0].Line}")).IsEquivalentTo(["Orders/B.cs:3", "Basket/A.cs:5", "Host/Program.cs:3"]);
+
+        // What was changed on purpose has a way out in the marker itself: the pilot's asked to undo it.
+        await Assert.That(cards[0].Choice).EndsWith("(the line below: where the service is registered). If you changed it on purpose, leave the code and run join with --accept join-registration --subject \"*Shop.Orders.Time.Clock*\" --why \"<the reason>\".");
     }
 
     [Test]

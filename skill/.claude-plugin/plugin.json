@@ -1,6 +1,6 @@
 {
   "name": "fusion-modules",
-  "description": "Build or migrate to a modular monolith on ASP.NET Core HostingStartup modules.",
+  "description": "Find cycles and module boundaries in a .NET solution, and build or migrate to a modular monolith on ASP.NET Core.",
   "author": {
     "name": "Stanislav Vyshchepan",
     "url": "https://github.com/gandjustas"
