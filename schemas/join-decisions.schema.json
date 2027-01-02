@@ -11,6 +11,12 @@
         "null"
       ]
     },
+    "keepContexts": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "decisions": {
       "type": "array",
       "items": {

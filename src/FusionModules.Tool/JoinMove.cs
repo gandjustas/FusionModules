@@ -265,14 +265,28 @@ internal sealed partial class Joiner
         // does not read. It is compared as any other default (eShop: under the host's policy, Identity.API's [Authorize]
         // and its user were the storefront's cookies' — exit 0, silent).
         var hostDirectory = Path.GetDirectoryName(hostProgram)!;
-        var policy = Regex.IsMatch(string.Concat(SourceTree.Files(hostDirectory, "*.cs").Select(Files.ReadAllText)), $@"\.AddPolicyScheme\(\s*{Regex.Escape(host.Raw!)}\s*,");
+        bool MakesPolicy(string directory) => Regex.IsMatch(string.Concat(SourceTree.Files(directory, "*.cs").Select(Files.ReadAllText)), $@"\.AddPolicyScheme\(\s*{Regex.Escape(host.Raw!)}\s*,");
+
+        // Written into a module after the join, it is the host's decision at the wrong place: the marker stands at the module's AddIdentity,
+        // and a local model made eShop's policy schemes there. join did not know them, and the same four markers came back. A policy the
+        // service had before the join is its own, and decides nothing for the other modules.
+        var inModule = MakesPolicy(hostDirectory) ? null : modules.Concat(joining)
+            .Where(module => !HadPolicyScheme(module.Host))
+            .Select(module => (module.Host.Service, Directory: Path.GetDirectoryName(Path.Combine(root, module.Project.Path))!))
+            .Where(module => MakesPolicy(module.Directory)).Select(module => ((string Service, string Directory)?)module).FirstOrDefault();
+        var policyDirectory = inModule?.Directory ?? hostDirectory;
+        var policy = inModule is not null || MakesPolicy(hostDirectory);
+        if (inModule is { } misplaced)
+        {
+            report.Notes.Add($"{InHost(host.Origin!)}: the policy scheme {host.Scheme}, which chooses the scheme of every module's requests, is made in {misplaced.Service}'s module — the decision is the host's: move it, with where it is made the default, into {Relative(hostDirectory)}");
+        }
 
         // The schemes the policy forwards to, as its code names them — its selector, and the host's methods the selector calls.
         // A module's own among them is the owner's decision for that module's requests: eShop's redo forwarded a bearer token,
         // /api and gRPC to Bearer, Identity's pages to Identity.Application, the rest to the storefront's cookie — and join wrote
         // its four markers again on the next run.
         var byHeaderAlone = false;
-        var forwards = policy ? PolicyForwards(hostDirectory, host.Raw!, out byHeaderAlone) : new HashSet<string>(StringComparer.Ordinal);
+        var forwards = policy ? PolicyForwards(policyDirectory, host.Raw!, out byHeaderAlone) : new HashSet<string>(StringComparer.Ordinal);
 
         // The host's own code, where it registered a default of its own (eShop's WebApp: WebAppCookies, its pages' [Authorize]
         // and the storefront's GetTokenAsync("access_token") of the default scheme — under AddIdentity's Identity.Application in
@@ -312,7 +326,8 @@ internal sealed partial class Joiner
                 own = [.. own.SelectMany(item => (IEnumerable<(string Text, string Origin)>)[item, .. OwnBodies([item], deep: true)]).DistinctBy(PlaceOf, StringComparer.Ordinal)];
             }
 
-            var service = EffectiveScheme(own);
+            // The host's policy, made in this module, is not what its service authenticated with.
+            var service = EffectiveScheme(serviceHost is not null && inModule?.Service == serviceName ? [.. own.Where(item => !item.Text.Contains(host.Raw!, StringComparison.Ordinal))] : own);
 
             // Its place as the host has it: a statement of the program join deletes is the line it wrote in the host's; kept
             // in the baseline for a later run, which reads the service's program no more (eShop's rerun: "its service
@@ -424,7 +439,7 @@ internal sealed partial class Joiner
                 Choice = byHeader
                     ? $"Make the policy choose {service.Scheme} for {module.Host.Service}'s requests by their path, with a token or without, and so the policy of DefaultChallengeScheme; then run join again. Now, {ByHeader} {GrpcPath}".TrimEnd()
                     : $"Make {module.Host.Service}'s places listed below authenticate with {service.Scheme}, as in its service; then run join again. " +
-                         $"Where several modules' requests need several schemes, rather make the host's DefaultAuthenticateScheme and DefaultChallengeScheme policy schemes (AddPolicyScheme with a ForwardDefaultSelector) that forward {module.Host.Service}'s requests to {service.Scheme}: join reads them as forwarding. " +
+                         $"Where several modules' requests need several schemes, rather make the host's DefaultAuthenticateScheme and DefaultChallengeScheme policy schemes (AddPolicyScheme with a ForwardDefaultSelector), in the host's own code ({Relative(hostProgram)} or a method it calls, not in a module), that forward {module.Host.Service}'s requests to {service.Scheme}: join reads them as forwarding. " +
                          // A local model forwarded eShop's basket by a path it guessed, /Basket.Basket for /BasketApi.Basket: every call was anonymous.
                          (service.Scheme == "Bearer" ? $"Tell its requests by their path, not by the Authorization header: {ByHeader} {GrpcPath}" : string.Empty) +
                          $"An endpoint that names {service.Scheme} authenticates the request again with it, and the user something else set on the request (a test host's authentication handler) is replaced.",
@@ -462,6 +477,10 @@ internal sealed partial class Joiner
 
         return server;
     }
+
+    /// <summary>Whether the service composed a policy scheme of its own before the join.</summary>
+    private static bool HadPolicyScheme(HostInfo host) =>
+        host.Runtime?.AuthenticationSchemes?.Any(scheme => scheme.Contains("PolicySchemeHandler", StringComparison.Ordinal)) == true;
 
     /// <summary>
     /// The schemes a policy scheme of the host's code forwards to, by name: the string literals and the scheme constants

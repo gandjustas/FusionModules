@@ -17,6 +17,13 @@ internal sealed class JoinDecisionsFile
     [JsonPropertyName("$schema")]
     public string? Schema { get; set; }
 
+    /// <summary>
+    /// --keep-contexts, given once: the modules keep their DbContexts on every run after. Without it, a run that forgot the flag — a local
+    /// model's, on eShop, its context compacted in between — took the contexts of a joined host apart. Null when never given.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? KeepContexts { get; set; }
+
     public List<JoinDecision> Decisions { get; set; } = [];
 }
 
@@ -58,6 +65,40 @@ internal sealed partial class Joiner
     };
 
     private JoinDecisionsFile decisions = new();
+
+    /// <summary>Whether an earlier run was given --keep-contexts and wrote it down.</summary>
+    internal static bool KeepsContexts(string root)
+    {
+        var joiner = Over(root);
+        joiner.ReadDecisions();
+        return joiner.decisions.KeepContexts == true;
+    }
+
+    /// <summary>--keep-contexts of an earlier run is this one's.</summary>
+    internal void RememberContexts()
+    {
+        if (decisions.KeepContexts == true && !options.KeepContexts)
+        {
+            options.KeepContexts = true;
+            report.Notes.Add($"--keep-contexts, as an earlier run was given it ({DecisionsFile}): every DbContext stays as it is. To have them merged, take \"keepContexts\" out of the file");
+        }
+    }
+
+    /// <summary>--keep-contexts written down, where there is a context to keep.</summary>
+    internal void KeepContextsFrom(IEnumerable<HostInfo> joined)
+    {
+        if (options.KeepContexts && decisions.KeepContexts != true && joined.Any(host => host.Runtime?.DbContexts is { Count: > 0 }))
+        {
+            decisions.KeepContexts = true;
+            WriteDecisions();
+        }
+    }
+
+    private void WriteDecisions()
+    {
+        decisions.Schema ??= DecisionsSchema;
+        Files.Write(Path.Combine(root, DecisionsFile), JsonSerializer.Serialize(decisions, JsonFormat.Options) + "\n");
+    }
 
     /// <summary>The decisions of the solution, read before anything is built: a file join cannot read stops it, as a decision that silently means nothing is worse than none.</summary>
     internal void ReadDecisions()
@@ -179,9 +220,8 @@ internal sealed partial class Joiner
             // Each by name: --accept takes several at once, and one taken unread is a difference nobody will see again.
             report.Notes.Add($"--accept decided {taken.Count.ToString(CultureInfo.InvariantCulture)} on this run, because \"{options.Why}\":");
             report.Notes.AddRange(taken.Select(decision => $"  {decision.Kind} {decision.Subject}"));
-            decisions.Schema ??= DecisionsSchema;
             decisions.Decisions = [.. decisions.Decisions.OrderBy(decision => decision.Kind, StringComparer.Ordinal).ThenBy(decision => decision.Subject, StringComparer.Ordinal)];
-            Files.Write(Path.Combine(root, DecisionsFile), JsonSerializer.Serialize(decisions, JsonFormat.Options) + "\n");
+            WriteDecisions();
         }
 
         return left;

@@ -31,7 +31,7 @@ dotnet modules join [solution] --host <project> [options]
 | `--dry-run` | Everything but the writing, with the same output and exit code. |
 | `--verify-command <cmd>` | Your command (`dotnet test …`), run in a copy with the result before anything is written. Not exit 0: nothing is written. |
 | `--setting <key>=<value>` | The one value of a key the services disagree on. Repeatable. `Identity__Url` is `Identity:Url`; `Items:0` is one item of a list; a list or a section is given whole as JSON, `--setting 'Items=[1,2]'`. |
-| `--keep-contexts` | Each module keeps its own `DbContext`. Without it, contexts of one database [are merged](#dbcontexts) where that can be proved. |
+| `--keep-contexts` | Each module keeps its own `DbContext`. Given once, it holds for [later runs](#decisions). Without it, contexts of one database [are merged](#dbcontexts) where that can be proved. |
 | `--accept [join-<kind>]` | On a joined solution: the differences join marks, of this kind or all, are intended. See [Decisions](#decisions). |
 | `--subject <glob>`, `--why <text>` | With `--accept`: only the markers about what matches; and the reason, which is required. |
 | `--details` | The whole report in the console. Without it, the console has what is left to you, and its last line names the file with the rest. |
@@ -203,6 +203,7 @@ differs, or at the module's class or the host's program. `dotnet modules markers
 | `join-endpoint`, `join-registration`, `join-framework-registrations`, `join-hosted-service`, `join-health-check`, `join-authentication-scheme`, `join-dbcontext`, `join-model`, `join-environment`, `join-status`, `join-error`, `join-difference` | The host composes this otherwise than the services did |
 | `join-default-scheme` | Endpoints or code that name no scheme now authenticate with the host's. Also: the host's policy scheme chooses `Bearer` by the `Authorization` header alone, and a request without a token gets a login page, not 401 |
 | `join-https-redirection` | The host redirects http to https for every module, and the services of some did not: their clients over http get a 307 |
+| `join-signing-key` | IdentityServer's `AddDeveloperSigningCredential()` reads `tempkey.jwk` in the working directory, now the host's folder: the service's key is not read, and the host makes another |
 | `join-identity-server-scheme` | IdentityServer takes its login page from the default scheme's cookie, and the host's default is another: its options need `CookieAuthenticationScheme` |
 | `join-dbcontext` | Also: a module opens the host's database, by a connection string its service did not have |
 | `join-static-file` | A file a service served, and the host does not |
@@ -256,6 +257,8 @@ It goes into `.fusionmodules/join-decisions.json` beside the solution. **Commit 
 - **A decision holds for what it was made about**: the whole `subject`, and the lines in `code`. When one of them changes, the marker is back. A line
   that only moved does not matter.
 - One that is no longer found is a note: take it out.
+- `"keepContexts": true` is there once a run was given `--keep-contexts` and a module has a `DbContext`: later runs of `join`, and of `convert`, keep the
+  contexts without the flag. Take the key out to have them merged.
 - `--accept` takes nothing on the run that joins the services, never a problem (exit code 2), and never `join-not-compared`, `join-error`
   or `join-status`.
 - The file can be written by hand. An unknown key, or a decision without a `why`, is an error (exit code 4). `--accept` writes the file anew, without

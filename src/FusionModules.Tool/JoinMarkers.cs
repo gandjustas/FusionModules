@@ -580,16 +580,43 @@ internal sealed partial class Joiner
     /// An authentication scheme the host's own code registers is the host's decision, not a difference from the services:
     /// eShop's owner gave the host policy schemes after the first join, and the comparison put two join-authentication-scheme
     /// markers at UseModuleRouting with "Make the module add it only where the service did" — the host's edit could not be
-    /// taken, exit 1 for good. Out of the comparison, a line each.
+    /// taken, exit 1 for good. Out of the comparison, a line each. So is a policy scheme written into a module, whose service
+    /// had none: what it decides is the host's too, and the line says where it belongs.
     /// </summary>
-    internal void HostsOwnSchemes(string hostPath)
+    internal void HostsOwnSchemes(string hostPath, IEnumerable<(HostInfo Host, ProjectInfo Project)> joined)
     {
         var hostDirectory = Path.GetDirectoryName(hostPath)!;
         var prefix = Relative(hostDirectory).TrimEnd('/') + "/";
         foreach (var difference in report.Differences.Where(difference => difference.Length > 2 && difference[2..].StartsWith("authentication scheme ", StringComparison.Ordinal)).ToList())
         {
             var scheme = difference[(2 + "authentication scheme ".Length)..].Split(' ')[0];
-            var lines = SourceTree.Files(hostDirectory, "*.cs")
+            var own = RegisteredIn(hostDirectory, scheme, @"Add(?!Authentication\b)\w*");
+            if (own.File is not null && Relative(own.File).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                report.Differences.Remove(difference);
+                report.Notes.Add($"{Relative(own.File)}:{own.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}: the host's own code registers the authentication scheme {scheme} — the host's decision, not compared with the services' ({difference})");
+                continue;
+            }
+
+            if (difference[0] != '+' || !difference.Contains("PolicySchemeHandler", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var (service, place) = joined.Where(module => !HadPolicyScheme(module.Host))
+                .Select(module => (module.Host.Service, Place: RegisteredIn(Path.GetDirectoryName(Path.Combine(root, module.Project.Path))!, scheme, "AddPolicyScheme")))
+                .FirstOrDefault(module => module.Place.File is not null);
+            if (place.File is not null)
+            {
+                report.Differences.Remove(difference);
+                report.Notes.Add($"{Relative(place.File)}:{place.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {service}'s module registers the policy scheme {scheme}, which its service had not — the host's decision, not compared with the services': move it into {Relative(hostDirectory)} ({difference})");
+            }
+        }
+
+        // Where the code of a directory registers the scheme, by a call of this name.
+        static (string? File, int Line) RegisteredIn(string directory, string scheme, string call)
+        {
+            var lines = SourceTree.Files(directory, "*.cs")
                 .SelectMany(file => Files.ReadAllLines(file).Select((line, index) => (File: file, Line: index + 1, Text: line)))
                 .Where(place => !place.Text.TrimStart().StartsWith("//", StringComparison.Ordinal)).ToList();
 
@@ -599,15 +626,69 @@ internal sealed partial class Joiner
             var names = new List<string> { @"""" + Regex.Escape(scheme) + @"""" };
             names.AddRange(lines.Select(place => Regex.Match(place.Text, @"\bconst\s+string\s+(?<name>\w+)\s*=\s*""" + Regex.Escape(scheme) + @"""\s*;"))
                 .Where(match => match.Success).Select(match => @"(?:\w+\.)?" + match.Groups["name"].Value + @"\b").Distinct(StringComparer.Ordinal));
-            var own = lines.FirstOrDefault(place => names.Any(name => Regex.IsMatch(place.Text, @"\.(?!AddAuthentication\b)Add\w*\s*(<[^>]*>)?\s*\(\s*" + name)));
-            if (own.File is null || !Relative(own.File).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            var (file, line, _) = lines.FirstOrDefault(place => names.Any(name => Regex.IsMatch(place.Text, $@"\.{call}\s*(<[^>]*>)?\s*\(\s*" + name)));
+            return (file, line);
+        }
+    }
+
+    /// <summary>
+    /// IdentityServer's AddDeveloperSigningCredential() without a file name reads tempkey.jwk in the process's working directory, and
+    /// makes it when it is not there. eShop: the host made a new key beside itself at its first start, Identity.API's committed one
+    /// was read no more, and neither a test nor the comparison said a word — every token issued before is of a key the host does not know.
+    /// A marker at the call while the module's key is not the host's.
+    /// </summary>
+    internal void SigningKeys(string hostPath, IEnumerable<(HostInfo Host, ProjectInfo Project)> joined)
+    {
+        var hostDirectory = Path.GetDirectoryName(hostPath)!;
+        foreach (var (host, project) in joined)
+        {
+            var directory = Path.GetDirectoryName(Path.Combine(root, project.Path))!;
+            string[] names = ["tempkey.jwk", "tempkey.rsa"];
+            var key = names.Select(name => Path.Combine(directory, name)).FirstOrDefault(Files.Exists);
+            var hosts = key is null ? null : Path.Combine(hostDirectory, Path.GetFileName(key));
+            if (key is null || (Files.Exists(hosts!) && Files.ReadAllText(hosts!).Trim() == Files.ReadAllText(key).Trim()))
             {
                 continue;
             }
 
-            report.Differences.Remove(difference);
-            report.Notes.Add($"{Relative(own.File)}:{own.Line.ToString(System.Globalization.CultureInfo.InvariantCulture)}: the host's own code registers the authentication scheme {scheme} — the host's decision, not compared with the services' ({difference})");
+            // The call in the module, or in the host's program, where join moved it.
+            if (new[] { directory, hostDirectory }.SelectMany(KeyCalls).FirstOrDefault() is not { } place)
+            {
+                continue;
+            }
+
+            // The project may name the file, and does not build without it: eShop's <Content Include="tempkey.jwk" …>.
+            var projectFile = Path.Combine(root, project.Path);
+            var items = Files.Exists(projectFile)
+                ? Files.ReadAllLines(projectFile).Select((line, index) => new CardPlace { File = Relative(projectFile), Line = index + 1, Quote = line.Trim() })
+                    .Where(line => line.Quote.Contains(Path.GetFileName(key), StringComparison.OrdinalIgnoreCase)).ToList()
+                : [];
+            LeftOut.Add(new Card
+            {
+                Kind = Markers.JoinKind + "signing-key",
+                Key = $"{Markers.JoinKind}signing-key|{host.Service}",
+                Title = $"{host.Service}'s IdentityServer signed with the key in {Relative(key)}, which the host does not read",
+                Why = $"AddDeveloperSigningCredential() without a file name takes {Path.GetFileName(key)} from the working directory of the process, under dotnet run and Aspire the project's folder: now the host's. What is not there it makes, without a word, and a token signed with the service's key is not valid in the host.",
+                Choice = $"Move {Relative(key)} to {Relative(hosts!)}, over the one a start of the host may have made there already" +
+                         (items.Count > 0 ? $", and the item that names it ({items[0].File}:{items[0].Line.ToString(CultureInfo.InvariantCulture)}) to the host's project" : string.Empty) + "; then run join again.",
+                OwnersEdit = true,
+                Services = [with(global::System.StringComparer.Ordinal), host.Service],
+                Places = [place, .. items],
+            });
         }
+
+        IEnumerable<CardPlace> KeyCalls(string directory) =>
+            SourceTree.Files(directory, "*.cs").Where(Files.Exists).Select(file => (File: file, Text: Files.ReadAllText(file)))
+                .Where(source => source.Text.Contains("AddDeveloperSigningCredential", StringComparison.Ordinal))
+                .SelectMany(source =>
+                {
+                    var tree = CSharpSyntaxTree.ParseText(source.Text);
+                    return tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                        .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddDeveloperSigningCredential" } &&
+                                       !call.ArgumentList.Arguments.Select((argument, index) => argument.NameColon?.Name.Identifier.ValueText ?? (index == 1 ? "filename" : string.Empty)).Contains("filename", StringComparer.Ordinal))
+                        .Select(call => tree.GetText().Lines.GetLineFromPosition(((MemberAccessExpressionSyntax)call.Expression).Name.SpanStart))
+                        .Select(line => new CardPlace { File = Relative(source.File), Line = line.LineNumber + 1, Quote = line.ToString().Trim() });
+                });
     }
 
     /// <summary>

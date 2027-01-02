@@ -54,6 +54,33 @@ public class JoinDecisionsTests
     }
 
     [Test]
+    public async Task KeepContexts_GivenOnce_IsEveryLaterRuns_WhereThereIsAContext()
+    {
+        using var fixture = new Fixture(("App.slnx", "<Solution />\n"), (".fusionmodules/check.json", "{}\n"));
+        static HostInfo Service(params ProbeDbContext[] contexts) => new() { Service = "Basket", Runtime = new ProbeOutput { DbContexts = [.. contexts] } };
+
+        // No context, nothing to remember: no file for it.
+        Over(fixture, new JoinOptions { KeepContexts = true }).KeepContextsFrom([Service()]);
+        await Assert.That(File.Exists(fixture[Joiner.DecisionsFile])).IsFalse();
+
+        Over(fixture, new JoinOptions { KeepContexts = true }).KeepContextsFrom([Service(new ProbeDbContext { Type = "Basket.BasketContext" })]);
+        await Assert.That(Joiner.KeepsContexts(fixture.Root)).IsTrue();
+
+        var forgot = new JoinOptions();
+        var next = Over(fixture, forgot);
+        next.RememberContexts();
+        await Assert.That(forgot.KeepContexts).IsTrue();
+        await Assert.That(next.Report.Notes.Single()).StartsWith("--keep-contexts, as an earlier run was given it (.fusionmodules/join-decisions.json)");
+
+        // A decision taken later keeps it, and without it the file does not mention it.
+        Over(fixture, new JoinOptions { Accept = true, Why = "on purpose" }, Contract).Undecided([Difference(Contract)], joinsNow: false);
+        await Assert.That(Joiner.KeepsContexts(fixture.Root)).IsTrue();
+        File.Delete(fixture[Joiner.DecisionsFile]);
+        Over(fixture, new JoinOptions { Accept = true, Why = "on purpose" }, Contract).Undecided([Difference(Contract)], joinsNow: false);
+        await Assert.That(await File.ReadAllTextAsync(fixture[Joiner.DecisionsFile])).DoesNotContain("keepContexts");
+    }
+
+    [Test]
     public async Task WhatADecisionIsAbout_Changed_BringsTheMarkerBack()
     {
         using var fixture = new Fixture(("App.slnx", "<Solution />\n"), (".fusionmodules/check.json", "{}\n"));

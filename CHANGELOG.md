@@ -11,6 +11,23 @@ names answer "Unknown command" in the installed tool until the next release.
 
 ## Unreleased
 
+### Added
+
+- join: a `join-signing-key` marker where a service's IdentityServer signed with a `tempkey.jwk` of its own. `AddDeveloperSigningCredential()` reads the
+  file in the working directory: eShop's host made a new key beside itself at its first start, and the tokens of the old one were no longer valid.
+
+### Changed
+
+- join remembers `--keep-contexts` in `.fusionmodules/join-decisions.json`, and `convert` after it reads it there. A later run without the flag took
+  the contexts of a joined host apart.
+
+### Fixed
+
+- join's advice to call a module's gRPC by https says that this fails where the host starts by http alone, when a launch profile of it does:
+  eShop's storefront lost its basket there.
+- join knows a policy scheme that was written into a module after the join for what it is, and says to move it into the host. It wrote the same
+  `join-default-scheme` markers again, and one more for each scheme. The marker now names the host's program as the place for it.
+
 ## 0.33.0 — 2027-01-02
 
 The tool for a coding agent, a small local one too: a migration of eShop by a 35-billion-parameter model on one graphics card showed
