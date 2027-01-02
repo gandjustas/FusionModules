@@ -65,7 +65,7 @@ version. Until 1.0 it is kept from one release to the next, and the changelog sa
 | `inventory`, `topology`, `compare`, `markers` | stable | the command, its options, its exit codes, its JSON |
 | `baseline create`, `check` | stable | the same; also the rule IDs (`new-cycle`, `forbidden`, `threshold`, `library-user`), the level names `modules` and `projects`, the keys of `check.json`, and the [schemas](../schemas) of the baseline, the report and the configuration |
 | `convert`, `join` | the command stable, the result preview | the options, the exit codes, the kinds of `MODULE-JOIN` markers, the three values of `guarantee`. Not kept: the code they write, the edits they make themselves, how many markers they leave, the JSON of `--report`. Read [what they verify](join.md) before relying on a result |
-| `.fusionmodules/join-decisions.json` | stable | its keys (`decisions`, `kind`, `subject`, `title`, `why`, `code`); a `subject` is as stable as the report line it is, and a release that words one otherwise says so |
+| `.fusionmodules/join-decisions.json` | stable | its keys (`keepContexts`, `decisions`, `kind`, `subject`, `title`, `why`, `code`); a `subject` is as stable as the report line it is, and a release that words one otherwise says so |
 | `evaluate`, `modularize` | preview | only their JSON is versioned: `schemaVersion` 2, [schemas](../schemas) |
 | `.fusionmodules/boundaries.json` and the level `declared` | preview | — |
 

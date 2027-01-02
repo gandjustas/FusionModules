@@ -101,6 +101,16 @@ public class JoinContextsEndToEndTests
             await Assert.That(await File.ReadAllTextAsync(fixture[$"{service}/Module.cs"])).Contains($"AddDbContext<{service}Context>");
             await Assert.That(File.Exists(fixture[$"{service}/{service}Context.cs"])).IsTrue();
         }
+
+        // The flag forgotten on the next run, and on convert's own: what was decided holds, and no context is touched.
+        await GitAsync(fixture.Root, "init", "-q");
+        await CommitAsync(fixture.Root, "joined");
+        var again = await RunToolAsync(fixture.Root, "join", "Fx.slnx", "--details", "--host", "Host", "--no-docker", "-q", "--work-dir", work);
+        await Assert.That(again.ExitCode).IsEqualTo(0).Because(again.Output + again.Error);
+        await Assert.That(again.Output).Contains("--keep-contexts, as an earlier run was given it");
+        var alone = await RunToolAsync(fixture.Root, "convert", "Fx.slnx", "--details", "--no-docker", "-q", "--work-dir", work);
+        await Assert.That(alone.Output).Contains("--keep-contexts, as join was given it").Because(alone.Output + alone.Error);
+        await Assert.That(await GitAsync(fixture.Root, "status", "--porcelain")).IsEmpty();
     }
 
     /// <summary>

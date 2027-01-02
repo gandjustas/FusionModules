@@ -124,6 +124,9 @@ takes and on the libraries of the solution they reference (a context is often in
 after as part of its own check. A project it leaves — a context in a library no taken service
 references — is named in a note; run the fix on it by hand.
 
+`--keep-contexts` is remembered by join, in `.fusionmodules/join-decisions.json`, for the runs after it; to have the contexts
+merged later, take `keepContexts` out of the file.
+
 `dotnet modules join` without `--keep-contexts` goes on from there: the contexts of the services
 that reach **one database** (one provider, server, port and database name, or one SQLite file by
 its full path) and have nothing of their own (no `OnConfiguring`, no interface, no constructor with

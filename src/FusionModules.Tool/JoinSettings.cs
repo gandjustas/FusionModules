@@ -260,10 +260,15 @@ internal sealed partial class Joiner
                     return LaunchVariables(hostPath, modules) && held;
                 }
 
+                // eShop: https://basket-api held under the https profile, and under the http one, which its browser tests need, the
+                // storefront's basket failed: there the host has no https endpoint.
+                var withoutHttps = LaunchesWithoutHttps(hostLaunch)
+                    ? $" Started without https, as a profile of {Relative(hostLaunch)} does, the host has no HTTP/2 endpoint, and the call fails: what works in both is calling the module in the process"
+                    : string.Empty;
                 foreach (var (owner, place) in plain)
                 {
                     Problem("settings", place.File, $"this client calls {owner}'s gRPC over http, without TLS: the host has no endpoint with Http2, and serves HTTP/2 at its https endpoint only — here the call gets HTTP/1.1", "grpc-endpoint", place.Line,
-                        doing: $"Make the client at {place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)} call https://{owner}; then run join again.");
+                        doing: $"Make the client at {place.File}:{place.Line.ToString(CultureInfo.InvariantCulture)} call https://{owner}; then run join again.{withoutHttps}");
                 }
 
                 return false;
@@ -935,6 +940,11 @@ internal sealed partial class Joiner
     }
 
     private static JsonObject? Read(string file) => Json.Read(file) as JsonObject;
+
+    /// <summary>Whether a profile of launchSettings.json starts the project with addresses of which none is https.</summary>
+    private static bool LaunchesWithoutHttps(string launchSettings) =>
+        Read(launchSettings) is { } json && Leaves(json).Any(leaf => leaf.Key.StartsWith("profiles:", StringComparison.OrdinalIgnoreCase) && leaf.Key.EndsWith(":applicationUrl", StringComparison.OrdinalIgnoreCase) &&
+                                                                   leaf.Value is { Length: > 0 } urls && !urls.Contains("https://", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A settings file's leaves as configuration keys: Logging:LogLevel:Default, Items:0.</summary>
     private static Dictionary<string, string?> Leaves(JsonObject json)

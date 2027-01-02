@@ -2034,7 +2034,7 @@ public class JoinProgramsTests
         await Assert.That(card!.Title).StartsWith("The host's default authentication scheme is WebAppCookies (Host/Extensions.cs:5), Ordering's was Bearer (Ordering/Module.cs:9)");
         await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Host/Extensions.cs:5", "Ordering/OrdersApi.cs:5"]);
         await Assert.That(card.Choice).StartsWith("Make Ordering's places listed below authenticate with Bearer, as in its service; then run join again.")
-            .And.Contains("policy schemes (AddPolicyScheme with a ForwardDefaultSelector) that forward Ordering's requests to Bearer");
+            .And.Contains("policy schemes (AddPolicyScheme with a ForwardDefaultSelector), in the host's own code (Host/Program.cs or a method it calls, not in a module), that forward Ordering's requests to Bearer");
 
         // The host's default a policy scheme of its own code: which scheme it chooses for Ordering's requests join does not read — the marker stays.
         await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], "public static class Extensions\n{\n    public static void AddApplicationServices(this IServiceCollection services)\n    {\n        services.AddAuthentication(\"Smart\")\n            .AddPolicyScheme(\"Smart\", \"Smart\", options => options.ForwardDefaultSelector = context => \"WebAppCookies\")\n            .AddCookie(\"WebAppCookies\");\n    }\n}\n");
@@ -2214,6 +2214,105 @@ public class JoinProgramsTests
         await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], Host("            options.DefaultScheme = \"WebAppCookies\";\n            options.DefaultAuthenticateScheme = PolicyScheme;\n        }).AddPolicyScheme(PolicyScheme, \"eShop\", policy => policy.ForwardDefaultSelector = context => SchemeOf(context)).AddAuthentication(options =>\n        {")
             .Replace("\n}", "\n\n    private const string PolicyScheme = \"eShop.Default\";\n    private const string IdentityScheme = \"Identity.Application\";\n\n    private static string SchemeOf(HttpContext context)\n    {\n        if (context.Request.Path.StartsWithSegments(\"/Account\"))\n        {\n            return IdentityScheme;\n        }\n\n        return Schemes.Api;\n    }\n}", StringComparison.Ordinal));
         await Assert.That(Markers().Select(card => card.Title)).IsEmpty();
+
+        // A local model made eShop's policy schemes where the marker stood, in Identity's module: join did not know them for the host's,
+        // and the same four markers came back. They are read there too, with a line that says where they belong.
+        await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], Host("            options.DefaultScheme = \"WebAppCookies\";"));
+        const string AddIdentity = "builder.Services.AddIdentity<ApplicationUser, IdentityRole>();";
+        string Policy(string selector) => module.Replace(AddIdentity, AddIdentity + "\n        builder.Services.AddAuthentication(options => options.DefaultAuthenticateScheme = ModulePolicy)\n            .AddPolicyScheme(ModulePolicy, \"Modules\", policy => policy.ForwardDefaultSelector = context => " + selector + ");", StringComparison.Ordinal)
+            .Replace(": ModuleBase\n{\n", ": ModuleBase\n{\n    private const string ModulePolicy = \"Modules\";\n\n", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], Policy("context.Request.Path.StartsWithSegments(\"/api\") ? \"Bearer\" : IdentityConstants.ApplicationScheme"));
+        var inModule = Joiner.Over(fixture.Root);
+        var (_, _, told) = Run(fixture, step => { inModule = step; step.Joining = joined; return step.Programs(fixture["Host/Host.csproj"], []); });
+        await Assert.That(inModule.LeftOut.Where(card => card.Kind == "join-default-scheme").Select(card => card.Title)).IsEmpty();
+        await Assert.That(told.Notes).Contains(note => note.Contains("is made in Identity's module — the decision is the host's: move it, with where it is made the default, into Host", StringComparison.Ordinal));
+        await Assert.That(told.Notes).Contains(note => note.StartsWith("Identity's default scheme was Identity.Application", StringComparison.Ordinal));
+
+        // One that does not forward to Identity's own scheme: its [Authorize] is another's user, and the marker names where a policy goes.
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], Policy("context.Request.Path.StartsWithSegments(\"/api\") ? \"Bearer\" : \"WebAppCookies\""));
+        var left = Markers().Single();
+        await Assert.That(left.Services.Single()).IsEqualTo("Identity");
+        await Assert.That(left.Choice).Contains("in the host's own code (Host/Program.cs or a method it calls, not in a module)");
+
+        // A policy its service had before the join decides for its own requests, not for Basket's.
+        joined[0].Item1.Runtime!.AuthenticationSchemes!.Add("Modules (Microsoft.AspNetCore.Authentication.PolicySchemeHandler)");
+        await Assert.That(Markers().Select(card => card.Services.Single())).IsEquivalentTo(["Basket"]);
+    }
+
+    [Test]
+    public async Task APolicySchemeWrittenIntoAModule_IsNoDifference_OneItsServiceHad_Is()
+    {
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Ordering/Ordering.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Ordering/Module.cs", "internal sealed class Module : ModuleBase\n{\n    private const string Policy = \"Modules\";\n\n    protected override void ConfigureServices(IHostApplicationBuilder builder) =>\n        builder.Services.AddAuthentication()\n            .AddPolicyScheme(Policy, \"…\", options => { })\n            .AddJwtBearer(\"Partner\");\n}\n"));
+        const string Made = "+ authentication scheme Modules (Microsoft.AspNetCore.Authentication.PolicySchemeHandler)";
+        const string Partner = "+ authentication scheme Partner (Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler)";
+        Joiner Compared(params string[] schemes)
+        {
+            var joiner = Joiner.Over(fixture.Root);
+            joiner.Report.Differences.AddRange([Made, Partner]);
+            var (host, project) = Module("Ordering");
+            host.Runtime = new ProbeOutput { AuthenticationSchemes = [.. schemes] };
+            joiner.HostsOwnSchemes(fixture["Host/Host.csproj"], [(host, project)]);
+            return joiner;
+        }
+
+        // Only the policy: another handler a module adds is still a difference.
+        var made = Compared("Bearer (Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler)");
+        await Assert.That(made.Report.Differences).IsEquivalentTo([Partner]);
+        await Assert.That(made.Report.Said()).Contains(note => note.StartsWith("Ordering/Module.cs:7: Ordering's module registers the policy scheme Modules, which its service had not", StringComparison.Ordinal) && note.Contains("move it into Host", StringComparison.Ordinal));
+
+        await Assert.That(Compared("Own (Microsoft.AspNetCore.Authentication.PolicySchemeHandler)").Report.Differences).IsEquivalentTo([Made, Partner]);
+    }
+
+    [Test]
+    public async Task ADeveloperSigningKeyOfAModule_TheHostDoesNotRead_IsAMarker_UntilItIsTheHosts()
+    {
+        // eShop: the host made src/WebApp/tempkey.jwk at its first start, Identity.API's committed key was read no more, and nothing said so.
+        static string Code(string arguments) => $"internal sealed class Module : ModuleBase\n{{\n    protected override void ConfigureServices(IHostApplicationBuilder builder)\n    {{\n        builder.Services.AddIdentityServer()\n            .AddDeveloperSigningCredential({arguments});\n    }}\n}}\n";
+        using var fixture = new Fixture(
+            ("Host/Host.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Identity/Identity.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\" />\n"),
+            ("Identity/Module.cs", Code("")),
+            ("Identity/tempkey.jwk", "{\"kid\":\"old\"}"));
+        List<Card> Keys()
+        {
+            var joiner = Joiner.Over(fixture.Root);
+            joiner.SigningKeys(fixture["Host/Host.csproj"], [Module("Identity")]);
+            return joiner.LeftOut;
+        }
+
+        var card = Keys().Single();
+        await Assert.That(card.Kind).IsEqualTo("join-signing-key");
+        await Assert.That(card.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Identity/Module.cs:6"]);
+        await Assert.That(card.Choice).StartsWith("Move Identity/tempkey.jwk to Host/tempkey.jwk, over the one");
+
+        // The key a start of the host made there is another; the service's, copied, is the same.
+        await File.WriteAllTextAsync(fixture["Host/tempkey.jwk"], "{\"kid\":\"new\"}");
+        await Assert.That(Keys()).Count().IsEqualTo(1);
+        await File.WriteAllTextAsync(fixture["Host/tempkey.jwk"], "{\"kid\":\"old\"}\n");
+        await Assert.That(Keys()).IsEmpty();
+        File.Delete(fixture["Host/tempkey.jwk"]);
+
+        // The project that names the key does not build without it (eShop): the item goes with the file.
+        await File.WriteAllTextAsync(fixture["Identity/Identity.csproj"], "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <Content Include=\"tempkey.jwk\" CopyToOutputDirectory=\"PreserveNewest\" />\n  </ItemGroup>\n</Project>\n");
+        var named = Keys().Single();
+        await Assert.That(named.Choice).EndsWith("made there already, and the item that names it (Identity/Identity.csproj:3) to the host's project; then run join again.");
+        await Assert.That(named.Places.Select(place => $"{place.File}:{place.Line}")).IsEquivalentTo(["Identity/Module.cs:6", "Identity/Identity.csproj:3"]);
+
+        // persistKey alone names no file; a file name does, by place or by name.
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], Code("true"));
+        await Assert.That(Keys()).Count().IsEqualTo(1);
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], Code("true, KeyFile"));
+        await Assert.That(Keys()).IsEmpty();
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], Code("filename: KeyFile"));
+        await Assert.That(Keys()).IsEmpty();
+
+        // No key kept with the service: nothing is lost.
+        await File.WriteAllTextAsync(fixture["Identity/Module.cs"], Code(""));
+        File.Delete(fixture["Identity/tempkey.jwk"]);
+        await Assert.That(Keys()).IsEmpty();
     }
 
     [Test]
@@ -2228,7 +2327,7 @@ public class JoinProgramsTests
         joiner.Report.Differences.Add("+ authentication scheme Smart (Microsoft.AspNetCore.Authentication.PolicySchemeHandler)");
         joiner.Report.Differences.Add("- authentication scheme Bearer (Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler)");
 
-        joiner.HostsOwnSchemes(fixture["Host/Host.csproj"]);
+        joiner.HostsOwnSchemes(fixture["Host/Host.csproj"], []);
 
         await Assert.That(joiner.Report.Differences).IsEquivalentTo(["- authentication scheme Bearer (Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler)"]);
         await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme Smart — the host's decision", StringComparison.Ordinal));
@@ -2270,7 +2369,7 @@ public class JoinProgramsTests
         var joiner = Joiner.Over(fixture.Root);
         joiner.Report.Differences.Add("+ authentication scheme eShop.Authenticate (Microsoft.AspNetCore.Authentication.PolicySchemeHandler)");
 
-        joiner.HostsOwnSchemes(fixture["Host/Host.csproj"]);
+        joiner.HostsOwnSchemes(fixture["Host/Host.csproj"], []);
 
         await Assert.That(joiner.Report.Differences).IsEmpty();
         await Assert.That(joiner.Report.Said()).Contains(note => note.StartsWith("Host/Extensions.cs:6: the host's own code registers the authentication scheme eShop.Authenticate", StringComparison.Ordinal));
@@ -3097,6 +3196,12 @@ public class JoinProgramsTests
         var problem = joiner.Report.Problems.Single();
         await Assert.That($"{problem.Stage} {problem.Code} {problem.File}:{problem.Line}").IsEqualTo("settings grpc-endpoint Host/Extensions.cs:5");
         await Assert.That(problem.Do).IsEqualTo("Make the client at Host/Extensions.cs:5 call https://basket-api; then run join again.");
+
+        // eShop's WebApp starts by http alone too, for its browser tests: https://basket-api failed there.
+        var launch = await File.ReadAllTextAsync(fixture["Host/Properties/launchSettings.json"]);
+        await File.WriteAllTextAsync(fixture["Host/Properties/launchSettings.json"], launch.Replace("\"profiles\": {", "\"profiles\": {\n    \"http\": { \"commandName\": \"Project\", \"applicationUrl\": \"http://localhost:5045\" },", StringComparison.Ordinal));
+        var (_, _, both) = Run(fixture, step => step.Settings(fixture["Host/Host.csproj"], [(new HostInfo { Service = "basket-api", Project = "Basket/Basket.csproj" }, new ProjectInfo { Path = "Basket/Basket.csproj", Name = "Basket" })]));
+        await Assert.That(both.Problems.Single().Do).EndsWith("then run join again. Started without https, as a profile of Host/Properties/launchSettings.json does, the host has no HTTP/2 endpoint, and the call fails: what works in both is calling the module in the process");
 
         // By https: the host's https endpoint serves it — a line, no problem, the module's Protocols not taken as before.
         await File.WriteAllTextAsync(fixture["Host/Extensions.cs"], "public static class Extensions\n{\n    public static void AddClients(this IServiceCollection services)\n    {\n        services.AddGrpcClient<Basket.BasketClient>(o => o.Address = new(\"https://basket-api\"));\n    }\n}\n");

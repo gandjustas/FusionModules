@@ -283,6 +283,7 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         report.Solution = solution;
         ReadDecisions();
+        RememberContexts();
         var workDirectory = options.Inventory.WorkDirectory ?? Workspace.DefaultFor(solution);
         var workspace = new Workspace(workDirectory, options.Inventory.Configuration);
         var (hostPath, hostExists) = HostPath();
@@ -492,9 +493,11 @@ internal sealed partial class Joiner(JoinOptions options, Action<string> log)
 
         Phase("publish", "publish the host");
 
-        HostsOwnSchemes(hostPath);
+        HostsOwnSchemes(hostPath, all);
         EntryAssemblyUses(hostPath, all);
         ExceptionHandlers(hostPath, all);
+        SigningKeys(hostPath, all);
+        KeepContextsFrom(all.Select(module => module.Host));
         MergeIntoBaseline(baselinePath);
 
         MarkDifferences(modules, all, hostPath, baselinePath);

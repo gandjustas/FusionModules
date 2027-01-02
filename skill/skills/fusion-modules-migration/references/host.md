@@ -128,7 +128,8 @@ not empty, and four things it already does now apply to every module:
   bearer tokens. Pin the host's defaults explicitly and give module endpoints a named policy
   ([modules.md](modules.md)). A policy scheme chooses by the request's path, for `DefaultAuthenticateScheme`
   and `DefaultChallengeScheme` both. By the `Authorization` header alone, a call without a token gets the
-  login page in place of 401, and the storefront's cookie opens the API.
+  login page in place of 401, and the storefront's cookie opens the API. Write it in the host's project, its defaults too:
+  it decides for every module, even where join's marker stands in the identity module.
 - **Its `UseHttpsRedirection()`.** The APIs answered over http; now they answer 307. Redirect the
   storefront's pages only: `app.UseWhen(context => !IsApi(context), branch => branch.UseHttpsRedirection())`.
 - **An identity provider moved into it** takes the default schemes over on registration
@@ -136,7 +137,9 @@ not empty, and four things it already does now apply to every module:
   provider which cookie scheme is the application's, and give its pages a route prefix and their
   own cookie paths so they do not sit on the storefront's `/`. Discovery and token endpoints stay
   at the root: clients have their addresses. The issuer becomes the host's address — every client
-  and every `ValidIssuers` list changes with it.
+  and every `ValidIssuers` list changes with it. `AddDeveloperSigningCredential()` reads
+  `tempkey.jwk` in the working directory, the host's folder now: move the service's file there, with the project
+  item that names it, or the host makes a new key and every token of the old one is refused.
 - **`ValidateOnBuild` in Development.** A front end that now consumes a module's contract cannot
   be built without that module, and Development validates the container at startup. A topology that
   leaves the module out fails there and passes in Production, which is where topology tests usually

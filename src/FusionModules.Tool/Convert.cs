@@ -778,6 +778,13 @@ internal sealed partial class Converter(ConvertOptions options, Action<string> l
                 ? $"{ProcessFacts.Relative(before.Root, place.File)}:{place.Line}"
                 : null);
         var withModules = solution;
+        // On its own after a join that kept the contexts: join hands its own flag over.
+        if (options.Into is null && !options.KeepContexts && Joiner.KeepsContexts(before.Root))
+        {
+            options.KeepContexts = true;
+            report.Notes.Add($"--keep-contexts, as join was given it ({Joiner.DecisionsFile})");
+        }
+
         if (!options.KeepContexts)
         {
             solution = await EntityConfigurationsAsync(solution, report, before.Root, cancellationToken);
